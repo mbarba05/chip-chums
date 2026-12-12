@@ -57,3 +57,40 @@ jobs:
           done
           docker logs server
           exit 1
+
+  edge:
+    name: Free server runs on Cloudflare's runtime
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+
+      - name: Sign up, play and save (wrangler dev runs the real workerd runtime)
+        working-directory: packages/edge
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+          CLOUDFLARE_CF_FETCH_ENABLED: 'false'
+        run: |
+          npx wrangler dev --port 8787 --ip 127.0.0.1 > wrangler.log 2>&1 &
+          echo $! > wrangler.pid
+          node scripts/smoke.mjs first || (cat wrangler.log; exit 1)
+          kill $(cat wrangler.pid) && sleep 3
+
+      - name: Restart the runtime and come back to the same account
+        working-directory: packages/edge
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+          CLOUDFLARE_CF_FETCH_ENABLED: 'false'
+        run: |
+          npx wrangler dev --port 8787 --ip 127.0.0.1 > wrangler.log 2>&1 &
+          node scripts/smoke.mjs return || (cat wrangler.log; exit 1)
+          kill %1 || true
