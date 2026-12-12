@@ -6,7 +6,8 @@
   "type": "module",
   "dependencies": {
     "@chip-chums/shared": "*",
-    "three": "^0.187.0"
+    "three": "^0.187.0",
+    "@chip-chums/server": "*"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",
