@@ -1,0 +1,55 @@
+import { SPECIES } from '@chip-chums/shared';
+import { describe, expect, it } from 'vitest';
+import { buildCharacter } from './character';
+import { SPECIES_PARTS, bellyColor } from './parts';
+
+describe('character parts', () => {
+  it('defines default parts for every species', () => {
+    for (const s of SPECIES) expect(SPECIES_PARTS[s]).toBeDefined();
+  });
+
+  it('derives a lighter belly color from the fur', () => {
+    expect(bellyColor('#000000')).toBe('#b8b8b8');
+    expect(bellyColor('#ffffff')).toBe('#ffffff');
+    expect(bellyColor('#ff0000')).toMatch(/^#ff[0-9a-f]{4}$/);
+  });
+});
+
+describe('buildCharacter', () => {
+  it.each(SPECIES)('builds a %s with a head and animates without errors', (species) => {
+    const rig = buildCharacter({ species, fur: '#ff9f3a', outfit: '#3cc6c0' });
+    expect(rig.root.getObjectByName('head')).toBe(rig.head);
+    expect(() => rig.animate(1.5, 6)).not.toThrow();
+  });
+
+  it('stands about 2.6 units tall with its feet at the origin', () => {
+    const rig = buildCharacter({ species: 'cat', fur: '#ff9f3a', outfit: '#3cc6c0' });
+    rig.root.updateMatrixWorld(true);
+    let minY = Infinity;
+    let maxY = -Infinity;
+    rig.root.traverse((o) => {
+      const p = o.getWorldPosition(o.position.clone());
+      minY = Math.min(minY, p.y);
+      maxY = Math.max(maxY, p.y);
+    });
+    expect(minY).toBeGreaterThanOrEqual(0);
+    expect(maxY).toBeGreaterThan(2);
+    expect(maxY).toBeLessThan(3.2);
+  });
+
+  it('adds accessories only when requested', () => {
+    const plain = buildCharacter({ species: 'raccoon', fur: '#9aa0b5', outfit: '#d9344a' });
+    const dealer = buildCharacter({
+      species: 'raccoon',
+      fur: '#9aa0b5',
+      outfit: '#d9344a',
+      accessories: ['dealerVisor', 'bowTie'],
+    });
+    const count = (r: typeof plain) => {
+      let n = 0;
+      r.root.traverse(() => n++);
+      return n;
+    };
+    expect(count(dealer)).toBeGreaterThan(count(plain));
+  });
+});
