@@ -46,6 +46,13 @@ export interface GameServerOptions {
  */
 export class GameServer {
   readonly sessions = new Map<string, Session>();
+
+  /** Connected real players (NPC patrons aren't counted). */
+  get playerCount(): number {
+    let n = 0;
+    for (const s of this.sessions.values()) if (!s.isNpc) n++;
+    return n;
+  }
   readonly lobbies: LobbyManager;
   protected readonly now: () => number;
   private readonly newId: () => string;

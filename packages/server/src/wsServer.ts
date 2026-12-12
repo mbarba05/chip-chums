@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+import { PROTOCOL_VERSION } from '@chip-chums/shared';
 import { WebSocket, WebSocketServer } from 'ws';
 import { SERVER_CONFIG } from './config';
 import { GameServer } from './gameServer';
@@ -13,10 +15,17 @@ export function startServer(
   options: { port?: number; game?: GameServer } = {},
 ): Promise<RunningServer> {
   const game = options.game ?? new GameServer();
-  const wss = new WebSocketServer({
-    port: options.port ?? SERVER_CONFIG.port,
-    maxPayload: SERVER_CONFIG.maxPayloadBytes,
+  // A plain HTTP server carries the WebSocket upgrade and answers health checks
+  // (hosting platforms probe GET /health to know the server is up).
+  const http = createServer((req, res) => {
+    if (req.method === 'GET' && (req.url === '/health' || req.url === '/')) {
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      res.end(JSON.stringify({ ok: true, protocol: PROTOCOL_VERSION, players: game.playerCount }));
+      return;
+    }
+    res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');
   });
+  const wss = new WebSocketServer({ server: http, maxPayload: SERVER_CONFIG.maxPayloadBytes });
   const alive = new WeakMap<WebSocket, boolean>();
 
   wss.on('connection', (ws) => {
@@ -54,8 +63,8 @@ export function startServer(
   }, SERVER_CONFIG.heartbeatSeconds * 1000);
 
   return new Promise((resolve) => {
-    wss.on('listening', () => {
-      const address = wss.address();
+    http.listen(options.port ?? SERVER_CONFIG.port, () => {
+      const address = http.address();
       resolve({
         port: address !== null && typeof address === 'object' ? address.port : Number(address),
         game,
@@ -64,7 +73,7 @@ export function startServer(
             clearInterval(ticker);
             clearInterval(heartbeat);
             for (const ws of wss.clients) ws.terminate();
-            wss.close(() => done());
+            wss.close(() => http.close(() => done()));
           }),
       });
     });

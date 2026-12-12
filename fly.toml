@@ -1,0 +1,38 @@
+# Fly.io config for the Chip Chums game server.
+# First deploy: `fly launch --copy-config --no-deploy`, then
+# `fly volumes create chip_chums_data --size 1`, then `fly deploy`.
+# See docs/DEPLOYMENT.md.
+
+app = "chip-chums"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+  DB_PATH = "/data/chip-chums.db"
+
+# Accounts live in SQLite on this volume, so they survive deploys and restarts.
+[[mounts]]
+  source = "chip_chums_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Sleep when nobody is connected and wake on the next visit (cheap for a hobby game).
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/health"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "10s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

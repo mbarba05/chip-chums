@@ -38,3 +38,22 @@ jobs:
 
       - name: Test
         run: npm run coverage
+
+  docker:
+    name: Server image builds and starts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the server image
+        run: docker build -t chip-chums-server .
+
+      - name: Start it and check /health
+        run: |
+          docker run -d --name server -p 8080:8080 chip-chums-server
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/health; then echo; exit 0; fi
+            sleep 1
+          done
+          docker logs server
+          exit 1
