@@ -16,6 +16,17 @@ const row = (id: string, chips: number, cash = 0): AccountRow => ({
 });
 
 describe('MemoryAccountStore', () => {
+  it('keeps extra device tokens through a save and reload', () => {
+    let saved: MemorySnapshot | null = null;
+    const store = new MemoryAccountStore(null, (snap) => (saved = snap));
+    store.create(row('a', 100), 'hash-a', 1);
+    store.addToken('a', 'hash-b', 2);
+    expect(() => store.addToken('a', 'hash-b', 3)).toThrow(); // a token belongs to one device
+    const back = new MemoryAccountStore(saved);
+    expect(back.findByTokenHash('hash-b')).toMatchObject({ id: 'a', chips: 100 });
+    expect(back.findByTokenHash('hash-a')).toMatchObject({ id: 'a' });
+  });
+
   it('finds accounts by token hash and id, and returns copies', () => {
     const store = new MemoryAccountStore();
     store.create(row('a', 100), 'hash-a', 1);

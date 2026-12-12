@@ -23,6 +23,12 @@ export interface CharacterRig {
   setSitting(sitting: boolean): void;
   /** Play a short emote animation starting at `time` (seconds, same clock as animate). */
   playEmote(emote: Emote, time: number): void;
+  /** Put something in the right paw (a drink), or empty it with null. */
+  hold(item: THREE.Object3D | null): void;
+  /** Raise the held drink for a sip. */
+  sip(time: number): void;
+  /** How drunk this critter looks (0–100), and whether it's nodded off. */
+  setDrunk(level: number, asleep: boolean): void;
 }
 
 function heartShape(): THREE.Shape {
@@ -77,6 +83,12 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
     addMesh(shoulder, new THREE.SphereGeometry(0.15, 12, 10), fur, { y: -0.52 });
     return shoulder;
   });
+  // The right paw holds things (drinks); it counter-rotates to keep them upright.
+  const hand = new THREE.Group();
+  hand.position.set(0, -0.6, 0.06);
+  arms[1]!.add(hand);
+  /** Eye whites and pupils, squashed when drowsy and closed when asleep. */
+  const eyes: THREE.Object3D[] = [];
 
   const head = new THREE.Group();
   head.name = 'head';
@@ -107,11 +119,13 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
         },
       ).scale.setScalar(1.05);
     } else {
-      addMesh(head, new THREE.SphereGeometry(0.13, 16, 12), toon('#ffffff'), {
-        x: side * 0.21,
-        y: 0.1,
-        z: 0.5,
-      });
+      eyes.push(
+        addMesh(head, new THREE.SphereGeometry(0.13, 16, 12), toon('#ffffff'), {
+          x: side * 0.21,
+          y: 0.1,
+          z: 0.5,
+        }),
+      );
       const pupil = addMesh(
         head,
         new THREE.SphereGeometry(0.07, 12, 8),
@@ -122,6 +136,7 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
           z: 0.61,
         },
       );
+      eyes.push(pupil);
       addMesh(
         pupil,
         new THREE.SphereGeometry(0.022, 8, 6),
@@ -220,6 +235,44 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
   // Seated: legs forward, body raised to chair height.
   const SIT_LIFT = 0.22;
   const EMOTE_SECONDS = 1.6;
+  const SIP_SECONDS = 0.7;
+  let held: THREE.Object3D | null = null;
+  let sipStart = -Infinity;
+  let drunk = 0;
+  let asleep = false;
+
+  /** Holding a drink and sipping it, drunk wobble, and napping, on top of any pose. */
+  const overlay = (time: number) => {
+    const sipT = (time - sipStart) / SIP_SECONDS;
+    const sipping = held && sipT >= 0 && sipT < 1 ? Math.sin(sipT * Math.PI) : 0;
+    if (held) {
+      const rest = sitting ? -0.9 : -1.1;
+      arms[1]!.rotation.x = rest + (-2.5 - rest) * sipping;
+      arms[1]!.rotation.z = 0.35 - 0.6 * sipping;
+      // Keep the glass upright, then tip it toward the mouth mid-sip.
+      hand.rotation.x = -arms[1]!.rotation.x - 1.3 * sipping;
+      hand.rotation.z = -arms[1]!.rotation.z;
+      head.rotation.x -= 0.25 * sipping;
+    }
+    const k = Math.min(1, drunk / 100);
+    if (asleep) {
+      // Nodded off on the spot: slumped, eyes shut, slow breathing.
+      pose.rotation.x = 0.28;
+      head.rotation.x = 0.55 + Math.sin(time * 1.4) * 0.04;
+      head.rotation.z = 0.25;
+      for (const e of eyes) e.scale.y = 0.12;
+      return;
+    }
+    if (k > 0.05) {
+      pose.rotation.z = Math.sin(time * 1.6 + phase) * 0.13 * k;
+      pose.rotation.x = Math.sin(time * 1.1 + phase) * 0.05 * k;
+      head.rotation.z += Math.sin(time * 1.3 + phase) * 0.22 * k;
+    }
+    // Heavy eyelids as the drinks add up.
+    const droop = THREE.MathUtils.smoothstep(k, 0.3, 1) * 0.6;
+    for (const e of eyes) e.scale.y = 1 - droop;
+  };
+
   return {
     root,
     head,
@@ -233,13 +286,32 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
     playEmote(kind, time) {
       emote = { kind, start: time };
     },
+    hold(item) {
+      if (held) hand.remove(held);
+      held = item;
+      if (item) hand.add(item);
+      if (!item) {
+        hand.rotation.set(0, 0, 0);
+        arms[1]!.rotation.z = 0.35;
+      }
+    },
+    sip(time) {
+      sipStart = time;
+    },
+    setDrunk(level, isAsleep) {
+      drunk = level;
+      asleep = isAsleep;
+    },
     animate(time, speed) {
       tail.rotation.y = Math.sin(time * 3 + phase) * 0.3;
+      pose.rotation.set(0, 0, 0);
       const e = emote && time - emote.start < EMOTE_SECONDS ? emote : null;
       if (!e) emote = null;
       if (sitting) {
         head.rotation.z = Math.sin(time * 1.5 + phase) * 0.05;
+        head.rotation.x = 0;
         arms[1]!.rotation.x = e ? -2.4 + Math.sin(time * 14) * 0.25 : -0.9;
+        overlay(time);
         return;
       }
       const walk = Math.min(speed / 6, 1);
@@ -255,7 +327,7 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
       head.rotation.set(0, 0, 0);
       arms[0]!.rotation.z = -0.35;
       arms[1]!.rotation.z = 0.35;
-      if (!e) return;
+      if (!e) return overlay(time);
       const t = (time - e.start) / EMOTE_SECONDS; // 0 → 1
       switch (e.kind) {
         case 'wave':
@@ -282,6 +354,7 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
           arms[1]!.rotation.z = 1.1;
           break;
       }
+      overlay(time);
     },
   };
 }

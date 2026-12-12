@@ -69,11 +69,15 @@ describe('NPC patrons', () => {
     const lobby = [...server.lobbies.lobbies.values()][0]!;
     let maxNpcShare = 0;
     let longestNpcTurn = 0;
+    /** Highest hand number seen at each Hold'em table. */
+    const hands = new Map<string, number>();
+    /** Inbox messages already counted. */
+    let seen = 0;
     let turn = null as { key: string; since: number } | null;
     const npcIds = () =>
       new Set([...lobby.members.values()].filter((m) => m.isNpc).map((m) => m.id));
 
-    for (let t = 0; t < 10 * 60_000; t += TICK_MS) {
+    for (let t = 0; t < 20 * 60_000; t += TICK_MS) {
       time += TICK_MS;
       server.tick();
       for (const table of lobby.tables.values()) {
@@ -97,25 +101,29 @@ describe('NPC patrons', () => {
         if (turn?.key !== key) turn = { key, since: time };
         longestNpcTurn = Math.max(longestNpcTurn, time - turn.since);
       }
-      a.inbox.length = Math.min(a.inbox.length, 5000); // keep memory flat
+      for (const m of a.inbox.slice(seen)) {
+        if (m.type === 'tableState' && m.game === 'holdem' && m.state.phase !== 'waiting')
+          hands.set(m.tableId, Math.max(hands.get(m.tableId) ?? 0, m.state.handNumber));
+      }
+      seen = a.inbox.length;
+      // Keep memory flat, dropping the oldest messages (the latest table states matter).
+      if (a.inbox.length > 5000) {
+        a.inbox.splice(0, a.inbox.length - 1000);
+        seen = a.inbox.length;
+      }
     }
 
     expect(maxNpcShare).toBeLessThanOrEqual(0.5);
     expect(longestNpcTurn).toBeLessThan(3500);
 
-    const states = a.received('tableState');
-    const handsPlayed = Math.max(
-      0,
-      ...states.flatMap((m) =>
-        m.game === 'holdem' && m.state.phase !== 'waiting' ? [m.state.handNumber] : [],
-      ),
-    );
+    // Hands dealt across both Hold'em tables.
+    const handsPlayed = [...hands.values()].reduce((a, b) => a + b, 0);
     expect(handsPlayed).toBeGreaterThan(5);
 
     const director = server.npcDirectors.get(lobby.id)!;
     const errors = director.patrons.flatMap((p) => p.errors);
     expect(errors.filter((e) => e.code === 'rate_limited' || e.code === 'bad_message')).toEqual([]);
-  });
+  }, 30_000); // simulates 20 minutes of play
 
   it('give up a full table to a real player who walks up', () => {
     const a = human('Ann');

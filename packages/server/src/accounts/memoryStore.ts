@@ -9,6 +9,8 @@ import type { AccountRow, AccountStore, LedgerEntry, LedgerKind } from './types'
 interface StoredAccount {
   row: AccountRow;
   tokenHash: string;
+  /** Tokens of other devices added with a transfer code. */
+  devices?: string[];
   createdAt: number;
   lastSeenAt: number;
 }
@@ -37,6 +39,7 @@ export class MemoryAccountStore implements AccountStore {
     for (const a of snapshot.accounts) {
       this.accounts.set(a.row.id, clone(a));
       this.byToken.set(a.tokenHash, a.row.id);
+      for (const t of a.devices ?? []) this.byToken.set(t, a.row.id);
     }
     this.ledgerRows = clone(snapshot.ledger);
   }
@@ -48,6 +51,14 @@ export class MemoryAccountStore implements AccountStore {
     assertBalance(row);
     this.accounts.set(row.id, { row: clone(row), tokenHash, createdAt: now, lastSeenAt: now });
     this.byToken.set(tokenHash, row.id);
+    this.changed();
+  }
+
+  addToken(accountId: string, tokenHash: string, _now?: number): void {
+    const a = this.accounts.get(accountId);
+    if (!a || this.byToken.has(tokenHash)) throw new Error('Cannot add that token');
+    (a.devices ??= []).push(tokenHash);
+    this.byToken.set(tokenHash, accountId);
     this.changed();
   }
 

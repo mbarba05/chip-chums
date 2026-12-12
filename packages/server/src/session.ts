@@ -1,3 +1,11 @@
+import {
+  DRINKS,
+  SOBER,
+  levelAt,
+  type DrinkId,
+  type DrinkStatus,
+  type Intoxication,
+} from '@chip-chums/shared';
 import type { Avatar, ServerMessage } from '@chip-chums/shared';
 import { PlayerAccount } from './accounts/account';
 import { SERVER_CONFIG } from './config';
@@ -29,6 +37,12 @@ export class Session {
   strikes = 0;
   /** AI patron run by the server rather than a connected player. */
   isNpc = false;
+  /** The drink in hand, if any. */
+  drink: { id: DrinkId; sipsLeft: number } | null = null;
+  intoxication: Intoxication = SOBER;
+  /** Napping (passed out) until this server time, or 0. */
+  asleepUntil = 0;
+  lastSipAt = 0;
   readonly limiter: TokenBucket;
   /**
    * Balances and stats. Starts as a temporary account; signing in (hello)
@@ -49,6 +63,24 @@ export class Session {
       SERVER_CONFIG.rateLimit.perSecond,
       now,
     );
+  }
+
+  asleep(now: number): boolean {
+    return now < this.asleepUntil;
+  }
+
+  /** How drunk, right now (wears off over time). */
+  drunkLevel(now: number): number {
+    return levelAt(this.intoxication, now);
+  }
+
+  get drinkStatus(): DrinkStatus {
+    const d = this.drink;
+    return {
+      held: d ? { drink: d.id, fill: d.sipsLeft / DRINKS[d.id].sips } : null,
+      intoxication: this.intoxication,
+      asleepUntil: this.asleepUntil,
+    };
   }
 
   get chips(): number {

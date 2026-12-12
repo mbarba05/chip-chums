@@ -1,5 +1,10 @@
-/** Your stats and the leaderboard (the 🏆 button in the HUD). */
+/**
+ * Your stats and the leaderboard (the 🏆 button in the HUD), plus settings:
+ * how strong the drunk screen effects are, and a transfer code to play this
+ * account on another device.
+ */
 import type { GameKind, LeaderboardEntry, PlayerStats } from '@chip-chums/shared';
+import { EFFECT_SETTINGS, SETTING_LABELS, type EffectSetting } from '../drinks/drinkLogic';
 import { h } from './dom';
 import { fmt } from './tableKit';
 
@@ -13,8 +18,40 @@ const GAME_NAMES: Record<GameKind, string> = {
 export class ProfilePanel {
   readonly el: HTMLElement;
   private readonly body = h('div', { className: 'profile-body' }, 'Loading…');
+  private readonly effectButtons = new Map<EffectSetting, HTMLButtonElement>();
+  private readonly transfer = h('div', { className: 'profile-transfer' });
+  private readonly transferButton = h(
+    'button',
+    { className: 'btn small', onclick: () => this.onTransfer() },
+    'Get a transfer code',
+  );
+  private readonly transferOut = h('div', { className: 'transfer-code', hidden: true });
 
-  constructor(parent: HTMLElement) {
+  constructor(
+    parent: HTMLElement,
+    private readonly onEffects: (setting: EffectSetting) => void,
+    private readonly onTransfer: () => void,
+  ) {
+    const effects = h('div', { className: 'cashier-tabs' });
+    for (const setting of EFFECT_SETTINGS) {
+      const button = h(
+        'button',
+        { className: 'btn small', onclick: () => this.onEffects(setting) },
+        SETTING_LABELS[setting],
+      );
+      this.effectButtons.set(setting, button);
+      effects.append(button);
+    }
+    this.transfer.append(
+      h('h3', {}, 'Play on another device'),
+      h(
+        'p',
+        { className: 'muted small' },
+        'Get a code here, then type it on the other device’s menu (Have a transfer code?). Your chips and cash come along.',
+      ),
+      this.transferButton,
+      this.transferOut,
+    );
     this.el = h(
       'div',
       { className: 'panel profile', hidden: true },
@@ -25,8 +62,38 @@ export class ProfilePanel {
         h('button', { className: 'btn small', onclick: () => this.close() }, '✕'),
       ),
       this.body,
+      h(
+        'div',
+        { className: 'profile-settings' },
+        h('h3', {}, 'Drunk screen effects'),
+        effects,
+        this.transfer,
+      ),
     );
     parent.append(this.el);
+  }
+
+  setEffectSetting(setting: EffectSetting): void {
+    for (const [s, button] of this.effectButtons) button.classList.toggle('picked', s === setting);
+  }
+
+  /** Transfer codes need the online server (offline saves stay on this device). */
+  setOnline(online: boolean): void {
+    this.transfer.hidden = !online;
+    this.transferOut.hidden = true;
+  }
+
+  showTransferCode(code: string, expiresAt: number, serverNow: number): void {
+    const minutes = Math.max(1, Math.round((expiresAt - serverNow) / 60_000));
+    this.transferOut.hidden = false;
+    this.transferOut.replaceChildren(
+      h('code', {}, code),
+      h(
+        'span',
+        { className: 'muted small' },
+        `Works once, for ${minutes} minutes. Don’t share it: it signs in as you.`,
+      ),
+    );
   }
 
   get open(): boolean {

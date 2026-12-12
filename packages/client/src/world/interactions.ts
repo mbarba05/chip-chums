@@ -18,7 +18,7 @@ export interface InteractionPoint {
   /** Optional smaller line, e.g. the stakes. */
   detail?: string;
   /** What kind of thing this is, for routing the action. */
-  kind: 'table' | 'cashier';
+  kind: 'table' | 'cashier' | 'bar';
 }
 
 /** The closest point the player is within range of, if any. */
@@ -60,8 +60,8 @@ export function stationInteractions(area: AreaLayout): InteractionPoint[] {
     x: s.x,
     z: s.z,
     radius: s.interactRadius - 0.3,
-    label: `talk to the ${s.name}`,
-    detail: 'Trade cash ⇄ chips',
+    label: s.kind === 'bar' ? 'order a drink' : `talk to the ${s.name}`,
+    detail: s.kind === 'bar' ? 'Drinks are paid in cash' : 'Trade cash ⇄ chips',
     kind: s.kind,
   }));
 }

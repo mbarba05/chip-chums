@@ -1,6 +1,6 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
-import type { SqlValue } from '@chip-chums/server/portable';
+import { MIGRATIONS, type SqlValue } from '@chip-chums/server/portable';
 import { durableSqlStore, type SqlStorageLike } from './durableStore';
 
 /**
@@ -63,7 +63,7 @@ describe('Durable Object account store', () => {
   it('migrates once, tracking the version in a table', () => {
     const db = new DatabaseSync(':memory:');
     const store = durableSqlStore(fakeStorage(db));
-    expect(store.schemaVersion).toBe(1);
+    expect(store.schemaVersion).toBe(MIGRATIONS.length);
     store.create(row('a', 100), 'hash-a', 1);
     const again = durableSqlStore(fakeStorage(db)); // the object restarted
     expect(again.findByTokenHash('hash-a')).toMatchObject({ id: 'a', chips: 100 });

@@ -18,6 +18,7 @@ export * from './core/fairness';
 export * from './core/verify';
 export * from './core/economy';
 export * from './core/sha256';
+export * from './core/bar';
 
 export * from './poker/handEvaluator';
 export * from './poker/pots';

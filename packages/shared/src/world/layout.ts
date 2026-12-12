@@ -32,7 +32,7 @@ export interface TableLayout {
 /** Something to walk up to that isn't a game table: the cashier now, job stations and shops later. */
 export interface StationLayout {
   id: string;
-  kind: 'cashier';
+  kind: 'cashier' | 'bar';
   name: string;
   x: number;
   z: number;
@@ -138,6 +138,17 @@ export const CASINO_FLOOR: AreaLayout = {
       rotY: 0,
       interactRadius: 3.2,
     },
+    // Against the left wall, between the corner and Blackjack: the counter faces into the
+    // room. (The front of the room is open so the camera can see in; nothing tall goes there.)
+    {
+      id: 'bar',
+      kind: 'bar',
+      name: 'Bar',
+      x: -17.4,
+      z: -8,
+      rotY: Math.PI / 2,
+      interactRadius: 3.4,
+    },
   ],
   obstacles: [
     { x: -1.4, z: -7, r: 2.2 },
@@ -152,6 +163,11 @@ export const CASINO_FLOOR: AreaLayout = {
     { x: 17.6, z: 6.5, r: 1 },
     { x: 17.6, z: 8.5, r: 1 },
     { x: 17.6, z: 10.5, r: 1 },
+    // The bar counter, and the bartender's space behind it
+    { x: -18.1, z: -10.8, r: 1.3 },
+    { x: -18.1, z: -8.9, r: 1.3 },
+    { x: -18.1, z: -7.1, r: 1.3 },
+    { x: -18.1, z: -5.2, r: 1.3 },
     // Cashier counter
     { x: 9.6, z: -12.6, r: 1.5 },
     { x: 12.4, z: -12.6, r: 1.5 },

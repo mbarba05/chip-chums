@@ -7,6 +7,7 @@
  * messages are plain TypeScript types: the client trusts its own server.
  */
 import { z } from 'zod';
+import { DRINK_IDS, type DrinkId, type DrinkStatus } from '../core/bar';
 import type { ExchangeDirection } from '../core/economy';
 import type { TableView } from './views';
 
@@ -91,6 +92,8 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
     avatar: avatarSchema,
     /** Saved account token from a previous visit; omitted on a first visit. */
     token: z.string().min(16).max(128).optional(),
+    /** A transfer code from another device: signs in to that account instead. */
+    transferCode: z.string().trim().min(8).max(16).optional(),
   }),
   z.object({ type: z.literal('joinPublic') }),
   z.object({ type: z.literal('createPrivate') }),
@@ -122,6 +125,14 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   }),
   /** Ask for your stats and the leaderboard. */
   z.object({ type: z.literal('getProfile') }),
+  /** Buy a drink at the bar (paid in cash). */
+  z.object({ type: z.literal('buyDrink'), drink: z.enum(DRINK_IDS) }),
+  /** Take a sip of the drink in your hand. */
+  z.object({ type: z.literal('sip') }),
+  /** Put your drink down (it's gone). */
+  z.object({ type: z.literal('putDown') }),
+  /** Get a one-time code to sign in to this account on another device. */
+  z.object({ type: z.literal('getTransferCode') }),
 ]);
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
 
@@ -160,6 +171,8 @@ export interface PlayerSnapshot {
   tableId: string | null;
   /** True for AI casino patrons run by the server. */
   npc: boolean;
+  /** Drink in hand, how drunk, napping. */
+  drink: DrinkStatus;
 }
 
 export type LobbyKind = 'public' | 'private';
@@ -210,6 +223,7 @@ export type ErrorCode =
   | 'insufficient_chips'
   | 'too_far'
   | 'signed_in_elsewhere'
+  | 'bad_transfer_code'
   | 'rate_limited';
 
 export interface PlayerStats {
@@ -270,5 +284,9 @@ export type ServerMessage =
   /** Your balances changed (a bet, a payout, the cashier). */
   | { type: 'wallet'; chips: number; cash: number }
   | { type: 'exchanged'; direction: ExchangeDirection; amount: number }
+  | { type: 'drinkBought'; drink: DrinkId }
+  /** A player's drink or drunkenness changed (sent to everyone in the lobby). */
+  | { type: 'drinkStatus'; playerId: string; status: DrinkStatus }
+  | { type: 'transferCode'; code: string; expiresAt: number }
   | { type: 'profile'; name: string; stats: PlayerStats; leaderboard: LeaderboardEntry[] }
   | { type: 'pong'; t: number; serverTime: number };

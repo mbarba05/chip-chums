@@ -62,7 +62,29 @@ export class AccountService {
       this.live.set(account.id!, account);
       return { account, token: newToken, isNew: true, dailyBonus: 0 };
     }
+    return this.resume(row, token, name, avatar, now);
+  }
 
+  /**
+   * Sign a new device in to an existing account (after it redeemed a
+   * transfer code): it gets its own token, and the old device keeps working.
+   */
+  loginById(id: string, name: string, avatar: Avatar, now: number): LoginResult | null {
+    const row = this.store.findById(id);
+    if (!row) return null;
+    const token = randomToken(32);
+    this.store.addToken(id, hashToken(token), now);
+    return this.resume(row, token, name, avatar, now);
+  }
+
+  private resume(
+    row: AccountRow,
+    token: string,
+    name: string,
+    avatar: Avatar,
+    now: number,
+  ): LoginResult {
+    const today = utcDay(now);
     // Reuse the in-memory account if it's still around (e.g. reconnecting
     // mid-hand), so chips still in play land in the same place.
     let account = this.live.get(row.id);

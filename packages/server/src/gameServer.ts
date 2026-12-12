@@ -1,5 +1,10 @@
 import {
+  BAR,
+  DRINKS,
   ECONOMY,
+  afterSip,
+  walkSpeedFactor,
+  type DrinkId,
   PROTOCOL_VERSION,
   type Avatar,
   clampToBounds,
@@ -10,6 +15,7 @@ import {
 } from '@chip-chums/shared';
 import type { PlayerAccount } from './accounts/account';
 import { AccountService } from './accounts/service';
+import { TransferCodes } from './accounts/transfer';
 import { randomUUID } from './random';
 import { MemoryAccountStore } from './accounts/memoryStore';
 import type { AccountStore } from './accounts/types';
@@ -62,6 +68,7 @@ export class GameServer {
   /** One NPC director per lobby (only when NPCs are enabled). */
   readonly npcDirectors = new Map<string, NpcDirector>();
   readonly accounts: AccountService;
+  readonly transferCodes = new TransferCodes();
   private lastSaveAt = 0;
 
   constructor(options: GameServerOptions = {}) {
@@ -230,8 +237,13 @@ export class GameServer {
     if (session.tableId) return; // seated players don't walk
 
     const now = this.now();
+    if (session.asleep(now)) {
+      return session.send({ type: 'correction', seq: message.seq, x: session.x, z: session.z });
+    }
     const elapsed = Math.max(now - session.lastMoveAt, 1000 / SERVER_CONFIG.tickRate) / 1000;
-    const maxDistance = SERVER_CONFIG.maxWalkSpeed * elapsed + SERVER_CONFIG.moveTolerance;
+    // Drunk critters walk slower; the client slows down by the same rule.
+    const speed = SERVER_CONFIG.maxWalkSpeed * walkSpeedFactor(session.drunkLevel(now));
+    const maxDistance = speed * elapsed + SERVER_CONFIG.moveTolerance;
     const target = clampToBounds(lobby.layout, message.x, message.z);
     const distance = Math.hypot(target.x - session.x, target.z - session.z);
     const blocked = !isWalkable(lobby.layout, target.x, target.z);
@@ -265,7 +277,22 @@ export class GameServer {
       case 'move':
         return this.onMove(session, message);
       case 'sit':
+        if (session.asleep(this.now()))
+          return this.fail(session, 'illegal_action', 'You’re napping');
         return this.onSit(session, message.tableId);
+      case 'buyDrink':
+        return this.onBuyDrink(session, message.drink);
+      case 'sip':
+        return this.onSip(session);
+      case 'putDown':
+        if (!session.drink) return;
+        session.drink = null;
+        return this.broadcastDrink(session);
+      case 'getTransferCode': {
+        const id = session.account.id;
+        if (!id) return this.fail(session, 'illegal_action', 'This account can’t be transferred');
+        return session.send({ type: 'transferCode', ...this.transferCodes.issue(id, this.now()) });
+      }
       case 'stand':
         if (!session.tableId) return this.fail(session, 'not_seated', 'You are not seated');
         return this.standUp(session);
@@ -337,6 +364,65 @@ export class GameServer {
       return this.fail(session, code, error);
     }
     session.send({ type: 'exchanged', direction, amount });
+  }
+
+  private onBuyDrink(session: Session, id: DrinkId): void {
+    const lobby = this.lobbyOf(session);
+    if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
+    const now = this.now();
+    if (session.asleep(now)) return this.fail(session, 'illegal_action', 'You’re napping');
+    if (session.tableId) return this.fail(session, 'illegal_action', 'Stand up first');
+    const bar = lobby.layout.stations.find((s) => s.kind === 'bar');
+    if (
+      !bar ||
+      Math.hypot(session.x - bar.x, session.z - bar.z) >
+        bar.interactRadius + SERVER_CONFIG.moveTolerance
+    ) {
+      return this.fail(session, 'too_far', 'Walk up to the bar first');
+    }
+    if (session.drink)
+      return this.fail(session, 'illegal_action', 'Finish the drink in your hand first');
+    const drink = DRINKS[id];
+    const { account } = session;
+    if (account.cash < drink.price) {
+      return this.fail(session, 'insufficient_chips', `A ${drink.name} costs ${drink.price} cash`);
+    }
+    account.cash -= drink.price;
+    if (account.id) this.accounts.store.log(account.id, 'drink', 0, -drink.price, now);
+    session.drink = { id, sipsLeft: drink.sips };
+    session.send({ type: 'drinkBought', drink: id });
+    this.broadcastDrink(session);
+  }
+
+  private onSip(session: Session): void {
+    const now = this.now();
+    const held = session.drink;
+    if (!held) return this.fail(session, 'illegal_action', 'You’re not holding a drink');
+    if (session.asleep(now)) return this.fail(session, 'illegal_action', 'You’re napping');
+    if (now - session.lastSipAt < BAR.sipCooldownMs) return; // still swallowing
+    session.lastSipAt = now;
+    const drink = DRINKS[held.id];
+    session.intoxication = afterSip(session.intoxication, drink, now);
+    held.sipsLeft -= 1;
+    if (held.sipsLeft <= 0) session.drink = null; // empty glass goes back on the bar
+    if (session.intoxication.level >= BAR.passOutAt) {
+      // Too much: nod off for a bit, then wake up still pretty wobbly.
+      session.drink = null;
+      session.asleepUntil = now + BAR.napMs;
+      session.intoxication = { level: BAR.afterNap, at: session.asleepUntil };
+    }
+    this.broadcastDrink(session);
+  }
+
+  private broadcastDrink(session: Session): void {
+    const message = {
+      type: 'drinkStatus',
+      playerId: session.id,
+      status: session.drinkStatus,
+    } as const;
+    const lobby = this.lobbyOf(session);
+    if (lobby) lobby.broadcast(message);
+    else session.send(message);
   }
 
   private onSit(session: Session, tableId: string): void {
@@ -422,7 +508,21 @@ export class GameServer {
       return session.close(4000, 'protocol mismatch');
     }
     if (session.ready) return this.fail(session, 'bad_message', 'Already said hello');
-    const login = this.accounts.login(message.token, message.name, message.avatar, this.now());
+    let login;
+    if (message.transferCode) {
+      const redeemed = this.transferCodes.redeem(message.transferCode, this.now());
+      login =
+        'accountId' in redeemed
+          ? this.accounts.loginById(redeemed.accountId, message.name, message.avatar, this.now())
+          : null;
+      if (!login) {
+        const why = 'error' in redeemed ? redeemed.error : 'That account no longer exists';
+        this.fail(session, 'bad_transfer_code', why);
+        return session.close(4001, 'bad transfer code');
+      }
+    } else {
+      login = this.accounts.login(message.token, message.name, message.avatar, this.now());
+    }
     const { account } = login;
 
     // One connection per account: a second tab or device takes over.
