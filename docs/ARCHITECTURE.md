@@ -92,3 +92,36 @@ The core game is built so future features (see [FUTURE.md](FUTURE.md)) slot in w
   accessories, face decals), so a new item is a new part definition.
 - **One server-owned economy.** Every chip change, from a bet to a job payout, goes through the
   server, so new ways to earn or spend are automatically cheat-resistant.
+
+## Shared, timed rounds
+
+Everyone in a lobby experiences the same game at the same moment, because the server runs each
+table and players only watch and act:
+
+| Game      | When a round starts                                                                                                   |
+| --------- | --------------------------------------------------------------------------------------------------------------------- |
+| Blackjack | First bet starts a 12s betting timer; everyone who bet plays together (it deals early if every seated player has bet) |
+| Roulette  | First bet starts a 15s timer; one spin settles everyone's bets                                                        |
+| Hold'em   | Hands deal automatically when 2+ players are seated; a 30s turn timer stops stalls                                    |
+| Slots     | Single-seat machines spin on demand                                                                                   |
+
+Each table has its own **stakes** in the layout (friendly vs high-limit), so limits are data,
+not code.
+
+## NPC patrons (planned, Phase 4)
+
+AI-controlled guests make the casino feel alive, especially when few real players are online.
+They run **on the server** like any other player, so everyone in a lobby sees the same NPCs
+walking, chatting and playing.
+
+Rules they follow:
+
+- **They never crowd out real players.** NPCs use at most half the seats at any table and skip
+  single-seat slot machines when players are nearby. When a real player walks up to a busy table,
+  an NPC stands up to make room.
+- **They never stall a game.** NPCs act after a short, natural-looking pause (1–3s) and never use
+  the turn timer.
+- **They play sensibly, not perfectly.** Blackjack uses basic strategy, poker bets by hand
+  strength with a little randomness, and roulette and slots pick bets within the table's stakes.
+- **They have their own chip supply,** separate from the player economy, so they can't inflate
+  or drain it.
