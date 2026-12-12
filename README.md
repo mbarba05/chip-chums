@@ -32,12 +32,13 @@ npm test
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for all scripts and the commit conventions, and
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the project is put together.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the project is put together, and
+[docs/how-it-works/rules-engine.md](docs/how-it-works/rules-engine.md) for the algorithms behind the games.
 
 ## Roadmap
 
 - [x] Phase 0 — Project foundation (monorepo, tooling, CI)
-- [ ] Phase 1 — Game rules engine (cards, RNG, poker, blackjack, roulette, slots)
+- [x] Phase 1 — Game rules engine (cards, RNG, poker, blackjack, roulette, slots)
 - [ ] Phase 2 — Multiplayer server
 - [ ] Phase 3 — 3D world & client engine
 - [ ] Phase 4 — Multiplayer lobby & playable Hold'em
