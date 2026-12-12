@@ -41,6 +41,7 @@ export class SlotsTable extends Table {
     this.lastSpinAt = now;
     this.fair = newFairSeed();
     this.setChips(session, session.chips - bet + result.payout);
+    this.recordRound(session, bet, result.payout);
     this.publish();
     return null;
   }

@@ -1,3 +1,4 @@
+import type { PlayerAccount } from '../accounts/account';
 import {
   createRng,
   roulette,
@@ -39,6 +40,15 @@ export class RouletteTable extends Table {
 
   protected override onSeatsChanged(): void {
     this.publish();
+  }
+
+  /** Bets placed but not yet spun. */
+  override inPlay(account: PlayerAccount): number {
+    if (this.phase !== 'betting') return 0;
+    for (const { session, bets } of this.bets.values()) {
+      if (session.account === account) return bets.reduce((sum, b) => sum + b.amount, 0);
+    }
+    return 0;
   }
 
   handleAction(session: Session, action: TableAction['action']): TableError | null {
@@ -90,6 +100,11 @@ export class RouletteTable extends Table {
       const won = roulette.settleBets(bets, number).reduce((sum, o) => sum + o.returned, 0);
       returned[id] = won;
       if (won > 0) this.setChips(session, session.chips + won);
+      this.recordRound(
+        session,
+        bets.reduce((sum, b) => sum + b.amount, 0),
+        won,
+      );
     }
     this.lastResult = { number, color: roulette.pocketColor(number), returned, ...this.fair };
     this.phase = 'result';

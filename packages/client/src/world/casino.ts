@@ -8,6 +8,7 @@
 import type { AreaLayout, TableLayout } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
+import { buildCashier, type CashierModel } from './cashier';
 import { buildTable, type TableModel } from './tables';
 
 export interface CasinoScene {
@@ -17,6 +18,8 @@ export interface CasinoScene {
   tables: Map<string, TableModel>;
   /** Floating name signs of the big tables, by table id. */
   labels: Map<string, THREE.Object3D>;
+  /** The cashier cage, if this area has one. */
+  cashier: CashierModel | null;
   update(time: number, dt: number): void;
 }
 
@@ -32,6 +35,12 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
 
   const tables = new Map<string, TableModel>();
   const labels = new Map<string, THREE.Object3D>();
+  let cashier: CashierModel | null = null;
+  for (const s of layout.stations) {
+    if (s.kind !== 'cashier') continue;
+    cashier = buildCashier(s);
+    root.add(cashier.group);
+  }
   for (const t of layout.tables) {
     const model = buildTable(t);
     root.add(model.group);
@@ -71,8 +80,10 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
     cameraBlockers,
     tables,
     labels,
+    cashier,
     update(time, dt) {
       for (const model of tables.values()) model.update?.(time, dt);
+      cashier?.update(time);
     },
   };
 }

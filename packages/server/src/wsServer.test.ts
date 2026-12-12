@@ -1,4 +1,4 @@
-import type { ServerMessage } from '@chip-chums/shared';
+import { PROTOCOL_VERSION, type ServerMessage } from '@chip-chums/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { startServer, type RunningServer } from './wsServer';
@@ -57,8 +57,8 @@ describe('WebSocket server (end to end)', () => {
     const host = await TestSocket.open(server.port);
     const friend = await TestSocket.open(server.port);
 
-    host.send({ type: 'hello', protocol: 1, name: 'Host', avatar });
-    friend.send({ type: 'hello', protocol: 1, name: 'Friend', avatar });
+    host.send({ type: 'hello', protocol: PROTOCOL_VERSION, name: 'Host', avatar });
+    friend.send({ type: 'hello', protocol: PROTOCOL_VERSION, name: 'Friend', avatar });
     await host.next('welcome');
     await friend.next('welcome');
 

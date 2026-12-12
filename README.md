@@ -8,8 +8,9 @@
 
 **Status:** all four games are playable. Walk around the 3D casino with friends (online or in a
 private lobby), chat and emote, and play **Texas Hold'em, blackjack, roulette and slots** with
-friends and AI patrons. Every finished round can be **verified in your browser**. Next up: saved
-accounts and progression. See the [roadmap](#roadmap).
+friends and AI patrons. Every finished round can be **verified in your browser**. Your chips,
+cash and stats are **saved** between visits, and the cashier trades cash for chips. Next up: the
+desktop app and hosting. See the [roadmap](#roadmap).
 
 | Blackjack                                                           | Roulette                                                                              | Slots                                                                            |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -24,11 +25,21 @@ accounts and progression. See the [roadmap](#roadmap).
 - Shared timed rounds: everyone at a table plays the same round together
 - AI patrons that keep the casino lively without hogging the tables
 - Cartoon avatars, chat with speech bubbles, and emotes
+- **Saved progress:** chips, cash and stats are kept between visits (no sign-up needed), plus free
+  daily chips
+- **The cashier:** walk up to the counter and the attendant trades your in-game cash for chips, or
+  cashes your chips back out
+- Stats and a leaderboard of the richest players (🏆)
 - Server-authoritative game logic with provably fair dealing: press **🔍 Verify** after any
   round to check it yourself
 - Play in the browser or install the desktop app
 
-> Chip Chums uses **play money only**. Chips can never be purchased or cashed out.
+| The cashier                                                                | Stats and leaderboard                                                   |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| ![Trading cash for chips with the attendant](docs/screenshots/cashier.png) | ![Your stats and the richest players](docs/screenshots/leaderboard.png) |
+
+> Chip Chums uses **play money only**. Its chips and cash are in-game currencies: they can never
+> be bought with real money or exchanged for it.
 
 ## Tech stack
 
@@ -54,14 +65,15 @@ With nobody else online, **Play Online** still fills up: AI patrons (teal name t
 within seconds and will sit down at the poker table with you.
 
 **Controls:** WASD to walk · drag the mouse to look around (up and down too) · scroll to zoom ·
-E to sit at a table · Esc to stand up · Enter to chat · 1–6 for emotes
+E to sit at a table or talk to the cashier · Esc to stand up · Enter to chat · 1–6 for emotes
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for all scripts and the commit conventions, and
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the project is put together, and
 [docs/how-it-works/rules-engine.md](docs/how-it-works/rules-engine.md) for the algorithms behind the games, and
 [docs/how-it-works/multiplayer-server.md](docs/how-it-works/multiplayer-server.md) for the online server, and
 [docs/how-it-works/3d-client.md](docs/how-it-works/3d-client.md) for the 3D client, and
-[docs/how-it-works/npc-patrons.md](docs/how-it-works/npc-patrons.md) for the AI patrons.
+[docs/how-it-works/npc-patrons.md](docs/how-it-works/npc-patrons.md) for the AI patrons, and
+[docs/how-it-works/saving-progress.md](docs/how-it-works/saving-progress.md) for accounts and saving.
 
 ## Roadmap
 
@@ -73,7 +85,7 @@ Full plan and decision log: [docs/ROADMAP.md](docs/ROADMAP.md).
 - [x] Phase 3 — 3D world & client engine
 - [x] Phase 4 — Chat & emotes, playable Hold'em, NPC patrons
 - [x] Phase 5 — Blackjack, roulette & slots screens, "verify this round"
-- [ ] Phase 6 — Persistence & progression
+- [x] Phase 6 — Saved accounts, stats, leaderboard & the cashier
 - [ ] Phase 7 — Desktop app & deployment
 - [ ] Phase 8 — Polish
 

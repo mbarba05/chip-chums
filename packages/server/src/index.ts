@@ -1,9 +1,17 @@
 import { GAME_NAME, PROTOCOL_VERSION } from '@chip-chums/shared';
 import { SERVER_CONFIG } from './config';
 import { GameServer } from './gameServer';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { AccountStore } from './accounts/store';
 import { startServer } from './wsServer';
 
-const server = await startServer({ game: new GameServer({ npcs: SERVER_CONFIG.npcs }) });
+mkdirSync(dirname(SERVER_CONFIG.dbPath), { recursive: true });
+const game = new GameServer({
+  npcs: SERVER_CONFIG.npcs,
+  store: new AccountStore(SERVER_CONFIG.dbPath),
+});
+const server = await startServer({ game });
 console.log(
   `${GAME_NAME} server listening on ws://localhost:${server.port} (protocol v${PROTOCOL_VERSION})`,
 );
@@ -11,6 +19,7 @@ console.log(
 const shutdown = async () => {
   console.log('Shutting down...');
   await server.close();
+  game.shutdown(); // save every account before exiting
   process.exit(0);
 };
 process.on('SIGINT', shutdown);

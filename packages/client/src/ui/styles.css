@@ -304,10 +304,24 @@ body {
   color: var(--cream);
 }
 
-.chips {
+.wallet {
   position: fixed;
   top: 16px;
-  right: 110px;
+  right: 160px;
+  display: flex;
+  gap: 8px;
+}
+
+.cash {
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(26, 16, 38, 0.8);
+  border: 3px solid #5fd38d;
+  font-size: 20px;
+  font-weight: 900;
+}
+
+.chips {
   padding: 8px 16px;
   border-radius: 999px;
   background: rgba(26, 16, 38, 0.8);
@@ -320,6 +334,16 @@ body {
   position: fixed;
   top: 20px;
   right: 16px;
+}
+
+.trophy {
+  position: fixed;
+  top: 20px;
+  right: 100px;
+  font-size: 18px;
+  padding: 2px 10px;
+  background: var(--cream);
+  color: var(--ink);
 }
 
 [hidden] {
@@ -1199,4 +1223,150 @@ body {
 
 .verify-checks li.bad {
   color: #ff8a8a;
+}
+
+/* ---------------------------------------------------------------- cashier & profile */
+
+.panel.cashier {
+  top: 50%;
+  left: auto;
+  right: 6%;
+  transform: translateY(-50%);
+  width: 400px;
+  gap: 10px;
+  padding: 18px 22px;
+  z-index: 20;
+}
+
+.panel.profile {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 420px;
+  gap: 10px;
+  padding: 18px 22px;
+  z-index: 20;
+}
+
+.cashier-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cashier-head h2 {
+  margin: 0;
+  color: var(--gold);
+}
+
+.cashier-speech {
+  position: relative;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--cream);
+  color: var(--ink);
+  font-weight: 900;
+}
+
+.cashier-balances {
+  display: flex;
+  gap: 8px;
+}
+
+.cashier-balances .cash,
+.cashier-balances .chips {
+  font-size: 16px;
+  padding: 6px 12px;
+}
+
+.cashier-tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.cashier-tabs .btn {
+  flex: 1;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+.cashier-tabs .btn.picked {
+  background: var(--gold);
+  color: var(--ink);
+}
+
+.cashier-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cashier-amount {
+  font-size: 24px;
+  font-weight: 900;
+  text-align: center;
+}
+
+.cashier-presets {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cashier-presets .btn {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+.cashier-preview {
+  min-height: 1.3em;
+  text-align: center;
+  font-weight: 900;
+}
+
+.cashier-note {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.7;
+  text-align: center;
+}
+
+.profile-body h3 {
+  margin: 6px 0 4px;
+  color: var(--gold);
+}
+
+.stats {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.stats td {
+  padding: 3px 0;
+}
+
+.stats td:last-child {
+  text-align: right;
+  font-weight: 900;
+}
+
+.leaderboard {
+  margin: 0;
+  padding-left: 22px;
+  font-size: 14px;
+}
+
+.leaderboard li {
+  padding: 3px 0;
+}
+
+.leaderboard li span {
+  display: inline-block;
+  min-width: 220px;
+}
+
+.leaderboard li.you {
+  color: var(--gold);
+  font-weight: 900;
 }

@@ -19,23 +19,26 @@ import { buildCharacter, type CharacterRig } from './characters/character';
 import { Input } from './engine/input';
 import { OrbitCamera, type CameraShot } from './engine/orbitCamera';
 import { createRenderer } from './engine/renderer';
+import { loadToken, saveToken } from './net/account';
 import { ServerClock } from './net/clock';
 import { Connection } from './net/connection';
 import { RemotePlayers } from './net/remotePlayers';
 import { PlayerController } from './player/playerController';
 import { createOutlineEffect } from './style/toon';
+import { CashierPanel } from './ui/cashierPanel';
 import { ChatBox } from './ui/chat';
 import { BlackjackPanel } from './ui/blackjackPanel';
 import { HoldemPanel } from './ui/holdemPanel';
 import { Hud } from './ui/hud';
 import { MainMenu, loadProfile, type MenuChoice, type MenuProfile } from './ui/menu';
+import { ProfilePanel } from './ui/profilePanel';
 import { InteractPrompt, toast } from './ui/prompt';
 import { RoulettePanel } from './ui/roulettePanel';
 import { SlotsPanel } from './ui/slotsPanel';
 import type { FairnessProof, TableScreen } from './ui/tableKit';
 import { VerifyDialog } from './ui/verifyDialog';
 import { buildCasino, type CasinoScene } from './world/casino';
-import { findNearest, tableInteractions } from './world/interactions';
+import { areaInteractions, findNearest } from './world/interactions';
 import { createVisual, type TableVisual } from './world/tableVisuals';
 
 /** Movement updates sent per second (matches the server tick). */
@@ -74,7 +77,11 @@ export class Game {
   private readonly orbit: OrbitCamera;
   private readonly player: PlayerController;
   private readonly remotes: RemotePlayers;
-  private readonly interactions = tableInteractions(CASINO_FLOOR);
+  private readonly interactions = areaInteractions(CASINO_FLOOR);
+  private readonly cashierPanel: CashierPanel;
+  private readonly profilePanel: ProfilePanel;
+  /** Was the player at the cashier last frame (so the attendant waves once per visit)? */
+  private atCashier = false;
   private readonly ui: HTMLElement;
   private readonly menu: MainMenu;
   private readonly hud: Hud;
@@ -95,6 +102,10 @@ export class Game {
   private myTable: TableInfo | null = null;
   /** Chips in our wallet, as last reported by the server. */
   private wallet = 0;
+  /** In-game cash (traded for chips at the cashier). */
+  private cash = 0;
+  /** The name we signed in with. */
+  private myName = '';
   private readonly timer = new THREE.Timer();
 
   private conn: Connection | undefined;
@@ -126,7 +137,19 @@ export class Game {
     this.hint.textContent =
       'WASD walk · drag to look · scroll to zoom · E interact · Enter chat · 1–6 emotes';
     uiEl.append(this.hint);
-    this.hud = new Hud(uiEl, () => this.leave());
+    this.hud = new Hud(
+      uiEl,
+      () => this.leave(),
+      () => {
+        if (this.profilePanel.toggle()) this.conn?.send({ type: 'getProfile' });
+      },
+    );
+    this.cashierPanel = new CashierPanel(
+      uiEl,
+      (direction, amount) => this.conn?.send({ type: 'exchange', direction, amount }),
+      () => this.orbit.setShot(null),
+    );
+    this.profilePanel = new ProfilePanel(uiEl);
     this.verifyDialog = new VerifyDialog(uiEl);
     const verify = (proof: FairnessProof) => void this.verifyDialog.show(proof);
     this.screens = {
@@ -203,10 +226,27 @@ export class Game {
         protocol: PROTOCOL_VERSION,
         name: profile.name,
         avatar: profile.avatar,
+        ...(loadToken() ? { token: loadToken()! } : {}),
       });
       const welcome = await conn.next('welcome');
+      this.myName = profile.name;
+      saveToken(welcome.token);
       this.wallet = welcome.chips;
+      this.cash = welcome.cash;
       this.refreshChips();
+      if (welcome.dailyBonus) {
+        toast(
+          this.ui,
+          `Daily bonus! +${welcome.dailyBonus.toLocaleString('en-US')} chips 🎁`,
+          4000,
+        );
+      } else if (welcome.isNew) {
+        toast(
+          this.ui,
+          'Welcome to Chip Chums! Your chips save automatically on this device.',
+          4500,
+        );
+      }
       conn.send(
         choice.kind === 'public'
           ? { type: 'joinPublic' }
@@ -246,6 +286,8 @@ export class Game {
     clearInterval(this.pingTimer);
     for (const screen of Object.values(this.screens)) screen.show(false);
     this.verifyDialog.close();
+    this.cashierPanel.close();
+    this.profilePanel.close();
     this.tableViews.clear();
     for (const v of this.visuals.values()) v.reset();
     this.remotes.clear();
@@ -313,9 +355,11 @@ export class Game {
       this.tables.set(m.table.id, m.table);
       this.applySeats();
     });
-    conn.on('chips', (m) => {
+    conn.on('wallet', (m) => {
       this.wallet = m.chips;
+      this.cash = m.cash;
       this.refreshChips();
+      this.cashierPanel.setWallet({ chips: m.chips, cash: m.cash });
       const view = this.myTable && this.tableViews.get(this.myTable.id);
       if (view) this.renderScreen(view); // re-enable chips the player can now afford
     });
@@ -328,6 +372,19 @@ export class Game {
         this.renderScreen(view);
         this.refreshChips();
       }
+    });
+    conn.on('exchanged', (m) => {
+      this.cashierPanel.done(m.direction, m.amount);
+      const cashier = this.casino.cashier;
+      if (cashier) {
+        cashier.thank(this.timer.getElapsed());
+        showBubble(cashier.attendant.root, {
+          text: m.direction === 'buyChips' ? 'Good luck!' : 'Come back soon!',
+        });
+      }
+    });
+    conn.on('profile', (m) => {
+      if (this.profilePanel.open) this.profilePanel.render(m.name, m.stats, m.leaderboard);
     });
     conn.on('chat', (m) => {
       this.chat.add(m.name, m.text);
@@ -359,7 +416,7 @@ export class Game {
     const view = this.myTable && this.tableViews.get(this.myTable.id);
     const hand = view?.game === 'holdem' && view.state.phase === 'playing' ? view.state : null;
     const me = hand?.players.find((p) => p.id === this.me);
-    this.hud.setChips(this.wallet + (me ? me.stack + me.committed : 0));
+    this.hud.setWallet(this.wallet + (me ? me.stack + me.committed : 0), this.cash);
   }
 
   private act(
@@ -441,6 +498,26 @@ export class Game {
     this.refreshChips();
   }
 
+  /**
+   * Facing the cashier across the counter, from off to the player's left.
+   * The player ends up behind the trade panel (on the right of the screen)
+   * and the attendant stays in view on the left.
+   */
+  private cashierShot(): CameraShot | null {
+    const s = CASINO_FLOOR.stations.find((x) => x.kind === 'cashier');
+    if (!s) return null;
+    const front = { x: Math.sin(s.rotY), z: Math.cos(s.rotY) };
+    // Looking at the counter (toward -front), screen-right is this direction.
+    const right = { x: front.z, z: -front.x };
+    const at = (side: number, out: number, y: number) =>
+      new THREE.Vector3(
+        s.x + right.x * side + front.x * out,
+        y,
+        s.z + right.z * side + front.z * out,
+      );
+    return { position: at(-2.6, 4.6, 3.4), lookAt: at(1.0, 0, 1.9) };
+  }
+
   /** Over-the-shoulder view of a table from a seat, looking at the felt. */
   private tableShot(tableId: string, seat: Seat): CameraShot {
     const model = this.casino.tables.get(tableId)!;
@@ -499,8 +576,28 @@ export class Game {
       return;
     }
     const near = findNearest(this.interactions, this.player.x, this.player.z);
-    this.prompt.show(near);
-    if (near && this.input.wasPressed('KeyE')) conn.send({ type: 'sit', tableId: near.id });
+    const cashier = this.casino.cashier;
+    const atCashier = near?.kind === 'cashier';
+    if (atCashier && !this.atCashier && cashier) {
+      cashier.greet(this.timer.getElapsed()); // the attendant waves as you walk up
+    }
+    this.atCashier = atCashier;
+    if (this.cashierPanel.open) {
+      this.prompt.show(undefined);
+      if (!atCashier || this.input.wasPressed('Escape')) this.cashierPanel.close();
+    } else {
+      this.prompt.show(near);
+      if (near && this.input.wasPressed('KeyE')) {
+        if (near.kind === 'cashier') {
+          this.cashierPanel.show(this.myName, { chips: this.wallet, cash: this.cash });
+          this.orbit.setShot(this.cashierShot());
+          if (cashier) showBubble(cashier.attendant.root, { text: 'Hi there!' });
+        } else {
+          conn.send({ type: 'sit', tableId: near.id });
+        }
+      }
+    }
+    if (this.profilePanel.open && this.input.wasPressed('Escape')) this.profilePanel.close();
 
     // Send our position at the server's tick rate, only when it changed.
     this.sendTimer += dt;

@@ -29,12 +29,26 @@ export interface TableLayout {
   interactRadius: number;
 }
 
+/** Something to walk up to that isn't a game table: the cashier now, job stations and shops later. */
+export interface StationLayout {
+  id: string;
+  kind: 'cashier';
+  name: string;
+  x: number;
+  z: number;
+  /** Facing angle in radians (the counter's front faces +z when rotY = 0). */
+  rotY: number;
+  /** How close a player must be to use it. */
+  interactRadius: number;
+}
+
 export interface AreaLayout {
   id: string;
   name: string;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   spawn: { x: number; z: number; rotY: number };
   tables: TableLayout[];
+  stations: StationLayout[];
   /** Solid objects players can't walk through (approximated as circles). */
   obstacles: Circle[];
 }
@@ -113,6 +127,18 @@ export const CASINO_FLOOR: AreaLayout = {
       interactRadius: 2,
     })),
   ],
+  stations: [
+    // Against the back wall, between the poker table and roulette.
+    {
+      id: 'cashier',
+      kind: 'cashier',
+      name: 'Cashier',
+      x: 11,
+      z: -12.4,
+      rotY: 0,
+      interactRadius: 3.2,
+    },
+  ],
   obstacles: [
     { x: -1.4, z: -7, r: 2.2 },
     { x: 1.4, z: -7, r: 2.2 },
@@ -126,6 +152,9 @@ export const CASINO_FLOOR: AreaLayout = {
     { x: 17.6, z: 6.5, r: 1 },
     { x: 17.6, z: 8.5, r: 1 },
     { x: 17.6, z: 10.5, r: 1 },
+    // Cashier counter
+    { x: 9.6, z: -12.6, r: 1.5 },
+    { x: 12.4, z: -12.6, r: 1.5 },
   ],
 };
 

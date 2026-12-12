@@ -11,8 +11,10 @@ export const SERVER_CONFIG = {
   rateLimit: { burst: 40, perSecond: 25 },
   /** Refused messages in a row before a flooding client is disconnected. */
   floodDisconnectAfter: 200,
-  /** Chips a new player starts with (persistence arrives in Phase 6). */
-  startingChips: 1000,
+  /** SQLite file for accounts (relative to the server's working directory). */
+  dbPath: process.env.DB_PATH ?? 'data/chip-chums.db',
+  /** How often changed accounts are written to the database. */
+  saveIntervalMs: 2000,
   /** Largest accepted WebSocket message, in bytes. */
   maxPayloadBytes: 4096,
   /** Seconds between WebSocket pings used to detect dead connections. */

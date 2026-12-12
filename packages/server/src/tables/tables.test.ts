@@ -160,7 +160,7 @@ describe("Hold'em table", () => {
     const v = hand(a, 'poker-1');
     expect(v.phase).toBe('result');
     expect(a.session.chips + b.session.chips).toBe(2000);
-    expect(a.last('chips')).toBeDefined();
+    expect(a.last('wallet')).toMatchObject({ chips: a.session.chips });
     // The seed is revealed and matches the commitment shown before the deal,
     // and replaying it reproduces every card this player saw.
     expect(sha256(v.fairness.seed!)).toBe(v.fairness.commitment);

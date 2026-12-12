@@ -1,3 +1,4 @@
+import type { PlayerAccount } from '../accounts/account';
 import {
   cardToString,
   holdem,
@@ -53,6 +54,13 @@ export class HoldemTable extends Table {
       this.nextHandAt = this.now() + HOLDEM_TIMING.startDelayMs;
     }
     this.publish();
+  }
+
+  override inPlay(account: PlayerAccount): number {
+    if (!this.state || this.state.isComplete) return 0;
+    const session = this.handPlayers.find((s) => s.account === account);
+    const p = session && this.state.players.find((x) => x.id === session.id);
+    return p ? p.stack + p.committed : 0;
   }
 
   protected override onStand(session: Session): void {
@@ -139,7 +147,9 @@ export class HoldemTable extends Table {
     if (state.isComplete) {
       for (const p of state.players) {
         const session = this.handPlayers.find((s) => s.id === p.id);
-        if (session) this.setChips(session, session.chips + p.stack);
+        if (!session) continue;
+        this.setChips(session, session.chips + p.stack);
+        this.recordRound(session, p.committed, state.result?.payouts[p.id] ?? 0);
       }
       this.revealSeed = true;
       this.turnDeadline = null;

@@ -1,4 +1,4 @@
-import type { ServerMessage } from '@chip-chums/shared';
+import { PROTOCOL_VERSION, type ServerMessage } from '@chip-chums/shared';
 import type { GameServer } from './gameServer';
 import type { Session } from './session';
 
@@ -19,12 +19,14 @@ export class FakeClient {
     this.server.receive(this.session, JSON.stringify(message));
   }
 
-  hello(name = 'Mango'): this {
+  /** Say hello, optionally with a saved account token. */
+  hello(name = 'Mango', token?: string): this {
     this.send({
       type: 'hello',
-      protocol: 1,
+      protocol: PROTOCOL_VERSION,
       name,
       avatar: { species: 'cat', fur: '#ff9f3a', outfit: '#3cc6c0' },
+      ...(token ? { token } : {}),
     });
     return this;
   }
