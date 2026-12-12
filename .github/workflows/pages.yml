@@ -1,0 +1,53 @@
+name: Deploy website
+
+# Builds the web client and publishes it to GitHub Pages on every push to main.
+# Set the repository variable SERVER_URL (e.g. wss://chip-chums.fly.dev) to turn
+# on online play; without it the site plays offline (the server runs in the browser).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+
+      - name: Build the web client
+        run: npm run build -w @chip-chums/client
+        env:
+          VITE_SERVER_URL: ${{ vars.SERVER_URL }}
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: packages/client/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

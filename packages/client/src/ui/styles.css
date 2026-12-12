@@ -1370,3 +1370,14 @@ body {
   color: var(--gold);
   font-weight: 900;
 }
+
+.btn.tertiary {
+  background: var(--cream);
+  color: var(--ink);
+}
+
+.muted.small {
+  font-size: 13px;
+  margin: 0;
+  text-align: center;
+}

@@ -218,19 +218,21 @@ export class Game {
     this.menu.setBusy(true);
     this.menu.setStatus('Connecting…');
     const conn = new Connection();
+    const offline = choice.kind === 'offline';
     try {
-      await conn.connect();
+      if (offline) await conn.connectOffline();
+      else await conn.connect();
       this.listen(conn);
       conn.send({
         type: 'hello',
         protocol: PROTOCOL_VERSION,
         name: profile.name,
         avatar: profile.avatar,
-        ...(loadToken() ? { token: loadToken()! } : {}),
+        ...(loadToken(offline) ? { token: loadToken(offline)! } : {}),
       });
       const welcome = await conn.next('welcome');
       this.myName = profile.name;
-      saveToken(welcome.token);
+      saveToken(welcome.token, offline);
       this.wallet = welcome.chips;
       this.cash = welcome.cash;
       this.refreshChips();
@@ -248,7 +250,7 @@ export class Game {
         );
       }
       conn.send(
-        choice.kind === 'public'
+        choice.kind === 'public' || offline
           ? { type: 'joinPublic' }
           : choice.kind === 'private'
             ? { type: 'createPrivate' }
@@ -261,7 +263,9 @@ export class Game {
       this.menu.setBusy(false);
       const msg = err instanceof Error ? err.message : String(err);
       this.menu.setStatus(
-        msg.startsWith('Could not reach') ? `${msg}. Is it running? (npm run server)` : msg,
+        msg.startsWith('Could not reach') || msg.startsWith('Timed out')
+          ? `${msg}. You can still press Play Offline!`
+          : msg,
         true,
       );
     }
@@ -319,7 +323,7 @@ export class Game {
       this.menu.show(false);
       this.hud.show(true);
       this.chat.show(true);
-      this.hud.setLobby(m.lobby);
+      this.hud.setLobby(conn.offline ? { ...m.lobby, name: `${m.lobby.name} · offline` } : m.lobby);
       this.updatePlayerCount();
       this.hint.hidden = false;
       this.player.frozen = false;

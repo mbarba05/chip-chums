@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { sha256HexSync } from '@chip-chums/shared';
+import { randomHex } from '../random';
 import type {
   ErrorCode,
   GameKind,
@@ -23,8 +24,8 @@ export interface FairSeed {
 }
 
 export function newFairSeed(): FairSeed {
-  const seed = randomBytes(16).toString('hex');
-  return { seed, commitment: createHash('sha256').update(seed).digest('hex') };
+  const seed = randomHex(16);
+  return { seed, commitment: sha256HexSync(seed) };
 }
 
 /**

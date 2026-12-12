@@ -1,0 +1,64 @@
+{
+  "name": "@chip-chums/desktop",
+  "version": "0.7.0",
+  "private": true,
+  "description": "Chip Chums desktop app (Electron)",
+  "author": "Chip Chums",
+  "type": "module",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -b",
+    "start": "npm run build -w @chip-chums/client && tsc -b && electron .",
+    "dist": "npm run build -w @chip-chums/client && tsc -b && electron-builder --publish never"
+  },
+  "build": {
+    "appId": "io.github.mbarba05.chipchums",
+    "productName": "Chip Chums",
+    "copyright": "Chip Chums contributors. MIT License.",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../client/dist",
+        "to": "client"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Chip Chums",
+      "artifactName": "Chip-Chums-Setup-${version}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Game",
+      "icon": "build/icon.png",
+      "artifactName": "Chip-Chums-${version}.${ext}"
+    }
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  }
+}

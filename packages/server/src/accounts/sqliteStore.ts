@@ -12,18 +12,7 @@
  */
 import { DatabaseSync } from 'node:sqlite';
 import type { Avatar, PlayerStats } from '@chip-chums/shared';
-
-export interface AccountRow {
-  id: string;
-  name: string;
-  avatar: Avatar | null;
-  chips: number;
-  cash: number;
-  stats: PlayerStats;
-  lastDailyDay: number;
-}
-
-export type LedgerKind = 'signup' | 'daily' | 'buyChips' | 'cashOut';
+import type { AccountRow, AccountStore, LedgerEntry, LedgerKind } from './types';
 
 const MIGRATIONS: string[] = [
   // v1: accounts and a ledger of every chip or cash grant and exchange
@@ -71,7 +60,7 @@ const fromRaw = (r: RawRow): AccountRow => ({
   lastDailyDay: r.last_daily_day,
 });
 
-export class AccountStore {
+export class SqliteAccountStore implements AccountStore {
   private readonly db: DatabaseSync;
 
   /** `path` is a file, or ':memory:' for a throwaway database (tests). */
@@ -182,7 +171,7 @@ export class AccountStore {
       .run(accountId, kind, chipsDelta, cashDelta, at);
   }
 
-  ledger(accountId: string): Array<{ kind: LedgerKind; chipsDelta: number; cashDelta: number }> {
+  ledger(accountId: string): LedgerEntry[] {
     return (
       this.db
         .prepare(

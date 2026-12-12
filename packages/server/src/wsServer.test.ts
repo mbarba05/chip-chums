@@ -84,6 +84,14 @@ describe('WebSocket server (end to end)', () => {
     friend.ws.close();
   });
 
+  it('answers health checks over plain HTTP', async () => {
+    server = await startServer({ port: 0 });
+    const res = await fetch(`http://127.0.0.1:${server.port}/health`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, protocol: PROTOCOL_VERSION, players: 0 });
+    expect((await fetch(`http://127.0.0.1:${server.port}/nope`)).status).toBe(404);
+  });
+
   it('rejects binary frames and oversized messages', async () => {
     server = await startServer({ port: 0 });
     const client = await TestSocket.open(server.port);

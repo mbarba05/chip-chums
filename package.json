@@ -17,7 +17,9 @@
     "test:watch": "vitest",
     "coverage": "vitest run --coverage",
     "server": "npm run dev -w @chip-chums/server",
-    "client": "npm run dev -w @chip-chums/client"
+    "client": "npm run dev -w @chip-chums/client",
+    "desktop": "npm start -w @chip-chums/desktop",
+    "desktop:dist": "npm run dist -w @chip-chums/desktop"
   },
   "engines": {
     "node": ">=22.13"

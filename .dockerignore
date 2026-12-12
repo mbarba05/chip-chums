@@ -1,0 +1,14 @@
+**/node_modules
+**/dist
+**/release
+**/.tsbuild
+**/*.tsbuildinfo
+**/data
+.git
+.github
+.shots
+docs
+prototypes
+coverage
+*.log
+.env*

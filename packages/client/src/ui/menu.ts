@@ -4,9 +4,10 @@
  */
 import { MAX_NAME_LENGTH, SPECIES, type Avatar, type Species } from '@chip-chums/shared';
 import { h } from './dom';
+import { onlineAvailable } from '../net/connection';
 
 export type MenuChoice =
-  { kind: 'public' } | { kind: 'private' } | { kind: 'join'; invite: string };
+  { kind: 'public' } | { kind: 'private' } | { kind: 'join'; invite: string } | { kind: 'offline' };
 
 export interface MenuProfile {
   name: string;
@@ -44,6 +45,8 @@ export class MainMenu {
   readonly el: HTMLElement;
   private readonly status: HTMLElement;
   private readonly buttons: HTMLButtonElement[] = [];
+  /** Buttons that need the online server (disabled in an offline-only build). */
+  private readonly onlineOnly = new Set<HTMLButtonElement>();
   private profile = loadProfile();
 
   constructor(
@@ -136,7 +139,26 @@ export class MainMenu {
       return b;
     };
 
+    const online = onlineAvailable();
     this.status = h('p', { className: 'status' });
+    const onlineButtons = [
+      button('Play Online', 'primary', () => ({ kind: 'public' })),
+      button('Create Private Lobby', 'secondary', () => ({ kind: 'private' })),
+    ];
+    const joinButton = button('Join', 'secondary', () => {
+      const invite = codeInput.value.trim();
+      return invite ? { kind: 'join', invite } : null;
+    });
+    const offlineButton = button(
+      online ? 'Play Offline' : 'Play',
+      online ? 'tertiary' : 'primary',
+      () => ({ kind: 'offline' }),
+    );
+    offlineButton.title = 'Play solo with AI patrons. Runs entirely on this device.';
+    if (!online) {
+      for (const b of [...onlineButtons, joinButton]) this.onlineOnly.add(b);
+      codeInput.disabled = true;
+    }
     this.el = h(
       'div',
       { className: 'menu' },
@@ -154,21 +176,17 @@ export class MainMenu {
       furRow,
       h('label', {}, 'Outfit'),
       outfitRow,
-      button('Play Online', 'primary', () => ({ kind: 'public' })),
-      button('Create Private Lobby', 'secondary', () => ({ kind: 'private' })),
-      h(
-        'div',
-        { className: 'join' },
-        codeInput,
-        button('Join', 'secondary', () => {
-          const invite = codeInput.value.trim();
-          return invite ? { kind: 'join', invite } : null;
-        }),
-      ),
+      ...(online ? [] : [offlineButton]),
+      ...onlineButtons,
+      h('div', { className: 'join' }, codeInput, joinButton),
+      ...(online
+        ? [offlineButton]
+        : [h('p', { className: 'muted small' }, 'Online play is coming soon for this version.')]),
       this.status,
     );
     parent.append(this.el);
     refresh();
+    this.setBusy(false);
     if (invite) this.setStatus(`You were invited to a private lobby: press Join!`);
   }
 
@@ -178,7 +196,7 @@ export class MainMenu {
   }
 
   setBusy(busy: boolean): void {
-    for (const b of this.buttons) b.disabled = busy;
+    for (const b of this.buttons) b.disabled = busy || this.onlineOnly.has(b);
   }
 
   show(visible: boolean): void {

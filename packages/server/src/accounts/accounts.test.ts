@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { GameServer } from '../gameServer';
 import { FakeClient } from '../testUtils';
 import { hashToken } from './service';
-import { AccountStore } from './store';
+import { SqliteAccountStore } from './sqliteStore';
 
 const DAY = 86_400_000;
 let time: number;
@@ -19,7 +19,7 @@ beforeEach(() => {
   dbPath = join(dir, 'test.db');
 });
 /** Every store a test opens, so it can be closed (Windows won't delete an open file). */
-const opened: AccountStore[] = [];
+const opened: SqliteAccountStore[] = [];
 afterEach(() => {
   for (const store of opened.splice(0)) {
     try {
@@ -31,8 +31,8 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-function openStore(path = dbPath): AccountStore {
-  const store = new AccountStore(path);
+function openStore(path = dbPath): SqliteAccountStore {
+  const store = new SqliteAccountStore(path);
   opened.push(store);
   return store;
 }
@@ -60,7 +60,7 @@ function sit(c: FakeClient, tableId: string): void {
   c.send({ type: 'sit', tableId });
 }
 
-describe('AccountStore', () => {
+describe('SqliteAccountStore', () => {
   it('creates the schema once and keeps data when reopened', () => {
     const store = openStore();
     expect(store.schemaVersion).toBe(1);
