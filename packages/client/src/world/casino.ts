@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { buildBar, type BarModel } from './bar';
 import { buildCashier, type CashierModel } from './cashier';
+import { Dealer } from './dealers';
 import { buildCouch, buildTv, couchGroups } from './lounge';
 import { TvChannel } from './tvChannel';
 import { buildTable, type TableModel } from './tables';
@@ -26,6 +27,8 @@ export interface CasinoScene {
   cashier: CashierModel | null;
   /** The bar, if this area has one. */
   bar: BarModel | null;
+  /** The dealer at each table that has one, by table id. */
+  dealers: Map<string, Dealer>;
   /** Show the floors up to this one; the ones above are cut away so you can see in. */
   setViewLevel(level: number): void;
   update(time: number, dt: number): void;
@@ -59,6 +62,7 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
   for (const stairs of layout.stairs) addStairs(ground, layout, stairs);
 
   const tables = new Map<string, TableModel>();
+  const dealers = new Map<string, Dealer>();
   const labels = new Map<string, THREE.Object3D>();
   let cashier: CashierModel | null = null;
   let bar: BarModel | null = null;
@@ -75,6 +79,7 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
     const model = buildTable(t);
     on(t).add(model.group);
     tables.set(t.id, model);
+    if (t.game !== 'slots') dealers.set(t.id, new Dealer(t, dealers.size, on(t)));
     if (t.game !== 'slots') {
       addLamp(on(t), t.x, t.z, Math.min(6, ceiling(t) - 1.4), ceiling(t));
       const label = tableLabel(t, t.x, 3.9, t.z, 1);
@@ -130,12 +135,15 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
     labels,
     cashier,
     bar,
+    dealers,
     setViewLevel(level) {
       for (const [l, g] of floors) g.visible = l <= level;
       for (const [l, lights] of lamps) for (const light of lights) light.visible = l === level;
     },
     update(time, dt) {
       for (const model of tables.values()) model.update?.(time, dt);
+      for (const dealer of dealers.values())
+        if (dealer.rig.root.parent?.visible) dealer.update(time);
       cashier?.update(time);
       bar?.update(time);
       channel?.update(time);

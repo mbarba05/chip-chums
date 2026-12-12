@@ -8,7 +8,7 @@
 import type { Avatar, Emote } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { PALETTE, addMesh, noOutline, toon } from '../style/toon';
-import { SPECIES_PARTS, bellyColor, type AccessoryId } from './parts';
+import { SPECIES_PARTS, bellyColor, type AccessoryId, type SpeciesParts } from './parts';
 
 export interface CharacterLook extends Avatar {
   accessories?: AccessoryId[];
@@ -30,7 +30,12 @@ export interface CharacterRig {
   sip(time: number): void;
   /** How drunk this critter looks (0–100), and whether it's nodded off. */
   setDrunk(level: number, asleep: boolean): void;
+  /** A dealer's arm motion: flick out cards, spin the wheel, or sweep in chips. */
+  gesture(kind: Gesture, time: number): void;
 }
+
+export type Gesture = 'deal' | 'spin' | 'collect';
+const GESTURE_SECONDS: Record<Gesture, number> = { deal: 1.1, spin: 0.9, collect: 1.0 };
 
 function heartShape(): THREE.Shape {
   const s = new THREE.Shape();
@@ -62,22 +67,37 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
     const hip = new THREE.Group();
     hip.position.set(x, 0.55, 0);
     pose.add(hip);
-    addMesh(hip, new THREE.CapsuleGeometry(0.15, 0.3, 4, 10), toon('#3a2a55'), { y: -0.28 });
+    addMesh(hip, new THREE.CapsuleGeometry(0.15, 0.3, 4, 10), toon('#3a2a55'), {
+      y: -0.28,
+    }).scale.set(parts.legs, 1, parts.legs);
+    if (parts.bigFeet) {
+      // Big bunny feet, sticking out in front.
+      addMesh(hip, new THREE.SphereGeometry(0.16, 12, 10), fur, { y: -0.5, z: 0.12 }).scale.set(
+        1,
+        0.5,
+        1.7,
+      );
+    }
     return hip;
   });
+  const { width, height } = parts.build;
 
   const body = new THREE.Group();
   body.name = 'body';
   pose.add(body);
-  addMesh(body, new THREE.CapsuleGeometry(0.44, 0.42, 6, 16), outfit, { y: 1.05 }).scale.set(
-    1.05,
-    1,
-    0.95,
-  );
+  addMesh(body, new THREE.CapsuleGeometry(0.44, 0.42, 6, 16), outfit, {
+    y: 1.05 * height,
+  }).scale.set(1.05 * width, height, 0.95 * (0.3 + 0.7 * width));
+  if (parts.chest) {
+    addMesh(body, new THREE.SphereGeometry(0.28, 14, 10), belly, {
+      y: 1.25 * height,
+      z: 0.34 * (0.3 + 0.7 * width),
+    }).scale.set(0.9, 1.25, 0.45);
+  }
 
   const arms = [-1, 1].map((side) => {
     const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.48, 1.3, 0);
+    shoulder.position.set(side * 0.48 * width, 1.3 * height, 0);
     shoulder.rotation.z = side * 0.35;
     body.add(shoulder);
     addMesh(shoulder, new THREE.CapsuleGeometry(0.13, 0.36, 4, 10), outfit, { y: -0.25 });
@@ -93,15 +113,12 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
 
   const head = new THREE.Group();
   head.name = 'head';
-  head.position.y = 1.95;
+  // The head sits on the shoulders, whatever the build; a bigger head rides a little higher.
+  head.position.y = 1.95 * height + (parts.head - 1) * 0.5;
+  head.scale.setScalar(parts.head);
   body.add(head);
   addMesh(head, new THREE.SphereGeometry(0.58, 28, 20), fur);
-  addMesh(head, new THREE.SphereGeometry(0.27, 20, 14), belly, { y: -0.16, z: 0.42 }).scale.set(
-    1.25,
-    0.85,
-    0.8,
-  );
-  addMesh(head, new THREE.SphereGeometry(0.075, 12, 8), toon('#ff6f9a'), { y: -0.07, z: 0.64 });
+  addSnout(head, parts, belly, dark);
   if (parts.marking === 'mask') {
     addMesh(head, new THREE.SphereGeometry(0.585, 28, 12), dark, { y: 0.1 }).scale.set(1, 0.3, 1);
   }
@@ -162,11 +179,22 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
     ).scale.set(1, 0.6, 0.4);
     // Ears
     if (parts.ears === 'pointy') {
-      const ear = addMesh(head, new THREE.ConeGeometry(0.2, 0.4, 12), fur, {
+      const k = parts.earSize;
+      const ear = addMesh(head, new THREE.ConeGeometry(0.2 * k, 0.4 * k, 12), fur, {
         x: side * 0.33,
-        y: 0.5,
+        y: 0.45 + 0.05 * k,
       });
       ear.rotation.z = -side * 0.4;
+      // Pink inside, and dark tips on a fox.
+      addMesh(ear, new THREE.ConeGeometry(0.11 * k, 0.26 * k, 10), noOutline(toon(parts.accent)), {
+        y: -0.03 * k,
+        z: 0.07 * k,
+      }).castShadow = false;
+      if (parts.earTips) {
+        addMesh(ear, new THREE.ConeGeometry(0.09 * k, 0.16 * k, 10), toon(parts.earTips), {
+          y: 0.13 * k,
+        });
+      }
     } else if (parts.ears === 'long') {
       const ear = addMesh(head, new THREE.CapsuleGeometry(0.12, 0.55, 4, 10), fur, {
         x: side * 0.2,
@@ -187,7 +215,7 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
           y: 0.45,
         },
       );
-      ear.scale.z = 0.55;
+      ear.scale.set(parts.earSize, parts.earSize, 0.55 * parts.earSize);
     }
   }
 
@@ -213,22 +241,7 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
     }
   }
 
-  let tail: THREE.Object3D;
-  if (parts.tail === 'curl' || parts.tail === 'bushy') {
-    const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, 0.8, -0.35),
-      new THREE.Vector3(0, 0.85, -0.75),
-      new THREE.Vector3(0, 1.25, -0.9),
-      new THREE.Vector3(0.1, 1.6, -0.75),
-    ]);
-    tail = addMesh(
-      pose,
-      new THREE.TubeGeometry(curve, 20, parts.tail === 'bushy' ? 0.13 : 0.08, 8),
-      fur,
-    );
-  } else {
-    tail = addMesh(pose, new THREE.SphereGeometry(0.17, 12, 10), belly, { y: 0.85, z: -0.42 });
-  }
+  const tail = buildTail(pose, parts, fur, belly, dark);
 
   const phase = Math.random() * 10;
   let sitting = false;
@@ -241,6 +254,7 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
   let sipStart = -Infinity;
   let drunk = 0;
   let asleep = false;
+  let gesture: { kind: Gesture; start: number } | null = null;
 
   /** Holding a drink and sipping it, drunk wobble, and napping, on top of any pose. */
   const overlay = (time: number) => {
@@ -303,6 +317,9 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
       drunk = level;
       asleep = isAsleep;
     },
+    gesture(kind, time) {
+      gesture = { kind, start: time };
+    },
     animate(time, speed) {
       tail.rotation.y = Math.sin(time * 3 + phase) * 0.3;
       pose.rotation.set(0, 0, 0);
@@ -328,6 +345,27 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
       head.rotation.set(0, 0, 0);
       arms[0]!.rotation.z = -0.35;
       arms[1]!.rotation.z = 0.35;
+      const g = gesture && time - gesture.start < GESTURE_SECONDS[gesture.kind] ? gesture : null;
+      if (g) {
+        const t = (time - g.start) / GESTURE_SECONDS[g.kind];
+        const ease = Math.sin(t * Math.PI); // in and back out
+        if (g.kind === 'deal') {
+          // Three quick flicks of the right paw toward the players.
+          arms[1]!.rotation.x = -1.2 * ease - Math.abs(Math.sin(t * Math.PI * 3)) * 0.5;
+          arms[1]!.rotation.z = 0.35 - 0.5 * Math.sin(t * Math.PI * 3) * ease;
+        } else if (g.kind === 'spin') {
+          // One big sweep, as if setting the wheel going.
+          arms[1]!.rotation.x = -1.3 * ease;
+          arms[1]!.rotation.z = 0.35 - 1.2 * Math.sin(t * Math.PI * 2) * ease;
+          head.rotation.y = -0.4 * ease;
+        } else {
+          // Both paws reach out and rake the chips in.
+          arms[0]!.rotation.x = arms[1]!.rotation.x = -1.4 * ease;
+          arms[0]!.rotation.z = -0.35 - 0.6 * Math.sin(t * Math.PI) * (1 - t);
+          arms[1]!.rotation.z = 0.35 + 0.6 * Math.sin(t * Math.PI) * (1 - t);
+          pose.rotation.x = 0.12 * ease;
+        }
+      } else gesture = null;
       if (!e) return overlay(time);
       const t = (time - e.start) / EMOTE_SECONDS; // 0 → 1
       switch (e.kind) {
@@ -358,4 +396,153 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
       overlay(time);
     },
   };
+}
+
+/** The muzzle, nose and any whiskers or teeth: the quickest way to tell species apart. */
+function addSnout(
+  head: THREE.Object3D,
+  parts: SpeciesParts,
+  belly: THREE.Material,
+  dark: THREE.Material,
+): void {
+  const pink = toon('#ff6f9a');
+  switch (parts.snout) {
+    case 'long': {
+      // A fox's pointed snout, pale underneath, with a black nose on the tip.
+      const snout = addMesh(head, new THREE.ConeGeometry(0.2, 0.5, 16), belly, {
+        y: -0.14,
+        z: 0.62,
+      });
+      snout.rotation.x = Math.PI / 2;
+      snout.scale.set(1.2, 1, 0.85);
+      addMesh(head, new THREE.SphereGeometry(0.07, 12, 8), dark, { y: -0.13, z: 0.88 });
+      break;
+    }
+    case 'pointed': {
+      // A raccoon's shorter, sharper nose.
+      const snout = addMesh(head, new THREE.ConeGeometry(0.17, 0.36, 14), belly, {
+        y: -0.15,
+        z: 0.6,
+      });
+      snout.rotation.x = Math.PI / 2;
+      addMesh(head, new THREE.SphereGeometry(0.065, 12, 8), dark, { y: -0.15, z: 0.79 });
+      break;
+    }
+    case 'round':
+      // A bear's big round muzzle and big dark nose.
+      addMesh(head, new THREE.SphereGeometry(0.31, 20, 14), belly, { y: -0.17, z: 0.43 }).scale.set(
+        1.25,
+        0.9,
+        0.85,
+      );
+      addMesh(head, new THREE.SphereGeometry(0.11, 14, 10), dark, { y: -0.06, z: 0.7 }).scale.set(
+        1.3,
+        0.85,
+        0.8,
+      );
+      break;
+    default:
+      // Cats and bunnies: a small soft muzzle and a little pink nose.
+      addMesh(head, new THREE.SphereGeometry(0.25, 20, 14), belly, { y: -0.17, z: 0.43 }).scale.set(
+        1.25,
+        0.82,
+        0.8,
+      );
+      if (parts.snout === 'button') {
+        // A small upside-down triangle nose.
+        const nose = addMesh(head, new THREE.ConeGeometry(0.07, 0.08, 3), pink, {
+          y: -0.07,
+          z: 0.64,
+        });
+        nose.rotation.set(Math.PI / 2, 0, Math.PI);
+      } else {
+        addMesh(head, new THREE.SphereGeometry(0.06, 12, 8), pink, { y: -0.08, z: 0.64 });
+      }
+  }
+  if (parts.teeth) {
+    for (const side of [-1, 1]) {
+      addMesh(head, new THREE.BoxGeometry(0.07, 0.1, 0.03), toon('#ffffff'), {
+        x: side * 0.038,
+        y: -0.27,
+        z: 0.6,
+      });
+    }
+  }
+  if (parts.whiskers) {
+    const line = noOutline(new THREE.MeshBasicMaterial({ color: PALETTE.ink }));
+    for (const side of [-1, 1]) {
+      for (const tilt of [-0.18, 0, 0.18]) {
+        const w = addMesh(head, new THREE.CylinderGeometry(0.008, 0.008, 0.42, 4), line, {
+          x: side * 0.42,
+          y: -0.15 + tilt * 0.35,
+          z: 0.5,
+        });
+        w.rotation.z = Math.PI / 2 + side * tilt;
+        w.rotation.y = side * 0.35;
+        w.castShadow = false;
+      }
+    }
+  }
+}
+
+/** Tails: an S-curl (cat), a big brush with a pale tip (fox), a ringed brush (raccoon), a puff or a stub. */
+function buildTail(
+  pose: THREE.Object3D,
+  parts: SpeciesParts,
+  fur: THREE.Material,
+  belly: THREE.Material,
+  dark: THREE.Material,
+): THREE.Object3D {
+  if (parts.tail === 'puff')
+    return addMesh(pose, new THREE.SphereGeometry(0.17, 12, 10), belly, { y: 0.85, z: -0.42 });
+  if (parts.tail === 'stub')
+    return addMesh(pose, new THREE.SphereGeometry(0.13, 12, 10), fur, { y: 0.8, z: -0.42 });
+  const points =
+    parts.tail === 'curl'
+      ? [
+          [0, 0.8, -0.35],
+          [0, 0.82, -0.72],
+          [0.1, 1.2, -0.85],
+          [-0.05, 1.5, -0.7],
+          [0.08, 1.7, -0.82],
+        ]
+      : [
+          [0, 0.8, -0.35],
+          [0, 0.85, -0.78],
+          [0, 1.25, -0.95],
+          [0.1, 1.6, -0.8],
+        ];
+  const curve = new THREE.CatmullRomCurve3(points.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+  const radius = parts.tail === 'curl' ? 0.07 : parts.tail === 'bushy' ? 0.17 : 0.14;
+  const tail = addMesh(pose, new THREE.TubeGeometry(curve, 24, radius, 10), fur);
+  const end = curve.getPoint(1);
+  // Round off the end (in the tip color for a fox).
+  addMesh(
+    tail,
+    new THREE.SphereGeometry(radius * 1.15, 12, 10),
+    parts.tailTip ? toon(parts.tailTip) : fur,
+    {
+      x: end.x,
+      y: end.y,
+      z: end.z,
+    },
+  );
+  if (parts.tail === 'ringed') {
+    // Dark rings along a raccoon's tail.
+    for (const t of [0.3, 0.55, 0.8]) {
+      const p = curve.getPoint(t);
+      const ring = addMesh(
+        tail,
+        new THREE.TorusGeometry(radius * 1.02, radius * 0.35, 8, 16),
+        dark,
+        {
+          x: p.x,
+          y: p.y,
+          z: p.z,
+        },
+      );
+      ring.lookAt(ring.position.clone().add(curve.getTangent(t)));
+    }
+  }
+  return tail;
 }

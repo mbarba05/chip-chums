@@ -448,6 +448,7 @@ export class Game {
       const { type: _type, tableId, ...view } = m;
       this.tableViews.set(tableId, view);
       this.visuals.get(tableId)?.update(view);
+      this.casino.dealers.get(tableId)?.react(view, this.timer.getElapsed());
       if (this.myTable?.id === tableId) {
         this.renderScreen(view);
         this.refreshChips();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CASINO_FLOOR, SEAT_REACH, clampToBounds, localPoint, levelOf } from './layout';
+import { CASINO_FLOOR, SEAT_REACH, clampToBounds, dealerSpot, localPoint, levelOf } from './layout';
 import { isWalkable } from './movement';
 
 describe('CASINO_FLOOR layout', () => {
@@ -159,5 +159,24 @@ describe('floors and stairs', () => {
     const midZ = (stairs.minZ + stairs.maxZ) / 2;
     expect(isWalkable(area, stairs.minX - 0.5, midZ, stairs.from)).toBe(true);
     expect(isWalkable(area, stairs.maxX + 0.5, midZ, stairs.to)).toBe(true);
+  });
+});
+
+describe('dealers', () => {
+  it('puts a dealer behind every table (not the slot machines), facing the seats', () => {
+    for (const t of CASINO_FLOOR.tables) {
+      const spot = dealerSpot(t);
+      if (t.game === 'slots') {
+        expect(spot).toBeNull();
+        continue;
+      }
+      expect(spot, t.id).not.toBeNull();
+      // Solid: nobody can stand where the dealer is, on the table's floor.
+      expect(isWalkable(CASINO_FLOOR, spot!.x, spot!.z, levelOf(t)), t.id).toBe(false);
+      // Close to the table, on the side away from the players.
+      expect(Math.hypot(spot!.x - t.x, spot!.z - t.z)).toBeLessThan(2.6);
+      const facing = { x: Math.sin(spot!.rotY), z: Math.cos(spot!.rotY) };
+      expect(facing.x * (t.x - spot!.x) + facing.z * (t.z - spot!.z), t.id).toBeGreaterThan(0);
+    }
   });
 });

@@ -217,129 +217,150 @@ const STAIRS: Stairs = {
 
 const UP = { level: 1 } as const;
 
+const TABLES: TableLayout[] = [
+  // Hold'em: minBet = big blind, maxBet = max buy-in
+  {
+    id: 'poker-1',
+    game: 'holdem',
+    name: "Friendly Hold'em",
+    stakes: { minBet: 10, maxBet: 1000 },
+    x: 0,
+    z: -7,
+    rotY: 0,
+    seats: 6,
+    interactRadius: 4.6,
+  },
+  {
+    id: 'poker-2',
+    game: 'holdem',
+    name: "High Stakes Hold'em",
+    stakes: { minBet: 50, maxBet: 5000 },
+    x: -5,
+    z: 6,
+    rotY: 0,
+    seats: 6,
+    interactRadius: 4.6,
+  },
+  {
+    id: 'blackjack-1',
+    game: 'blackjack',
+    name: 'Blackjack',
+    stakes: { minBet: 10, maxBet: 500 },
+    x: -11,
+    z: -2,
+    rotY: 0,
+    seats: 5,
+    interactRadius: 4.2,
+  },
+  {
+    id: 'blackjack-2',
+    game: 'blackjack',
+    name: 'High Limit Blackjack',
+    stakes: { minBet: 100, maxBet: 5000 },
+    x: -12,
+    z: 8,
+    rotY: 0,
+    seats: 5,
+    interactRadius: 4.2,
+  },
+  {
+    id: 'roulette-1',
+    game: 'roulette',
+    name: 'Roulette',
+    stakes: { minBet: 1, maxBet: 500 },
+    x: 11,
+    z: -2,
+    rotY: 0,
+    seats: 6,
+    interactRadius: 4.2,
+  },
+  ...[4.5, 6.5, 8.5, 10.5].map((z, i): TableLayout => ({
+    id: `slots-${i + 1}`,
+    game: 'slots',
+    name: i < 2 ? 'Penny Slots' : 'High Limit Slots',
+    stakes: i < 2 ? { minBet: 1, maxBet: 50 } : { minBet: 10, maxBet: 500 },
+    x: 17.6,
+    z,
+    rotY: -Math.PI / 2,
+    seats: 1,
+    interactRadius: 2,
+  })),
+  // Upstairs: the High Roller Lounge
+  {
+    id: 'poker-3',
+    game: 'holdem',
+    name: "VIP Hold'em",
+    stakes: { minBet: 100, maxBet: 10000 },
+    x: -6,
+    z: 4,
+    rotY: 0,
+    seats: 6,
+    interactRadius: 4.6,
+    ...UP,
+  },
+  {
+    id: 'blackjack-3',
+    game: 'blackjack',
+    name: 'VIP Blackjack',
+    stakes: { minBet: 250, maxBet: 10000 },
+    x: 6,
+    z: 4,
+    rotY: 0,
+    seats: 5,
+    interactRadius: 4.2,
+    ...UP,
+  },
+  {
+    id: 'roulette-2',
+    game: 'roulette',
+    name: 'VIP Roulette',
+    stakes: { minBet: 10, maxBet: 2000 },
+    x: -11,
+    z: -5,
+    rotY: 0,
+    seats: 6,
+    interactRadius: 4.2,
+    ...UP,
+  },
+  ...[-4.5, -2.5, -0.5, 1.5].map((z, i): TableLayout => ({
+    id: `slots-${i + 5}`,
+    game: 'slots',
+    name: 'Jackpot Slots',
+    stakes: { minBet: 25, maxBet: 1000 },
+    x: 17.6,
+    z,
+    rotY: -Math.PI / 2,
+    seats: 1,
+    interactRadius: 2,
+    ...UP,
+  })),
+];
+
+/**
+ * Where a table's dealer stands (in area coordinates), facing the players, or
+ * null for machines that don't have one. In each table's own space: behind the
+ * oval for Hold'em, behind the straight edge for blackjack, beside the wheel
+ * for roulette.
+ */
+export function dealerSpot(t: TableLayout): { x: number; z: number; rotY: number } | null {
+  const local = { holdem: [0, -2.15], blackjack: [0, -1.45], roulette: [-1.45, -1.75] } as const;
+  if (t.game === 'slots') return null;
+  const [lx, lz] = local[t.game];
+  return { ...localPoint(t, lx, lz), rotY: t.rotY };
+}
+
+/** Dealers are solid: nobody walks through them. */
+const DEALERS: Circle[] = TABLES.flatMap((t) => {
+  const spot = dealerSpot(t);
+  return spot ? [{ x: spot.x, z: spot.z, r: 0.55, ...(t.level ? { level: t.level } : {}) }] : [];
+});
+
 export const CASINO_FLOOR: AreaLayout = {
   id: 'casino-floor',
   name: 'Casino Floor',
   bounds: { minX: -18, maxX: 18, minZ: -14, maxZ: 14 },
   spawn: { x: 0, z: 9, rotY: Math.PI },
-  tables: [
-    // Hold'em: minBet = big blind, maxBet = max buy-in
-    {
-      id: 'poker-1',
-      game: 'holdem',
-      name: "Friendly Hold'em",
-      stakes: { minBet: 10, maxBet: 1000 },
-      x: 0,
-      z: -7,
-      rotY: 0,
-      seats: 6,
-      interactRadius: 4.6,
-    },
-    {
-      id: 'poker-2',
-      game: 'holdem',
-      name: "High Stakes Hold'em",
-      stakes: { minBet: 50, maxBet: 5000 },
-      x: -5,
-      z: 6,
-      rotY: 0,
-      seats: 6,
-      interactRadius: 4.6,
-    },
-    {
-      id: 'blackjack-1',
-      game: 'blackjack',
-      name: 'Blackjack',
-      stakes: { minBet: 10, maxBet: 500 },
-      x: -11,
-      z: -2,
-      rotY: 0,
-      seats: 5,
-      interactRadius: 4.2,
-    },
-    {
-      id: 'blackjack-2',
-      game: 'blackjack',
-      name: 'High Limit Blackjack',
-      stakes: { minBet: 100, maxBet: 5000 },
-      x: -12,
-      z: 8,
-      rotY: 0,
-      seats: 5,
-      interactRadius: 4.2,
-    },
-    {
-      id: 'roulette-1',
-      game: 'roulette',
-      name: 'Roulette',
-      stakes: { minBet: 1, maxBet: 500 },
-      x: 11,
-      z: -2,
-      rotY: 0,
-      seats: 6,
-      interactRadius: 4.2,
-    },
-    ...[4.5, 6.5, 8.5, 10.5].map((z, i): TableLayout => ({
-      id: `slots-${i + 1}`,
-      game: 'slots',
-      name: i < 2 ? 'Penny Slots' : 'High Limit Slots',
-      stakes: i < 2 ? { minBet: 1, maxBet: 50 } : { minBet: 10, maxBet: 500 },
-      x: 17.6,
-      z,
-      rotY: -Math.PI / 2,
-      seats: 1,
-      interactRadius: 2,
-    })),
-    // Upstairs: the High Roller Lounge
-    {
-      id: 'poker-3',
-      game: 'holdem',
-      name: "VIP Hold'em",
-      stakes: { minBet: 100, maxBet: 10000 },
-      x: -6,
-      z: 4,
-      rotY: 0,
-      seats: 6,
-      interactRadius: 4.6,
-      ...UP,
-    },
-    {
-      id: 'blackjack-3',
-      game: 'blackjack',
-      name: 'VIP Blackjack',
-      stakes: { minBet: 250, maxBet: 10000 },
-      x: 6,
-      z: 4,
-      rotY: 0,
-      seats: 5,
-      interactRadius: 4.2,
-      ...UP,
-    },
-    {
-      id: 'roulette-2',
-      game: 'roulette',
-      name: 'VIP Roulette',
-      stakes: { minBet: 10, maxBet: 2000 },
-      x: -11,
-      z: -5,
-      rotY: 0,
-      seats: 6,
-      interactRadius: 4.2,
-      ...UP,
-    },
-    ...[-4.5, -2.5, -0.5, 1.5].map((z, i): TableLayout => ({
-      id: `slots-${i + 5}`,
-      game: 'slots',
-      name: 'Jackpot Slots',
-      stakes: { minBet: 25, maxBet: 1000 },
-      x: 17.6,
-      z,
-      rotY: -Math.PI / 2,
-      seats: 1,
-      interactRadius: 2,
-      ...UP,
-    })),
-  ],
+  tables: TABLES,
   stations: [
     // Against the back wall, between the poker table and roulette.
     {
@@ -376,8 +397,9 @@ export const CASINO_FLOOR: AreaLayout = {
     // Cashier counter
     { x: 9.6, z: -12.6, r: 1.5 },
     { x: 12.4, z: -12.6, r: 1.5 },
-    // Lounge couches
+    // Lounge couches, and the dealers behind the tables
     ...COUCHES.flatMap((c) => c.obstacles),
+    ...DEALERS,
     // Upstairs: VIP tables, jackpot slots and the VIP couches
     { x: -7.4, z: 4, r: 2.2, ...UP },
     { x: -4.6, z: 4, r: 2.2, ...UP },

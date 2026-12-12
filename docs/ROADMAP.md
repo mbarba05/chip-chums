@@ -92,7 +92,7 @@ Turn the prototype (`prototypes/3d-lobby`) into the real client in `packages/cli
 The casino should feel busy even when you're the only real player. Shipped in five PRs:
 **8a** the bar, drinks, getting drunk and transfer codes (done); **8b** crowds and TVs (done);
 **8c** the second floor, stairs and jumping (done); **8d** dealers and more distinct
-characters; **8e** a front door and the outside.
+characters (done); **8e** a front door and the outside.
 
 - **Crowds of NPCs who aren't gambling.** Patrons watch the TVs, sit at the bar, chat in
   groups and wander, while others still play at the tables as they do today. Each NPC picks an
@@ -128,7 +128,7 @@ characters; **8e** a front door and the outside.
 - **Done in 8c:** the High Roller Lounge upstairs, with VIP Hold'em, VIP Blackjack, VIP
   Roulette, jackpot slots and a TV lounge, reached by a staircase along the back wall. Floors
   above you are cut away so you can always see in. NPCs take the stairs. Space to jump.
-- **8d: dealers and distinct characters.** A dealer NPC behind every table who deals, spins
+- **8d: dealers and distinct characters (done).** A dealer NPC behind every table who deals, spins
   and collects (visual only; the server still runs the game). Each species gets its own shape,
   not just ears: a big round bear, a long-snouted fox, a small bunny with buck teeth and big
   feet, a raccoon with a ringed tail, a cat with whiskers.
@@ -237,3 +237,6 @@ Decisions about how the game should feel. Follow these when building features.
 | 2026-12-12 | Floors above you are cut away                                             | The camera looks down from above; showing the upper floor from below would hide the room you're standing in                |
 | 2026-12-12 | Stairs are entered by where a step crosses their end                      | The server sees ~15 positions a second; judging by the start point rejected slightly diagonal steps onto them              |
 | 2026-12-12 | Jumping is only for show                                                  | No position change, so it can't get anyone past walls or limits; a 600 ms server cooldown stops spam                       |
+| 2026-12-12 | Dealers react to the table state everyone already receives                | No new messages: each dealer compares the last two views of its table (`dealerCue`) to deal, spin or collect               |
+| 2026-12-12 | Dealers are obstacles in the shared layout                                | Two dealer spots fell outside their table's collision circles; now nobody walks through a dealer, on either side           |
+| 2026-12-12 | Species differ by silhouette: build, head, snout, tail and extras         | Ears alone made every critter read as the same animal; the parts catalog gained shape data, not new code paths             |
