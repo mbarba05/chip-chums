@@ -54,7 +54,7 @@ export class MemoryAccountStore implements AccountStore {
     this.changed();
   }
 
-  addToken(accountId: string, tokenHash: string): void {
+  addToken(accountId: string, tokenHash: string, _now?: number): void {
     const a = this.accounts.get(accountId);
     if (!a || this.byToken.has(tokenHash)) throw new Error('Cannot add that token');
     (a.devices ??= []).push(tokenHash);
