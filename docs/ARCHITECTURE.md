@@ -79,6 +79,8 @@ can re-hash it to confirm it matches the commitment, then re-run the shuffle and
 | Validation   | Zod                     | Untrusted client messages are parsed, never trusted                |
 | Storage      | SQLite                  | Zero-config, file-based, plenty for this scale                     |
 | Desktop      | Electron                | Ships the same web client as a Windows app; Steam-compatible       |
+| Offline play | Web Worker              | The real game server runs in the page; no second engine            |
+| Hosting      | Docker (Fly.io), Pages  | One-file server image anywhere; static client on GitHub Pages      |
 | Tests and CI | Vitest + GitHub Actions | Fast tests on every push and pull request                          |
 
 ## Client structure
@@ -171,3 +173,19 @@ visit. Accounts live in **SQLite** (Node's built-in `node:sqlite`, file
 shops will take it). The **cashier** is a world _station_: like a table, the server only
 accepts a trade from a player standing at it. See
 [how-it-works/saving-progress.md](how-it-works/saving-progress.md).
+
+## One server, three places to run it
+
+The game server never touches a socket or the file system directly (see "the server is the
+authority" above), so the same `GameServer` runs in three places:
+
+| Where                   | Transport           | Storage                             |
+| ----------------------- | ------------------- | ----------------------------------- |
+| Hosted (Docker, Fly.io) | WebSocket (`ws`)    | `SqliteAccountStore` on a volume    |
+| Offline, in the browser | Web Worker messages | `MemoryAccountStore` → localStorage |
+| Tests                   | `FakeClient`        | `MemoryAccountStore`                |
+
+The desktop app is the web client in an Electron window, so it gets offline play for free and
+connects online when the build has a server address. See
+[how-it-works/offline-and-desktop.md](how-it-works/offline-and-desktop.md) and
+[DEPLOYMENT.md](DEPLOYMENT.md).

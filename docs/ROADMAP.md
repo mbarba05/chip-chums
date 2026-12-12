@@ -27,8 +27,9 @@ How you play:
 | 4   | Multiplayer gameplay and NPC patrons          | ✅ Done (PR #8)     |
 | 5   | Game polish: all four table UIs               | ✅ Done (PR #9)     |
 | 6   | Persistence and progression                   | ✅ Done (PR #10)    |
-| 7   | Desktop app and deployment                    | ⏭️ Next             |
-| 8   | Polish and launch                             | Planned             |
+| 7   | Desktop app, offline play and deployment      | ✅ Done (PR #11)    |
+| 8   | Bigger casino: second floor, craps, horses    | ⏭️ Next             |
+| 9   | Polish and launch                             | Planned             |
 
 ### Phase 3: 3D client
 
@@ -73,14 +74,28 @@ Turn the prototype (`prototypes/3d-lobby`) into the real client in `packages/cli
 - Moved to [FUTURE.md](FUTURE.md): a friends leaderboard (needs a friends list) and unlockable
   cosmetics (need the stores)
 
-### Phase 7: Desktop app and deployment
+### Phase 7: Desktop app, offline play and deployment
 
-- Electron wrapper and a Windows installer (electron-builder)
-- GitHub Actions release workflow that attaches the installer to GitHub Releases
-- Host the server (e.g. Fly.io or Render) and the web client (GitHub Pages)
-- "Play now" link in the README
+- Electron wrapper and a Windows installer (electron-builder), served from a private `app://`
+  scheme with a strict security policy
+- GitHub Actions release workflow that attaches the installer (and a Linux AppImage) to
+  GitHub Releases
+- **Offline play:** the real game server runs in a Web Worker, so the website and the app work
+  with no server at all
+- Server as a one-file Docker image with a health check, a Fly.io config and an auto-deploy
+  workflow; the web client on GitHub Pages
+- "Play now" link in the README. See [DEPLOYMENT.md](DEPLOYMENT.md).
 
-### Phase 8: Polish and launch
+### Phase 8: Bigger casino: second floor, craps and horse racing
+
+- The casino grows to **two floors** joined by a staircase. Movement, collision, the camera,
+  NPCs and the server's checks all learn about height and floors.
+- **Craps:** a shared table with pass/don't pass, come, field and odds bets, and 3D dice
+- **Horse racing:** a betting lounge with a track. Each race is decided by a committed seed
+  like every other game, then shown as an animated race on a big screen.
+- More tables per floor, and NPC patrons that use the stairs
+
+### Phase 9: Polish and launch
 
 - Sound effects and music, settings menu (volume, graphics quality, controls)
 - Accessibility pass (readable fonts, colorblind-safe suits)
@@ -143,3 +158,9 @@ Decisions about how the game should feel. Follow these when building features.
 | 2026-12-11 | Two currencies: cash (earned, later from jobs) and chips (bet) | Jobs and shops can use cash without touching the table economy; the cashier links the two at 1:1            |
 | 2026-12-11 | The cashier is a world station the server checks distance for  | Trades happen at the counter, like the tables, and stations are ready for jobs and shops                    |
 | 2026-12-11 | Friends leaderboard and cosmetics moved to FUTURE.md           | Both depend on systems (friends list, stores) that don't exist yet                                          |
+| 2026-12-11 | Offline play runs the real GameServer in a Web Worker          | One server codebase; a "Play now" link always works, even before (or without) a hosted server               |
+| 2026-12-11 | Pure synchronous SHA-256 in shared                             | Web Crypto's digest is async, and the server hashes seeds inside the game loop                              |
+| 2026-12-11 | Desktop app serves the client from an `app://` scheme          | A real origin makes Web Workers and localStorage behave like the web; `file://` breaks both                 |
+| 2026-12-11 | Server shipped as a one-file esbuild bundle in a slim image    | No node_modules or build tools in production; CI builds the image and checks `/health` on every PR          |
+| 2026-12-11 | Fly.io recommended, but any Docker host works                  | WebSockets + a volume for SQLite + stop-when-idle keeps a hobby server nearly free                          |
+| 2026-12-11 | Second floor, craps and horse racing become Phase 8            | Requested with Phase 7 but too large to share its PR; polish moves to Phase 9                               |

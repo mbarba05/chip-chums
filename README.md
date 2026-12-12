@@ -4,13 +4,17 @@
 
 > A real-time multiplayer cartoon casino party game. Walk around a 3D casino with your friends and play poker, blackjack, roulette and slots using play money.
 
+**[▶ Play now in your browser](https://mbarba05.github.io/chip-chums/)** ·
+**[⬇ Download for Windows](https://github.com/mbarba05/chip-chums/releases/latest)**
+
 ![Playing Texas Hold'em against an NPC patron](docs/screenshots/holdem.png)
 
 **Status:** all four games are playable. Walk around the 3D casino with friends (online or in a
 private lobby), chat and emote, and play **Texas Hold'em, blackjack, roulette and slots** with
 friends and AI patrons. Every finished round can be **verified in your browser**. Your chips,
-cash and stats are **saved** between visits, and the cashier trades cash for chips. Next up: the
-desktop app and hosting. See the [roadmap](#roadmap).
+cash and stats are **saved** between visits, and the cashier trades cash for chips. Play in the
+browser or the Windows app, even **offline**: the game server runs right in the page. Next up: a
+second floor with craps and horse racing. See the [roadmap](#roadmap).
 
 | Blackjack                                                           | Roulette                                                                              | Slots                                                                            |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -32,7 +36,8 @@ desktop app and hosting. See the [roadmap](#roadmap).
 - Stats and a leaderboard of the richest players (🏆)
 - Server-authoritative game logic with provably fair dealing: press **🔍 Verify** after any
   round to check it yourself
-- Play in the browser or install the desktop app
+- Play in the browser or install the desktop app, online with friends or **offline** with AI
+  patrons (the same game server runs inside the page)
 
 | The cashier                                                                | Stats and leaderboard                                                   |
 | -------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -73,7 +78,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for all scripts and the commit convention
 [docs/how-it-works/multiplayer-server.md](docs/how-it-works/multiplayer-server.md) for the online server, and
 [docs/how-it-works/3d-client.md](docs/how-it-works/3d-client.md) for the 3D client, and
 [docs/how-it-works/npc-patrons.md](docs/how-it-works/npc-patrons.md) for the AI patrons, and
-[docs/how-it-works/saving-progress.md](docs/how-it-works/saving-progress.md) for accounts and saving.
+[docs/how-it-works/saving-progress.md](docs/how-it-works/saving-progress.md) for accounts and saving, and
+[docs/how-it-works/offline-and-desktop.md](docs/how-it-works/offline-and-desktop.md) for offline play and the desktop app, and
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for hosting.
 
 ## Roadmap
 
@@ -86,8 +93,9 @@ Full plan and decision log: [docs/ROADMAP.md](docs/ROADMAP.md).
 - [x] Phase 4 — Chat & emotes, playable Hold'em, NPC patrons
 - [x] Phase 5 — Blackjack, roulette & slots screens, "verify this round"
 - [x] Phase 6 — Saved accounts, stats, leaderboard & the cashier
-- [ ] Phase 7 — Desktop app & deployment
-- [ ] Phase 8 — Polish
+- [x] Phase 7 — Desktop app, offline play & deployment
+- [ ] Phase 8 — Second floor, craps & horse racing
+- [ ] Phase 9 — Polish
 
 ## Beyond the core game
 
