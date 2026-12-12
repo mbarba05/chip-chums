@@ -55,3 +55,22 @@ describe('GameServer handshake', () => {
     expect(server.sessions.size).toBe(0);
   });
 });
+
+describe('rate limiting', () => {
+  it('refuses a flood with one warning, then recovers', () => {
+    let time = 0;
+    const client = new FakeClient(new GameServer({ now: () => time }));
+    for (let i = 0; i < 60; i++) client.send({ type: 'ping', t: i });
+    expect(client.received('pong')).toHaveLength(40);
+    expect(client.received('error').map((e) => e.code)).toEqual(['rate_limited']);
+    time += 1000;
+    client.send({ type: 'ping', t: 999 });
+    expect(client.last('pong')?.t).toBe(999);
+  });
+
+  it('disconnects a client that keeps flooding', () => {
+    const client = new FakeClient(new GameServer({ now: () => 0 }));
+    for (let i = 0; i < 300; i++) client.send({ type: 'ping', t: i });
+    expect(client.closed?.code).toBe(4008);
+  });
+});

@@ -44,7 +44,7 @@ export class GameServer {
   }
 
   connect(transport: Transport): Session {
-    const session = new Session(this.newId(), this.startingChips, transport);
+    const session = new Session(this.newId(), this.startingChips, transport, this.now());
     this.sessions.set(session.id, session);
     return session;
   }
@@ -56,6 +56,13 @@ export class GameServer {
 
   /** Handle one raw message from a client. Never throws. */
   receive(session: Session, raw: string): void {
+    if (!session.limiter.take(this.now())) {
+      session.strikes++;
+      if (session.strikes === 1) this.fail(session, 'rate_limited', 'Slow down! Too many messages');
+      if (session.strikes >= SERVER_CONFIG.floodDisconnectAfter) session.close(4008, 'flooding');
+      return;
+    }
+    session.strikes = 0;
     const parsed = parseClientMessage(raw);
     if (!parsed.ok) return this.fail(session, 'bad_message', parsed.error);
     const message = parsed.message;

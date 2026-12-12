@@ -1,4 +1,6 @@
 import type { Avatar, ServerMessage } from '@chip-chums/shared';
+import { SERVER_CONFIG } from './config';
+import { TokenBucket } from './rateLimiter';
 
 /** Minimal transport the game server needs; implemented by WebSockets (or fakes in tests). */
 export interface Transport {
@@ -17,12 +19,22 @@ export class Session {
   rotY = 0;
   /** Server time (ms) of the last accepted movement update. */
   lastMoveAt = 0;
+  /** Messages refused in a row by the rate limiter. */
+  strikes = 0;
+  readonly limiter: TokenBucket;
 
   constructor(
     readonly id: string,
     public chips: number,
     private readonly transport: Transport,
-  ) {}
+    now: number = Date.now(),
+  ) {
+    this.limiter = new TokenBucket(
+      SERVER_CONFIG.rateLimit.burst,
+      SERVER_CONFIG.rateLimit.perSecond,
+      now,
+    );
+  }
 
   /** True once the player has completed the hello handshake. */
   get ready(): boolean {
