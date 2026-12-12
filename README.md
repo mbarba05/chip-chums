@@ -1,5 +1,7 @@
 # Chip Chums
 
+[![CI](https://github.com/mbarba05/chip-chums/actions/workflows/ci.yml/badge.svg)](https://github.com/mbarba05/chip-chums/actions/workflows/ci.yml)
+
 > A real-time multiplayer cartoon casino party game — play poker, blackjack, roulette and slots with your friends using play money.
 
 ![Chip Chums concept art](docs/concept/style-test.png)
@@ -20,9 +22,19 @@
 
 TypeScript · PixiJS · Node.js · WebSockets · Zod · SQLite · Electron · Vitest · GitHub Actions
 
+## Development
+
+```bash
+npm install
+npm test
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for all scripts and the commit conventions, and
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the project is put together.
+
 ## Roadmap
 
-- [ ] Phase 0 — Project foundation (monorepo, tooling, CI)
+- [x] Phase 0 — Project foundation (monorepo, tooling, CI)
 - [ ] Phase 1 — Game rules engine (cards, RNG, poker, blackjack, roulette, slots)
 - [ ] Phase 2 — Multiplayer server
 - [ ] Phase 3 — Art & client engine
