@@ -1,0 +1,154 @@
+import { CASINO_FLOOR, createRng } from '@chip-chums/shared';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { GameServer } from '../gameServer';
+import { LobbyManager } from '../lobbyManager';
+import { FakeClient } from '../testUtils';
+import { NPC_SPAWN_GAP_MS, targetPopulation } from './director';
+
+let time: number;
+let server: GameServer;
+const TICK_MS = 1000 / 15;
+
+function setup(capacity?: number): void {
+  time = 1_000_000;
+  let id = 0;
+  const newId = () => `id${++id}`;
+  server = new GameServer({
+    now: () => time,
+    newId,
+    npcs: true,
+    random: createRng('npc-integration').next,
+    lobbies: new LobbyManager({ newId, now: () => time, ...(capacity ? { capacity } : {}) }),
+  });
+}
+
+function run(ms: number): void {
+  for (let t = 0; t < ms; t += TICK_MS) {
+    time += TICK_MS;
+    server.tick();
+  }
+}
+
+function human(name: string): FakeClient {
+  const c = new FakeClient(server).hello(name);
+  c.send({ type: 'joinPublic' });
+  return c;
+}
+
+beforeEach(() => setup());
+
+describe('targetPopulation', () => {
+  it('has no NPCs in an empty lobby and fewer as it fills', () => {
+    expect(targetPopulation(0)).toBe(0);
+    expect(targetPopulation(1)).toBe(6);
+    expect(targetPopulation(24)).toBe(2);
+  });
+});
+
+describe('NPC patrons', () => {
+  it('spawn gradually once a real player arrives and show up as NPCs', () => {
+    const a = human('Ann');
+    run(100);
+    expect(a.received('playerJoined').filter((m) => m.player.npc)).toHaveLength(1);
+    run(NPC_SPAWN_GAP_MS * 8);
+    const npcs = a.received('playerJoined').filter((m) => m.player.npc);
+    expect(npcs).toHaveLength(6);
+    expect(new Set(npcs.map((m) => m.player.name)).size).toBe(6); // unique names
+  });
+
+  it('never count toward lobby capacity or matchmaking', () => {
+    setup(2);
+    const a = human('Ann');
+    run(NPC_SPAWN_GAP_MS * 8);
+    const b = human('Ben');
+    expect(b.last('lobbyJoined')!.lobby.id).toBe(a.last('lobbyJoined')!.lobby.id);
+  });
+
+  it('play every game sensibly over a long session without breaking the rules', () => {
+    const a = human('Ann');
+    const lobby = [...server.lobbies.lobbies.values()][0]!;
+    let maxNpcShare = 0;
+    let longestNpcTurn = 0;
+    let turn = null as { key: string; since: number } | null;
+    const npcIds = () =>
+      new Set([...lobby.members.values()].filter((m) => m.isNpc).map((m) => m.id));
+
+    for (let t = 0; t < 10 * 60_000; t += TICK_MS) {
+      time += TICK_MS;
+      server.tick();
+      for (const table of lobby.tables.values()) {
+        if (table.seats.length > 1) {
+          const share = table.seats.filter((s) => s?.isNpc).length / table.seats.length;
+          maxNpcShare = Math.max(maxNpcShare, share);
+        }
+      }
+      // How long do NPCs take on their Hold'em turns?
+      for (const table of ['poker-1', 'poker-2']) {
+        const view = a
+          .received('tableState')
+          .filter((m) => m.tableId === table)
+          .at(-1);
+        if (view?.game !== 'holdem' || view.state.phase !== 'playing' || !view.state.toAct)
+          continue;
+        const id = view.state.toAct;
+        if (!npcIds().has(id)) continue;
+        // Every action gets a fresh deadline, so (table, deadline) identifies one turn.
+        const key = `${table}:${view.state.turnDeadline}`;
+        if (turn?.key !== key) turn = { key, since: time };
+        longestNpcTurn = Math.max(longestNpcTurn, time - turn.since);
+      }
+      a.inbox.length = Math.min(a.inbox.length, 5000); // keep memory flat
+    }
+
+    expect(maxNpcShare).toBeLessThanOrEqual(0.5);
+    expect(longestNpcTurn).toBeLessThan(3500);
+
+    const states = a.received('tableState');
+    const handsPlayed = Math.max(
+      0,
+      ...states.flatMap((m) =>
+        m.game === 'holdem' && m.state.phase !== 'waiting' ? [m.state.handNumber] : [],
+      ),
+    );
+    expect(handsPlayed).toBeGreaterThan(5);
+
+    const director = server.npcDirectors.get(lobby.id)!;
+    const errors = director.patrons.flatMap((p) => p.errors);
+    expect(errors.filter((e) => e.code === 'rate_limited' || e.code === 'bad_message')).toEqual([]);
+  });
+
+  it('give up a full table to a real player who walks up', () => {
+    const a = human('Ann');
+    run(NPC_SPAWN_GAP_MS * 8);
+    const lobby = [...server.lobbies.lobbies.values()][0]!;
+    const patrons = server.npcDirectors.get(lobby.id)!.patrons;
+    const slot = CASINO_FLOOR.tables.find((t) => t.id === 'slots-4')!;
+    // Use the NPC already at the machine, or seat an idle one there (white-box: skip the walk).
+    let patron = patrons.find((p) => p.seatedAt === slot.id);
+    if (!patron) {
+      patron = patrons.find((p) => !p.seatedAt)!;
+      patron.session.x = slot.x - 1.5;
+      patron.session.z = slot.z;
+      server.receive(patron.session, JSON.stringify({ type: 'sit', tableId: slot.id }));
+    }
+    expect(patron.session.tableId, JSON.stringify(patron.errors.at(-1))).toBe(slot.id);
+
+    // Ann walks up to the machine.
+    a.session.x = slot.x - 1.6;
+    a.session.z = slot.z;
+    run(200);
+    expect(patron.session.tableId).toBeNull();
+    a.send({ type: 'sit', tableId: slot.id });
+    expect(a.session.tableId).toBe(slot.id);
+  });
+
+  it('all go home when the last real player leaves', () => {
+    const a = human('Ann');
+    run(NPC_SPAWN_GAP_MS * 8);
+    expect(server.sessions.size).toBe(7);
+    a.disconnect();
+    expect(server.sessions.size).toBe(0);
+    expect(server.lobbies.lobbies.size).toBe(0);
+    expect(server.npcDirectors.size).toBe(0);
+  });
+});

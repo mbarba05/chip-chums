@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   PROTOCOL_VERSION,
+  type Avatar,
   clampToBounds,
   isWalkable,
   parseClientMessage,
@@ -10,6 +11,8 @@ import {
 import { SERVER_CONFIG } from './config';
 import { Lobby } from './lobby';
 import { LobbyManager } from './lobbyManager';
+import { NpcDirector } from './npc/director';
+import type { Random } from './npc/strategy';
 import { Session, type Transport } from './session';
 
 export interface GameServerOptions {
@@ -20,6 +23,10 @@ export interface GameServerOptions {
   startingChips?: number;
   /** Override lobby creation (capacity, deterministic invite codes) in tests. */
   lobbies?: LobbyManager;
+  /** Fill lobbies with NPC patrons. Off by default so tests stay deterministic. */
+  npcs?: boolean;
+  /** Random source for NPC behaviour; injectable for reproducible tests. */
+  random?: Random;
 }
 
 /**
@@ -36,8 +43,14 @@ export class GameServer {
   protected readonly now: () => number;
   private readonly newId: () => string;
   private readonly startingChips: number;
+  private readonly npcsEnabled: boolean;
+  private readonly random: Random;
+  /** One NPC director per lobby (only when NPCs are enabled). */
+  readonly npcDirectors = new Map<string, NpcDirector>();
 
   constructor(options: GameServerOptions = {}) {
+    this.npcsEnabled = options.npcs ?? false;
+    this.random = options.random ?? Math.random;
     this.now = options.now ?? Date.now;
     this.newId = options.newId ?? randomUUID;
     this.startingChips = options.startingChips ?? SERVER_CONFIG.startingChips;
@@ -89,10 +102,58 @@ export class GameServer {
   tick(): void {
     this.tickCount++;
     const now = this.now();
-    for (const lobby of this.lobbies.lobbies.values()) {
+    for (const lobby of [...this.lobbies.lobbies.values()]) {
       for (const table of lobby.tables.values()) table.update(now);
+      if (this.npcsEnabled) this.directorFor(lobby).tick(now);
       this.broadcastPositions(lobby);
     }
+  }
+
+  // ---------------------------------------------------------------- NPC patrons
+
+  private directorFor(lobby: Lobby): NpcDirector {
+    let director = this.npcDirectors.get(lobby.id);
+    if (!director) {
+      director = new NpcDirector(
+        lobby,
+        {
+          now: () => this.now(),
+          // NPCs act through the same entry point (and validation) as real players.
+          receive: (session, message) => this.receive(session, JSON.stringify(message)),
+          addNpc: (l, name, avatar, chips, deliver) => this.addNpc(l, name, avatar, chips, deliver),
+          removeNpc: (session) => this.disconnect(session),
+        },
+        this.random,
+      );
+      this.npcDirectors.set(lobby.id, director);
+    }
+    return director;
+  }
+
+  /** Create a socket-less NPC session and walk it into a lobby through the normal join path. */
+  private addNpc(
+    lobby: Lobby,
+    name: string,
+    avatar: Avatar,
+    chips: number,
+    deliver: (message: Parameters<Session['send']>[0]) => void,
+  ): Session | null {
+    const session = new Session(
+      this.newId(),
+      chips,
+      { send: () => {}, close: () => {}, deliver },
+      this.now(),
+    );
+    session.isNpc = true;
+    session.name = name;
+    session.avatar = avatar;
+    this.sessions.set(session.id, session);
+    this.joinLobby(session, lobby);
+    if (session.lobbyId !== lobby.id) {
+      this.sessions.delete(session.id);
+      return null;
+    }
+    return session;
   }
 
   /**
@@ -260,6 +321,11 @@ export class GameServer {
     lobby.members.delete(session.id);
     lobby.moved.delete(session.id);
     lobby.broadcast({ type: 'playerLeft', playerId: session.id });
+    if (lobby.isEmpty) {
+      // The last real player left: send the NPCs home too, then clean up.
+      this.npcDirectors.get(lobby.id)?.dispose();
+      this.npcDirectors.delete(lobby.id);
+    }
     this.lobbies.removeIfEmpty(lobby);
   }
 
