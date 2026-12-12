@@ -149,3 +149,25 @@ Rules they follow:
   never go broke and leave a table empty. Players can win chips from them at poker; with play money
   only, that's simply part of the fun.
 - **They never count toward lobby capacity** or matchmaking, and leave when the last real player does.
+
+## Accounts and saving
+
+Players don't sign up. On a first visit the server creates a **guest account** and hands the
+browser a long random token, which it keeps in `localStorage` and sends back on the next
+visit. Accounts live in **SQLite** (Node's built-in `node:sqlite`, file
+`packages/server/data/chip-chums.db`).
+
+- **The account owns the money.** `PlayerAccount` holds chips, cash and stats. A connection's
+  `Session` just points at it, so a player who drops and reconnects mid-hand gets the same
+  account, winnings included.
+- **Write-behind saving.** Changes mark the account dirty; the server writes all dirty accounts
+  in one transaction every 2 seconds, before reading the leaderboard, and on shutdown. Chips
+  sitting on a table count as yours when saved, so a crash mid-hand can't eat a bet.
+- **Only a hash of the token is stored**, so a copy of the database can't be used to sign in.
+- **One connection per account.** Signing in elsewhere closes the older connection.
+- **A ledger** records every grant (sign-up, daily bonus) and every cashier trade.
+
+**Two currencies.** Chips are for betting. Cash is general in-game money (jobs will pay it,
+shops will take it). The **cashier** is a world _station_: like a table, the server only
+accepts a trade from a player standing at it. See
+[how-it-works/saving-progress.md](how-it-works/saving-progress.md).

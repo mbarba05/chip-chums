@@ -15,11 +15,12 @@ can be added without rewriting what exists. See the "Designed for extension" sec
 
 ## Economy and jobs
 
-- **Jobs:** work a shift (burger counter, valet, store clerk) as a quick minigame to earn chips
-  when you're low. Earnings are decided by the server, like every other chip change, so they
+- **Jobs:** work a shift (burger counter, valet, store clerk) as a quick minigame to earn
+  **cash**, which the cashier trades for chips. Earnings are decided by the server, like every other chip change, so they
   can't be cheated.
-- **Stores:** spend chips on outfits, furniture and cosmetics.
-- **Daily bonus and streaks.**
+- **Stores:** spend cash on outfits, furniture and unlockable cosmetics.
+- **Daily streaks** on top of today's daily bonus.
+- **Friends leaderboard** once there's a friends list.
 
 ## Characters and customization
 
