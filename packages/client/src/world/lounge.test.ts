@@ -7,7 +7,7 @@ import { SHOWS, SHOW_SECONDS, scheduleAt } from './tvChannel';
 describe('the lounge', () => {
   it('groups couch seats into couches', () => {
     const groups = couchGroups(CASINO_FLOOR.seats);
-    expect(groups).toHaveLength(2);
+    expect(groups).toHaveLength(4); // two in each lounge
     for (const g of groups) expect(g).toHaveLength(2);
   });
 

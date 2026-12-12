@@ -5,7 +5,7 @@
  * shop counters and doors to other areas later (see docs/FUTURE.md). The
  * system only knows positions, radii and labels, never what the action does.
  */
-import type { AreaLayout } from '@chip-chums/shared';
+import { levelOf, type AreaLayout } from '@chip-chums/shared';
 import { formatStakes } from './casino';
 
 export interface InteractionPoint {
@@ -19,17 +19,21 @@ export interface InteractionPoint {
   detail?: string;
   /** What kind of thing this is, for routing the action. */
   kind: 'table' | 'cashier' | 'bar' | 'seat';
+  /** Which floor it's on. */
+  level: number;
 }
 
-/** The closest point the player is within range of, if any. */
+/** The closest point the player is within range of, on their floor, if any. */
 export function findNearest(
   points: readonly InteractionPoint[],
   x: number,
   z: number,
+  level = 0,
 ): InteractionPoint | undefined {
   let best: InteractionPoint | undefined;
   let bestDist = Infinity;
   for (const p of points) {
+    if (p.level !== level) continue;
     const d = Math.hypot(p.x - x, p.z - z);
     if (d <= p.radius && d < bestDist) {
       best = p;
@@ -50,6 +54,7 @@ export function tableInteractions(area: AreaLayout): InteractionPoint[] {
     label: t.game === 'slots' ? `play ${t.name}` : `sit at ${t.name}`,
     detail: formatStakes(t),
     kind: 'table',
+    level: levelOf(t),
   }));
 }
 
@@ -63,6 +68,7 @@ export function stationInteractions(area: AreaLayout): InteractionPoint[] {
     label: s.kind === 'bar' ? 'order a drink' : `talk to the ${s.name}`,
     detail: s.kind === 'bar' ? 'Drinks are paid in cash' : 'Trade cash ⇄ chips',
     kind: s.kind,
+    level: levelOf(s),
   }));
 }
 
@@ -78,6 +84,7 @@ export function seatInteractions(area: AreaLayout): InteractionPoint[] {
     radius: s.kind === 'stool' ? 1.3 : 1.8,
     label: s.kind === 'stool' ? 'sit on the bar stool' : 'sit on the couch',
     kind: 'seat',
+    level: levelOf(s),
   }));
 }
 

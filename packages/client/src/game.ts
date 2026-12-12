@@ -7,6 +7,8 @@
 import {
   BAR,
   CASINO_FLOOR,
+  floorHeight,
+  levelOf,
   drunkStage,
   PROTOCOL_VERSION,
   type Avatar,
@@ -58,7 +60,8 @@ import { createVisual, type TableVisual } from './world/tableVisuals';
 const SEND_RATE = 15;
 /** How much higher than a table chair a seat cushion puts you (table chairs are 0.75 high). */
 const sitLift = (height: number) => height - 0.53;
-const HINT = 'WASD walk · drag to look · scroll to zoom · E interact · Enter chat · 1–6 emotes';
+const HINT =
+  'WASD walk · Space jump · drag to look · scroll to zoom · E interact · Enter chat · 1–6 emotes';
 const PERCHED_HINT = 'Esc or WASD to stand up · drag to look · Enter chat · 1–6 emotes';
 /** How often to re-sync the server clock while in a lobby. */
 const PING_INTERVAL_MS = 10_000;
@@ -156,7 +159,7 @@ export class Game {
     this.orbit = new OrbitCamera(this.camera, this.casino.cameraBlockers);
     this.player = new PlayerController(buildCharacter(loadProfile().avatar), CASINO_FLOOR);
     this.scene.add(this.player.rig.root);
-    this.remotes = new RemotePlayers(this.scene);
+    this.remotes = new RemotePlayers(this.scene, CASINO_FLOOR);
     for (const [id, model] of this.casino.tables) this.visuals.set(id, createVisual(model));
 
     this.ui = uiEl;
@@ -377,7 +380,7 @@ export class Game {
       this.perches.clear();
       for (const p of m.players) {
         if (p.perch) this.perches.set(p.id, p.perch);
-        if (p.id === m.you) this.player.teleport(p.x, p.z, p.rotY);
+        if (p.id === m.you) this.player.teleport(p.x, p.z, p.rotY, p.level);
         else this.remotes.add(p, now);
         this.drinks.set(p.id, p.drink, this.timer.getElapsed());
       }
@@ -423,9 +426,10 @@ export class Game {
     conn.on('positions', (m) => {
       const now = performance.now();
       for (const p of m.players)
-        if (p.id !== this.me) this.remotes.push(p.id, now, p.x, p.z, p.rotY);
+        if (p.id !== this.me) this.remotes.push(p.id, now, p.x, p.z, p.rotY, p.level);
     });
-    conn.on('correction', (m) => this.player.teleport(m.x, m.z));
+    conn.on('correction', (m) => this.player.teleport(m.x, m.z, this.player.rotY, m.level ?? 0));
+    conn.on('jumped', (m) => this.remotes.jump(m.playerId, this.timer.getElapsed()));
     conn.on('tableUpdate', (m) => {
       this.tables.set(m.table.id, m.table);
       this.applySeats();
@@ -625,10 +629,11 @@ export class Game {
     const front = { x: Math.sin(s.rotY), z: Math.cos(s.rotY) };
     // Looking at the counter (toward -front), screen-right is this direction.
     const right = { x: front.z, z: -front.x };
+    const floorY = floorHeight(CASINO_FLOOR, levelOf(s));
     const at = (side: number, out: number, y: number) =>
       new THREE.Vector3(
         s.x + right.x * side + front.x * out,
-        y,
+        floorY + y,
         s.z + right.z * side + front.z * out,
       );
     return { position: at(-2.6, 4.6, 3.4), lookAt: at(1.0, 0, 1.9) };
@@ -641,7 +646,8 @@ export class Game {
     // What to look at, in the table's own coordinates (e.g. the roulette wheel).
     const focus = model.group.localToWorld(new THREE.Vector3(...shot.focus));
     const toFocus = new THREE.Vector3(focus.x - seat.x, 0, focus.z - seat.z).normalize();
-    const position = new THREE.Vector3(seat.x, shot.up, seat.z).addScaledVector(
+    const floorY = floorHeight(CASINO_FLOOR, levelOf(model.layout));
+    const position = new THREE.Vector3(seat.x, floorY + shot.up, seat.z).addScaledVector(
       toFocus,
       -shot.back,
     );
@@ -668,7 +674,10 @@ export class Game {
     const drunkAmount = this.drunkFrame(inLobby, time, dt);
     this.player.update(this.input, this.orbit.state.yaw, time, dt);
     const focus = this.player.focus;
-    this.orbit.update(new THREE.Vector3(focus.x, inLobby ? 2.2 : 1.6, focus.z), dt);
+    this.orbit.update(new THREE.Vector3(focus.x, focus.y + (inLobby ? 2.2 : 1.6), focus.z), dt);
+    // Cut away the floors above us, so we can always see in.
+    this.casino.setViewLevel(this.player.level);
+    this.remotes.viewLevel = this.player.level;
     // The room tilts gently when you've had a few.
     if (drunkAmount > 0) this.camera.rotateZ(Math.sin(time * 0.7) * 0.07 * drunkAmount);
 
@@ -763,7 +772,8 @@ export class Game {
     const free = this.interactions.filter(
       (p) => p.kind !== 'seat' || ![...this.perches.values()].includes(p.id),
     );
-    const near = findNearest(free, this.player.x, this.player.z);
+    const near = findNearest(free, this.player.x, this.player.z, this.player.level);
+    if (this.input.wasPressed('Space') && this.player.jump()) conn.send({ type: 'jump' });
     const cashier = this.casino.cashier;
     const atCashier = near?.kind === 'cashier';
     if (atCashier && !this.atCashier && cashier) {

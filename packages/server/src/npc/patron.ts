@@ -11,6 +11,8 @@ import {
   DRINKS,
   WALK_SPEED,
   isWalkable,
+  levelOf,
+  stairsAt,
   type LoungeSeat,
   type WatchSpot,
   stepMovement,
@@ -27,6 +29,7 @@ import {
   NPC_DRINK_LIMIT,
   NPC_DRINKS,
   NPC_MAX_DRINKS,
+  nextWaypoint,
   npcMayTakeSeat,
   pickActivity,
   seatApproach,
@@ -67,7 +70,15 @@ type Goal =
 
 type State =
   | { kind: 'idle'; until: number }
-  | { kind: 'walking'; x: number; z: number; goal: Goal; stuckSince: number | null }
+  | {
+      kind: 'walking';
+      /** Where the walk ends, and on which floor (the stairs come first if it's another). */
+      x: number;
+      z: number;
+      level: number;
+      goal: Goal;
+      stuckSince: number | null;
+    }
   | { kind: 'seated'; tableId: string; roundsLeft: number; leaveAt: number }
   /** On a bar stool (drinking) or a couch (watching TV). */
   | { kind: 'lounging'; seat: LoungeSeat; until: number; drinksLeft: number; nextAt: number }
@@ -172,7 +183,8 @@ export class Patron {
       case 'table': {
         const table = this.pickTable();
         const spot = table && this.approachPoint(table);
-        if (table && spot) return this.walkTo(spot.x, spot.z, { type: 'table', tableId: table.id });
+        if (table && spot)
+          return this.walkTo(spot, { type: 'table', tableId: table.id }, levelOf(table));
         break;
       }
       case 'bar':
@@ -186,7 +198,7 @@ export class Patron {
         const spot = free[Math.floor(this.random() * free.length)];
         if (spot) {
           this.claimSpot(spotKey(spot));
-          return this.walkTo(spot.x, spot.z, { type: 'watch', spot });
+          return this.walkTo(spot, { type: 'watch', spot }, levelOf(spot));
         }
         break;
       }
@@ -196,18 +208,20 @@ export class Patron {
         );
         const friend = friends[Math.floor(this.random() * friends.length)]?.session;
         const spot = friend && this.besideOf(friend);
-        if (friend && spot) return this.walkTo(spot.x, spot.z, { type: 'mingle', friend });
+        if (friend && spot) return this.walkTo(spot, { type: 'mingle', friend }, friend.level);
         break;
       }
       case 'wander':
         break;
     }
-    // Wander to a random open spot.
-    const { minX, maxX, minZ, maxZ } = this.lobby.layout.bounds;
+    // Wander to a random open spot, on any floor.
+    const { bounds, floors } = this.lobby.layout;
+    const level = floors.length ? floors[Math.floor(this.random() * floors.length)]!.level : 0;
     for (let i = 0; i < 20; i++) {
-      const x = minX + this.random() * (maxX - minX);
-      const z = minZ + this.random() * (maxZ - minZ);
-      if (isWalkable(this.lobby.layout, x, z)) return this.walkTo(x, z, { type: 'wander' });
+      const x = bounds.minX + this.random() * (bounds.maxX - bounds.minX);
+      const z = bounds.minZ + this.random() * (bounds.maxZ - bounds.minZ);
+      if (isWalkable(this.lobby.layout, x, z, level) && !stairsAt(this.lobby.layout, x, z))
+        return this.walkTo({ x, z }, { type: 'wander' }, level);
     }
     this.idle();
   }
@@ -227,7 +241,7 @@ export class Patron {
     if (t.seats === 1) {
       // Single-seat machines: only when no real player is anywhere near them.
       return ![...this.lobby.members.values()].some(
-        (m) => !m.isNpc && Math.hypot(m.x - t.x, m.z - t.z) < 8,
+        (m) => !m.isNpc && m.level === levelOf(t) && Math.hypot(m.x - t.x, m.z - t.z) < 8,
       );
     }
     // Never more than half the seats, so there's always room for real players.
@@ -242,15 +256,15 @@ export class Patron {
       const a = (i / 24) * Math.PI * 2;
       const x = t.x + Math.cos(a) * r;
       const z = t.z + Math.sin(a) * r;
-      if (!isWalkable(this.lobby.layout, x, z)) continue;
+      if (!isWalkable(this.lobby.layout, x, z, levelOf(t))) continue;
       const d = Math.hypot(x - this.session.x, z - this.session.z);
       if (d < bestDist) [best, bestDist] = [{ x, z }, d];
     }
     return best;
   }
 
-  private walkTo(x: number, z: number, goal: Goal): void {
-    this.state = { kind: 'walking', x, z, goal, stuckSince: null };
+  private walkTo(at: { x: number; z: number }, goal: Goal, level: number): void {
+    this.state = { kind: 'walking', x: at.x, z: at.z, level, goal, stuckSince: null };
   }
 
   /** Head for a free stool or couch seat. False if there isn't one. */
@@ -264,7 +278,7 @@ export class Patron {
     const spot = seat && seatApproach(this.lobby.layout, seat, this.session);
     if (!seat || !spot) return false;
     this.claimSpot(`seat:${seat.id}`);
-    this.walkTo(spot.x, spot.z, { type: 'seat', seat });
+    this.walkTo(spot, { type: 'seat', seat }, levelOf(seat));
     return true;
   }
 
@@ -291,7 +305,7 @@ export class Patron {
       const a = base + turn;
       const x = friend.x + Math.sin(a) * 1.4;
       const z = friend.z + Math.cos(a) * 1.4;
-      if (isWalkable(this.lobby.layout, x, z)) return { x, z };
+      if (isWalkable(this.lobby.layout, x, z, friend.level)) return { x, z };
     }
     return null;
   }
@@ -418,18 +432,45 @@ export class Patron {
 
   private walk(s: Extract<State, { kind: 'walking' }>, now: number, dt: number): void {
     const { session } = this;
-    const dx = s.x - session.x;
-    const dz = s.z - session.z;
+    const layout = this.lobby.layout;
+    const waypoint = nextWaypoint(layout, session, s);
+    if (!waypoint) return this.idle(); // no stairs to that floor
+    const dx = waypoint.x - session.x;
+    const dz = waypoint.z - session.z;
     const dist = Math.hypot(dx, dz);
-    if (dist < 0.3) return this.arrive(s.goal, now);
+    const final = waypoint === s;
+    if (dist < (final ? 0.3 : 0.05)) {
+      if (final) return this.arrive(s.goal, now);
+    }
     const step = Math.min(dist, NPC_WALK_SPEED * dt);
-    const next = stepMovement(
-      this.lobby.layout,
-      session.x,
-      session.z,
-      (dx / dist) * step,
-      (dz / dist) * step,
-    );
+    if (step < 1e-6) return;
+    const go = (sx: number, sz: number) =>
+      stepMovement(layout, session.x, session.z, sx, sz, session.level);
+    let next = go((dx / dist) * step, (dz / dist) * step);
+    // Not going up or down? Then don't wander onto the stairs: sidestep around their end.
+    const blocking = stairsAt(layout, next.x, next.z)?.stairs;
+    if (final && blocking && !stairsAt(layout, session.x, session.z)) {
+      // Step sideways away from the flight's center line, or along it, never onto it.
+      const across = blocking.axis === 'x' ? 'z' : 'x';
+      const center =
+        across === 'z' ? (blocking.minZ + blocking.maxZ) / 2 : (blocking.minX + blocking.maxX) / 2;
+      const away = session[across] >= center ? step : -step;
+      const along = (blocking.axis === 'x' ? dx : dz) >= 0 ? step : -step;
+      const moves: Array<[number, number]> =
+        across === 'z'
+          ? [
+              [0, away],
+              [along, 0],
+            ]
+          : [
+              [away, 0],
+              [0, along],
+            ];
+      const around = moves.map(([ax, az]) => go(ax, az));
+      next = around.find(
+        (p) => !stairsAt(layout, p.x, p.z) && Math.hypot(p.x - session.x, p.z - session.z) > 0,
+      ) ?? { x: session.x, z: session.z, level: session.level };
+    }
     const moved = Math.hypot(next.x - session.x, next.z - session.z);
     if (moved < step * 0.2) {
       // Blocked (e.g. walking into a table): give up after a second and pick something else.
@@ -553,6 +594,7 @@ export class Patron {
     if (view.game !== 'holdem' || view.state.phase !== 'result') return;
     if ((view.state.result?.payouts[this.session.id] ?? 0) > 0 && this.random() < 0.4) {
       this.send({ type: 'emote', emote: this.random() < 0.5 ? 'cheer' : 'laugh' });
+      if (this.random() < 0.5) this.send({ type: 'jump' });
     }
   }
 

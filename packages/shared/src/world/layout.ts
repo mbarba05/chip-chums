@@ -8,13 +8,52 @@
  */
 import type { GameKind, TableStakes } from '../protocol/messages';
 
-export interface Circle {
+/** Which floor something is on: 0 is the ground floor. Leaving it out means 0. */
+export interface OnLevel {
+  level?: number;
+}
+
+export interface Circle extends OnLevel {
   x: number;
   z: number;
   r: number;
 }
 
-export interface TableLayout {
+/** An axis-aligned rectangle on the floor plan. */
+export interface Rect {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+/** One floor of a building. Upper floors sit on top of the ones below. */
+export interface FloorLayout {
+  level: number;
+  name: string;
+  /** Height of this floor's surface. */
+  y: number;
+  /** Openings you can't stand on, like the stairwell. */
+  holes: Rect[];
+}
+
+/**
+ * A straight flight of stairs between two floors. You step on at the bottom end
+ * (on `from`) or the top end (on `to`); the sides have railings.
+ */
+export interface Stairs extends Rect {
+  id: string;
+  /** The axis the stairs run along, and which way is up (+1: toward max). */
+  axis: 'x' | 'z';
+  ascends: 1 | -1;
+  from: number;
+  to: number;
+}
+
+/** The floor something is on (0 if the layout leaves it out). */
+export const levelOf = (thing: OnLevel): number => thing.level ?? 0;
+
+export interface TableLayout extends OnLevel {
   id: string;
   game: GameKind;
   /** Display name shown above the table. */
@@ -30,7 +69,7 @@ export interface TableLayout {
 }
 
 /** Something to walk up to that isn't a game table: the cashier now, job stations and shops later. */
-export interface StationLayout {
+export interface StationLayout extends OnLevel {
   id: string;
   kind: 'cashier' | 'bar';
   name: string;
@@ -43,7 +82,7 @@ export interface StationLayout {
 }
 
 /** A seat that isn't at a game table: a bar stool or a lounge couch. Anyone can sit. */
-export interface LoungeSeat {
+export interface LoungeSeat extends OnLevel {
   id: string;
   kind: 'stool' | 'couch';
   /** Where a seated critter sits, and which way it faces. */
@@ -55,9 +94,10 @@ export interface LoungeSeat {
 }
 
 /** A wall-mounted TV. The screen faces (sin rotY, cos rotY). */
-export interface TvLayout {
+export interface TvLayout extends OnLevel {
   id: string;
   x: number;
+  /** Height of the screen's center above its floor. */
   y: number;
   z: number;
   rotY: number;
@@ -66,7 +106,7 @@ export interface TvLayout {
 }
 
 /** A standing spot for watching a TV (NPCs gather here). */
-export interface WatchSpot {
+export interface WatchSpot extends OnLevel {
   tvId: string;
   x: number;
   z: number;
@@ -115,7 +155,13 @@ export interface AreaLayout {
   seats: LoungeSeat[];
   tvs: TvLayout[];
   watchSpots: WatchSpot[];
+  /** Every floor, ground floor first. The bounds apply to all of them. */
+  floors: FloorLayout[];
+  stairs: Stairs[];
 }
+
+/** Height of one storey: the ground floor's walls, and where the floor above sits. */
+export const STOREY_HEIGHT = 9.5;
 
 const BAR: StationLayout = {
   id: 'bar',
@@ -127,8 +173,49 @@ const BAR: StationLayout = {
   interactRadius: 3.4,
 };
 
+/** A two-seat couch: the seats, and the obstacles its body puts in the way. */
+function couch(
+  n: number,
+  origin: { x: number; z: number; rotY: number },
+  level = 0,
+): { seats: LoungeSeat[]; obstacles: Circle[] } {
+  return {
+    seats: [-0.6, 0.6].map((lx, j) => ({
+      id: `couch-${n}-${j + 1}`,
+      kind: 'couch',
+      ...localPoint(origin, lx, 0),
+      rotY: origin.rotY,
+      height: 0.5,
+      ...(level ? { level } : {}),
+    })),
+    obstacles: [-0.55, 0.55].map((lx) => ({
+      ...localPoint(origin, lx, -0.2),
+      r: 0.75,
+      ...(level ? { level } : {}),
+    })),
+  };
+}
+
 /** The lounge: two couches facing the TV on the back wall. */
-const COUCHES = [-10.2, -6.8].map((x) => ({ x, z: -10.8 }));
+const COUCHES = [-10.2, -6.8].map((x, i) => couch(i + 1, { x, z: -10.8, rotY: Math.PI }));
+
+/** Upstairs: two couches facing a TV on the left wall. */
+const VIP_COUCHES = [4.6, 7.6].map((z, i) => couch(i + 3, { x: -14, z, rotY: -Math.PI / 2 }, 1));
+
+/** The stairs run up along the back wall, from beside the lounge to beside the cashier. */
+const STAIRS: Stairs = {
+  id: 'stairs-1',
+  minX: -4,
+  maxX: 7,
+  minZ: -14,
+  maxZ: -11.4,
+  axis: 'x',
+  ascends: 1,
+  from: 0,
+  to: 1,
+};
+
+const UP = { level: 1 } as const;
 
 export const CASINO_FLOOR: AreaLayout = {
   id: 'casino-floor',
@@ -203,6 +290,55 @@ export const CASINO_FLOOR: AreaLayout = {
       seats: 1,
       interactRadius: 2,
     })),
+    // Upstairs: the High Roller Lounge
+    {
+      id: 'poker-3',
+      game: 'holdem',
+      name: "VIP Hold'em",
+      stakes: { minBet: 100, maxBet: 10000 },
+      x: -6,
+      z: 4,
+      rotY: 0,
+      seats: 6,
+      interactRadius: 4.6,
+      ...UP,
+    },
+    {
+      id: 'blackjack-3',
+      game: 'blackjack',
+      name: 'VIP Blackjack',
+      stakes: { minBet: 250, maxBet: 10000 },
+      x: 6,
+      z: 4,
+      rotY: 0,
+      seats: 5,
+      interactRadius: 4.2,
+      ...UP,
+    },
+    {
+      id: 'roulette-2',
+      game: 'roulette',
+      name: 'VIP Roulette',
+      stakes: { minBet: 10, maxBet: 2000 },
+      x: -11,
+      z: -5,
+      rotY: 0,
+      seats: 6,
+      interactRadius: 4.2,
+      ...UP,
+    },
+    ...[-4.5, -2.5, -0.5, 1.5].map((z, i): TableLayout => ({
+      id: `slots-${i + 5}`,
+      game: 'slots',
+      name: 'Jackpot Slots',
+      stakes: { minBet: 25, maxBet: 1000 },
+      x: 17.6,
+      z,
+      rotY: -Math.PI / 2,
+      seats: 1,
+      interactRadius: 2,
+      ...UP,
+    })),
   ],
   stations: [
     // Against the back wall, between the poker table and roulette.
@@ -241,28 +377,22 @@ export const CASINO_FLOOR: AreaLayout = {
     { x: 9.6, z: -12.6, r: 1.5 },
     { x: 12.4, z: -12.6, r: 1.5 },
     // Lounge couches
-    ...COUCHES.flatMap((c) => [
-      { x: c.x - 0.55, z: c.z + 0.2, r: 0.75 },
-      { x: c.x + 0.55, z: c.z + 0.2, r: 0.75 },
-    ]),
+    ...COUCHES.flatMap((c) => c.obstacles),
+    // Upstairs: VIP tables, jackpot slots and the VIP couches
+    { x: -7.4, z: 4, r: 2.2, ...UP },
+    { x: -4.6, z: 4, r: 2.2, ...UP },
+    { x: 6, z: 4, r: 2.9, ...UP },
+    { x: -12.4, z: -5, r: 1.7, ...UP },
+    { x: -9.6, z: -5, r: 1.7, ...UP },
+    ...[-4.5, -2.5, -0.5, 1.5].map((z) => ({ x: 17.6, z, r: 1, ...UP })),
+    ...VIP_COUCHES.flatMap((c) => c.obstacles),
   ],
-  seats: [
-    ...barStools(BAR),
-    ...COUCHES.flatMap((c, i) =>
-      [-0.6, 0.6].map((dx, j): LoungeSeat => ({
-        id: `couch-${i + 1}-${j + 1}`,
-        kind: 'couch',
-        x: c.x + dx,
-        z: c.z,
-        rotY: Math.PI, // facing the TV on the back wall
-        height: 0.5,
-      })),
-    ),
-  ],
+  seats: [...barStools(BAR), ...[...COUCHES, ...VIP_COUCHES].flatMap((c) => c.seats)],
   tvs: [
     { id: 'tv-lounge', x: -8.5, y: 4.6, z: -14.62, rotY: 0, width: 5.2 },
     { id: 'tv-bar', x: -18.6, y: 6.1, z: -8, rotY: Math.PI / 2, width: 4 },
     { id: 'tv-right', x: 18.6, y: 4.6, z: -8, rotY: -Math.PI / 2, width: 4.6 },
+    { id: 'tv-vip', x: -18.6, y: 3.6, z: 6.1, rotY: Math.PI / 2, width: 4.6, ...UP },
   ],
   watchSpots: [
     // Behind the lounge couches
@@ -270,7 +400,19 @@ export const CASINO_FLOOR: AreaLayout = {
     // In front of the right-hand TV
     ...[-9.8, -8.2, -6.6].map((z) => ({ tvId: 'tv-right', x: 15, z, rotY: Math.PI / 2 })),
     ...[-9, -7.2].map((z) => ({ tvId: 'tv-right', x: 13.4, z, rotY: Math.PI / 2 })),
+    // Upstairs, behind the VIP couches
+    ...[4.4, 6.1, 7.8].map((z) => ({ tvId: 'tv-vip', x: -11.6, z, rotY: -Math.PI / 2, ...UP })),
   ],
+  floors: [
+    { level: 0, name: 'Casino Floor', y: 0, holes: [] },
+    {
+      level: 1,
+      name: 'High Roller Lounge',
+      y: STOREY_HEIGHT,
+      holes: [{ minX: STAIRS.minX, maxX: STAIRS.maxX, minZ: STAIRS.minZ, maxZ: STAIRS.maxZ }],
+    },
+  ],
+  stairs: [STAIRS],
 };
 
 /** Clamp a point into the area's walkable bounds. */

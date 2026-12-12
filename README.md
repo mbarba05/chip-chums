@@ -81,6 +81,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for all scripts and the commit convention
 [docs/how-it-works/saving-progress.md](docs/how-it-works/saving-progress.md) for accounts and saving, and
 [docs/how-it-works/offline-and-desktop.md](docs/how-it-works/offline-and-desktop.md) for offline play and the desktop app, and
 [docs/how-it-works/bar-and-drinks.md](docs/how-it-works/bar-and-drinks.md) for the bar, getting drunk and transfer codes, and
+[docs/how-it-works/floors-and-stairs.md](docs/how-it-works/floors-and-stairs.md) for the second floor and the stairs, and
 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for hosting.
 
 ## Roadmap

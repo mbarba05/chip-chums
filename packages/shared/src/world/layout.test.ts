@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CASINO_FLOOR, SEAT_REACH, clampToBounds, localPoint } from './layout';
+import { CASINO_FLOOR, SEAT_REACH, clampToBounds, localPoint, levelOf } from './layout';
 import { isWalkable } from './movement';
 
 describe('CASINO_FLOOR layout', () => {
@@ -44,6 +44,7 @@ describe('CASINO_FLOOR layout', () => {
     const o = CASINO_FLOOR.obstacles;
     for (let i = 0; i < o.length; i++) {
       for (let j = i + 1; j < o.length; j++) {
+        if (levelOf(o[i]!) !== levelOf(o[j]!)) continue; // different floors
         const d = Math.hypot(o[i]!.x - o[j]!.x, o[i]!.z - o[j]!.z);
         const partsOfOneTable = d < 3; // e.g. the two circles of an oval poker table
         if (!partsOfOneTable) expect(d).toBeGreaterThan(o[i]!.r + o[j]!.r);
@@ -68,14 +69,19 @@ describe('clampToBounds', () => {
 describe('lounge seats, TVs and watch spots', () => {
   const area = CASINO_FLOOR;
   /** Open floor within reach of a point (sampled on a ring). */
-  const reachable = (x: number, z: number) =>
+  const reachable = (x: number, z: number, level: number) =>
     Array.from({ length: 32 }, (_, i) => (i / 32) * Math.PI * 2).some((a) =>
-      isWalkable(area, x + Math.cos(a) * (SEAT_REACH - 0.4), z + Math.sin(a) * (SEAT_REACH - 0.4)),
+      isWalkable(
+        area,
+        x + Math.cos(a) * (SEAT_REACH - 0.4),
+        z + Math.sin(a) * (SEAT_REACH - 0.4),
+        level,
+      ),
     );
 
   it('has unique seat ids, and every seat can be reached from open floor', () => {
     expect(new Set(area.seats.map((s) => s.id)).size).toBe(area.seats.length);
-    for (const s of area.seats) expect(reachable(s.x, s.z), s.id).toBe(true);
+    for (const s of area.seats) expect(reachable(s.x, s.z, levelOf(s)), s.id).toBe(true);
   });
 
   it('puts the bar stools in front of the bar counter, facing it', () => {
@@ -93,8 +99,9 @@ describe('lounge seats, TVs and watch spots', () => {
 
   it('keeps watch spots on open floor, near a TV they face', () => {
     for (const w of area.watchSpots) {
-      expect(isWalkable(area, w.x, w.z), `${w.x},${w.z}`).toBe(true);
+      expect(isWalkable(area, w.x, w.z, levelOf(w)), `${w.x},${w.z}`).toBe(true);
       const tv = area.tvs.find((t) => t.id === w.tvId)!;
+      expect(levelOf(tv)).toBe(levelOf(w));
       const toward = { x: tv.x - w.x, z: tv.z - w.z };
       const facing = { x: Math.sin(w.rotY), z: Math.cos(w.rotY) };
       expect(toward.x * facing.x + toward.z * facing.z).toBeGreaterThan(0);
@@ -116,5 +123,41 @@ describe('lounge seats, TVs and watch spots', () => {
     const p = localPoint({ x: 0, z: 0, rotY: Math.PI / 2 }, 0, 1);
     expect(p.x).toBeCloseTo(1);
     expect(p.z).toBeCloseTo(0);
+  });
+});
+
+describe('floors and stairs', () => {
+  const area = CASINO_FLOOR;
+  const stairs = area.stairs[0]!;
+  const onStairs = (x: number, z: number) =>
+    x >= stairs.minX && x <= stairs.maxX && z >= stairs.minZ && z <= stairs.maxZ;
+
+  it('lists every floor something stands on', () => {
+    const levels = new Set(area.floors.map((f) => f.level));
+    for (const thing of [
+      ...area.tables,
+      ...area.stations,
+      ...area.seats,
+      ...area.tvs,
+      ...area.watchSpots,
+    ])
+      expect(levels.has(levelOf(thing))).toBe(true);
+    expect(levels.has(stairs.from) && levels.has(stairs.to)).toBe(true);
+  });
+
+  it('keeps tables, seats and spots off the stairs on every floor', () => {
+    for (const t of [...area.tables, ...area.seats, ...area.watchSpots])
+      expect(onStairs(t.x, t.z), 'id' in t ? t.id : `${t.x},${t.z}`).toBe(false);
+    for (const o of area.obstacles)
+      expect(
+        Math.max(stairs.minX - o.x, 0, o.x - stairs.maxX) +
+          Math.max(stairs.minZ - o.z, 0, o.z - stairs.maxZ),
+      ).toBeGreaterThan(o.r * 0.5);
+  });
+
+  it('has open floor at both ends of the stairs', () => {
+    const midZ = (stairs.minZ + stairs.maxZ) / 2;
+    expect(isWalkable(area, stairs.minX - 0.5, midZ, stairs.from)).toBe(true);
+    expect(isWalkable(area, stairs.maxX + 0.5, midZ, stairs.to)).toBe(true);
   });
 });

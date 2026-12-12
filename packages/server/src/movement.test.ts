@@ -28,7 +28,9 @@ describe('movement sync', () => {
     move(a, 0, 6, 1.234567); // 3 units in 0.5 s = 6 u/s
     expect(b.received('positions')).toHaveLength(0); // not until the tick
     server.tick();
-    expect(b.last('positions')!.players).toEqual([{ id: a.session.id, x: 0, z: 6, rotY: 1.23 }]);
+    expect(b.last('positions')!.players).toEqual([
+      { id: a.session.id, x: 0, z: 6, rotY: 1.23, level: 0 },
+    ]);
   });
 
   it('batches many moves into one update per tick', () => {
@@ -50,7 +52,7 @@ describe('movement sync', () => {
   it('snaps back a teleport / speed hack', () => {
     time += 100;
     move(a, 0, -10); // 19 units in 0.1 s
-    expect(a.last('correction')).toEqual({ type: 'correction', seq, x: 0, z: 9 });
+    expect(a.last('correction')).toEqual({ type: 'correction', seq, x: 0, z: 9, level: 0 });
     server.tick();
     expect(b.received('positions')).toHaveLength(0);
     expect(a.session.z).toBe(9);
@@ -80,5 +82,93 @@ describe('movement sync', () => {
     a.send({ type: 'leaveLobby' });
     server.tick();
     expect(b.received('positions')).toHaveLength(0);
+  });
+});
+
+describe('upstairs', () => {
+  /** Walk a path in legal steps (0.4 units every 100 ms). */
+  function walk(c: FakeClient, path: Array<[number, number]>): void {
+    let { x, z } = c.session;
+    for (const [tx, tz] of path) {
+      while (Math.hypot(tx - x, tz - z) > 1e-6) {
+        const d = Math.hypot(tx - x, tz - z);
+        const s = Math.min(0.4, d);
+        x += ((tx - x) / d) * s;
+        z += ((tz - z) / d) * s;
+        time += 100;
+        move(c, x, z);
+      }
+    }
+  }
+  const upstairs: Array<[number, number]> = [
+    [0, 1],
+    [-5, 1],
+    [-5, -12.7],
+    [8, -12.7],
+    [8, -9],
+  ];
+
+  it('climbs the stairs to the upper floor, and everyone sees which floor', () => {
+    walk(a, upstairs);
+    expect(a.received('correction')).toHaveLength(0);
+    expect(a.session.level).toBe(1);
+    server.tick();
+    expect(b.last('positions')!.players[0]).toMatchObject({ level: 1 });
+    // Someone joining now gets it in the snapshot.
+    const c = new FakeClient(server).hello('Cal');
+    c.send({ type: 'joinPublic' });
+    const me = c.last('lobbyJoined')!.players.find((p) => p.id === a.session.id)!;
+    expect(me.level).toBe(1);
+  });
+
+  it('refuses climbing the side of the stairs', () => {
+    walk(a, [
+      [0, 0],
+      [0, -11],
+    ]);
+    time += 100;
+    move(a, 0, -11.6); // through the railing
+    expect(a.last('correction')).toMatchObject({ x: 0, z: -11, level: 0 });
+  });
+
+  it('only lets you use tables on your own floor', () => {
+    // Right under the VIP roulette table, on the ground floor
+    walk(a, [
+      [0, 1],
+      [-7, 1],
+      [-7, -6.8],
+    ]);
+    a.send({ type: 'sit', tableId: 'roulette-2' });
+    expect(a.session.tableId).toBeNull();
+    // From upstairs, the ground floor's cashier is out of reach even standing above it.
+    walk(a, [[-5, -6.8], ...upstairs.slice(2), [11, -10.2]]);
+    expect(a.session.level).toBe(1);
+    a.send({ type: 'exchange', direction: 'buyChips', amount: 10 });
+    expect(a.last('error')).toMatchObject({ code: 'too_far' });
+    walk(a, [[-8, -1.8]]);
+    a.send({ type: 'sit', tableId: 'roulette-2' });
+    expect(a.session.tableId).toBe('roulette-2');
+  });
+
+  it('starts a returning player on the ground floor', () => {
+    walk(a, upstairs);
+    a.send({ type: 'leaveLobby' });
+    a.send({ type: 'joinPublic' });
+    expect(a.session.level).toBe(0);
+  });
+});
+
+describe('jumping', () => {
+  it('shows everyone else the jump, at most every 600 ms, and not while seated', () => {
+    a.send({ type: 'jump' });
+    expect(b.last('jumped')).toEqual({ type: 'jumped', playerId: a.session.id });
+    expect(a.received('jumped')).toHaveLength(0);
+    b.clear();
+    time += 200;
+    a.send({ type: 'jump' });
+    expect(b.received('jumped')).toHaveLength(0);
+    time += 600;
+    a.send({ type: 'jump' });
+    expect(b.received('jumped')).toHaveLength(1);
   });
 });

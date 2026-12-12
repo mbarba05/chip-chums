@@ -6,10 +6,17 @@
  * network layer sends the result to the server, which validates it with the
  * same rules.
  */
-import { WALK_SPEED, stepMovement, type AreaLayout } from '@chip-chums/shared';
+import {
+  WALK_SPEED,
+  floorHeight,
+  heightAt,
+  stepMovement,
+  type AreaLayout,
+} from '@chip-chums/shared';
 import * as THREE from 'three';
 import type { CharacterRig } from '../characters/character';
 import type { Input } from '../engine/input';
+import { JUMP_SECONDS, jumpOffset } from './jump';
 
 /** How long the avatar takes to slide into or out of a chair. */
 const GLIDE_SECONDS = 0.35;
@@ -19,6 +26,8 @@ export class PlayerController {
   z: number;
   /** Facing angle; 0 faces +z. */
   rotY: number;
+  /** Which floor we're on (0 is the ground floor). */
+  level = 0;
   speed = 0;
   /** Set while in a menu. */
   frozen = false;
@@ -30,14 +39,32 @@ export class PlayerController {
   private seat: { x: number; z: number; rotY: number; lift?: number } | null = null;
   /** In-progress glide into or out of a chair (t: 0 → 1). */
   private glide: { x: number; z: number; rotY: number; t: number } | null = null;
+  /** When the current jump started (seconds), or -Infinity. */
+  private jumpedAt = -Infinity;
+  private now = 0;
 
   get seated(): boolean {
     return this.seat !== null;
   }
 
-  /** Where the camera should look: the chair while seated, otherwise the player. */
-  get focus(): { x: number; z: number } {
-    return this.seat ?? this;
+  /** Where the camera should look: the chair while seated, otherwise the player (not the hop). */
+  get focus(): { x: number; y: number; z: number } {
+    const at = this.seat ?? this;
+    return { x: at.x, y: this.groundY(), z: at.z };
+  }
+
+  /** Height of the floor (or step) under us. */
+  private groundY(): number {
+    return this.seat
+      ? floorHeight(this.area, this.level)
+      : heightAt(this.area, this.x, this.z, this.level);
+  }
+
+  /** Start a hop. False if we can't right now (seated, mid-air, frozen). */
+  jump(): boolean {
+    if (this.seat || this.frozen || this.now - this.jumpedAt < JUMP_SECONDS) return false;
+    this.jumpedAt = this.now;
+    return true;
   }
 
   constructor(
@@ -49,11 +76,12 @@ export class PlayerController {
   }
 
   /** Move the player somewhere directly (spawn, server correction, area change). */
-  teleport(x: number, z: number, rotY = this.rotY, area = this.area): void {
+  teleport(x: number, z: number, rotY = this.rotY, level = 0, area = this.area): void {
     this.area = area;
     this.x = x;
     this.z = z;
     this.rotY = rotY;
+    this.level = level;
     this.sync();
   }
 
@@ -77,6 +105,7 @@ export class PlayerController {
   }
 
   update(input: Input, cameraYaw: number, time: number, dt: number): void {
+    this.now = time;
     const axes = this.frozen || this.seat ? { x: 0, y: 0 } : input.moveAxes();
     let moving = false;
     if (axes.x || axes.y) {
@@ -90,13 +119,11 @@ export class PlayerController {
         .rotateAround(new THREE.Vector2(), this.wander);
       const step = WALK_SPEED * this.speedScale * dt;
       const before = { x: this.x, z: this.z };
-      ({ x: this.x, z: this.z } = stepMovement(
-        this.area,
-        this.x,
-        this.z,
-        dir.x * step,
-        dir.y * step,
-      ));
+      ({
+        x: this.x,
+        z: this.z,
+        level: this.level,
+      } = stepMovement(this.area, this.x, this.z, dir.x * step, dir.y * step, this.level));
       moving = this.x !== before.x || this.z !== before.z;
       // Turn smoothly toward the walking direction.
       const want = Math.atan2(dir.x, dir.y);
@@ -116,15 +143,16 @@ export class PlayerController {
 
   private sync(): void {
     const at = this.seat ?? this;
+    const y = this.groundY() + jumpOffset(this.now - this.jumpedAt);
     const g = this.glide;
     if (g && g.t < 1) {
       const k = g.t * g.t * (3 - 2 * g.t);
       const turn = Math.atan2(Math.sin(at.rotY - g.rotY), Math.cos(at.rotY - g.rotY));
-      this.rig.root.position.set(g.x + (at.x - g.x) * k, 0, g.z + (at.z - g.z) * k);
+      this.rig.root.position.set(g.x + (at.x - g.x) * k, y, g.z + (at.z - g.z) * k);
       this.rig.root.rotation.y = g.rotY + turn * k;
       return;
     }
-    this.rig.root.position.set(at.x, 0, at.z);
+    this.rig.root.position.set(at.x, y, at.z);
     this.rig.root.rotation.y = at.rotY;
   }
 }

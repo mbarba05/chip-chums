@@ -99,7 +99,8 @@ export class OrbitCamera {
     // Pull the camera in front of any wall between it and the player.
     this.raycaster.set(this.target, dir);
     this.raycaster.far = wanted;
-    const hit = this.raycaster.intersectObjects(this.blockers, false)[0];
+    // Only walls you can see block the camera (upper floors are hidden from below).
+    const hit = this.raycaster.intersectObjects(this.blockers.filter(shown), false)[0];
     if (hit) wanted = Math.max(0.6, hit.distance - CAMERA_LIMITS.wallPadding);
 
     // Snap in immediately when blocked, ease back out afterwards.
@@ -123,4 +124,10 @@ export class OrbitCamera {
     this.camera.position.copy(pos);
     this.camera.lookAt(look);
   }
+}
+
+/** Visible, and so are all its parents. */
+function shown(object: THREE.Object3D): boolean {
+  for (let o: THREE.Object3D | null = object; o; o = o.parent) if (!o.visible) return false;
+  return true;
 }

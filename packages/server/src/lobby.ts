@@ -80,6 +80,7 @@ export class Lobby {
       npc: session.isNpc,
       drink: session.drinkStatus,
       perch: session.perchId,
+      level: session.level,
     };
   }
 }

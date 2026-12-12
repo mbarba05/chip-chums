@@ -111,6 +111,8 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('emote'), emote: z.enum(EMOTES) }),
   z.object({ type: z.literal('sit'), tableId: z.string().max(32) }),
   z.object({ type: z.literal('stand') }),
+  /** Hop! Only for show: it doesn't change where you can go. */
+  z.object({ type: z.literal('jump') }),
   z.object({
     type: z.literal('tableAction'),
     tableId: z.string().max(32),
@@ -177,6 +179,8 @@ export interface PlayerSnapshot {
   drink: DrinkStatus;
   /** Lounge seat (bar stool, couch) the player is sitting on, if any. */
   perch: string | null;
+  /** Which floor they're on (0 is the ground floor). */
+  level: number;
 }
 
 export type LobbyKind = 'public' | 'private';
@@ -276,10 +280,10 @@ export type ServerMessage =
   | {
       type: 'positions';
       tick: number;
-      players: Array<{ id: string; x: number; z: number; rotY: number }>;
+      players: Array<{ id: string; x: number; z: number; rotY: number; level: number }>;
     }
   /** Sent only to the mover when the server rejected or corrected a move. */
-  | { type: 'correction'; seq: number; x: number; z: number }
+  | { type: 'correction'; seq: number; x: number; z: number; level: number }
   | { type: 'chat'; from: string; name: string; text: string }
   | { type: 'emote'; from: string; emote: Emote }
   | { type: 'tableUpdate'; table: TableInfo }
@@ -291,6 +295,8 @@ export type ServerMessage =
   | { type: 'drinkBought'; drink: DrinkId }
   /** Someone sat on a bar stool or couch (seatId), or got up (null). */
   | { type: 'perched'; playerId: string; seatId: string | null }
+  /** Someone jumped (everyone but the jumper sees this; they already did). */
+  | { type: 'jumped'; playerId: string }
   /** A player's drink or drunkenness changed (sent to everyone in the lobby). */
   | { type: 'drinkStatus'; playerId: string; status: DrinkStatus }
   | { type: 'transferCode'; code: string; expiresAt: number }

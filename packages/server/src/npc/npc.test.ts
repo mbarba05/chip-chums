@@ -126,7 +126,7 @@ describe('NPC patrons', () => {
     expect(errors.filter((e) => e.code === 'rate_limited' || e.code === 'bad_message')).toEqual([]);
   }, 30_000); // simulates 20 minutes of play
 
-  it('fill the room: drinking at the bar, on the couches, at the TVs and chatting', () => {
+  it('fill both floors: drinking at the bar, on the couches, at the TVs and chatting', () => {
     const a = human('Ann');
     const lobby = [...server.lobbies.lobbies.values()][0]!;
     const layout = lobby.layout;
@@ -134,10 +134,14 @@ describe('NPC patrons', () => {
     let watching = 0;
     let maxStoolsByNpcs = 0;
     let maxCouchByNpcs = 0;
+    let upstairs = 0;
+    const tablesUsed = new Set<string>();
     for (let t = 0; t < 15 * 60_000; t += TICK_MS) {
       time += TICK_MS;
       server.tick();
       const npcs = [...lobby.members.values()].filter((m) => m.isNpc);
+      upstairs = Math.max(upstairs, npcs.filter((m) => m.level === 1).length);
+      for (const m of npcs) if (m.tableId) tablesUsed.add(m.tableId);
       const perches = npcs.map((m) => m.perchId).filter((p): p is string => !!p);
       expect(new Set(perches).size).toBe(perches.length); // never two on one seat
       for (const p of perches) used.add(p);
@@ -160,6 +164,10 @@ describe('NPC patrons', () => {
     expect(maxStoolsByNpcs).toBeLessThanOrEqual(stools - 1);
     expect(maxCouchByNpcs).toBeLessThanOrEqual(couches - 1);
     expect(watching).toBeGreaterThan(0);
+    // They take the stairs: the upstairs fills up, and its VIP tables get played.
+    expect(upstairs).toBeGreaterThanOrEqual(3);
+    const vip = layout.tables.filter((t) => t.level === 1).map((t) => t.id);
+    expect(vip.some((id) => tablesUsed.has(id))).toBe(true);
     const patrons = server.npcDirectors.get(lobby.id)!.patrons;
     // They paid for drinks with their own cash, and none of them passed out.
     expect(patrons.some((p) => p.session.account.cash < NPC_CASH)).toBe(true);
