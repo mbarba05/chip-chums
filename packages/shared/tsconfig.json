@@ -2,7 +2,10 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "rootDir": "src",
-    "outDir": "dist"
+    "outDir": "dist",
+    // Only for the Web Crypto / TextEncoder globals, which browsers and Node 20+ both provide.
+    // No DOM lib on purpose: shared code must never touch `document` or `window`.
+    "types": ["node"]
   },
   "include": ["src"],
   "exclude": ["src/**/*.test.ts"]
