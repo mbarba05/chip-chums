@@ -420,8 +420,9 @@ export class GameServer {
     // One connection per account: a second tab or device takes over.
     const previous = account.owner;
     if (previous instanceof Session && previous !== session && this.sessions.has(previous.id)) {
-      this.fail(previous, 'signed_in_elsewhere', 'You signed in somewhere else');
-      previous.close(4009, 'signed in elsewhere');
+      const why = 'You opened Chip Chums in another tab or device';
+      this.fail(previous, 'signed_in_elsewhere', why);
+      previous.close(4009, why);
       this.disconnect(previous);
     }
     account.owner = session;

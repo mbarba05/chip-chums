@@ -1,6 +1,11 @@
 import { CASINO_FLOOR } from '@chip-chums/shared';
 import { describe, expect, it } from 'vitest';
-import { findNearest, tableInteractions, type InteractionPoint } from './interactions';
+import {
+  areaInteractions,
+  findNearest,
+  tableInteractions,
+  type InteractionPoint,
+} from './interactions';
 
 const point = (id: string, x: number, z: number, radius = 2): InteractionPoint => ({
   id,
@@ -52,5 +57,14 @@ describe('tableInteractions', () => {
       }
       expect(reachable, p.id).toBe(true);
     }
+  });
+});
+
+describe('areaInteractions', () => {
+  it('adds the cashier, inside the server’s radius', () => {
+    const cashier = areaInteractions(CASINO_FLOOR).find((p) => p.kind === 'cashier')!;
+    const station = CASINO_FLOOR.stations.find((s) => s.kind === 'cashier')!;
+    expect(cashier.label).toBe('talk to the Cashier');
+    expect(cashier.radius).toBeLessThan(station.interactRadius);
   });
 });

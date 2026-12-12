@@ -18,7 +18,7 @@ export interface InteractionPoint {
   /** Optional smaller line, e.g. the stakes. */
   detail?: string;
   /** What kind of thing this is, for routing the action. */
-  kind: 'table';
+  kind: 'table' | 'cashier';
 }
 
 /** The closest point the player is within range of, if any. */
@@ -51,4 +51,22 @@ export function tableInteractions(area: AreaLayout): InteractionPoint[] {
     detail: formatStakes(t),
     kind: 'table',
   }));
+}
+
+/** Interaction points for stations (the cashier, and later job stations and shops). */
+export function stationInteractions(area: AreaLayout): InteractionPoint[] {
+  return area.stations.map((s) => ({
+    id: s.id,
+    x: s.x,
+    z: s.z,
+    radius: s.interactRadius - 0.3,
+    label: `talk to the ${s.name}`,
+    detail: 'Trade cash ⇄ chips',
+    kind: s.kind,
+  }));
+}
+
+/** Everything you can walk up to in an area. */
+export function areaInteractions(area: AreaLayout): InteractionPoint[] {
+  return [...tableInteractions(area), ...stationInteractions(area)];
 }

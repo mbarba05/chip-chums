@@ -20,12 +20,18 @@ export class Hud {
   constructor(
     private readonly parent: HTMLElement,
     onLeave: () => void,
+    onProfile: () => void,
   ) {
     this.el = h(
       'div',
       { className: 'hud', hidden: true },
       h('div', { className: 'panel lobby' }, this.lobbyName, this.players, this.invite),
       h('div', { className: 'wallet' }, this.cash, this.chips),
+      h(
+        'button',
+        { className: 'btn small trophy', title: 'Stats & leaderboard', onclick: onProfile },
+        '🏆',
+      ),
       h('button', { className: 'btn small leave', onclick: onLeave }, 'Leave'),
     );
     parent.append(this.el);
