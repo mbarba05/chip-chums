@@ -2,7 +2,7 @@
   "name": "@chip-chums/client",
   "version": "0.1.0",
   "private": true,
-  "description": "PixiJS game client",
+  "description": "Three.js 3D game client",
   "type": "module",
   "dependencies": {
     "@chip-chums/shared": "*"

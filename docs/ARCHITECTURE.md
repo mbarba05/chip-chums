@@ -6,7 +6,7 @@ Chip Chums is a TypeScript monorepo with three packages and, later, a desktop wr
 chip-chums/
 ├─ packages/shared/   Pure game rules + network protocol (no I/O, fully unit tested)
 ├─ packages/server/   Authoritative WebSocket game server
-├─ packages/client/   PixiJS game client (browser)
+├─ packages/client/   Three.js 3D game client (browser)
 └─ apps/desktop/      Electron wrapper → installable desktop app   (Phase 7)
 ```
 
@@ -45,12 +45,12 @@ can re-hash it to confirm it matches the commitment, then re-run the shuffle and
 
 ## Technology choices
 
-| Concern      | Choice                  | Reason                                                       |
-| ------------ | ----------------------- | ------------------------------------------------------------ |
-| Language     | TypeScript (strict)     | One language end-to-end, types shared across the wire        |
-| Rendering    | PixiJS (WebGL)          | Fast 2D sprites and animation; art is drawn as vector shapes |
-| Transport    | WebSockets (`ws`)       | Low-latency, bidirectional, simple to host                   |
-| Validation   | Zod                     | Untrusted client messages are parsed, never trusted          |
-| Storage      | SQLite                  | Zero-config, file-based, plenty for this scale               |
-| Desktop      | Electron                | Ships the same web client as a Windows app; Steam-compatible |
-| Tests and CI | Vitest + GitHub Actions | Fast tests on every push and pull request                    |
+| Concern      | Choice                  | Reason                                                             |
+| ------------ | ----------------------- | ------------------------------------------------------------------ |
+| Language     | TypeScript (strict)     | One language end-to-end, types shared across the wire              |
+| Rendering    | Three.js (WebGL)        | 3D lobby with toon shading; characters built from code-made shapes |
+| Transport    | WebSockets (`ws`)       | Low-latency, bidirectional, simple to host                         |
+| Validation   | Zod                     | Untrusted client messages are parsed, never trusted                |
+| Storage      | SQLite                  | Zero-config, file-based, plenty for this scale                     |
+| Desktop      | Electron                | Ships the same web client as a Windows app; Steam-compatible       |
+| Tests and CI | Vitest + GitHub Actions | Fast tests on every push and pull request                          |
