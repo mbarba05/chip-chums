@@ -1,0 +1,318 @@
+/**
+ * Builds the 3D casino from an AreaLayout.
+ *
+ * The room is sized from the layout bounds and every table is placed from the
+ * layout's table list, so the server's view of the world and what players
+ * see always match. Add a table to the layout and it appears here.
+ */
+import type { AreaLayout, TableLayout } from '@chip-chums/shared';
+import * as THREE from 'three';
+import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
+import { buildTable, type TableModel } from './tables';
+
+export interface CasinoScene {
+  root: THREE.Group;
+  /** Solid meshes the camera should not pass through. */
+  cameraBlockers: THREE.Object3D[];
+  tables: Map<string, TableModel>;
+  update(time: number, dt: number): void;
+}
+
+const WALL_HEIGHT = 9.5;
+
+export function buildCasino(layout: AreaLayout): CasinoScene {
+  const root = new THREE.Group();
+  root.name = layout.id;
+  const cameraBlockers: THREE.Object3D[] = [];
+
+  addLights(root, layout);
+  cameraBlockers.push(...addRoom(root, layout));
+
+  const tables = new Map<string, TableModel>();
+  for (const t of layout.tables) {
+    const model = buildTable(t);
+    root.add(model.group);
+    tables.set(t.id, model);
+    if (t.game !== 'slots') {
+      addLamp(root, t.x, t.z);
+      root.add(tableLabel(t, t.x, 3.9, t.z, 1));
+    }
+  }
+  // Slot machines share one sign per bank (e.g. "Penny Slots"), floating in front of them.
+  const banks = new Map<string, TableLayout[]>();
+  for (const t of layout.tables.filter((x) => x.game === 'slots')) {
+    banks.set(t.name, [...(banks.get(t.name) ?? []), t]);
+  }
+  for (const bank of banks.values()) {
+    const first = bank[0]!;
+    const z = bank.reduce((s, t) => s + t.z, 0) / bank.length;
+    const facing = new THREE.Vector3(0, 0, 1.6).applyAxisAngle(
+      new THREE.Vector3(0, 1, 0),
+      first.rotY,
+    );
+    root.add(tableLabel(first, first.x + facing.x, 3.5, z + facing.z, 0.75));
+  }
+  // One lamp for the whole slot machine row.
+  const slots = layout.tables.filter((t) => t.game === 'slots');
+  if (slots.length) {
+    const avgZ = slots.reduce((s, t) => s + t.z, 0) / slots.length;
+    addLamp(root, slots[0]!.x - 2.5, avgZ);
+  }
+
+  addPlants(root, layout);
+
+  return {
+    root,
+    cameraBlockers,
+    tables,
+    update(time, dt) {
+      for (const model of tables.values()) model.update?.(time, dt);
+    },
+  };
+}
+
+function addLights(root: THREE.Group, layout: AreaLayout): void {
+  root.add(new THREE.HemisphereLight('#ffe9c7', '#5a2f7a', 1.6));
+  const sun = new THREE.DirectionalLight('#fff1d6', 1.6);
+  sun.position.set(8, 20, 12);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  const { minX, maxX, minZ, maxZ } = layout.bounds;
+  Object.assign(sun.shadow.camera, {
+    left: minX - 4,
+    right: maxX + 4,
+    top: maxZ + 4,
+    bottom: minZ - 4,
+    far: 60,
+  });
+  sun.shadow.bias = -0.0005;
+  root.add(sun);
+}
+
+function addRoom(root: THREE.Group, layout: AreaLayout): THREE.Object3D[] {
+  const { minX, maxX, minZ, maxZ } = layout.bounds;
+  const W = maxX - minX + 2;
+  const D = maxZ - minZ + 2;
+  const cx = (minX + maxX) / 2;
+  const cz = (minZ + maxZ) / 2;
+  const back = minZ - 1;
+  const left = minX - 1;
+  const right = maxX + 1;
+
+  const carpet = canvasTexture(
+    128,
+    128,
+    (g, w, h) => {
+      g.fillStyle = PALETTE.carpet;
+      g.fillRect(0, 0, w, h);
+      g.strokeStyle = PALETTE.carpetLine;
+      g.lineWidth = 5;
+      g.beginPath();
+      g.moveTo(w / 2, 6);
+      g.lineTo(w - 6, h / 2);
+      g.lineTo(w / 2, h - 6);
+      g.lineTo(6, h / 2);
+      g.closePath();
+      g.stroke();
+      g.fillStyle = PALETTE.goldDeep;
+      for (const [x, y] of [
+        [0, 0],
+        [w, 0],
+        [0, h],
+        [w, h],
+        [w / 2, h / 2],
+      ] as const) {
+        g.beginPath();
+        g.arc(x, y, 5, 0, Math.PI * 2);
+        g.fill();
+      }
+    },
+    [W / 3, D / 3],
+  );
+  const floor = addMesh(
+    root,
+    new THREE.PlaneGeometry(W + 6, D + 6),
+    noOutline(toon('#ffffff', { map: carpet })),
+    {
+      x: cx,
+      z: cz,
+    },
+  );
+  floor.rotation.x = -Math.PI / 2;
+
+  const wallpaper = canvasTexture(
+    128,
+    128,
+    (g, w, h) => {
+      g.fillStyle = PALETTE.wall;
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = PALETTE.wallStripe;
+      g.fillRect(0, 0, w / 2, h);
+      g.fillStyle = '#6a4590';
+      g.beginPath();
+      g.arc(w * 0.75, h / 2, 7, 0, Math.PI * 2);
+      g.fill();
+    },
+    [W / 2.4, 3],
+  );
+  const wallMat = noOutline(toon('#ffffff', { map: wallpaper }));
+  const y = WALL_HEIGHT / 2;
+  const walls = [
+    addMesh(root, new THREE.BoxGeometry(W, WALL_HEIGHT, 0.5), wallMat, { x: cx, y, z: back }),
+    addMesh(root, new THREE.BoxGeometry(0.5, WALL_HEIGHT, D), wallMat, { x: left, y, z: cz }),
+    addMesh(root, new THREE.BoxGeometry(0.5, WALL_HEIGHT, D), wallMat, { x: right, y, z: cz }),
+  ];
+
+  const trim = toon('#24163a');
+  addMesh(root, new THREE.BoxGeometry(W, 1.6, 0.6), trim, { x: cx, y: 0.8, z: back + 0.05 });
+  addMesh(root, new THREE.BoxGeometry(0.6, 1.6, D), trim, { x: left + 0.05, y: 0.8, z: cz });
+  addMesh(root, new THREE.BoxGeometry(0.6, 1.6, D), trim, { x: right - 0.05, y: 0.8, z: cz });
+
+  const neonPink = noOutline(new THREE.MeshBasicMaterial({ color: PALETTE.neonPink }));
+  const neonGold = noOutline(new THREE.MeshBasicMaterial({ color: PALETTE.neonGold }));
+  addMesh(root, new THREE.BoxGeometry(W, 0.12, 0.12), neonPink, { x: cx, y: 9, z: back + 0.35 });
+  addMesh(root, new THREE.BoxGeometry(0.12, 0.12, D), neonPink, { x: left + 0.35, y: 9, z: cz });
+  addMesh(root, new THREE.BoxGeometry(0.12, 0.12, D), neonPink, { x: right - 0.35, y: 9, z: cz });
+  addMesh(root, new THREE.BoxGeometry(W, 0.1, 0.1), neonGold, { x: cx, y: 1.65, z: back + 0.4 });
+
+  const signTex = canvasTexture(1024, 256, (g, w, h) => {
+    g.beginPath();
+    g.roundRect(12, 12, w - 24, h - 24, 60);
+    g.fillStyle = PALETTE.night;
+    g.fill();
+    g.lineWidth = 14;
+    g.strokeStyle = PALETTE.neonPink;
+    g.shadowColor = PALETTE.neonPink;
+    g.shadowBlur = 30;
+    g.stroke();
+    g.font = `900 140px ${FONT}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.shadowColor = '#ffb13b';
+    g.shadowBlur = 40;
+    g.fillStyle = PALETTE.cream;
+    g.fillText('CHIP CHUMS', w / 2, h / 2 + 8);
+  });
+  const sign = addMesh(
+    root,
+    new THREE.PlaneGeometry(12, 3),
+    noOutline(new THREE.MeshBasicMaterial({ map: signTex, transparent: true })),
+    { x: cx, y: 7.4, z: back + 0.3 },
+  );
+  sign.castShadow = false;
+
+  return walls;
+}
+
+function addLamp(root: THREE.Group, x: number, z: number, y = 6): void {
+  const shade = addMesh(
+    root,
+    new THREE.ConeGeometry(0.9, 0.7, 20, 1, true),
+    toon(PALETTE.gold, { side: THREE.DoubleSide }),
+    {
+      x,
+      y,
+      z,
+    },
+  );
+  shade.castShadow = false;
+  addMesh(root, new THREE.CylinderGeometry(0.03, 0.03, WALL_HEIGHT - y, 6), toon(PALETTE.ink), {
+    x,
+    y: y + (WALL_HEIGHT - y) / 2,
+    z,
+  }).castShadow = false;
+  addMesh(
+    root,
+    new THREE.SphereGeometry(0.28, 16, 12),
+    noOutline(new THREE.MeshBasicMaterial({ color: '#fff6c8' })),
+    {
+      x,
+      y: y - 0.3,
+      z,
+    },
+  ).castShadow = false;
+  const light = new THREE.PointLight('#ffcf73', 40, 14, 2);
+  light.position.set(x, y - 0.6, z);
+  root.add(light);
+}
+
+const LABEL_COLORS: Record<TableLayout['game'], string> = {
+  holdem: PALETTE.felt,
+  blackjack: PALETTE.feltBlue,
+  roulette: PALETTE.red,
+  slots: '#7b4bd1',
+};
+
+export function formatStakes(t: TableLayout): string {
+  const n = (v: number) => v.toLocaleString('en-US');
+  if (t.game === 'holdem') {
+    return `Blinds ${n(Math.max(1, Math.floor(t.stakes.minBet / 2)))}/${n(t.stakes.minBet)}`;
+  }
+  return `${n(t.stakes.minBet)}–${n(t.stakes.maxBet)}`;
+}
+
+/** Floating name + stakes sign. */
+function tableLabel(
+  t: TableLayout,
+  x: number,
+  y: number,
+  z: number,
+  scale: number,
+): THREE.Object3D {
+  const tex = canvasTexture(640, 200, (g, w, h) => {
+    g.beginPath();
+    g.roundRect(10, 10, w - 20, h - 20, 70);
+    g.fillStyle = LABEL_COLORS[t.game];
+    g.fill();
+    g.lineWidth = 12;
+    g.strokeStyle = PALETTE.ink;
+    g.stroke();
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineJoin = 'round';
+    const line = (text: string, size: number, y: number) => {
+      g.font = `900 ${size}px ${FONT}`;
+      g.lineWidth = size / 7;
+      g.strokeStyle = PALETTE.ink;
+      g.strokeText(text, w / 2, y);
+      g.fillStyle = '#fff';
+      g.fillText(text, w / 2, y);
+    };
+    line(t.name.toUpperCase(), t.name.length > 16 ? 44 : 56, 78);
+    line(formatStakes(t), 40, 140);
+  });
+  const sprite = new THREE.Sprite(noOutline(new THREE.SpriteMaterial({ map: tex })));
+  sprite.scale.set(3.8 * scale, 1.19 * scale, 1);
+  sprite.position.set(x, y, z);
+  return sprite;
+}
+
+function addPlants(root: THREE.Group, layout: AreaLayout): void {
+  const { minX, maxX, minZ, maxZ } = layout.bounds;
+  // Plants sit in the strip between the walkable bounds and the walls, so they
+  // never block a spot the server considers open.
+  const spots: Array<[number, number]> = [
+    [minX - 0.3, minZ - 0.3],
+    [maxX + 0.3, minZ - 0.3],
+    [minX - 0.3, maxZ - 1],
+    [-6, minZ - 0.3],
+    [6, minZ - 0.3],
+  ];
+  for (const [x, z] of spots) {
+    addMesh(root, new THREE.CylinderGeometry(0.45, 0.35, 0.8, 12), toon(PALETTE.gold), {
+      x,
+      y: 0.4,
+      z,
+    });
+    addMesh(root, new THREE.IcosahedronGeometry(0.75, 0), toon('#3fbf6e'), {
+      x,
+      y: 1.4,
+      z,
+    });
+    addMesh(root, new THREE.IcosahedronGeometry(0.5, 0), toon('#55d685'), {
+      x: x + 0.2,
+      y: 2.0,
+      z: z - 0.1,
+    });
+  }
+}

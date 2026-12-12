@@ -1,19 +1,22 @@
-import { GAME_NAME } from '@chip-chums/shared';
+import { CASINO_FLOOR, GAME_NAME } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { createRenderer } from './engine/renderer';
+import { createOutlineEffect } from './style/toon';
+import { buildCasino } from './world/casino';
 
 document.title = GAME_NAME;
 const { renderer, scene, camera } = createRenderer(document.getElementById('game')!);
+const outline = createOutlineEffect(renderer);
+scene.fog = new THREE.Fog('#1a1026', 35, 70);
 
-// Placeholder scene until the casino is built from the layout.
-scene.add(new THREE.HemisphereLight('#ffe9c7', '#5a2f7a', 2));
-const floor = new THREE.Mesh(
-  new THREE.PlaneGeometry(20, 20),
-  new THREE.MeshStandardMaterial({ color: '#6a2658' }),
-);
-floor.rotation.x = -Math.PI / 2;
-scene.add(floor);
-camera.position.set(0, 8, 14);
+const casino = buildCasino(CASINO_FLOOR);
+scene.add(casino.root);
+camera.position.set(0, 14, 24);
 camera.lookAt(0, 0, 0);
 
-renderer.setAnimationLoop(() => renderer.render(scene, camera));
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  casino.update(clock.elapsedTime, dt);
+  outline.render(scene, camera);
+});
