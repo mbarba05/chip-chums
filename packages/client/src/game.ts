@@ -12,7 +12,8 @@ import {
   type TableInfo,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
-import { buildCharacter } from './characters/character';
+import { showBubble } from './characters/bubble';
+import { buildCharacter, type CharacterRig } from './characters/character';
 import { Input } from './engine/input';
 import { OrbitCamera } from './engine/orbitCamera';
 import { createRenderer } from './engine/renderer';
@@ -20,6 +21,7 @@ import { Connection } from './net/connection';
 import { RemotePlayers } from './net/remotePlayers';
 import { PlayerController } from './player/playerController';
 import { createOutlineEffect } from './style/toon';
+import { ChatBox } from './ui/chat';
 import { Hud } from './ui/hud';
 import { MainMenu, loadProfile, type MenuChoice, type MenuProfile } from './ui/menu';
 import { InteractPrompt, toast } from './ui/prompt';
@@ -47,6 +49,7 @@ export class Game {
   private readonly hud: Hud;
   private readonly prompt: InteractPrompt;
   private readonly hint: HTMLElement;
+  private readonly chat: ChatBox;
   private readonly timer = new THREE.Timer();
 
   private conn: Connection | undefined;
@@ -74,9 +77,15 @@ export class Game {
     this.prompt = new InteractPrompt(uiEl);
     this.hint = document.createElement('div');
     this.hint.className = 'hint';
-    this.hint.textContent = 'WASD to walk · drag to look around · scroll to zoom · E to interact';
+    this.hint.textContent =
+      'WASD walk · drag to look · scroll to zoom · E interact · Enter chat · 1–6 emotes';
     uiEl.append(this.hint);
     this.hud = new Hud(uiEl, () => this.leave());
+    this.chat = new ChatBox(
+      uiEl,
+      (text) => this.conn?.send({ type: 'chat', text }),
+      (emote) => this.conn?.send({ type: 'emote', emote }),
+    );
     this.menu = new MainMenu(
       uiEl,
       (avatar) => this.setLook(avatar),
@@ -97,6 +106,7 @@ export class Game {
     this.menu.show(true);
     this.menu.setBusy(false);
     this.hud.show(false);
+    this.chat.show(false);
     this.hint.hidden = true;
   }
 
@@ -184,6 +194,7 @@ export class Game {
       this.applySeats();
       this.menu.show(false);
       this.hud.show(true);
+      this.chat.show(true);
       this.hud.setLobby(m.lobby);
       this.updatePlayerCount();
       this.hint.hidden = false;
@@ -200,7 +211,7 @@ export class Game {
     conn.on('playerJoined', (m) => {
       this.remotes.add(m.player, performance.now());
       this.updatePlayerCount();
-      toast(this.ui, `${m.player.name} joined`);
+      this.chat.add('', `${m.player.name} joined the casino`, true);
     });
     conn.on('playerLeft', (m) => {
       this.remotes.remove(m.playerId);
@@ -217,9 +228,24 @@ export class Game {
       this.applySeats();
     });
     conn.on('chips', (m) => this.hud.setChips(m.chips));
+    conn.on('chat', (m) => {
+      this.chat.add(m.name, m.text);
+      const rig = this.rigOf(m.from);
+      if (rig) showBubble(rig.root, { text: m.text });
+    });
+    conn.on('emote', (m) => {
+      const rig = this.rigOf(m.from);
+      if (!rig) return;
+      rig.playEmote(m.emote, this.timer.getElapsed());
+      showBubble(rig.root, { emote: m.emote });
+    });
     conn.on('error', (m) => {
       if (this.lobby) toast(this.ui, m.message);
     });
+  }
+
+  private rigOf(playerId: string): CharacterRig | undefined {
+    return playerId === this.me ? this.player.rig : this.remotes.rig(playerId);
   }
 
   private updatePlayerCount(): void {

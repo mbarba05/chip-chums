@@ -45,6 +45,11 @@ export class RemotePlayers {
     return this.players.size;
   }
 
+  /** The avatar object for a player, e.g. to attach a chat bubble. */
+  rig(id: string): CharacterRig | undefined {
+    return this.players.get(id)?.rig;
+  }
+
   ids(): string[] {
     return [...this.players.keys()];
   }

@@ -338,3 +338,89 @@ body {
 [hidden] {
   display: none !important;
 }
+
+/* ---- chat & emotes ---- */
+.chat {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  width: min(380px, 40vw);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.chat > * {
+  pointer-events: auto;
+}
+
+.chat-log {
+  max-height: 200px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  pointer-events: none;
+  scrollbar-width: thin;
+}
+
+.chat.open .chat-log {
+  pointer-events: auto;
+  background: rgba(26, 16, 38, 0.7);
+  border-radius: 12px;
+  padding: 6px;
+}
+
+.chat-log .line {
+  font-size: 14px;
+  text-shadow: 0 1px 2px #000;
+  transition: opacity 0.6s;
+  overflow-wrap: anywhere;
+}
+
+.chat-log .line b {
+  color: var(--gold);
+}
+
+.chat-log .line.system {
+  color: var(--cream);
+  font-style: italic;
+  opacity: 0.85;
+}
+
+.chat:not(.open) .chat-log .line.old {
+  opacity: 0;
+}
+
+.chat-input {
+  font: inherit;
+  font-size: 15px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 3px solid var(--gold);
+  background: rgba(26, 16, 38, 0.92);
+  color: #fff;
+  outline: none;
+}
+
+.emotes {
+  display: flex;
+  gap: 6px;
+}
+
+.emote {
+  width: 38px;
+  height: 38px;
+  font-size: 20px;
+  border-radius: 12px;
+  border: 3px solid var(--ink);
+  background: var(--cream);
+  cursor: pointer;
+  box-shadow: 0 3px 0 var(--ink);
+}
+
+.emote:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--ink);
+}
