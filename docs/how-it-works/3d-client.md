@@ -1,0 +1,88 @@
+# How the 3D client works
+
+Interview notes on the browser client in `packages/client`. Everything you see is drawn from
+code: there are no 3D model or texture files.
+
+## The look: toon shading and outlines
+
+Two tricks make plain shapes look like a cartoon:
+
+1. **Toon materials.** `MeshToonMaterial` with a 3-pixel gradient texture. Instead of smooth
+   lighting, each surface snaps to one of three brightness bands, like cel animation.
+2. **Outlines.** Three's `OutlineEffect` renders every mesh a second time, slightly enlarged, with
+   front faces culled and a dark color. Only the edges of that "inverted hull" show around the
+   real mesh, giving the ink outline.
+
+Signs, cards and the carpet are drawn on 2D canvases at runtime and used as textures.
+
+## The world is built from data
+
+`buildCasino(CASINO_FLOOR)` reads the same layout object the server uses. The room is sized from
+its bounds, and each table is placed, rotated and given the right number of chairs from its
+entry. Adding a table to the layout adds it to both the server and the 3D scene. The server is
+unaware of chairs; the client derives seat positions from the table model.
+
+## Characters
+
+A critter is ~40 primitives (spheres, capsules, cones, a tube for the tail) assembled by
+`buildCharacter(avatar)`. A part catalog decides each species' ears, tail and face markings.
+Legs, arms and head hang from pivot groups, so animation is just rotating pivots:
+
+- **Walk:** legs and arms swing opposite each other on a sine wave, scaled by speed
+- **Idle:** a gentle bob
+- **Sit:** legs rotate forward 90° and the body lifts to chair height
+
+## Moving your own player: client prediction
+
+Waiting for the server before moving would add your ping to every keypress. Instead:
+
+1. The client moves you **immediately** using `stepMovement()` from the shared package.
+2. Fifteen times a second, if you moved, it sends `{ x, z, rotY, seq }` to the server.
+3. The server checks the move with `isWalkable()` from the same package and a speed limit.
+   If it fails, it replies with a `correction` and the client snaps you back.
+
+Because both sides run identical rule code, honest players are never corrected. `stepMovement`
+also pushes you out of obstacle circles, so you slide around tables instead of sticking to them.
+
+## Seeing other players: snapshot interpolation
+
+The server broadcasts positions 15 times a second. Drawing each one as it arrives would look
+like a slideshow, and network jitter would make it worse. So each remote player keeps a buffer
+of timestamped snapshots and is drawn **120 ms in the past**, blending between the two
+snapshots that surround that moment:
+
+```
+snapshots:   A(t=1000)        B(t=1066)        C(t=1133)
+render time:              ▲ now − 120ms → 70% of the way from A to B
+```
+
+The delay means there's almost always a "next" snapshot to blend toward, even if one arrives
+late. Walk-animation speed comes from the distance between snapshots. This is the same
+technique used in Source-engine games and most online shooters.
+
+## The camera
+
+A third-person orbit camera defined by **yaw, pitch and distance** around a point above the
+player's head:
+
+- Mouse drag changes yaw and pitch (clamped from slightly below eye level to almost overhead)
+- The wheel zooms (2.5–16 units)
+- **Wall collision:** each frame a ray is cast from the player toward the desired camera spot.
+  If it hits a wall, the camera moves to just in front of the hit. It snaps in instantly but
+  eases back out, which avoids the "camera popping" seen in many games.
+- Movement is camera-relative: W walks away from the camera
+
+The math is pure functions (`applyLook`, `orbitOffset`), so it's unit tested without a browser.
+
+## Interactions
+
+Anything can register an `InteractionPoint`: position, radius, label. Each frame the client
+finds the nearest point in range and shows "[E] sit at High Limit Blackjack · 100–5,000".
+The client's radius is slightly smaller than the server's, so a prompt you see is always
+accepted. Future job stations, shops and doors use the same system.
+
+## Testing it for real
+
+Besides unit tests, the client was tested end to end by driving two headless Edge browsers via
+the Chrome DevTools Protocol. One created a private lobby, the other joined from the invite
+link, both saw each other walk, and one sat at a table while the other watched.

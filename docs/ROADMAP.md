@@ -23,8 +23,8 @@ How you play:
 | 0   | Foundation: monorepo, tooling, CI             | ✅ Done (PR #1)     |
 | 1   | Rules engine: all four games, provably fair   | ✅ Done (PR #2)     |
 | 2   | Multiplayer server: lobbies, movement, tables | ✅ Done (PR #4, #5) |
-| 3   | 3D client                                     | ⏭️ Next             |
-| 4   | Multiplayer gameplay and NPC patrons          | Planned             |
+| 3   | 3D client                                     | ✅ Done (PR #7)     |
+| 4   | Multiplayer gameplay and NPC patrons          | ⏭️ Next             |
 | 5   | Game polish: all four table UIs               | Planned             |
 | 6   | Persistence and progression                   | Planned             |
 | 7   | Desktop app and deployment                    | Planned             |

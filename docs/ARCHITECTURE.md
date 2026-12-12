@@ -62,7 +62,7 @@ Game rules are written once as **pure functions**: `(state, action) => newState`
 - **Reused:** the client imports the same code to validate input and preview results before the
   server confirms them.
 
-## Provably fair shuffling (planned, Phase 1)
+## Provably fair shuffling
 
 Before a hand, the server commits to a random seed by publishing `SHA-256(seed)`. The deck is
 shuffled with a seeded Fisher–Yates shuffle. After the hand the seed is revealed, so anyone
@@ -74,11 +74,31 @@ can re-hash it to confirm it matches the commitment, then re-run the shuffle and
 | ------------ | ----------------------- | ------------------------------------------------------------------ |
 | Language     | TypeScript (strict)     | One language end-to-end, types shared across the wire              |
 | Rendering    | Three.js (WebGL)        | 3D lobby with toon shading; characters built from code-made shapes |
+| Bundling     | Vite                    | Instant dev server, optimized production builds                    |
 | Transport    | WebSockets (`ws`)       | Low-latency, bidirectional, simple to host                         |
 | Validation   | Zod                     | Untrusted client messages are parsed, never trusted                |
 | Storage      | SQLite                  | Zero-config, file-based, plenty for this scale                     |
 | Desktop      | Electron                | Ships the same web client as a Windows app; Steam-compatible       |
 | Tests and CI | Vitest + GitHub Actions | Fast tests on every push and pull request                          |
+
+## Client structure
+
+```
+packages/client/src/
+├─ main.ts            Entry point
+├─ game.ts            Flow: menu → connect → lobby; wires server messages to the scene
+├─ engine/            Renderer, input, orbit camera
+├─ style/toon.ts      The art style: toon materials, outlines, palette
+├─ world/             Casino built from layout data, table models, interaction points
+├─ characters/        Modular critter builder and part catalog
+├─ player/            Local player movement (shared rules, client prediction)
+├─ net/               Typed connection, snapshot interpolation, remote players
+└─ ui/                Main menu, HUD, prompts (plain DOM over the canvas)
+```
+
+The client never decides outcomes. It predicts your own movement with the same shared rules the
+server uses, interpolates everyone else, and shows what the server says. See
+[how-it-works/3d-client.md](how-it-works/3d-client.md).
 
 ## Designed for extension
 
