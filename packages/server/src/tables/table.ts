@@ -57,7 +57,7 @@ export abstract class Table {
       name: this.layout.name,
       stakes: this.layout.stakes,
       seats: this.seats.length,
-      occupants: this.seated.map((s) => s.id),
+      occupants: this.seats.map((s) => s?.id ?? null),
     };
   }
 

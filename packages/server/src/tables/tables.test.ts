@@ -64,7 +64,14 @@ describe('seating', () => {
     a.send({ type: 'sit', tableId: 'poker-1' }); // still at the spawn point
     expect(a.last('error')?.message).toMatch(/Walk closer/);
     sit(a, 'poker-1');
-    expect(a.last('tableUpdate')!.table.occupants).toEqual([a.session.id]);
+    expect(a.last('tableUpdate')!.table.occupants).toEqual([
+      a.session.id,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
   });
 
   it('enforces seat limits and one table at a time', () => {
@@ -91,10 +98,10 @@ describe('seating', () => {
     const b = player('Ben');
     sit(a, 'slots-1');
     a.send({ type: 'stand' });
-    expect(b.last('tableUpdate')!.table.occupants).toEqual([]);
+    expect(b.last('tableUpdate')!.table.occupants).toEqual([null]);
     sit(a, 'slots-1');
     a.disconnect();
-    expect(b.last('tableUpdate')!.table.occupants).toEqual([]);
+    expect(b.last('tableUpdate')!.table.occupants).toEqual([null]);
   });
 });
 
