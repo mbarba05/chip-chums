@@ -10,6 +10,8 @@ export interface LobbyManagerOptions {
   /** Injectable for tests; must return an integer in [0, max). */
   randomIndex?: (max: number) => number;
   capacity?: number;
+  /** Clock handed to each lobby's tables. */
+  now?: () => number;
 }
 
 /**
@@ -29,11 +31,13 @@ export class LobbyManager {
   private readonly newId: () => string;
   private readonly randomIndex: (max: number) => number;
   private readonly capacity: number | undefined;
+  private readonly now: () => number;
 
   constructor(options: LobbyManagerOptions = {}) {
     this.newId = options.newId ?? randomUUID;
     this.randomIndex = options.randomIndex ?? ((max) => randomInt(max));
     this.capacity = options.capacity;
+    this.now = options.now ?? Date.now;
   }
 
   /** The public lobby a new player should join (created if needed). */
@@ -50,6 +54,7 @@ export class LobbyManager {
       `Casino #${++this.publicCounter}`,
       null,
       this.capacity,
+      this.now,
     );
     this.lobbies.set(lobby.id, lobby);
     return lobby;
@@ -57,7 +62,14 @@ export class LobbyManager {
 
   createPrivate(ownerName: string): Lobby {
     const code = this.uniqueCode();
-    const lobby = new Lobby(this.newId(), 'private', `${ownerName}'s Casino`, code, this.capacity);
+    const lobby = new Lobby(
+      this.newId(),
+      'private',
+      `${ownerName}'s Casino`,
+      code,
+      this.capacity,
+      this.now,
+    );
     this.lobbies.set(lobby.id, lobby);
     this.byCode.set(code, lobby);
     return lobby;

@@ -8,6 +8,8 @@ import {
   type ServerMessage,
 } from '@chip-chums/shared';
 import type { Session } from './session';
+import { createTable } from './tables/createTable';
+import type { Table } from './tables/table';
 
 /** One shared casino instance: everyone in it sees each other. */
 export class Lobby {
@@ -15,6 +17,7 @@ export class Lobby {
   /** Players who moved since the last broadcast tick. */
   readonly moved = new Set<string>();
   readonly layout: AreaLayout = CASINO_FLOOR;
+  readonly tables = new Map<string, Table>();
 
   constructor(
     readonly id: string,
@@ -23,7 +26,10 @@ export class Lobby {
     /** Private lobbies only. */
     readonly inviteCode: string | null,
     readonly capacity = LOBBY_CAPACITY,
-  ) {}
+    now: () => number = Date.now,
+  ) {
+    for (const t of this.layout.tables) this.tables.set(t.id, createTable(t, this, now));
+  }
 
   get isFull(): boolean {
     return this.members.size >= this.capacity;

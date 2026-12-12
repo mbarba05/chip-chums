@@ -40,7 +40,7 @@ export class GameServer {
     this.now = options.now ?? Date.now;
     this.newId = options.newId ?? randomUUID;
     this.startingChips = options.startingChips ?? SERVER_CONFIG.startingChips;
-    this.lobbies = options.lobbies ?? new LobbyManager({ newId: this.newId });
+    this.lobbies = options.lobbies ?? new LobbyManager({ newId: this.newId, now: this.now });
   }
 
   connect(transport: Transport): Session {
@@ -80,7 +80,11 @@ export class GameServer {
   /** Called on a fixed interval by the transport layer. */
   tick(): void {
     this.tickCount++;
-    for (const lobby of this.lobbies.lobbies.values()) this.broadcastPositions(lobby);
+    const now = this.now();
+    for (const lobby of this.lobbies.lobbies.values()) {
+      for (const table of lobby.tables.values()) table.update(now);
+      this.broadcastPositions(lobby);
+    }
   }
 
   /**
@@ -147,6 +151,24 @@ export class GameServer {
         return session.send({ type: 'lobbyLeft' });
       case 'move':
         return this.onMove(session, message);
+      case 'sit':
+        return this.onSit(session, message.tableId);
+      case 'stand':
+        if (!session.tableId) return this.fail(session, 'not_seated', 'You are not seated');
+        return this.standUp(session);
+      case 'tableAction': {
+        const lobby = this.lobbyOf(session);
+        const table = lobby?.tables.get(message.tableId);
+        if (!table || session.tableId !== table.id) {
+          return this.fail(session, 'not_seated', 'Sit at that table first');
+        }
+        if (message.action.game !== table.game) {
+          return this.fail(session, 'illegal_action', `That is not a ${message.action.game} table`);
+        }
+        const error = table.handleAction(session, message.action.action);
+        if (error) this.fail(session, error.code, error.message);
+        return;
+      }
       case 'chat': {
         const lobby = this.lobbyOf(session);
         if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby to chat');
@@ -171,6 +193,32 @@ export class GameServer {
     return session.lobbyId ? this.lobbies.lobbies.get(session.lobbyId) : undefined;
   }
 
+  private onSit(session: Session, tableId: string): void {
+    const lobby = this.lobbyOf(session);
+    if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
+    const table = lobby.tables.get(tableId);
+    if (!table) return this.fail(session, 'table_not_found', 'No such table');
+    if (session.tableId)
+      return this.fail(session, 'illegal_action', 'Stand up from your current table first');
+    const { x, z, interactRadius } = table.layout;
+    if (Math.hypot(session.x - x, session.z - z) > interactRadius + SERVER_CONFIG.moveTolerance) {
+      return this.fail(session, 'illegal_action', 'Walk closer to the table to sit down');
+    }
+    const error = table.sit(session);
+    if (error) return this.fail(session, error.code, error.message);
+    session.tableId = table.id;
+    lobby.broadcast({ type: 'tableUpdate', table: table.info() });
+  }
+
+  protected standUp(session: Session): void {
+    const lobby = this.lobbyOf(session);
+    const table = session.tableId ? lobby?.tables.get(session.tableId) : undefined;
+    session.tableId = null;
+    if (!lobby || !table) return;
+    table.stand(session);
+    lobby.broadcast({ type: 'tableUpdate', table: table.info() });
+  }
+
   private joinLobby(session: Session, lobby: Lobby): void {
     if (session.lobbyId === lobby.id)
       return this.fail(session, 'bad_message', 'You are already in this lobby');
@@ -191,11 +239,20 @@ export class GameServer {
       lobby: lobby.info(),
       you: session.id,
       players: [...lobby.members.values()].map((m) => Lobby.snapshot(m)),
-      tables: [],
+      tables: [...lobby.tables.values()].map((t) => t.info()),
     });
+    for (const table of lobby.tables.values()) {
+      session.send({
+        type: 'tableState',
+        tableId: table.id,
+        game: table.game,
+        state: table.viewFor(session.id),
+      });
+    }
   }
 
   protected leaveLobby(session: Session): void {
+    if (session.tableId) this.standUp(session);
     const lobby = this.lobbyOf(session);
     session.lobbyId = null;
     if (!lobby) return;
