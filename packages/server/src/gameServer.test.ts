@@ -1,3 +1,4 @@
+import { PROTOCOL_VERSION } from '@chip-chums/shared';
 import { describe, expect, it } from 'vitest';
 import { GameServer } from './gameServer';
 import { FakeClient } from './testUtils';
@@ -5,7 +6,12 @@ import { FakeClient } from './testUtils';
 describe('GameServer handshake', () => {
   it('welcomes a player who says hello with the right protocol', () => {
     const client = new FakeClient(new GameServer({ startingChips: 1000 })).hello();
-    expect(client.last('welcome')).toMatchObject({ chips: 1000, protocol: 1 });
+    expect(client.last('welcome')).toMatchObject({
+      chips: 1000,
+      cash: 500,
+      protocol: PROTOCOL_VERSION,
+      isNew: true,
+    });
     expect(client.session.name).toBe('Mango');
   });
 

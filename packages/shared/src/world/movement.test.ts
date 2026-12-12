@@ -9,6 +9,7 @@ const room: AreaLayout = {
   bounds: { minX: -10, maxX: 10, minZ: -10, maxZ: 10 },
   spawn: { x: 0, z: 0, rotY: 0 },
   tables: [],
+  stations: [],
   obstacles: [{ x: 0, z: 5, r: 2 }],
 };
 

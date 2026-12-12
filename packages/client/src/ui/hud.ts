@@ -1,4 +1,4 @@
-/** In-lobby overlay: lobby name and player count, invite code, chips, leave button. */
+/** In-lobby overlay: lobby name and player count, invite code, chips and cash, leave button. */
 import type { LobbyInfo } from '@chip-chums/shared';
 import { h } from './dom';
 import { toast } from './prompt';
@@ -8,7 +8,14 @@ export class Hud {
   private readonly lobbyName = h('strong');
   private readonly players = h('span', { className: 'muted' });
   private readonly invite = h('div', { className: 'invite' });
-  private readonly chips = h('div', { className: 'chips' });
+  private readonly chips = h('div', {
+    className: 'chips',
+    title: 'Chips: what you bet at the tables',
+  });
+  private readonly cash = h('div', {
+    className: 'cash',
+    title: 'Cash: trade it for chips (and back) at the cashier',
+  });
 
   constructor(
     private readonly parent: HTMLElement,
@@ -18,7 +25,7 @@ export class Hud {
       'div',
       { className: 'hud', hidden: true },
       h('div', { className: 'panel lobby' }, this.lobbyName, this.players, this.invite),
-      this.chips,
+      h('div', { className: 'wallet' }, this.cash, this.chips),
       h('button', { className: 'btn small leave', onclick: onLeave }, 'Leave'),
     );
     parent.append(this.el);
@@ -58,7 +65,8 @@ export class Hud {
     this.players.textContent = `${n} / ${capacity} players${extra}`;
   }
 
-  setChips(chips: number): void {
+  setWallet(chips: number, cash: number): void {
     this.chips.textContent = `🪙 ${chips.toLocaleString('en-US')}`;
+    this.cash.textContent = `💵 ${cash.toLocaleString('en-US')}`;
   }
 }

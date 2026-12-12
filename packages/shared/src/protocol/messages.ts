@@ -7,6 +7,7 @@
  * messages are plain TypeScript types: the client trusts its own server.
  */
 import { z } from 'zod';
+import type { ExchangeDirection } from '../core/economy';
 import type { TableView } from './views';
 
 // ---------------------------------------------------------------------------
@@ -88,6 +89,8 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
     protocol: z.number().int(),
     name: playerName,
     avatar: avatarSchema,
+    /** Saved account token from a previous visit; omitted on a first visit. */
+    token: z.string().min(16).max(128).optional(),
   }),
   z.object({ type: z.literal('joinPublic') }),
   z.object({ type: z.literal('createPrivate') }),
@@ -111,6 +114,14 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
     action: tableActionSchema,
   }),
   z.object({ type: z.literal('ping'), t: finite }),
+  /** Trade at the cashier: cash → chips, or chips → cash. */
+  z.object({
+    type: z.literal('exchange'),
+    direction: z.enum(['buyChips', 'cashOut']),
+    amount: z.number().int().positive().max(1_000_000),
+  }),
+  /** Ask for your stats and the leaderboard. */
+  z.object({ type: z.literal('getProfile') }),
 ]);
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
 
@@ -197,10 +208,41 @@ export type ErrorCode =
   | 'not_seated'
   | 'illegal_action'
   | 'insufficient_chips'
+  | 'too_far'
+  | 'signed_in_elsewhere'
   | 'rate_limited';
 
+export interface PlayerStats {
+  /** Rounds played across all games (a hand, a spin, a blackjack round). */
+  roundsPlayed: number;
+  roundsByGame: Record<GameKind, number>;
+  /** Most chips won (profit) in a single round. */
+  biggestWin: number;
+  /** Total chips won minus lost at the tables. */
+  netWinnings: number;
+}
+
+export interface LeaderboardEntry {
+  name: string;
+  /** Chips plus cash. */
+  worth: number;
+  you: boolean;
+}
+
 export type ServerMessage =
-  | { type: 'welcome'; playerId: string; chips: number; protocol: number }
+  | {
+      type: 'welcome';
+      playerId: string;
+      protocol: number;
+      chips: number;
+      cash: number;
+      /** Save this and send it in the next hello to come back to the same account. */
+      token: string;
+      /** True the first time this account was created. */
+      isNew: boolean;
+      /** Free chips granted on this visit (first visit of the UTC day), or 0. */
+      dailyBonus: number;
+    }
   | { type: 'error'; code: ErrorCode; message: string }
   | {
       type: 'lobbyJoined';
@@ -225,5 +267,8 @@ export type ServerMessage =
   | { type: 'tableUpdate'; table: TableInfo }
   /** Game state for one table, already filtered to what this player may see. */
   | ({ type: 'tableState'; tableId: string } & TableView)
-  | { type: 'chips'; chips: number }
+  /** Your balances changed (a bet, a payout, the cashier). */
+  | { type: 'wallet'; chips: number; cash: number }
+  | { type: 'exchanged'; direction: ExchangeDirection; amount: number }
+  | { type: 'profile'; name: string; stats: PlayerStats; leaderboard: LeaderboardEntry[] }
   | { type: 'pong'; t: number; serverTime: number };

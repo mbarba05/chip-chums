@@ -7,6 +7,7 @@ import type {
   TableLayout,
   TableView,
 } from '@chip-chums/shared';
+import type { PlayerAccount } from '../accounts/account';
 import type { Lobby } from '../lobby';
 import type { Session } from '../session';
 
@@ -91,10 +92,23 @@ export abstract class Table {
     }
   }
 
+  /** Set a player's chips (their account tells them about it). */
   protected setChips(session: Session, chips: number): void {
-    if (session.chips === chips) return;
     session.chips = chips;
-    session.send({ type: 'chips', chips });
+  }
+
+  /** Record a finished round in the player's stats. */
+  protected recordRound(session: Session, staked: number, returned: number): void {
+    if (staked > 0) session.account.recordRound(this.game, staked, returned);
+  }
+
+  /**
+   * Chips this account has on the table right now that aren't in its wallet
+   * (a Hold'em stack, a blackjack bet, a roulette bet). Saved with the
+   * balance, so a crash mid-round can't make them vanish.
+   */
+  inPlay(_account: PlayerAccount): number {
+    return 0;
   }
 
   abstract handleAction(session: Session, action: TableAction['action']): TableError | null;

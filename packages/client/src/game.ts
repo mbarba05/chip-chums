@@ -19,6 +19,7 @@ import { buildCharacter, type CharacterRig } from './characters/character';
 import { Input } from './engine/input';
 import { OrbitCamera, type CameraShot } from './engine/orbitCamera';
 import { createRenderer } from './engine/renderer';
+import { loadToken, saveToken } from './net/account';
 import { ServerClock } from './net/clock';
 import { Connection } from './net/connection';
 import { RemotePlayers } from './net/remotePlayers';
@@ -95,6 +96,8 @@ export class Game {
   private myTable: TableInfo | null = null;
   /** Chips in our wallet, as last reported by the server. */
   private wallet = 0;
+  /** In-game cash (traded for chips at the cashier). */
+  private cash = 0;
   private readonly timer = new THREE.Timer();
 
   private conn: Connection | undefined;
@@ -203,10 +206,26 @@ export class Game {
         protocol: PROTOCOL_VERSION,
         name: profile.name,
         avatar: profile.avatar,
+        ...(loadToken() ? { token: loadToken()! } : {}),
       });
       const welcome = await conn.next('welcome');
+      saveToken(welcome.token);
       this.wallet = welcome.chips;
+      this.cash = welcome.cash;
       this.refreshChips();
+      if (welcome.dailyBonus) {
+        toast(
+          this.ui,
+          `Daily bonus! +${welcome.dailyBonus.toLocaleString('en-US')} chips 🎁`,
+          4000,
+        );
+      } else if (welcome.isNew) {
+        toast(
+          this.ui,
+          'Welcome to Chip Chums! Your chips save automatically on this device.',
+          4500,
+        );
+      }
       conn.send(
         choice.kind === 'public'
           ? { type: 'joinPublic' }
@@ -313,8 +332,9 @@ export class Game {
       this.tables.set(m.table.id, m.table);
       this.applySeats();
     });
-    conn.on('chips', (m) => {
+    conn.on('wallet', (m) => {
       this.wallet = m.chips;
+      this.cash = m.cash;
       this.refreshChips();
       const view = this.myTable && this.tableViews.get(this.myTable.id);
       if (view) this.renderScreen(view); // re-enable chips the player can now afford
@@ -359,7 +379,7 @@ export class Game {
     const view = this.myTable && this.tableViews.get(this.myTable.id);
     const hand = view?.game === 'holdem' && view.state.phase === 'playing' ? view.state : null;
     const me = hand?.players.find((p) => p.id === this.me);
-    this.hud.setChips(this.wallet + (me ? me.stack + me.committed : 0));
+    this.hud.setWallet(this.wallet + (me ? me.stack + me.committed : 0), this.cash);
   }
 
   private act(

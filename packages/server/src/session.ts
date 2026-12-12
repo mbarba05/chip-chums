@@ -1,4 +1,5 @@
 import type { Avatar, ServerMessage } from '@chip-chums/shared';
+import { PlayerAccount } from './accounts/account';
 import { SERVER_CONFIG } from './config';
 import { TokenBucket } from './rateLimiter';
 
@@ -29,18 +30,37 @@ export class Session {
   /** AI patron run by the server rather than a connected player. */
   isNpc = false;
   readonly limiter: TokenBucket;
+  /**
+   * Balances and stats. Starts as a temporary account; signing in (hello)
+   * swaps in the saved one. NPCs keep their temporary account.
+   */
+  account: PlayerAccount;
 
   constructor(
     readonly id: string,
-    public chips: number,
+    chips: number,
     private readonly transport: Transport,
     now: number = Date.now(),
   ) {
+    this.account = new PlayerAccount(null, chips, 0);
+    this.account.owner = this;
     this.limiter = new TokenBucket(
       SERVER_CONFIG.rateLimit.burst,
       SERVER_CONFIG.rateLimit.perSecond,
       now,
     );
+  }
+
+  get chips(): number {
+    return this.account.chips;
+  }
+
+  set chips(value: number) {
+    this.account.chips = value;
+  }
+
+  get cash(): number {
+    return this.account.cash;
   }
 
   /** True once the player has completed the hello handshake. */

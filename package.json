@@ -20,7 +20,7 @@
     "client": "npm run dev -w @chip-chums/client"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13"
   },
   "license": "MIT",
   "devDependencies": {

@@ -304,10 +304,24 @@ body {
   color: var(--cream);
 }
 
-.chips {
+.wallet {
   position: fixed;
   top: 16px;
   right: 110px;
+  display: flex;
+  gap: 8px;
+}
+
+.cash {
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(26, 16, 38, 0.8);
+  border: 3px solid #5fd38d;
+  font-size: 20px;
+  font-weight: 900;
+}
+
+.chips {
   padding: 8px 16px;
   border-radius: 999px;
   background: rgba(26, 16, 38, 0.8);

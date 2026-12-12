@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  ECONOMY,
   PROTOCOL_VERSION,
   type Avatar,
   clampToBounds,
@@ -8,6 +9,9 @@ import {
   type ClientMessage,
   type ErrorCode,
 } from '@chip-chums/shared';
+import type { PlayerAccount } from './accounts/account';
+import { AccountService } from './accounts/service';
+import { AccountStore } from './accounts/store';
 import { SERVER_CONFIG } from './config';
 import { Lobby } from './lobby';
 import { LobbyManager } from './lobbyManager';
@@ -27,6 +31,8 @@ export interface GameServerOptions {
   npcs?: boolean;
   /** Random source for NPC behaviour; injectable for reproducible tests. */
   random?: Random;
+  /** Where accounts are saved. Defaults to a throwaway in-memory database. */
+  store?: AccountStore;
 }
 
 /**
@@ -47,14 +53,22 @@ export class GameServer {
   private readonly random: Random;
   /** One NPC director per lobby (only when NPCs are enabled). */
   readonly npcDirectors = new Map<string, NpcDirector>();
+  readonly accounts: AccountService;
+  private lastSaveAt = 0;
 
   constructor(options: GameServerOptions = {}) {
     this.npcsEnabled = options.npcs ?? false;
     this.random = options.random ?? Math.random;
     this.now = options.now ?? Date.now;
     this.newId = options.newId ?? randomUUID;
-    this.startingChips = options.startingChips ?? SERVER_CONFIG.startingChips;
+    this.startingChips = options.startingChips ?? ECONOMY.startingChips;
     this.lobbies = options.lobbies ?? new LobbyManager({ newId: this.newId, now: this.now });
+    this.accounts = new AccountService(
+      options.store ?? new AccountStore(),
+      this.newId,
+      this.startingChips,
+    );
+    this.lastSaveAt = this.now();
   }
 
   connect(transport: Transport): Session {
@@ -66,6 +80,29 @@ export class GameServer {
   disconnect(session: Session): void {
     this.leaveLobby(session);
     this.sessions.delete(session.id);
+    // The account stays in memory until it's saved and has nothing on a table.
+    if (session.account.owner === session) session.account.owner = null;
+  }
+
+  /** Save every changed account now. */
+  saveAccounts(): number {
+    this.lastSaveAt = this.now();
+    return this.accounts.flush((account) => this.inPlay(account), this.now());
+  }
+
+  /** Save everything and close the database (process shutdown). */
+  shutdown(): void {
+    this.saveAccounts();
+    this.accounts.store.close();
+  }
+
+  /** Chips an account has on any table right now. */
+  private inPlay(account: PlayerAccount): number {
+    let total = 0;
+    for (const lobby of this.lobbies.lobbies.values()) {
+      for (const table of lobby.tables.values()) total += table.inPlay(account);
+    }
+    return total;
   }
 
   /** Handle one raw message from a client. Never throws. */
@@ -107,6 +144,7 @@ export class GameServer {
       if (this.npcsEnabled) this.directorFor(lobby).tick(now);
       this.broadcastPositions(lobby);
     }
+    if (now - this.lastSaveAt >= SERVER_CONFIG.saveIntervalMs) this.saveAccounts();
   }
 
   // ---------------------------------------------------------------- NPC patrons
@@ -246,6 +284,18 @@ export class GameServer {
           text: message.text,
         });
       }
+      case 'exchange':
+        return this.onExchange(session, message.direction, message.amount);
+      case 'getProfile': {
+        this.saveAccounts(); // so the leaderboard includes everyone's latest balance
+        const { account } = session;
+        return session.send({
+          type: 'profile',
+          name: session.name!,
+          stats: account.stats,
+          leaderboard: this.accounts.leaderboard(10, account.id),
+        });
+      }
       case 'emote': {
         const lobby = this.lobbyOf(session);
         if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
@@ -258,6 +308,27 @@ export class GameServer {
 
   protected lobbyOf(session: Session): Lobby | undefined {
     return session.lobbyId ? this.lobbies.lobbies.get(session.lobbyId) : undefined;
+  }
+
+  /** Trade cash for chips (or back) at the cashier. You have to be standing at the counter. */
+  private onExchange(session: Session, direction: 'buyChips' | 'cashOut', amount: number): void {
+    const lobby = this.lobbyOf(session);
+    if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
+    if (session.tableId) return this.fail(session, 'illegal_action', 'Stand up first');
+    const cashier = lobby.layout.stations.find((s) => s.kind === 'cashier');
+    if (
+      !cashier ||
+      Math.hypot(session.x - cashier.x, session.z - cashier.z) >
+        cashier.interactRadius + SERVER_CONFIG.moveTolerance
+    ) {
+      return this.fail(session, 'too_far', 'Walk up to the cashier first');
+    }
+    const error = this.accounts.exchange(session.account, direction, amount, this.now());
+    if (error) {
+      const code = error.includes('don’t have') ? 'insufficient_chips' : 'illegal_action';
+      return this.fail(session, code, error);
+    }
+    session.send({ type: 'exchanged', direction, amount });
   }
 
   private onSit(session: Session, tableId: string): void {
@@ -343,13 +414,29 @@ export class GameServer {
       return session.close(4000, 'protocol mismatch');
     }
     if (session.ready) return this.fail(session, 'bad_message', 'Already said hello');
+    const login = this.accounts.login(message.token, message.name, message.avatar, this.now());
+    const { account } = login;
+
+    // One connection per account: a second tab or device takes over.
+    const previous = account.owner;
+    if (previous instanceof Session && previous !== session && this.sessions.has(previous.id)) {
+      this.fail(previous, 'signed_in_elsewhere', 'You signed in somewhere else');
+      previous.close(4009, 'signed in elsewhere');
+      this.disconnect(previous);
+    }
+    account.owner = session;
+    session.account = account;
     session.name = message.name;
     session.avatar = message.avatar;
     session.send({
       type: 'welcome',
       playerId: session.id,
-      chips: session.chips,
       protocol: PROTOCOL_VERSION,
+      chips: account.chips,
+      cash: account.cash,
+      token: login.token,
+      isNew: login.isNew,
+      dailyBonus: login.dailyBonus,
     });
   }
 }

@@ -10,7 +10,7 @@
 export const GAME_NAME = 'Chip Chums';
 
 /** Bumped whenever the client/server message format changes incompatibly. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 export * from './core/cards';
 export * from './core/rng';

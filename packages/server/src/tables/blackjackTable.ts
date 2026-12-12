@@ -1,3 +1,4 @@
+import type { PlayerAccount } from '../accounts/account';
 import {
   blackjack,
   cardToString,
@@ -40,6 +41,14 @@ export class BlackjackTable extends Table {
       this.left.add(session.id);
       this.afterChange();
     }
+  }
+
+  /** Bets on the felt during a round (the engine has already taken them from the stack). */
+  override inPlay(account: PlayerAccount): number {
+    if (this.phase !== 'playing' || !this.state || this.state.isComplete) return 0;
+    const session = this.roundPlayers.find((s) => s.account === account);
+    const p = session && this.state.players.find((x) => x.id === session.id);
+    return p ? p.hands.reduce((sum, h) => sum + h.bet, 0) : 0;
   }
 
   handleAction(session: Session, action: TableAction['action']): TableError | null {
@@ -138,6 +147,12 @@ export class BlackjackTable extends Table {
     }
 
     if (state.isComplete) {
+      for (const p of state.players) {
+        const session = this.roundPlayers.find((s) => s.id === p.id);
+        const staked = p.hands.reduce((sum, h) => sum + h.bet, 0);
+        const returned = p.hands.reduce((sum, h) => sum + h.payout, 0);
+        if (session) this.recordRound(session, staked, returned);
+      }
       this.phase = 'result';
       this.turnDeadline = null;
       this.nextRoundAt = this.now() + BLACKJACK_TIMING.showResultMs;
