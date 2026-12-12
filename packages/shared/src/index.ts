@@ -25,3 +25,4 @@ export * as roulette from './roulette/roulette';
 export * as slots from './slots/slots';
 
 export * from './protocol/messages';
+export * from './world/layout';
