@@ -1,4 +1,4 @@
-﻿# Chip Chums
+# Chip Chums
 
 > A real-time multiplayer cartoon casino party game — play poker, blackjack, roulette and slots with your friends using play money.
 
