@@ -37,6 +37,8 @@ export class Session {
   strikes = 0;
   /** AI patron run by the server rather than a connected player. */
   isNpc = false;
+  /** The bar stool or couch this player is sitting on, if any. */
+  perchId: string | null = null;
   /** The drink in hand, if any. */
   drink: { id: DrinkId; sipsLeft: number } | null = null;
   intoxication: Intoxication = SOBER;

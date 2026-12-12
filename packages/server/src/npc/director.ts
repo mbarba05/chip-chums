@@ -9,7 +9,8 @@
 import { SPECIES, type Avatar } from '@chip-chums/shared';
 import type { Lobby } from '../lobby';
 import type { Session } from '../session';
-import { NPC_BANKROLL, Patron, type PatronHost } from './patron';
+import { NPC_CASH } from './activities';
+import { NPC_BANKROLL, Patron, type Crowd, type PatronHost } from './patron';
 import type { Random } from './strategy';
 
 export const NPC_NAMES = [
@@ -29,14 +30,21 @@ export const NPC_NAMES = [
   'Pumpkin',
   'Marbles',
   'Sprout',
+  'Dumpling',
+  'Zigzag',
+  'Taffy',
+  'Pip',
 ];
 const FURS = ['#ff9f3a', '#f5f0e6', '#9aa0b5', '#a0703a', '#ff7aa8', '#5b5b6e', '#d9a066'];
 const OUTFITS = ['#3cc6c0', '#d9344a', '#4b8bff', '#ffc83d', '#7b4bd1', '#2fae64', '#ff8a3d'];
 
-/** NPC count for a lobby: 0 when empty, up to 6 when quiet, at least 2 when busy. */
+/**
+ * NPC count for a lobby: 0 when empty, a crowd of 12 when quiet, and fewer as
+ * real players arrive (at least 3, so the room never feels dead).
+ */
 export function targetPopulation(humans: number): number {
   if (humans === 0) return 0;
-  return Math.max(2, 6 - Math.floor(humans / 4));
+  return Math.max(3, 13 - humans);
 }
 
 export const NPC_SPAWN_GAP_MS = 2500;
@@ -55,6 +63,7 @@ export interface DirectorHost extends PatronHost {
 
 export class NpcDirector {
   readonly patrons: Patron[] = [];
+  private readonly crowd: Crowd = { patrons: this.patrons, claims: new Set() };
   private nextSpawnAt = 0;
   private disposed = false;
 
@@ -72,7 +81,8 @@ export class NpcDirector {
       this.nextSpawnAt = now + NPC_SPAWN_GAP_MS;
     } else if (this.patrons.length > target) {
       // Send home someone who isn't in the middle of a game.
-      const leaving = this.patrons.find((p) => !p.seatedAt) ?? this.patrons[0]!;
+      const leaving =
+        this.patrons.find((p) => !p.seatedAt && !p.session.perchId) ?? this.patrons[0]!;
       this.remove(leaving);
     }
     this.yieldSeats();
@@ -112,11 +122,13 @@ export class NpcDirector {
       ref.patron?.deliver(m),
     );
     if (!session) return;
-    ref.patron = new Patron(session, this.lobby, this.host, this.random);
+    session.account.cash = NPC_CASH; // pocket money for the bar
+    ref.patron = new Patron(session, this.lobby, this.host, this.random, this.crowd);
     this.patrons.push(ref.patron);
   }
 
   private remove(patron: Patron): void {
+    patron.releaseClaim();
     this.patrons.splice(this.patrons.indexOf(patron), 1);
     this.host.removeNpc(patron.session);
   }

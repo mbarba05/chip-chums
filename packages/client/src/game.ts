@@ -56,6 +56,10 @@ import { createVisual, type TableVisual } from './world/tableVisuals';
 
 /** Movement updates sent per second (matches the server tick). */
 const SEND_RATE = 15;
+/** How much higher than a table chair a seat cushion puts you (table chairs are 0.75 high). */
+const sitLift = (height: number) => height - 0.53;
+const HINT = 'WASD walk · drag to look · scroll to zoom · E interact · Enter chat · 1–6 emotes';
+const PERCHED_HINT = 'Esc or WASD to stand up · drag to look · Enter chat · 1–6 emotes';
 /** How often to re-sync the server clock while in a lobby. */
 const PING_INTERVAL_MS = 10_000;
 
@@ -121,6 +125,10 @@ export class Game {
   private pingTimer: ReturnType<typeof setInterval> | undefined;
   /** The table we're seated at, if any. */
   private myTable: TableInfo | null = null;
+  /** Who's sitting on which bar stool or couch seat (player id → seat id). */
+  private readonly perches = new Map<string, string>();
+  /** When we last asked to stand up from a perch (performance.now), so held keys don't spam. */
+  private lastStandAt = 0;
   /** Chips in our wallet, as last reported by the server. */
   private wallet = 0;
   /** In-game cash (traded for chips at the cashier). */
@@ -155,8 +163,7 @@ export class Game {
     this.prompt = new InteractPrompt(uiEl);
     this.hint = document.createElement('div');
     this.hint.className = 'hint';
-    this.hint.textContent =
-      'WASD walk · drag to look · scroll to zoom · E interact · Enter chat · 1–6 emotes';
+    this.hint.textContent = HINT;
     uiEl.append(this.hint);
     this.hud = new Hud(
       uiEl,
@@ -342,6 +349,7 @@ export class Game {
     this.barPanel.close();
     this.profilePanel.close();
     this.drinks.clear();
+    this.perches.clear();
     this.drinkHud.hide();
     this.tableViews.clear();
     for (const v of this.visuals.values()) v.reset();
@@ -366,7 +374,9 @@ export class Game {
       this.remotes.clear();
       const now = performance.now();
       this.drinks.clear();
+      this.perches.clear();
       for (const p of m.players) {
+        if (p.perch) this.perches.set(p.id, p.perch);
         if (p.id === m.you) this.player.teleport(p.x, p.z, p.rotY);
         else this.remotes.add(p, now);
         this.drinks.set(p.id, p.drink, this.timer.getElapsed());
@@ -397,11 +407,16 @@ export class Game {
     conn.on('playerJoined', (m) => {
       this.remotes.add(m.player, performance.now());
       this.drinks.set(m.player.id, m.player.drink, this.timer.getElapsed());
+      if (m.player.perch) {
+        this.perches.set(m.player.id, m.player.perch);
+        this.applySeats();
+      }
       this.updatePlayerCount();
       if (!m.player.npc) this.chat.add('', `${m.player.name} joined the casino`, true);
     });
     conn.on('playerLeft', (m) => {
       this.drinks.remove(m.playerId);
+      this.perches.delete(m.playerId);
       this.remotes.remove(m.playerId);
       this.updatePlayerCount();
     });
@@ -443,6 +458,11 @@ export class Game {
           text: m.direction === 'buyChips' ? 'Good luck!' : 'Come back soon!',
         });
       }
+    });
+    conn.on('perched', (m) => {
+      if (m.seatId) this.perches.set(m.playerId, m.seatId);
+      else this.perches.delete(m.playerId);
+      this.applySeats();
     });
     conn.on('drinkStatus', (m) => {
       this.drinks.set(m.playerId, m.status, this.timer.getElapsed());
@@ -552,12 +572,14 @@ export class Game {
     }
     const now = performance.now();
     for (const id of this.remotes.ids())
-      this.remotes.setSeat(id, seatOf.get(id)?.seat ?? null, now);
+      this.remotes.setSeat(id, seatOf.get(id)?.seat ?? this.perchSeat(id), now);
     const mine = this.me ? seatOf.get(this.me) : undefined;
-    if (!!mine !== this.player.seated) {
-      this.player.seatAt(mine?.seat ?? null);
+    const myPerch = this.me ? this.perchSeat(this.me) : null;
+    if (!!(mine ?? myPerch) !== this.player.seated) {
+      this.player.seatAt(mine?.seat ?? myPerch);
       this.orbit.setShot(mine ? this.tableShot(mine.table.id, mine.seat) : null);
     }
+    this.hint.textContent = myPerch ? PERCHED_HINT : HINT;
     const wasAt = this.myTable?.id;
     this.myTable = mine?.table ?? null;
     if (this.myTable?.id !== wasAt) {
@@ -582,6 +604,17 @@ export class Game {
    * The player ends up behind the trade panel (on the right of the screen)
    * and the attendant stays in view on the left.
    */
+  /** Where a player sits if they're on a bar stool or couch. */
+  private perchSeat(playerId: string): { x: number; z: number; rotY: number; lift: number } | null {
+    const id = this.perches.get(playerId);
+    const seat = id ? CASINO_FLOOR.seats.find((s) => s.id === id) : undefined;
+    return seat ? { x: seat.x, z: seat.z, rotY: seat.rotY, lift: sitLift(seat.height) } : null;
+  }
+
+  private get myPerch(): string | null {
+    return (this.me && this.perches.get(this.me)) ?? null;
+  }
+
   private get holding(): boolean {
     return !!(this.me && this.drinks.status(this.me)?.held);
   }
@@ -669,9 +702,34 @@ export class Game {
     if (this.me && inLobby) {
       const status = this.drinks.status(this.me);
       const asleepFor = status ? status.asleepUntil - this.clock.now() : 0;
-      this.drinkHud.render(status, level, asleepFor, this.player.seated);
+      this.drinkHud.render(status, level, asleepFor, this.myTable !== null);
     }
     return pass.amount;
+  }
+
+  private openBar(): void {
+    const stage = drunkStage(this.me ? this.drinks.state(this.me).level : 0);
+    this.barPanel.show(this.myName, stage, this.cash, this.holding);
+    this.orbit.setShot(this.stationShot('bar'));
+  }
+
+  /** On a bar stool or couch: E orders from a stool, Esc or WASD stands up. */
+  private perchedFrame(conn: Connection, seatId: string): void {
+    const onStool = seatId.startsWith('stool');
+    const order = this.interactions.find((p) => p.kind === 'bar');
+    if (this.barPanel.open) {
+      this.prompt.show(undefined);
+      if (this.input.wasPressed('Escape')) this.barPanel.close();
+      return;
+    }
+    this.prompt.show(onStool ? order : undefined);
+    if (onStool && this.input.wasPressed('KeyE')) return this.openBar();
+    const move = this.input.moveAxes();
+    const now = performance.now();
+    if ((this.input.wasPressed('Escape') || move.x || move.y) && now - this.lastStandAt > 800) {
+      this.lastStandAt = now;
+      conn.send({ type: 'stand' });
+    }
   }
 
   /** F to sip (hold it to keep sipping), X to put the drink down. */
@@ -692,6 +750,8 @@ export class Game {
     const conn = this.conn;
     if (!conn) return;
     this.drinkControls(conn);
+    const perch = this.myPerch;
+    if (perch) return this.perchedFrame(conn, perch);
     if (this.player.seated) {
       this.prompt.show(undefined);
       if (this.input.wasPressed('Escape')) {
@@ -700,7 +760,10 @@ export class Game {
       }
       return;
     }
-    const near = findNearest(this.interactions, this.player.x, this.player.z);
+    const free = this.interactions.filter(
+      (p) => p.kind !== 'seat' || ![...this.perches.values()].includes(p.id),
+    );
+    const near = findNearest(free, this.player.x, this.player.z);
     const cashier = this.casino.cashier;
     const atCashier = near?.kind === 'cashier';
     if (atCashier && !this.atCashier && cashier) {
@@ -725,9 +788,9 @@ export class Game {
           this.orbit.setShot(this.stationShot('cashier'));
           if (cashier) showBubble(cashier.attendant.root, { text: 'Hi there!' });
         } else if (near.kind === 'bar') {
-          const stage = drunkStage(this.me ? this.drinks.state(this.me).level : 0);
-          this.barPanel.show(this.myName, stage, this.cash, this.holding);
-          this.orbit.setShot(this.stationShot('bar'));
+          this.openBar();
+        } else if (near.kind === 'seat') {
+          conn.send({ type: 'perch', seatId: near.id });
         } else {
           conn.send({ type: 'sit', tableId: near.id });
         }

@@ -18,7 +18,7 @@ export interface InteractionPoint {
   /** Optional smaller line, e.g. the stakes. */
   detail?: string;
   /** What kind of thing this is, for routing the action. */
-  kind: 'table' | 'cashier' | 'bar';
+  kind: 'table' | 'cashier' | 'bar' | 'seat';
 }
 
 /** The closest point the player is within range of, if any. */
@@ -66,7 +66,22 @@ export function stationInteractions(area: AreaLayout): InteractionPoint[] {
   }));
 }
 
+/**
+ * Bar stools and couches. Stools get a small radius, so standing at the
+ * counter between them still offers "order a drink".
+ */
+export function seatInteractions(area: AreaLayout): InteractionPoint[] {
+  return area.seats.map((s) => ({
+    id: s.id,
+    x: s.x,
+    z: s.z,
+    radius: s.kind === 'stool' ? 1.3 : 1.8,
+    label: s.kind === 'stool' ? 'sit on the bar stool' : 'sit on the couch',
+    kind: 'seat',
+  }));
+}
+
 /** Everything you can walk up to in an area. */
 export function areaInteractions(area: AreaLayout): InteractionPoint[] {
-  return [...tableInteractions(area), ...stationInteractions(area)];
+  return [...tableInteractions(area), ...stationInteractions(area), ...seatInteractions(area)];
 }

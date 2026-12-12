@@ -10,6 +10,8 @@ import * as THREE from 'three';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { buildBar, type BarModel } from './bar';
 import { buildCashier, type CashierModel } from './cashier';
+import { buildCouch, buildTv, couchGroups } from './lounge';
+import { TvChannel } from './tvChannel';
 import { buildTable, type TableModel } from './tables';
 
 export interface CasinoScene {
@@ -83,6 +85,11 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
 
   addPlants(root, layout);
 
+  // The lounge: couches, and TVs all tuned to the same cartoon channel.
+  for (const seats of couchGroups(layout.seats)) root.add(buildCouch(seats));
+  const channel = layout.tvs.length ? new TvChannel() : null;
+  for (const tv of layout.tvs) root.add(buildTv(tv, channel!));
+
   return {
     root,
     cameraBlockers,
@@ -94,6 +101,7 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
       for (const model of tables.values()) model.update?.(time, dt);
       cashier?.update(time);
       bar?.update(time);
+      channel?.update(time);
     },
   };
 }

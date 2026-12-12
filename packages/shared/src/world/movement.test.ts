@@ -11,6 +11,9 @@ const room: AreaLayout = {
   tables: [],
   stations: [],
   obstacles: [{ x: 0, z: 5, r: 2 }],
+  seats: [],
+  tvs: [],
+  watchSpots: [],
 };
 
 describe('isWalkable', () => {

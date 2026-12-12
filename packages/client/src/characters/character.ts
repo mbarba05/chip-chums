@@ -20,7 +20,8 @@ export interface CharacterRig {
   /** Advance the walk/idle animation. `speed` is in world units per second. */
   animate(time: number, speed: number): void;
   /** Switch between the standing and seated pose. */
-  setSitting(sitting: boolean): void;
+  /** Sit down (legs forward, body raised by `lift`; table chairs use the default). */
+  setSitting(sitting: boolean, lift?: number): void;
   /** Play a short emote animation starting at `time` (seconds, same clock as animate). */
   playEmote(emote: Emote, time: number): void;
   /** Put something in the right paw (a drink), or empty it with null. */
@@ -276,12 +277,12 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
   return {
     root,
     head,
-    setSitting(value) {
+    setSitting(value, lift = SIT_LIFT) {
+      pose.position.y = value ? lift : 0;
       if (value === sitting) return;
       sitting = value;
       for (const leg of legs) leg.rotation.x = value ? -Math.PI / 2 : 0;
       for (const arm of arms) arm.rotation.x = value ? -0.9 : 0;
-      pose.position.y = value ? SIT_LIFT : 0;
     },
     playEmote(kind, time) {
       emote = { kind, start: time };

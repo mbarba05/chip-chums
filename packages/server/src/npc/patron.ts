@@ -8,8 +8,11 @@
  * distance, table rules, even rate limits.
  */
 import {
+  DRINKS,
   WALK_SPEED,
   isWalkable,
+  type LoungeSeat,
+  type WatchSpot,
   stepMovement,
   type ClientMessage,
   type ServerMessage,
@@ -18,6 +21,16 @@ import {
 } from '@chip-chums/shared';
 import type { Lobby } from '../lobby';
 import type { Session } from '../session';
+import {
+  CHAT_LINES,
+  NPC_CASH,
+  NPC_DRINK_LIMIT,
+  NPC_DRINKS,
+  NPC_MAX_DRINKS,
+  npcMayTakeSeat,
+  pickActivity,
+  seatApproach,
+} from './activities';
 import {
   blackjackBet,
   blackjackDecision,
@@ -44,10 +57,28 @@ export const NPC_WALK_SPEED = WALK_SPEED * 0.6;
 /** Chips an NPC is topped back up to when it runs low (its own supply, separate from players). */
 export const NPC_BANKROLL = 2000;
 
+/** Where a walk is headed, and what to do on arrival. */
+type Goal =
+  | { type: 'table'; tableId: string }
+  | { type: 'seat'; seat: LoungeSeat }
+  | { type: 'watch'; spot: WatchSpot }
+  | { type: 'mingle'; friend: Session }
+  | { type: 'wander' };
+
 type State =
   | { kind: 'idle'; until: number }
-  | { kind: 'walking'; x: number; z: number; tableId: string | null; stuckSince: number | null }
-  | { kind: 'seated'; tableId: string; roundsLeft: number; leaveAt: number };
+  | { kind: 'walking'; x: number; z: number; goal: Goal; stuckSince: number | null }
+  | { kind: 'seated'; tableId: string; roundsLeft: number; leaveAt: number }
+  /** On a bar stool (drinking) or a couch (watching TV). */
+  | { kind: 'lounging'; seat: LoungeSeat; until: number; drinksLeft: number; nextAt: number }
+  /** Standing around: watching a TV, or chatting with another patron. */
+  | { kind: 'hanging'; until: number; nextAt: number; friend: Session | null };
+
+/** Shared by a lobby's patrons: who else is around, and spots someone is already walking to. */
+export interface Crowd {
+  patrons: Patron[];
+  claims: Set<string>;
+}
 
 /** Something the patron has decided to do once its "thinking" pause ends. */
 type Plan = { at: number };
@@ -66,12 +97,15 @@ export class Patron {
   private lastRoundKey = '';
   private seq = 0;
   private lastStep = 0;
+  /** A seat or spot this patron is walking to (so two don't pick the same one). */
+  private claim: string | null = null;
 
   constructor(
     readonly session: Session,
     private readonly lobby: Lobby,
     private readonly host: PatronHost,
     private readonly random: Random,
+    private readonly crowd: Crowd = { patrons: [], claims: new Set() },
   ) {
     this.state = { kind: 'idle', until: host.now() + this.between(500, 2000) };
     this.lastStep = host.now();
@@ -113,24 +147,67 @@ export class Patron {
       if (now >= s.until) this.decideWhereToGo();
       return;
     }
+    if (s.kind === 'lounging') return this.lounge(s, now);
+    if (s.kind === 'hanging') return this.hang(s, now);
     this.walk(s, now, dt);
+  }
+
+  /** Free any spot this patron claimed (it's leaving, or changed its mind). */
+  releaseClaim(): void {
+    if (this.claim) this.crowd.claims.delete(this.claim);
+    this.claim = null;
+  }
+
+  /** Standing still, not busy: a patron others can walk over and chat with. */
+  get approachable(): boolean {
+    const k = this.state.kind;
+    return (k === 'idle' || k === 'hanging') && !this.session.tableId && !this.session.perchId;
   }
 
   // ------------------------------------------------------------ moving around
 
   private decideWhereToGo(): void {
     if (this.session.chips < 200) this.session.chips = NPC_BANKROLL;
-    const table = this.random() < 0.65 ? this.pickTable() : null;
-    if (table) {
-      const spot = this.approachPoint(table);
-      if (spot) return this.walkTo(spot.x, spot.z, table.id);
+    switch (pickActivity(this.random)) {
+      case 'table': {
+        const table = this.pickTable();
+        const spot = table && this.approachPoint(table);
+        if (table && spot) return this.walkTo(spot.x, spot.z, { type: 'table', tableId: table.id });
+        break;
+      }
+      case 'bar':
+        if (this.goSit('stool')) return;
+        break;
+      case 'couch':
+        if (this.goSit('couch')) return;
+        break;
+      case 'watch': {
+        const free = this.lobby.layout.watchSpots.filter((w) => !this.crowd.claims.has(spotKey(w)));
+        const spot = free[Math.floor(this.random() * free.length)];
+        if (spot) {
+          this.claimSpot(spotKey(spot));
+          return this.walkTo(spot.x, spot.z, { type: 'watch', spot });
+        }
+        break;
+      }
+      case 'mingle': {
+        const friends = this.crowd.patrons.filter(
+          (p) => p !== this && p.approachable && p.session.lobbyId === this.lobby.id,
+        );
+        const friend = friends[Math.floor(this.random() * friends.length)]?.session;
+        const spot = friend && this.besideOf(friend);
+        if (friend && spot) return this.walkTo(spot.x, spot.z, { type: 'mingle', friend });
+        break;
+      }
+      case 'wander':
+        break;
     }
     // Wander to a random open spot.
     const { minX, maxX, minZ, maxZ } = this.lobby.layout.bounds;
     for (let i = 0; i < 20; i++) {
       const x = minX + this.random() * (maxX - minX);
       const z = minZ + this.random() * (maxZ - minZ);
-      if (isWalkable(this.lobby.layout, x, z)) return this.walkTo(x, z, null);
+      if (isWalkable(this.lobby.layout, x, z)) return this.walkTo(x, z, { type: 'wander' });
     }
     this.idle();
   }
@@ -172,8 +249,171 @@ export class Patron {
     return best;
   }
 
-  private walkTo(x: number, z: number, tableId: string | null): void {
-    this.state = { kind: 'walking', x, z, tableId, stuckSince: null };
+  private walkTo(x: number, z: number, goal: Goal): void {
+    this.state = { kind: 'walking', x, z, goal, stuckSince: null };
+  }
+
+  /** Head for a free stool or couch seat. False if there isn't one. */
+  private goSit(kind: LoungeSeat['kind']): boolean {
+    const npcSeats = this.npcSeats();
+    const taken = (id: string) => !!this.lobby.perchedOn(id) || this.crowd.claims.has(`seat:${id}`);
+    const options = this.lobby.layout.seats.filter(
+      (s) => s.kind === kind && npcMayTakeSeat(this.lobby.layout, s, npcSeats, taken),
+    );
+    const seat = options[Math.floor(this.random() * options.length)];
+    const spot = seat && seatApproach(this.lobby.layout, seat, this.session);
+    if (!seat || !spot) return false;
+    this.claimSpot(`seat:${seat.id}`);
+    this.walkTo(spot.x, spot.z, { type: 'seat', seat });
+    return true;
+  }
+
+  /** Seats NPCs sit on, or are walking to (other than our own claim). */
+  private npcSeats(): Set<string> {
+    const seats = new Set(
+      [...this.lobby.members.values()].filter((m) => m.isNpc && m.perchId).map((m) => m.perchId!),
+    );
+    for (const key of this.crowd.claims)
+      if (key.startsWith('seat:') && key !== this.claim) seats.add(key.slice(5));
+    return seats;
+  }
+
+  private claimSpot(key: string): void {
+    this.releaseClaim();
+    this.claim = key;
+    this.crowd.claims.add(key);
+  }
+
+  /** An open spot a conversation's distance from someone. */
+  private besideOf(friend: Session): { x: number; z: number } | null {
+    const base = Math.atan2(this.session.x - friend.x, this.session.z - friend.z);
+    for (const turn of [0, 0.6, -0.6, 1.2, -1.2, Math.PI]) {
+      const a = base + turn;
+      const x = friend.x + Math.sin(a) * 1.4;
+      const z = friend.z + Math.cos(a) * 1.4;
+      if (isWalkable(this.lobby.layout, x, z)) return { x, z };
+    }
+    return null;
+  }
+
+  /** Turn to face a direction without moving (a zero-length move). */
+  private face(rotY: number): void {
+    this.send({ type: 'move', x: this.session.x, z: this.session.z, rotY, seq: ++this.seq });
+  }
+
+  private arrive(goal: Goal, now: number): void {
+    const { session } = this;
+    switch (goal.type) {
+      case 'table': {
+        // Re-check on arrival: another NPC may have taken the last allowed seat while we walked.
+        const layout = this.lobby.tables.get(goal.tableId)?.layout;
+        if (!layout || !this.mayTakeSeat(layout)) return this.idle();
+        this.send({ type: 'sit', tableId: goal.tableId });
+        if (session.tableId !== goal.tableId) return this.idle(); // seat was taken first
+        this.state = {
+          kind: 'seated',
+          tableId: goal.tableId,
+          roundsLeft: 3 + Math.floor(this.random() * 6),
+          leaveAt: now + this.between(60_000, 180_000),
+        };
+        this.lastRoundKey = '';
+        return;
+      }
+      case 'seat': {
+        // Re-check on arrival: a real player may have sat down meanwhile.
+        const ok = npcMayTakeSeat(
+          this.lobby.layout,
+          goal.seat,
+          this.npcSeats(),
+          (id) => !!this.lobby.perchedOn(id),
+        );
+        this.releaseClaim();
+        if (!ok) return this.idle();
+        this.send({ type: 'perch', seatId: goal.seat.id });
+        if (session.perchId !== goal.seat.id) return this.idle();
+        const atBar = goal.seat.kind === 'stool';
+        this.state = {
+          kind: 'lounging',
+          seat: goal.seat,
+          until: now + (atBar ? this.between(40_000, 100_000) : this.between(30_000, 90_000)),
+          drinksLeft: atBar ? 1 + (this.random() < 0.4 ? 1 : 0) : 0,
+          nextAt: now + this.between(1500, 4000),
+        };
+        return;
+      }
+      case 'watch':
+        this.releaseClaim();
+        this.face(goal.spot.rotY);
+        this.state = {
+          kind: 'hanging',
+          until: now + this.between(20_000, 60_000),
+          nextAt: now + this.between(6000, 15_000),
+          friend: null,
+        };
+        return;
+      case 'mingle': {
+        const f = goal.friend;
+        if (f.lobbyId !== this.lobby.id) return this.idle();
+        this.face(Math.atan2(f.x - session.x, f.z - session.z));
+        if (this.random() < 0.4) this.send({ type: 'emote', emote: 'wave' });
+        this.state = {
+          kind: 'hanging',
+          until: now + this.between(15_000, 40_000),
+          nextAt: now + this.between(3000, 8000),
+          friend: f,
+        };
+        return;
+      }
+      case 'wander':
+        return this.idle();
+    }
+  }
+
+  /** On a stool: order a drink or two and sip them. On a couch: watch TV, laugh now and then. */
+  private lounge(s: Extract<State, { kind: 'lounging' }>, now: number): void {
+    const { session } = this;
+    if (session.perchId !== s.seat.id) return this.idle(); // stood up somehow
+    if (now >= s.until && !session.drink) {
+      this.send({ type: 'stand' });
+      return this.idle();
+    }
+    if (now < s.nextAt) return;
+    if (session.drink) {
+      this.send({ type: 'sip' });
+      s.nextAt = now + this.between(4000, 9000);
+    } else if (s.drinksLeft > 0 && now < s.until && session.drunkLevel(now) < NPC_DRINK_LIMIT) {
+      const drink = NPC_DRINKS[Math.floor(this.random() * NPC_DRINKS.length)]!;
+      if (session.account.cash < DRINKS[drink].price) session.account.cash = NPC_CASH;
+      this.send({ type: 'buyDrink', drink });
+      s.drinksLeft = Math.min(s.drinksLeft - 1, NPC_MAX_DRINKS);
+      s.nextAt = now + this.between(2500, 5000);
+    } else {
+      if (s.seat.kind === 'couch' && this.random() < 0.4)
+        this.send({ type: 'emote', emote: 'laugh' });
+      s.nextAt = now + this.between(15_000, 30_000);
+    }
+  }
+
+  /** Standing at a TV, or chatting with a friend. */
+  private hang(s: Extract<State, { kind: 'hanging' }>, now: number): void {
+    if (now >= s.until || (s.friend && s.friend.lobbyId !== this.lobby.id)) return this.idle();
+    if (now < s.nextAt) return;
+    if (s.friend) {
+      const r = this.random();
+      if (r < 0.35) {
+        this.send({
+          type: 'chat',
+          text: CHAT_LINES[Math.floor(this.random() * CHAT_LINES.length)]!,
+        });
+      } else if (r < 0.6) {
+        this.send({ type: 'emote', emote: this.random() < 0.5 ? 'laugh' : 'heart' });
+      }
+      s.nextAt = now + this.between(10_000, 20_000);
+    } else {
+      if (this.random() < 0.5)
+        this.send({ type: 'emote', emote: this.random() < 0.7 ? 'laugh' : 'cheer' });
+      s.nextAt = now + this.between(12_000, 25_000);
+    }
   }
 
   private walk(s: Extract<State, { kind: 'walking' }>, now: number, dt: number): void {
@@ -181,25 +421,7 @@ export class Patron {
     const dx = s.x - session.x;
     const dz = s.z - session.z;
     const dist = Math.hypot(dx, dz);
-    if (dist < 0.3) {
-      if (!s.tableId) return this.idle();
-      // Re-check on arrival: another NPC may have taken the last allowed seat while we walked.
-      const layout = this.lobby.tables.get(s.tableId)?.layout;
-      if (!layout || !this.mayTakeSeat(layout)) return this.idle();
-      this.send({ type: 'sit', tableId: s.tableId });
-      if (session.tableId === s.tableId) {
-        this.state = {
-          kind: 'seated',
-          tableId: s.tableId,
-          roundsLeft: 3 + Math.floor(this.random() * 6),
-          leaveAt: now + this.between(60_000, 180_000),
-        };
-        this.lastRoundKey = '';
-      } else {
-        this.idle(); // seat was taken first
-      }
-      return;
-    }
+    if (dist < 0.3) return this.arrive(s.goal, now);
     const step = Math.min(dist, NPC_WALK_SPEED * dt);
     const next = stepMovement(
       this.lobby.layout,
@@ -220,6 +442,7 @@ export class Patron {
   }
 
   private idle(): void {
+    this.releaseClaim();
     this.plan = null;
     this.state = {
       kind: 'idle',
@@ -341,3 +564,6 @@ export class Patron {
     return min + this.random() * (max - min);
   }
 }
+
+/** Claim key for a standing spot in front of a TV. */
+const spotKey = (w: WatchSpot) => `watch:${w.x},${w.z}`;

@@ -125,6 +125,8 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   }),
   /** Ask for your stats and the leaderboard. */
   z.object({ type: z.literal('getProfile') }),
+  /** Sit on a bar stool or lounge couch ('stand' gets up). */
+  z.object({ type: z.literal('perch'), seatId: z.string().max(32) }),
   /** Buy a drink at the bar (paid in cash). */
   z.object({ type: z.literal('buyDrink'), drink: z.enum(DRINK_IDS) }),
   /** Take a sip of the drink in your hand. */
@@ -173,6 +175,8 @@ export interface PlayerSnapshot {
   npc: boolean;
   /** Drink in hand, how drunk, napping. */
   drink: DrinkStatus;
+  /** Lounge seat (bar stool, couch) the player is sitting on, if any. */
+  perch: string | null;
 }
 
 export type LobbyKind = 'public' | 'private';
@@ -285,6 +289,8 @@ export type ServerMessage =
   | { type: 'wallet'; chips: number; cash: number }
   | { type: 'exchanged'; direction: ExchangeDirection; amount: number }
   | { type: 'drinkBought'; drink: DrinkId }
+  /** Someone sat on a bar stool or couch (seatId), or got up (null). */
+  | { type: 'perched'; playerId: string; seatId: string | null }
   /** A player's drink or drunkenness changed (sent to everyone in the lobby). */
   | { type: 'drinkStatus'; playerId: string; status: DrinkStatus }
   | { type: 'transferCode'; code: string; expiresAt: number }

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { GameServer } from '../gameServer';
 import { LobbyManager } from '../lobbyManager';
 import { FakeClient } from '../testUtils';
+import { NPC_CASH } from './activities';
 import { NPC_SPAWN_GAP_MS, targetPopulation } from './director';
 
 let time: number;
@@ -40,8 +41,8 @@ beforeEach(() => setup());
 describe('targetPopulation', () => {
   it('has no NPCs in an empty lobby and fewer as it fills', () => {
     expect(targetPopulation(0)).toBe(0);
-    expect(targetPopulation(1)).toBe(6);
-    expect(targetPopulation(24)).toBe(2);
+    expect(targetPopulation(1)).toBe(12);
+    expect(targetPopulation(24)).toBe(3);
   });
 });
 
@@ -50,10 +51,10 @@ describe('NPC patrons', () => {
     const a = human('Ann');
     run(100);
     expect(a.received('playerJoined').filter((m) => m.player.npc)).toHaveLength(1);
-    run(NPC_SPAWN_GAP_MS * 8);
+    run(NPC_SPAWN_GAP_MS * 14);
     const npcs = a.received('playerJoined').filter((m) => m.player.npc);
-    expect(npcs).toHaveLength(6);
-    expect(new Set(npcs.map((m) => m.player.name)).size).toBe(6); // unique names
+    expect(npcs).toHaveLength(targetPopulation(1));
+    expect(new Set(npcs.map((m) => m.player.name)).size).toBe(npcs.length); // unique names
   });
 
   it('never count toward lobby capacity or matchmaking', () => {
@@ -125,6 +126,48 @@ describe('NPC patrons', () => {
     expect(errors.filter((e) => e.code === 'rate_limited' || e.code === 'bad_message')).toEqual([]);
   }, 30_000); // simulates 20 minutes of play
 
+  it('fill the room: drinking at the bar, on the couches, at the TVs and chatting', () => {
+    const a = human('Ann');
+    const lobby = [...server.lobbies.lobbies.values()][0]!;
+    const layout = lobby.layout;
+    const used = new Set<string>();
+    let watching = 0;
+    let maxStoolsByNpcs = 0;
+    let maxCouchByNpcs = 0;
+    for (let t = 0; t < 15 * 60_000; t += TICK_MS) {
+      time += TICK_MS;
+      server.tick();
+      const npcs = [...lobby.members.values()].filter((m) => m.isNpc);
+      const perches = npcs.map((m) => m.perchId).filter((p): p is string => !!p);
+      expect(new Set(perches).size).toBe(perches.length); // never two on one seat
+      for (const p of perches) used.add(p);
+      const kind = (k: string) =>
+        perches.filter((p) => layout.seats.find((x) => x.id === p)?.kind === k).length;
+      maxStoolsByNpcs = Math.max(maxStoolsByNpcs, kind('stool'));
+      maxCouchByNpcs = Math.max(maxCouchByNpcs, kind('couch'));
+      watching = Math.max(
+        watching,
+        npcs.filter((m) => layout.watchSpots.some((w) => Math.hypot(w.x - m.x, w.z - m.z) < 0.4))
+          .length,
+      );
+      if (a.inbox.length > 5000) a.inbox.splice(0, a.inbox.length - 1000);
+    }
+    const stools = layout.seats.filter((x) => x.kind === 'stool').length;
+    const couches = layout.seats.filter((x) => x.kind === 'couch').length;
+    expect([...used].some((id) => id.startsWith('stool'))).toBe(true);
+    expect([...used].some((id) => id.startsWith('couch'))).toBe(true);
+    // A seat of each kind is always left for real players.
+    expect(maxStoolsByNpcs).toBeLessThanOrEqual(stools - 1);
+    expect(maxCouchByNpcs).toBeLessThanOrEqual(couches - 1);
+    expect(watching).toBeGreaterThan(0);
+    const patrons = server.npcDirectors.get(lobby.id)!.patrons;
+    // They paid for drinks with their own cash, and none of them passed out.
+    expect(patrons.some((p) => p.session.account.cash < NPC_CASH)).toBe(true);
+    expect(patrons.every((p) => p.session.asleepUntil === 0)).toBe(true);
+    // Everything they did was accepted by the server.
+    expect(patrons.flatMap((p) => p.errors)).toEqual([]);
+  }, 30_000);
+
   it('give up a full table to a real player who walks up', () => {
     const a = human('Ann');
     run(NPC_SPAWN_GAP_MS * 8);
@@ -152,8 +195,8 @@ describe('NPC patrons', () => {
 
   it('all go home when the last real player leaves', () => {
     const a = human('Ann');
-    run(NPC_SPAWN_GAP_MS * 8);
-    expect(server.sessions.size).toBe(7);
+    run(NPC_SPAWN_GAP_MS * 14);
+    expect(server.sessions.size).toBe(1 + targetPopulation(1));
     a.disconnect();
     expect(server.sessions.size).toBe(0);
     expect(server.lobbies.lobbies.size).toBe(0);
