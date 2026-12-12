@@ -137,3 +137,27 @@ aim the camera to walk to a chosen chair through the real movement code. In one 
 player bet 50 at blackjack and won when the dealer busted, placed four roulette bets and watched
 the wheel land, spun the slots four times, and played a Hold'em hand against a second browser.
 Each time, **🔍 Verify** confirmed the round in the browser.
+
+## Distinct species and dealers (Phase 8d)
+
+Every species used to be the same body with different ears. The parts catalog
+(`characters/parts.ts`) now also holds shape data, and `buildCharacter` reads it:
+
+| Species | Build            | Face                                  | Tail and extras                       |
+| ------- | ---------------- | ------------------------------------- | ------------------------------------- |
+| Cat     | slim             | small muzzle, triangle nose, whiskers | thin S-curl                           |
+| Fox     | slimmest, tall   | long pointed snout, dark-tipped ears  | big brush with a pale tip, pale chest |
+| Bunny   | small and short  | long ears, buck teeth                 | puff, big feet                        |
+| Raccoon | medium           | mask, short pointed nose              | ringed brush                          |
+| Bear    | widest, big head | big round muzzle, big dark nose       | stub, thick legs                      |
+
+Because these are data, a new species is one catalog entry; a test checks that no two species
+share a silhouette.
+
+**Dealers** stand behind every table except the slot machines (`world/dealers.ts`). They're only
+for show: the server runs the games. Each dealer keeps the last view of its table and
+`dealerCue(previous, next)` decides what to do: deal a new hand or street, deal each blackjack
+card, rake in chips at the result, spin the roulette wheel for a new result, and call "Place your
+bets!" when betting opens. Every lobby member already receives every table's (filtered) state, so
+this needed no new messages. Their spots come from `dealerSpot()` in the shared layout, which
+also adds a small obstacle there, so nobody walks through a dealer.

@@ -8,6 +8,19 @@ describe('character parts', () => {
     for (const s of SPECIES) expect(SPECIES_PARTS[s]).toBeDefined();
   });
 
+  it('gives every species its own silhouette, not just different ears', () => {
+    const shape = (s: (typeof SPECIES)[number]) => {
+      const p = SPECIES_PARTS[s];
+      return JSON.stringify([p.snout, p.tail, p.build, p.head]);
+    };
+    expect(new Set(SPECIES.map(shape)).size).toBe(SPECIES.length);
+    expect(new Set(SPECIES.map((s) => SPECIES_PARTS[s].snout)).size).toBe(SPECIES.length);
+    // The bear is the big one.
+    expect(SPECIES_PARTS.bear.build.width).toBe(
+      Math.max(...SPECIES.map((s) => SPECIES_PARTS[s].build.width)),
+    );
+  });
+
   it('derives a lighter belly color from the fur', () => {
     expect(bellyColor('#000000')).toBe('#b8b8b8');
     expect(bellyColor('#ffffff')).toBe('#ffffff');
@@ -20,6 +33,11 @@ describe('buildCharacter', () => {
     const rig = buildCharacter({ species, fur: '#ff9f3a', outfit: '#3cc6c0' });
     expect(rig.root.getObjectByName('head')).toBe(rig.head);
     expect(() => rig.animate(1.5, 6)).not.toThrow();
+    // Dealer gestures play on top of the idle pose without errors.
+    for (const g of ['deal', 'spin', 'collect'] as const) {
+      rig.gesture(g, 2);
+      expect(() => rig.animate(2.4, 0)).not.toThrow();
+    }
   });
 
   it('stands about 2.6 units tall with its feet at the origin', () => {
