@@ -7,6 +7,7 @@
 **Status:** early development — see the [roadmap](#roadmap).
 
 ## Planned features
+
 - Private rooms with shareable join codes
 - Texas Hold'em, Blackjack, Roulette and Slots
 - Customizable cartoon avatars, emotes and chat
@@ -16,9 +17,11 @@
 > Chip Chums uses **play money only**. Chips can never be purchased or cashed out.
 
 ## Tech stack
+
 TypeScript · PixiJS · Node.js · WebSockets · Zod · SQLite · Electron · Vitest · GitHub Actions
 
 ## Roadmap
+
 - [ ] Phase 0 — Project foundation (monorepo, tooling, CI)
 - [ ] Phase 1 — Game rules engine (cards, RNG, poker, blackjack, roulette, slots)
 - [ ] Phase 2 — Multiplayer server
@@ -30,4 +33,5 @@ TypeScript · PixiJS · Node.js · WebSockets · Zod · SQLite · Electron · Vi
 - [ ] Phase 8 — Polish
 
 ## License
+
 [MIT](LICENSE)
