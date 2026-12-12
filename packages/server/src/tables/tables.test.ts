@@ -1,3 +1,4 @@
+import type { HoldemHandView, TableViews } from '@chip-chums/shared';
 import { createHash } from 'node:crypto';
 import { CASINO_FLOOR } from '@chip-chums/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -5,8 +6,6 @@ import { GameServer } from '../gameServer';
 import { FakeClient } from '../testUtils';
 import { HOLDEM_TIMING } from './holdemTable';
 import { ROULETTE_TIMING } from './rouletteTable';
-
-/* eslint-disable @typescript-eslint/no-explicit-any -- table views are untyped JSON in tests */
 
 let time: number;
 let server: GameServer;
@@ -31,11 +30,29 @@ function sit(c: FakeClient, tableId: string): void {
   c.send({ type: 'sit', tableId });
 }
 
-function view(c: FakeClient, tableId: string): any {
-  return c
+/** The view type a table id maps to, e.g. 'poker-1' → HoldemView. */
+type ViewOf<T extends string> = T extends `poker-${string}`
+  ? TableViews['holdem']
+  : T extends `blackjack-${string}`
+    ? TableViews['blackjack']
+    : T extends `roulette-${string}`
+      ? TableViews['roulette']
+      : TableViews['slots'];
+
+function view<T extends string>(c: FakeClient, tableId: T): ViewOf<T> {
+  const state = c
     .received('tableState')
     .filter((m) => m.tableId === tableId)
     .at(-1)?.state;
+  if (!state) throw new Error(`No state received for ${tableId}`);
+  return state as ViewOf<T>;
+}
+
+/** The Hold'em view while a hand is running (fails the test if none is). */
+function hand(c: FakeClient, tableId: string): HoldemHandView {
+  const v = view(c, tableId as `poker-${string}`);
+  if (v.phase === 'waiting') throw new Error(`No hand running at ${tableId}`);
+  return v;
 }
 
 function advance(ms: number): void {
@@ -117,10 +134,10 @@ describe("Hold'em table", () => {
 
   it('deals a hand once two players sit, hiding opponents’ cards', () => {
     const { a, b } = startHeadsUp();
-    const va = view(a, 'poker-1');
+    const va = hand(a, 'poker-1');
     expect(va.phase).toBe('playing');
-    const meA = va.players.find((p: any) => p.id === a.session.id);
-    const themA = va.players.find((p: any) => p.id === b.session.id);
+    const meA = va.players.find((p) => p.id === a.session.id)!;
+    const themA = va.players.find((p) => p.id === b.session.id)!;
     expect(meA.hole.every((c: unknown) => typeof c === 'string')).toBe(true);
     expect(themA.hole).toEqual([null, null]);
     expect(JSON.stringify(va)).not.toContain('"deck"');
@@ -131,22 +148,22 @@ describe("Hold'em table", () => {
   it('moves chips onto the table and pays them back after the hand', () => {
     const { a, b } = startHeadsUp();
     expect(a.session.chips + b.session.chips).toBe(0); // all in play
-    const toAct = view(a, 'poker-1').toAct === a.session.id ? a : b;
+    const toAct = hand(a, 'poker-1').toAct === a.session.id ? a : b;
     act(toAct, 'poker-1', { game: 'holdem', action: { type: 'fold' } });
-    const v = view(a, 'poker-1');
+    const v = hand(a, 'poker-1');
     expect(v.phase).toBe('result');
     expect(a.session.chips + b.session.chips).toBe(2000);
     expect(a.last('chips')).toBeDefined();
     // The seed is revealed and matches the commitment shown before the deal.
-    expect(sha256(v.fairness.seed)).toBe(v.fairness.commitment);
+    expect(sha256(v.fairness.seed!)).toBe(v.fairness.commitment);
   });
 
   it('only offers buttons to the player whose turn it is', () => {
     const { a, b } = startHeadsUp();
-    const turn = view(a, 'poker-1').toAct;
+    const turn = hand(a, 'poker-1').toAct;
     const [mine, theirs] = turn === a.session.id ? [a, b] : [b, a];
-    expect(view(mine, 'poker-1').legal).toMatchObject({ canCall: true });
-    expect(view(theirs, 'poker-1').legal).toBeNull();
+    expect(hand(mine, 'poker-1').legal).toMatchObject({ canCall: true });
+    expect(hand(theirs, 'poker-1').legal).toBeNull();
     act(theirs, 'poker-1', { game: 'holdem', action: { type: 'check' } });
     expect(theirs.last('error')?.message).toMatch(/not your turn/);
   });
@@ -155,23 +172,23 @@ describe("Hold'em table", () => {
     const { a } = startHeadsUp();
     advance(HOLDEM_TIMING.turnMs);
     // Facing the big blind, the timed-out player folds and the hand ends.
-    expect(view(a, 'poker-1').phase).toBe('result');
+    expect(hand(a, 'poker-1').phase).toBe('result');
   });
 
   it('folds a player who walks away mid-hand and still pays them their stack', () => {
     const { a, b } = startHeadsUp();
     a.send({ type: 'stand' });
-    const v = view(b, 'poker-1');
+    const v = hand(b, 'poker-1');
     expect(v.phase).toBe('result');
     expect(a.session.chips + b.session.chips).toBe(2000);
   });
 
   it('starts the next hand automatically', () => {
     const { a, b } = startHeadsUp();
-    const toAct = view(a, 'poker-1').toAct === a.session.id ? a : b;
+    const toAct = hand(a, 'poker-1').toAct === a.session.id ? a : b;
     act(toAct, 'poker-1', { game: 'holdem', action: { type: 'fold' } });
     advance(HOLDEM_TIMING.showResultMs);
-    expect(view(a, 'poker-1')).toMatchObject({ phase: 'playing', handNumber: 2 });
+    expect(hand(a, 'poker-1')).toMatchObject({ phase: 'playing', handNumber: 2 });
   });
 });
 
@@ -190,9 +207,9 @@ describe('Blackjack table', () => {
       v = view(a, 'blackjack-1');
     }
     expect(v.phase).toBe('result');
-    const hand = v.players[0].hands[0];
+    const hand = v.players[0]!.hands[0]!;
     expect(a.session.chips).toBe(950 + hand.payout);
-    expect(sha256(v.fairness.seed)).toBe(v.fairness.commitment);
+    expect(sha256(v.fairness.seed!)).toBe(v.fairness.commitment);
   });
 
   it('validates bets', () => {
@@ -214,7 +231,7 @@ describe('Blackjack table', () => {
     expect(view(a, 'blackjack-1').phase).toBe('betting');
     advance(12_000);
     expect(['playing', 'result']).toContain(view(a, 'blackjack-1').phase);
-    expect(view(a, 'blackjack-1').players.map((p: any) => p.id)).toEqual([a.session.id]);
+    expect(view(a, 'blackjack-1').players.map((p) => p.id)).toEqual([a.session.id]);
   });
 });
 
@@ -237,9 +254,9 @@ describe('Roulette table', () => {
     advance(ROULETTE_TIMING.bettingMs);
     const v = view(a, 'roulette-1');
     expect(v.phase).toBe('result');
-    expect(a.session.chips).toBe(890 + v.lastResult.returned[a.session.id]);
-    expect(v.lastResult.commitment).toBe(commitment);
-    expect(sha256(v.lastResult.seed)).toBe(commitment);
+    expect(a.session.chips).toBe(890 + v.lastResult!.returned[a.session.id]!);
+    expect(v.lastResult!.commitment).toBe(commitment);
+    expect(sha256(v.lastResult!.seed)).toBe(commitment);
 
     act(a, 'roulette-1', {
       game: 'roulette',
@@ -271,8 +288,8 @@ describe('Slot machine', () => {
     const committed = view(a, 'slots-1').fairness.nextCommitment;
     act(a, 'slots-1', { game: 'slots', action: { type: 'spin', bet: 10 } });
     const v = view(a, 'slots-1');
-    expect(a.session.chips).toBe(1000 - 10 + v.lastResult.payout);
-    expect(sha256(v.lastResult.seed)).toBe(committed);
+    expect(a.session.chips).toBe(1000 - 10 + v.lastResult!.payout);
+    expect(sha256(v.lastResult!.seed)).toBe(committed);
     expect(v.fairness.nextCommitment).not.toBe(committed);
   });
 
@@ -295,9 +312,9 @@ describe('per-table stakes', () => {
     sit(a, 'poker-2');
     sit(b, 'poker-2');
     advance(HOLDEM_TIMING.startDelayMs);
-    const v = view(a, 'poker-2');
+    const v = hand(a, 'poker-2');
     expect(v.blinds).toEqual({ smallBlind: 25, bigBlind: 50 });
-    expect(v.players.map((p: any) => p.committed).sort((x: number, y: number) => x - y)).toEqual([
+    expect(v.players.map((p) => p.committed).sort((x: number, y: number) => x - y)).toEqual([
       25, 50,
     ]);
   });
@@ -310,9 +327,9 @@ describe('per-table stakes', () => {
     sit(b, 'poker-1');
     advance(HOLDEM_TIMING.startDelayMs);
     expect(a.session.chips).toBe(2000);
-    const me = view(a, 'poker-1').players.find((p: any) => p.id === a.session.id);
+    const me = hand(a, 'poker-1').players.find((p) => p.id === a.session.id)!;
     expect(me.stack + me.committed).toBe(1000);
-    const toAct = view(a, 'poker-1').toAct === a.session.id ? a : b;
+    const toAct = hand(a, 'poker-1').toAct === a.session.id ? a : b;
     act(toAct, 'poker-1', { game: 'holdem', action: { type: 'fold' } });
     expect(a.session.chips + b.session.chips).toBe(4000);
   });

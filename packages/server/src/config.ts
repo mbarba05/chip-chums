@@ -17,4 +17,6 @@ export const SERVER_CONFIG = {
   maxPayloadBytes: 4096,
   /** Seconds between WebSocket pings used to detect dead connections. */
   heartbeatSeconds: 30,
+  /** NPC patrons keep lobbies lively; set NPCS=off to disable. */
+  npcs: process.env.NPCS !== 'off',
 } as const;

@@ -1,4 +1,10 @@
-import { cardToString, holdem, type TableAction } from '@chip-chums/shared';
+import {
+  cardToString,
+  holdem,
+  type TableAction,
+  type HoldemView,
+  type TableView,
+} from '@chip-chums/shared';
 import type { Session } from '../session';
 import { Table, illegal, newFairSeed, type FairSeed, type TableError } from './table';
 
@@ -144,7 +150,11 @@ export class HoldemTable extends Table {
     this.publish();
   }
 
-  viewFor(viewerId: string): unknown {
+  viewFor(viewerId: string): TableView {
+    return { game: 'holdem', state: this.view(viewerId) };
+  }
+
+  private view(viewerId: string): HoldemView {
     const s = this.state;
     const base = {
       seats: this.seats.map((x) => (x ? { id: x.id, name: x.name, chips: x.chips } : null)),
@@ -192,7 +202,7 @@ export class HoldemTable extends Table {
       },
       fairness: {
         commitment: this.fair?.commitment ?? null,
-        seed: this.revealSeed ? this.fair?.seed : null,
+        seed: this.revealSeed ? (this.fair?.seed ?? null) : null,
       },
     };
   }

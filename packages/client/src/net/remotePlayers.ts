@@ -13,15 +13,17 @@ interface Remote {
   buffer: SnapshotBuffer;
   /** Set while seated: the avatar is placed in a chair instead of interpolated. */
   seat: { x: number; z: number; rotY: number } | null;
+  npc: boolean;
 }
 
-export function nameTag(name: string): THREE.Sprite {
+/** A floating name tag. NPC patrons get a teal tag so players can tell them apart. */
+export function nameTag(name: string, npc = false): THREE.Sprite {
   const tex = canvasTexture(256, 64, (g, w, h) => {
     g.font = `900 34px ${FONT}`;
     const width = Math.min(w - 8, g.measureText(name).width + 32);
     g.beginPath();
     g.roundRect((w - width) / 2, 6, width, h - 12, 26);
-    g.fillStyle = 'rgba(26, 16, 38, 0.8)';
+    g.fillStyle = npc ? 'rgba(20, 110, 105, 0.85)' : 'rgba(26, 16, 38, 0.8)';
     g.fill();
     g.textAlign = 'center';
     g.textBaseline = 'middle';
@@ -41,8 +43,28 @@ export class RemotePlayers {
 
   constructor(private readonly scene: THREE.Object3D) {}
 
-  get count(): number {
-    return this.players.size;
+  /** Other real players (not NPC patrons). */
+  get humanCount(): number {
+    let n = 0;
+    for (const r of this.players.values()) if (!r.npc) n++;
+    return n;
+  }
+
+  get npcCount(): number {
+    return this.players.size - this.humanCount;
+  }
+
+  /** The avatar object for a player, e.g. to attach a chat bubble. */
+  rig(id: string): CharacterRig | undefined {
+    return this.players.get(id)?.rig;
+  }
+
+  /** Hide name tags for these players (e.g. those at your table, already listed on screen). */
+  hideTagsFor(ids: ReadonlySet<string>): void {
+    for (const [id, r] of this.players) {
+      const tag = r.rig.root.getObjectByName('nametag');
+      if (tag) tag.visible = !ids.has(id);
+    }
   }
 
   ids(): string[] {
@@ -52,10 +74,12 @@ export class RemotePlayers {
   add(p: PlayerSnapshot, now: number): void {
     this.remove(p.id);
     const rig = buildCharacter(p.avatar);
-    rig.root.add(nameTag(p.name));
+    const tag = nameTag(p.name, p.npc);
+    tag.name = 'nametag';
+    rig.root.add(tag);
     const buffer = new SnapshotBuffer();
     buffer.reset({ t: now, x: p.x, z: p.z, rotY: p.rotY });
-    this.players.set(p.id, { rig, buffer, seat: null });
+    this.players.set(p.id, { rig, buffer, seat: null, npc: p.npc });
     this.scene.add(rig.root);
   }
 

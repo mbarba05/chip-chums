@@ -1,4 +1,10 @@
-import { createRng, slots, type TableAction } from '@chip-chums/shared';
+import {
+  createRng,
+  slots,
+  type TableAction,
+  type SlotsView,
+  type TableView,
+} from '@chip-chums/shared';
 import type { Session } from '../session';
 import { Table, illegal, newFairSeed, type FairSeed, type TableError } from './table';
 
@@ -41,7 +47,11 @@ export class SlotsTable extends Table {
 
   update(_now: number): void {}
 
-  viewFor(_viewerId: string): unknown {
+  viewFor(_viewerId: string): TableView {
+    return { game: 'slots', state: this.view() };
+  }
+
+  private view(): SlotsView {
     return {
       occupant: this.seated[0] ? { id: this.seated[0].id, name: this.seated[0].name } : null,
       limits: { min: this.layout.stakes.minBet, max: this.layout.stakes.maxBet },

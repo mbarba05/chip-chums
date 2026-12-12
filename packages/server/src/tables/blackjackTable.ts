@@ -1,4 +1,10 @@
-import { blackjack, cardToString, type TableAction } from '@chip-chums/shared';
+import {
+  blackjack,
+  cardToString,
+  type TableAction,
+  type BlackjackView,
+  type TableView,
+} from '@chip-chums/shared';
 import type { Session } from '../session';
 import { Table, illegal, newFairSeed, type FairSeed, type TableError } from './table';
 
@@ -141,7 +147,11 @@ export class BlackjackTable extends Table {
     this.publish();
   }
 
-  viewFor(viewerId: string): unknown {
+  viewFor(viewerId: string): TableView {
+    return { game: 'blackjack', state: this.view(viewerId) };
+  }
+
+  private view(viewerId: string): BlackjackView {
     const s = this.state;
     const legal = s ? blackjack.getBlackjackActions(s) : null;
     const hideHole = s !== null && !s.isComplete;
@@ -174,7 +184,7 @@ export class BlackjackTable extends Table {
       legal: legal && legal.playerId === viewerId ? legal : null,
       fairness: {
         commitment: this.fair?.commitment ?? null,
-        seed: s?.isComplete ? this.fair?.seed : null,
+        seed: s?.isComplete ? (this.fair?.seed ?? null) : null,
       },
     };
   }

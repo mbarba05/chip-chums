@@ -11,6 +11,9 @@ import * as THREE from 'three';
 import type { CharacterRig } from '../characters/character';
 import type { Input } from '../engine/input';
 
+/** How long the avatar takes to slide into or out of a chair. */
+const GLIDE_SECONDS = 0.35;
+
 export class PlayerController {
   x: number;
   z: number;
@@ -21,6 +24,8 @@ export class PlayerController {
   frozen = false;
   /** Where the avatar is drawn while seated; x/z keep the spot the player stood up from. */
   private seat: { x: number; z: number; rotY: number } | null = null;
+  /** In-progress glide into or out of a chair (t: 0 → 1). */
+  private glide: { x: number; z: number; rotY: number; t: number } | null = null;
 
   get seated(): boolean {
     return this.seat !== null;
@@ -57,8 +62,10 @@ export class PlayerController {
     return old;
   }
 
-  /** Sit in a chair (or stand back up with null). */
+  /** Sit in a chair (or stand back up with null). The avatar glides there. */
   seatAt(seat: { x: number; z: number; rotY: number } | null): void {
+    const p = this.rig.root.position;
+    this.glide = { x: p.x, z: p.z, rotY: this.rig.root.rotation.y, t: 0 };
     this.seat = seat;
     this.rig.setSitting(seat !== null);
     this.speed = 0;
@@ -90,12 +97,24 @@ export class PlayerController {
       this.rotY += diff * Math.min(1, dt * 12);
     }
     this.speed = THREE.MathUtils.lerp(this.speed, moving ? WALK_SPEED : 0, Math.min(1, dt * 10));
+    if (this.glide) {
+      this.glide.t += dt / GLIDE_SECONDS;
+      if (this.glide.t >= 1) this.glide = null;
+    }
     this.sync();
     this.rig.animate(time, this.speed);
   }
 
   private sync(): void {
     const at = this.seat ?? this;
+    const g = this.glide;
+    if (g && g.t < 1) {
+      const k = g.t * g.t * (3 - 2 * g.t);
+      const turn = Math.atan2(Math.sin(at.rotY - g.rotY), Math.cos(at.rotY - g.rotY));
+      this.rig.root.position.set(g.x + (at.x - g.x) * k, 0, g.z + (at.z - g.z) * k);
+      this.rig.root.rotation.y = g.rotY + turn * k;
+      return;
+    }
     this.rig.root.position.set(at.x, 0, at.z);
     this.rig.root.rotation.y = at.rotY;
   }

@@ -1,4 +1,10 @@
-import { createRng, roulette, type TableAction } from '@chip-chums/shared';
+import {
+  createRng,
+  roulette,
+  type TableAction,
+  type RouletteView,
+  type TableView,
+} from '@chip-chums/shared';
 import type { Session } from '../session';
 import { Table, illegal, newFairSeed, type FairSeed, type TableError } from './table';
 
@@ -92,7 +98,11 @@ export class RouletteTable extends Table {
     this.publish();
   }
 
-  viewFor(_viewerId: string): unknown {
+  viewFor(_viewerId: string): TableView {
+    return { game: 'roulette', state: this.view() };
+  }
+
+  private view(): RouletteView {
     return {
       phase: this.phase,
       seats: this.seats.map((x) => (x ? { id: x.id, name: x.name, chips: x.chips } : null)),

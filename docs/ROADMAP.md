@@ -24,8 +24,8 @@ How you play:
 | 1   | Rules engine: all four games, provably fair   | ✅ Done (PR #2)     |
 | 2   | Multiplayer server: lobbies, movement, tables | ✅ Done (PR #4, #5) |
 | 3   | 3D client                                     | ✅ Done (PR #7)     |
-| 4   | Multiplayer gameplay and NPC patrons          | ⏭️ Next             |
-| 5   | Game polish: all four table UIs               | Planned             |
+| 4   | Multiplayer gameplay and NPC patrons          | ✅ Done (PR #8)     |
+| 5   | Game polish: all four table UIs               | ⏭️ Next             |
 | 6   | Persistence and progression                   | Planned             |
 | 7   | Desktop app and deployment                    | Planned             |
 | 8   | Polish and launch                             | Planned             |
@@ -117,3 +117,13 @@ Decisions about how the game should feel. Follow these when building features.
 | 2026-12-11 | TypeScript pinned to ~6.0                                   | typescript-eslint doesn't support TypeScript 7 yet; upgrade when it does                                    |
 | 2026-12-11 | One branch and pull request per phase, Conventional Commits | Clean, reviewable history for the portfolio                                                                 |
 | 2026-12-11 | Per-table stakes and NPC patrons                            | Variety for different bankrolls; keep the casino lively without blocking players                            |
+| 2026-12-11 | Vite for the client; tsc only type-checks                   | Fast dev server and production bundles; one source of truth for types                                       |
+| 2026-12-11 | Movement rules shared by client and server                  | Client prediction and server validation can never disagree                                                  |
+| 2026-12-11 | Snapshot interpolation (120 ms) for other players           | Smooth motion from 15 Hz updates, the standard approach in online games                                     |
+| 2026-12-11 | Invite links use `?join=CODE`                               | Works on static hosting such as GitHub Pages with no server-side routing                                    |
+| 2026-12-11 | Plain DOM for menus (no UI framework)                       | A few screens don't justify React; a tiny h() helper keeps it safe and simple                               |
+| 2026-12-11 | Blackjack deals early once every seated player has bet      | A ready table never waits out the 12s timer; the timer still stops one slow player stalling it              |
+| 2026-12-11 | Typed table views (discriminated union on `game`)           | Client and server can't disagree about a game's state shape                                                 |
+| 2026-12-11 | NPCs are socket-less clients using the normal message path  | They obey every rule players do and need no special client code                                             |
+| 2026-12-11 | NPCs at most half a table, yield seats, think 1–3 s         | Keep the casino lively without ever blocking or stalling real players                                       |
+| 2026-12-11 | NTP-style clock sync for countdowns                         | Turn timers match the server even when a player's clock is wrong                                            |

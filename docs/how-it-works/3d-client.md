@@ -74,6 +74,32 @@ player's head:
 
 The math is pure functions (`applyLook`, `orbitOffset`), so it's unit tested without a browser.
 
+## Sitting down: the table camera
+
+The camera has "shots": fixed position and look-at pairs. Sitting down blends from the orbit
+camera to an over-the-shoulder view of the felt over 0.8 s on a smoothstep curve, blending
+position and look-at together so the camera arcs instead of cutting. Standing up blends back.
+The avatar glides into the chair over the same moment.
+
+## Playing Hold'em
+
+The table screen is plain DOM over the canvas, drawn only from the server's `HoldemView`. Every
+action button comes from the view's `legal` field, so the client never offers an illegal move.
+The same view is drawn in 3D, with community cards and pot on the felt and cards in front of each
+player, so people walking past can watch.
+
+Turn timers come from the server as timestamps. The client syncs its clock NTP-style: it sends a
+ping at local time t0, the server replies with its time S, and the pong arrives at t1. The server
+read S at about (t0 + t1) / 2, so offset = S − (t0 + t1) / 2, keeping the sample with the
+shortest round trip. Countdowns match the server even if the player's PC clock is minutes off.
+
+## Chat, bubbles and emotes
+
+Chat messages appear in the log and as a comic speech bubble drawn on a canvas above the
+speaker, word-wrapped by `wrapText()`. Emotes play an animation on everyone's screen. Every
+part of the character hangs from a `pose` group, so an emote can lift the whole body while the
+movement code owns the root position.
+
 ## Interactions
 
 Anything can register an `InteractionPoint`: position, radius, label. Each frame the client

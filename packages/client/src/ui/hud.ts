@@ -56,8 +56,9 @@ export class Hud {
     );
   }
 
-  setPlayerCount(n: number, capacity: number): void {
-    this.players.textContent = `${n} / ${capacity} players`;
+  setPlayerCount(n: number, capacity: number, patrons = 0): void {
+    const extra = patrons ? ` · ${patrons} patron${patrons === 1 ? '' : 's'}` : '';
+    this.players.textContent = `${n} / ${capacity} players${extra}`;
   }
 
   setChips(chips: number): void {

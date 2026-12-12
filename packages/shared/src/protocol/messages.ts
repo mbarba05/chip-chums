@@ -7,6 +7,7 @@
  * messages are plain TypeScript types: the client trusts its own server.
  */
 import { z } from 'zod';
+import type { TableView } from './views';
 
 // ---------------------------------------------------------------------------
 // shared pieces
@@ -146,6 +147,8 @@ export interface PlayerSnapshot {
   rotY: number;
   /** Table the player is seated at, if any. */
   tableId: string | null;
+  /** True for AI casino patrons run by the server. */
+  npc: boolean;
 }
 
 export type LobbyKind = 'public' | 'private';
@@ -221,6 +224,6 @@ export type ServerMessage =
   | { type: 'emote'; from: string; emote: Emote }
   | { type: 'tableUpdate'; table: TableInfo }
   /** Game state for one table, already filtered to what this player may see. */
-  | { type: 'tableState'; tableId: string; game: GameKind; state: unknown }
+  | ({ type: 'tableState'; tableId: string } & TableView)
   | { type: 'chips'; chips: number }
   | { type: 'pong'; t: number; serverTime: number };

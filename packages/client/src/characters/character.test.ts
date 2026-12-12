@@ -50,6 +50,17 @@ describe('buildCharacter', () => {
     expect(headY()).toBeCloseTo(standing);
   });
 
+  it('plays every emote and returns to its normal pose', async () => {
+    const { EMOTES } = await import('@chip-chums/shared');
+    const rig = buildCharacter({ species: 'fox', fur: '#ff9f3a', outfit: '#3cc6c0' });
+    for (const emote of EMOTES) {
+      rig.playEmote(emote, 10);
+      for (let t = 10; t < 12; t += 0.1) rig.animate(t, 0);
+      expect(rig.head.rotation.z).toBe(0);
+      expect(rig.head.rotation.x).toBe(0);
+    }
+  });
+
   it('adds accessories only when requested', () => {
     const plain = buildCharacter({ species: 'raccoon', fur: '#9aa0b5', outfit: '#d9344a' });
     const dealer = buildCharacter({

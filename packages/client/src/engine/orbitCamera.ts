@@ -45,11 +45,38 @@ export function orbitOffset(yaw: number, pitch: number, distance: number): THREE
   return new THREE.Vector3(Math.sin(yaw) * flat, Math.sin(pitch) * distance, Math.cos(yaw) * flat);
 }
 
+/** A fixed camera shot, e.g. the view of a table while seated. */
+export interface CameraShot {
+  position: THREE.Vector3;
+  lookAt: THREE.Vector3;
+}
+
+/** Seconds to swoop between the orbit camera and a fixed shot. */
+export const SHOT_BLEND_SECONDS = 0.8;
+
+const smoothstep = (t: number) => t * t * (3 - 2 * t);
+
 export class OrbitCamera {
   state: OrbitState = { yaw: 0, pitch: 0.45, distance: 9 };
   private readonly target = new THREE.Vector3();
   private readonly raycaster = new THREE.Raycaster();
   private currentDistance = this.state.distance;
+  private shot: CameraShot | null = null;
+  /** Last shot used, kept while blending back out to the orbit. */
+  private lastShot: CameraShot | null = null;
+  /** 0 = pure orbit camera, 1 = pure fixed shot. */
+  private blend = 0;
+
+  /** Swoop to a fixed shot (or back to the orbit camera with null). */
+  setShot(shot: CameraShot | null): void {
+    this.shot = shot;
+    if (shot) this.lastShot = shot;
+  }
+
+  /** True while showing (or blending into) a fixed shot. */
+  get inShot(): boolean {
+    return this.shot !== null;
+  }
 
   constructor(
     readonly camera: THREE.PerspectiveCamera,
@@ -83,7 +110,17 @@ export class OrbitCamera {
 
     const pos = this.target.clone().addScaledVector(dir, this.currentDistance);
     pos.y = Math.max(this.floorY, pos.y);
+
+    // Blend toward (or away from) a fixed shot with an ease-in-out curve.
+    const step = dt / SHOT_BLEND_SECONDS;
+    this.blend = THREE.MathUtils.clamp(this.blend + (this.shot ? step : -step), 0, 1);
+    const look = this.target.clone();
+    if (this.blend > 0 && this.lastShot) {
+      const k = smoothstep(this.blend);
+      pos.lerp(this.lastShot.position, k);
+      look.lerp(this.lastShot.lookAt, k);
+    }
     this.camera.position.copy(pos);
-    this.camera.lookAt(this.target);
+    this.camera.lookAt(look);
   }
 }

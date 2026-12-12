@@ -80,7 +80,11 @@ function seat(
 }
 
 const chipGeo = new THREE.CylinderGeometry(0.13, 0.13, 0.055, 18);
-function chipStack(
+// Shared by every chip and card on every table, so redrawing a hand allocates no GPU resources.
+const chipMats = new Map<string, THREE.Material>();
+const cardGeo = new THREE.PlaneGeometry(0.34, 0.48);
+
+export function chipStack(
   parent: THREE.Object3D,
   x: number,
   y: number,
@@ -88,7 +92,8 @@ function chipStack(
   n: number,
   color: string,
 ): void {
-  const m = toon(color);
+  let m = chipMats.get(color);
+  if (!m) chipMats.set(color, (m = toon(color)));
   for (let i = 0; i < n; i++) addMesh(parent, chipGeo, m, { x, y: y + 0.03 + i * 0.06, z });
 }
 
@@ -143,7 +148,7 @@ export function cardMesh(
     });
     cardMats.set(key, noOutline(toon('#ffffff', { map: tex, transparent: true })));
   }
-  const card = addMesh(parent, new THREE.PlaneGeometry(0.34, 0.48), cardMats.get(key)!, {
+  const card = addMesh(parent, cardGeo, cardMats.get(key)!, {
     x,
     y,
     z,

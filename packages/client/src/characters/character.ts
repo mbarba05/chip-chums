@@ -5,7 +5,7 @@
  * idling and (later) sitting are just rotations; no skeletal animation or
  * external model files needed.
  */
-import type { Avatar } from '@chip-chums/shared';
+import type { Avatar, Emote } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { PALETTE, addMesh, noOutline, toon } from '../style/toon';
 import { SPECIES_PARTS, bellyColor, type AccessoryId } from './parts';
@@ -21,6 +21,8 @@ export interface CharacterRig {
   animate(time: number, speed: number): void;
   /** Switch between the standing and seated pose. */
   setSitting(sitting: boolean): void;
+  /** Play a short emote animation starting at `time` (seconds, same clock as animate). */
+  playEmote(emote: Emote, time: number): void;
 }
 
 function heartShape(): THREE.Shape {
@@ -43,19 +45,23 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
 
   const root = new THREE.Group();
   root.name = `character-${look.species}`;
+  // Everything visible hangs off `pose`, so animations can lift or tilt the
+  // whole body while the controller owns root's position.
+  const pose = new THREE.Group();
+  root.add(pose);
 
   // Legs on hip pivots.
   const legs = [-0.2, 0.2].map((x) => {
     const hip = new THREE.Group();
     hip.position.set(x, 0.55, 0);
-    root.add(hip);
+    pose.add(hip);
     addMesh(hip, new THREE.CapsuleGeometry(0.15, 0.3, 4, 10), toon('#3a2a55'), { y: -0.28 });
     return hip;
   });
 
   const body = new THREE.Group();
   body.name = 'body';
-  root.add(body);
+  pose.add(body);
   addMesh(body, new THREE.CapsuleGeometry(0.44, 0.42, 6, 16), outfit, { y: 1.05 }).scale.set(
     1.05,
     1,
@@ -200,18 +206,20 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
       new THREE.Vector3(0.1, 1.6, -0.75),
     ]);
     tail = addMesh(
-      root,
+      pose,
       new THREE.TubeGeometry(curve, 20, parts.tail === 'bushy' ? 0.13 : 0.08, 8),
       fur,
     );
   } else {
-    tail = addMesh(root, new THREE.SphereGeometry(0.17, 12, 10), belly, { y: 0.85, z: -0.42 });
+    tail = addMesh(pose, new THREE.SphereGeometry(0.17, 12, 10), belly, { y: 0.85, z: -0.42 });
   }
 
   const phase = Math.random() * 10;
   let sitting = false;
+  let emote: { kind: Emote; start: number } | null = null;
   // Seated: legs forward, body raised to chair height.
   const SIT_LIFT = 0.22;
+  const EMOTE_SECONDS = 1.6;
   return {
     root,
     head,
@@ -220,13 +228,18 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
       sitting = value;
       for (const leg of legs) leg.rotation.x = value ? -Math.PI / 2 : 0;
       for (const arm of arms) arm.rotation.x = value ? -0.9 : 0;
-      body.position.y = value ? SIT_LIFT : 0;
-      for (const part of [...legs, tail]) part.position.y += value ? SIT_LIFT : -SIT_LIFT;
+      pose.position.y = value ? SIT_LIFT : 0;
+    },
+    playEmote(kind, time) {
+      emote = { kind, start: time };
     },
     animate(time, speed) {
       tail.rotation.y = Math.sin(time * 3 + phase) * 0.3;
+      const e = emote && time - emote.start < EMOTE_SECONDS ? emote : null;
+      if (!e) emote = null;
       if (sitting) {
         head.rotation.z = Math.sin(time * 1.5 + phase) * 0.05;
+        arms[1]!.rotation.x = e ? -2.4 + Math.sin(time * 14) * 0.25 : -0.9;
         return;
       }
       const walk = Math.min(speed / 6, 1);
@@ -236,6 +249,39 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
       arms[0]!.rotation.x = -s * 0.6 * walk;
       arms[1]!.rotation.x = s * 0.6 * walk;
       body.position.y = Math.abs(s) * 0.09 * walk + Math.sin(time * 2 + phase) * 0.025 * (1 - walk);
+
+      // Emotes play on top of the walk/idle pose, then everything resets.
+      pose.position.y = 0;
+      head.rotation.set(0, 0, 0);
+      arms[0]!.rotation.z = -0.35;
+      arms[1]!.rotation.z = 0.35;
+      if (!e) return;
+      const t = (time - e.start) / EMOTE_SECONDS; // 0 → 1
+      switch (e.kind) {
+        case 'wave':
+          arms[1]!.rotation.x = -2.6;
+          arms[1]!.rotation.z = 0.35 + Math.sin(time * 14) * 0.4;
+          break;
+        case 'cheer':
+        case 'heart':
+          // Two happy hops with both arms up.
+          pose.position.y = Math.abs(Math.sin(t * Math.PI * 2)) * 0.45;
+          arms[0]!.rotation.x = arms[1]!.rotation.x = -2.8;
+          break;
+        case 'laugh':
+          head.rotation.z = Math.sin(time * 20) * 0.15;
+          pose.position.y = Math.abs(Math.sin(time * 20)) * 0.06;
+          break;
+        case 'cry':
+          head.rotation.x = 0.35;
+          arms[0]!.rotation.x = arms[1]!.rotation.x = -2.0;
+          break;
+        case 'angry':
+          pose.position.y = Math.abs(Math.sin(time * 25)) * 0.08;
+          arms[0]!.rotation.z = -1.1;
+          arms[1]!.rotation.z = 1.1;
+          break;
+      }
     },
   };
 }
