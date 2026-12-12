@@ -192,7 +192,7 @@ describe('Blackjack table', () => {
     const a = player('Ann');
     sit(a, 'blackjack-1');
     act(a, 'blackjack-1', { game: 'blackjack', action: { type: 'bet', amount: 5 } });
-    expect(a.last('error')?.message).toMatch(/Bets are 10 to 1000/);
+    expect(a.last('error')?.message).toMatch(/Bets are 10 to 500/);
     a.session.chips = 30;
     act(a, 'blackjack-1', { game: 'blackjack', action: { type: 'bet', amount: 40 } });
     expect(a.last('error')?.code).toBe('insufficient_chips');
@@ -247,12 +247,13 @@ describe('Roulette table', () => {
   it('refuses bets you cannot afford', () => {
     const a = player('Ann');
     sit(a, 'roulette-1');
+    a.session.chips = 300;
     act(a, 'roulette-1', {
       game: 'roulette',
-      action: { type: 'bets', bets: [{ type: 'black', amount: 5000 }] },
+      action: { type: 'bets', bets: [{ type: 'black', amount: 400 }] },
     });
     expect(a.last('error')?.code).toBe('insufficient_chips');
-    expect(a.session.chips).toBe(1000);
+    expect(a.session.chips).toBe(300);
   });
 });
 
@@ -277,5 +278,66 @@ describe('Slot machine', () => {
     time += 1200;
     act(a, 'slots-1', { game: 'slots', action: { type: 'spin', bet: 10 } });
     expect(view(a, 'slots-1').lastResult).toBeDefined();
+  });
+});
+
+describe('per-table stakes', () => {
+  it('uses each Hold’em table’s blinds', () => {
+    const a = player('Ann');
+    const b = player('Ben');
+    sit(a, 'poker-2');
+    sit(b, 'poker-2');
+    advance(HOLDEM_TIMING.startDelayMs);
+    const v = view(a, 'poker-2');
+    expect(v.blinds).toEqual({ smallBlind: 25, bigBlind: 50 });
+    expect(v.players.map((p: any) => p.committed).sort((x: number, y: number) => x - y)).toEqual([
+      25, 50,
+    ]);
+  });
+
+  it('caps the Hold’em buy-in and keeps the rest in your wallet', () => {
+    const a = player('Ann');
+    const b = player('Ben');
+    a.session.chips = 3000;
+    sit(a, 'poker-1'); // max buy-in 1,000
+    sit(b, 'poker-1');
+    advance(HOLDEM_TIMING.startDelayMs);
+    expect(a.session.chips).toBe(2000);
+    const me = view(a, 'poker-1').players.find((p: any) => p.id === a.session.id);
+    expect(me.stack + me.committed).toBe(1000);
+    const toAct = view(a, 'poker-1').toAct === a.session.id ? a : b;
+    act(toAct, 'poker-1', { game: 'holdem', action: { type: 'fold' } });
+    expect(a.session.chips + b.session.chips).toBe(4000);
+  });
+
+  it('enforces high-limit blackjack minimums', () => {
+    const a = player('Ann');
+    sit(a, 'blackjack-2');
+    act(a, 'blackjack-2', { game: 'blackjack', action: { type: 'bet', amount: 50 } });
+    expect(a.last('error')?.message).toMatch(/100 to 5000/);
+    act(a, 'blackjack-2', { game: 'blackjack', action: { type: 'bet', amount: 200 } });
+    expect(['playing', 'result']).toContain(view(a, 'blackjack-2').phase);
+  });
+
+  it('limits each roulette bet', () => {
+    const a = player('Ann');
+    sit(a, 'roulette-1');
+    act(a, 'roulette-1', {
+      game: 'roulette',
+      action: { type: 'bets', bets: [{ type: 'red', amount: 501 }] },
+    });
+    expect(a.last('error')?.message).toMatch(/1 to 500/);
+    expect(a.session.chips).toBe(1000);
+  });
+
+  it('gives penny and high-limit slots different ranges', () => {
+    const a = player('Ann');
+    sit(a, 'slots-1');
+    act(a, 'slots-1', { game: 'slots', action: { type: 'spin', bet: 100 } });
+    expect(a.last('error')?.message).toMatch(/1 to 50/);
+    a.send({ type: 'stand' });
+    sit(a, 'slots-3');
+    act(a, 'slots-3', { game: 'slots', action: { type: 'spin', bet: 5 } });
+    expect(a.last('error')?.message).toMatch(/10 to 500/);
   });
 });

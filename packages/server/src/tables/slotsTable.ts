@@ -2,7 +2,7 @@ import { createRng, slots, type TableAction } from '@chip-chums/shared';
 import type { Session } from '../session';
 import { Table, illegal, newFairSeed, type FairSeed, type TableError } from './table';
 
-export const SLOTS_LIMITS = { minBet: 1, maxBet: 500, cooldownMs: 1200 };
+export const SLOTS_COOLDOWN_MS = 1200;
 
 /**
  * A single-seat slot machine. The commitment for the NEXT spin is always on
@@ -21,14 +21,14 @@ export class SlotsTable extends Table {
   handleAction(session: Session, action: TableAction['action']): TableError | null {
     if (action.type !== 'spin') return illegal('Unknown slots action');
     const { bet } = action;
-    if (bet < SLOTS_LIMITS.minBet || bet > SLOTS_LIMITS.maxBet) {
-      return illegal(`Bets are ${SLOTS_LIMITS.minBet} to ${SLOTS_LIMITS.maxBet} chips`);
+    const { minBet, maxBet } = this.layout.stakes;
+    if (bet < minBet || bet > maxBet) {
+      return illegal(`Bets on this machine are ${minBet} to ${maxBet} chips`);
     }
     if (bet > session.chips)
       return { code: 'insufficient_chips', message: 'You don’t have enough chips' };
     const now = this.now();
-    if (now - this.lastSpinAt < SLOTS_LIMITS.cooldownMs)
-      return illegal('The reels are still spinning');
+    if (now - this.lastSpinAt < SLOTS_COOLDOWN_MS) return illegal('The reels are still spinning');
 
     const result = slots.playSlots(bet, createRng(this.fair.seed));
     this.lastResult = { ...result, ...this.fair };
@@ -44,7 +44,7 @@ export class SlotsTable extends Table {
   viewFor(_viewerId: string): unknown {
     return {
       occupant: this.seated[0] ? { id: this.seated[0].id, name: this.seated[0].name } : null,
-      limits: { min: SLOTS_LIMITS.minBet, max: SLOTS_LIMITS.maxBet },
+      limits: { min: this.layout.stakes.minBet, max: this.layout.stakes.maxBet },
       lastResult: this.lastResult,
       fairness: { nextCommitment: this.fair.commitment },
     };

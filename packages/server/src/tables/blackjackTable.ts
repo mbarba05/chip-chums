@@ -54,7 +54,7 @@ export class BlackjackTable extends Table {
   }
 
   private placeBet(session: Session, amount: number): TableError | null {
-    const { minBet, maxBet } = blackjack.DEFAULT_BLACKJACK_CONFIG;
+    const { minBet, maxBet } = this.layout.stakes;
     if (this.phase !== 'betting') return illegal('Betting is closed for this round');
     if (amount < minBet || amount > maxBet) return illegal(`Bets are ${minBet} to ${maxBet} chips`);
     if (amount > session.chips)
@@ -107,6 +107,7 @@ export class BlackjackTable extends Table {
     this.state = blackjack.startRound({
       players: players.map((s) => ({ id: s.id, stack: s.chips, bet: this.bets.get(s.id)! })),
       seed: this.fair.seed,
+      config: { ...blackjack.DEFAULT_BLACKJACK_CONFIG, ...this.layout.stakes },
     });
     this.phase = 'playing';
     this.afterChange();
@@ -148,8 +149,8 @@ export class BlackjackTable extends Table {
       phase: this.phase,
       seats: this.seats.map((x) => (x ? { id: x.id, name: x.name, chips: x.chips } : null)),
       limits: {
-        min: blackjack.DEFAULT_BLACKJACK_CONFIG.minBet,
-        max: blackjack.DEFAULT_BLACKJACK_CONFIG.maxBet,
+        min: this.layout.stakes.minBet,
+        max: this.layout.stakes.maxBet,
       },
       bets: Object.fromEntries(this.bets),
       bettingEndsAt: this.bettingEndsAt,

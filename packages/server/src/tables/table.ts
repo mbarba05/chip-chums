@@ -54,6 +54,8 @@ export abstract class Table {
     return {
       id: this.id,
       game: this.game,
+      name: this.layout.name,
+      stakes: this.layout.stakes,
       seats: this.seats.length,
       occupants: this.seated.map((s) => s.id),
     };

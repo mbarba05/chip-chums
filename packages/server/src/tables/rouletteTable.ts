@@ -47,6 +47,10 @@ export class RouletteTable extends Table {
     } catch (error) {
       return illegal((error as Error).message);
     }
+    const { minBet, maxBet } = this.layout.stakes;
+    if (action.bets.some((b) => b.amount < minBet || b.amount > maxBet)) {
+      return illegal(`Each bet at this table must be ${minBet} to ${maxBet} chips`);
+    }
     const total = action.bets.reduce((sum, b) => sum + b.amount, 0);
     if (total > session.chips)
       return { code: 'insufficient_chips', message: 'You don’t have enough chips' };
@@ -92,6 +96,7 @@ export class RouletteTable extends Table {
     return {
       phase: this.phase,
       seats: this.seats.map((x) => (x ? { id: x.id, name: x.name, chips: x.chips } : null)),
+      limits: { min: this.layout.stakes.minBet, max: this.layout.stakes.maxBet },
       spinAt: this.spinAt,
       bets: Object.fromEntries([...this.bets].map(([id, { bets }]) => [id, bets])),
       lastResult: this.lastResult,
