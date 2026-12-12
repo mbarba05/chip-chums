@@ -96,21 +96,24 @@ The casino should feel busy even when you're the only real player.
   activity, does it for a while, then moves on. They keep yielding seats to real players.
 - **TVs** around the casino play something: a cartoon "channel" of looping animated shows,
   drawn in code like the rest of the art. Later they show the horse races live (Phase 9).
-- **The bar.** A bartender sells drinks for **cash** (not chips). The server checks you're at
+- **The bar.** A bartender sells alcoholic drinks (beer, cocktails, shots) for **cash** (not chips). The server checks you're at
   the counter and charges your wallet, like the cashier.
 - **Hold and sip.** A bought drink sits in your character's hand. Press a button to take a sip,
   and the liquid visibly drops (in the 3D glass and on a small HUD gauge) until it's empty. A
   new "held item" system, so food or other items can use it later.
-- **Drowsiness.** Several drinks in a short time make your character drowsy: yawns, a sleepy
-  face, slower walking and a gentle screen sway, all wearing off over time. The server tracks
-  it, because it changes the legal walking speed. Too many in a row and your critter nods off
-  for a moment. Other players see it too.
+- **Getting drunk.** Each finished drink raises an intoxication level that wears off over time.
+  The server tracks it, because it changes the legal walking speed. As it rises:
+  - **Visuals go wonky:** a full-screen effect with drifting, oversaturated colors, a wavy
+    warp, double vision and a gentle sway, getting stronger with each drink.
+  - **Your critter shows it:** yawns, a sleepy face, a wobbly walk, slower and drifting off
+    course. Other players see the walk and the face.
+  - **Too many in a row** and your critter nods off for a moment.
+  - A setting tones the screen effects down or off for anyone who gets motion sick.
 - **A second floor** joined by a staircase. Movement, collision, the camera, NPCs and the
   server's checks all learn about height and floors. NPCs use the stairs.
 
-Open question: drinks are cartoon-style. Sodas, milkshakes and a "Sleepy Cocoa" keep the
-drowsy mechanic while staying friendly for recruiters and a future Steam age rating. That's
-the user's call.
+Decided by the user: the drinks are alcoholic, and being drunk shows on screen. Simulated
+gambling already sets the game's age rating, so this doesn't change it much.
 
 ### Phase 9: New games: craps and horse racing
 
@@ -193,3 +196,5 @@ Decisions about how the game should feel. Follow these when building features.
 | 2026-12-12 | Phase 8 is "a livelier casino": crowds, bar, TVs, upstairs     | The user wants a busy social space, not only tables; new games move to Phase 9, polish to 10                |
 | 2026-12-12 | Drinks cost cash and are sipped from a held item               | Gives cash a second use, and sipping is more fun than an instant buy; held items are reusable later         |
 | 2026-12-12 | Drowsiness is tracked by the server                            | It changes walking speed, which the server enforces                                                         |
+| 2026-12-12 | Drinks are alcoholic, with a "drunk" screen effect             | The user's call; intensity scales with drinks, and a setting can tone it down for motion sickness           |
+| 2026-12-12 | Stay on Cloudflare, not Supabase                               | Supabase's free 2M Realtime messages/month would last hours at 15 position updates/s, with no game loop     |
