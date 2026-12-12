@@ -3,7 +3,7 @@
  * taps, a neon sign, and a bartender who waves you over and slides your drink
  * across. Like the cashier, the bartender is scenery each client draws.
  */
-import type { StationLayout } from '@chip-chums/shared';
+import { BAR_STOOL_X, BAR_STOOL_Z, type StationLayout } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { buildCharacter, type CharacterRig } from '../characters/character';
@@ -76,15 +76,17 @@ export function buildBar(station: StationLayout): BarModel {
 
   // Stools on the room side of the counter.
   const stools: THREE.Vector3[] = [];
-  for (const x of [-2.7, -1.35, 1.35, 2.7]) {
-    addMesh(g, new THREE.CylinderGeometry(0.05, 0.05, 0.8, 8), gold, { x, y: 0.4, z: 1.25 });
-    addMesh(g, new THREE.CylinderGeometry(0.22, 0.25, 0.04, 14), gold, { x, y: 0.02, z: 1.25 });
+  // Same spots as the layout's stool seats (shared/world/layout.ts).
+  const z = BAR_STOOL_Z;
+  for (const x of BAR_STOOL_X) {
+    addMesh(g, new THREE.CylinderGeometry(0.05, 0.05, 0.8, 8), gold, { x, y: 0.4, z });
+    addMesh(g, new THREE.CylinderGeometry(0.22, 0.25, 0.04, 14), gold, { x, y: 0.02, z });
     addMesh(g, new THREE.CylinderGeometry(0.3, 0.28, 0.14, 16), toon(PALETTE.velvet), {
       x,
       y: 0.85,
-      z: 1.25,
+      z,
     });
-    stools.push(new THREE.Vector3(x, 0, 1.25)); // local for now
+    stools.push(new THREE.Vector3(x, 0, z)); // local for now
   }
 
   // Neon sign above the shelves.

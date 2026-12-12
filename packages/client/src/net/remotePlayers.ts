@@ -12,7 +12,7 @@ interface Remote {
   rig: CharacterRig;
   buffer: SnapshotBuffer;
   /** Set while seated: the avatar is placed in a chair instead of interpolated. */
-  seat: { x: number; z: number; rotY: number } | null;
+  seat: { x: number; z: number; rotY: number; lift?: number } | null;
   npc: boolean;
 }
 
@@ -110,7 +110,7 @@ export class RemotePlayers {
         rotY: r.rig.root.rotation.y,
       });
     r.seat = seat;
-    r.rig.setSitting(seat !== null);
+    r.rig.setSitting(seat !== null, seat?.lift);
   }
 
   update(now: number, time: number): void {

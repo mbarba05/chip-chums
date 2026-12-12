@@ -62,6 +62,12 @@ export class Lobby {
     for (const member of this.members.values()) if (member.id !== exceptId) member.send(message);
   }
 
+  /** Who's sitting on a lounge seat, if anyone. */
+  perchedOn(seatId: string): Session | undefined {
+    for (const m of this.members.values()) if (m.perchId === seatId) return m;
+    return undefined;
+  }
+
   static snapshot(session: Session): PlayerSnapshot {
     return {
       id: session.id,
@@ -73,6 +79,7 @@ export class Lobby {
       tableId: session.tableId,
       npc: session.isNpc,
       drink: session.drinkStatus,
+      perch: session.perchId,
     };
   }
 }

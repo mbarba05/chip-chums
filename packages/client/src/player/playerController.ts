@@ -27,7 +27,7 @@ export class PlayerController {
   /** Bends the walking direction, in radians (drunk wandering). */
   wander = 0;
   /** Where the avatar is drawn while seated; x/z keep the spot the player stood up from. */
-  private seat: { x: number; z: number; rotY: number } | null = null;
+  private seat: { x: number; z: number; rotY: number; lift?: number } | null = null;
   /** In-progress glide into or out of a chair (t: 0 → 1). */
   private glide: { x: number; z: number; rotY: number; t: number } | null = null;
 
@@ -67,11 +67,11 @@ export class PlayerController {
   }
 
   /** Sit in a chair (or stand back up with null). The avatar glides there. */
-  seatAt(seat: { x: number; z: number; rotY: number } | null): void {
+  seatAt(seat: { x: number; z: number; rotY: number; lift?: number } | null): void {
     const p = this.rig.root.position;
     this.glide = { x: p.x, z: p.z, rotY: this.rig.root.rotation.y, t: 0 };
     this.seat = seat;
-    this.rig.setSitting(seat !== null);
+    this.rig.setSitting(seat !== null, seat?.lift);
     this.speed = 0;
     this.sync();
   }

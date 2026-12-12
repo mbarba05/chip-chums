@@ -90,7 +90,7 @@ Turn the prototype (`prototypes/3d-lobby`) into the real client in `packages/cli
 ### Phase 8: A livelier casino: crowds, the bar, TVs and a second floor
 
 The casino should feel busy even when you're the only real player. Shipped in three PRs:
-**8a** the bar, drinks, getting drunk and transfer codes (done); **8b** crowds and TVs;
+**8a** the bar, drinks, getting drunk and transfer codes (done); **8b** crowds and TVs (done);
 **8c** the second floor.
 
 - **Crowds of NPCs who aren't gambling.** Patrons watch the TVs, sit at the bar, chat in
@@ -98,6 +98,11 @@ The casino should feel busy even when you're the only real player. Shipped in th
   activity, does it for a while, then moves on. They keep yielding seats to real players.
 - **TVs** around the casino play something: a cartoon "channel" of looping animated shows,
   drawn in code like the rest of the art. Later they show the horse races live (Phase 9).
+- **Done in 8b:** a crowd of up to 12 patrons (fewer as real players arrive, never below 3). They
+  sit on bar stools and order drinks with their own pocket money, curl up on the lounge couches,
+  stand and watch TV, and walk over to chat with each other. Three wall TVs show "CC TV", an
+  original cartoon channel drawn on a canvas (Critter Chef, Space Bunnies, Chip News). You can
+  sit on the stools and couches too (E to sit, Esc or WASD to stand), and order from a stool.
 - **The bar.** A bartender sells alcoholic drinks (beer, cocktails, shots) for **cash** (not chips). The server checks you're at
   the counter and charges your wallet, like the cashier.
 - **Hold and sip.** A bought drink sits in your character's hand. Press a button to take a sip,
@@ -212,3 +217,6 @@ Decisions about how the game should feel. Follow these when building features.
 | 2026-12-12 | A transferred device gets its own token                             | Moving to a phone shouldn't sign the laptop out; a `device_tokens` table (schema v2) holds the extra tokens    |
 | 2026-12-12 | Fixed a flaky NPC test: it trimmed the newest messages              | It kept the first 5,000 messages, so late table states were lost and an NPC turn looked endless                |
 | 2026-12-12 | The bar keeps protocol v2                                           | Every change only adds fields and messages old clients ignore, so v0.7.1 and the live site keep working online |
+| 2026-12-12 | Seats beyond tables use one generic "perch" message                 | Stools and couches work the same way: the server keeps your standing spot and clients draw you on the seat     |
+| 2026-12-12 | NPCs always leave one stool and one couch seat free                 | The crowd should never stop a real player from sitting down, the same idea as "half a table at most"           |
+| 2026-12-12 | NPCs claim seats and TV spots before walking there                  | The long simulation caught two patrons heading for the last two stools, which filled the bar                   |

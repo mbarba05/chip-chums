@@ -1,5 +1,6 @@
 import {
   BAR,
+  SEAT_REACH,
   DRINKS,
   ECONOMY,
   afterSip,
@@ -234,7 +235,7 @@ export class GameServer {
   private onMove(session: Session, message: Extract<ClientMessage, { type: 'move' }>): void {
     const lobby = this.lobbyOf(session);
     if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
-    if (session.tableId) return; // seated players don't walk
+    if (session.tableId || session.perchId) return; // seated players don't walk
 
     const now = this.now();
     if (session.asleep(now)) {
@@ -279,6 +280,7 @@ export class GameServer {
       case 'sit':
         if (session.asleep(this.now()))
           return this.fail(session, 'illegal_action', 'You’re napping');
+        if (session.perchId) return this.fail(session, 'illegal_action', 'Stand up first');
         return this.onSit(session, message.tableId);
       case 'buyDrink':
         return this.onBuyDrink(session, message.drink);
@@ -294,8 +296,11 @@ export class GameServer {
         return session.send({ type: 'transferCode', ...this.transferCodes.issue(id, this.now()) });
       }
       case 'stand':
+        if (session.perchId) return this.unperch(session);
         if (!session.tableId) return this.fail(session, 'not_seated', 'You are not seated');
         return this.standUp(session);
+      case 'perch':
+        return this.onPerch(session, message.seatId);
       case 'tableAction': {
         const lobby = this.lobbyOf(session);
         const table = lobby?.tables.get(message.tableId);
@@ -366,6 +371,36 @@ export class GameServer {
     session.send({ type: 'exchanged', direction, amount });
   }
 
+  /**
+   * Sit on a bar stool or couch. Like a table seat, the server keeps the spot
+   * you were standing on; clients draw you on the seat, and standing up puts
+   * you back where you were, so you never get stuck inside furniture.
+   */
+  private onPerch(session: Session, seatId: string): void {
+    const lobby = this.lobbyOf(session);
+    if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
+    if (session.tableId || session.perchId)
+      return this.fail(session, 'illegal_action', 'Stand up first');
+    if (session.asleep(this.now())) return this.fail(session, 'illegal_action', 'You’re napping');
+    const seat = lobby.layout.seats.find((s) => s.id === seatId);
+    if (!seat) return this.fail(session, 'illegal_action', 'No such seat');
+    if (
+      Math.hypot(session.x - seat.x, session.z - seat.z) >
+      SEAT_REACH + SERVER_CONFIG.moveTolerance
+    ) {
+      return this.fail(session, 'too_far', 'Walk closer to sit down');
+    }
+    if (lobby.perchedOn(seatId))
+      return this.fail(session, 'illegal_action', 'Someone’s sitting there');
+    session.perchId = seatId;
+    lobby.broadcast({ type: 'perched', playerId: session.id, seatId });
+  }
+
+  private unperch(session: Session): void {
+    session.perchId = null;
+    this.lobbyOf(session)?.broadcast({ type: 'perched', playerId: session.id, seatId: null });
+  }
+
   private onBuyDrink(session: Session, id: DrinkId): void {
     const lobby = this.lobbyOf(session);
     if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
@@ -373,10 +408,12 @@ export class GameServer {
     if (session.asleep(now)) return this.fail(session, 'illegal_action', 'You’re napping');
     if (session.tableId) return this.fail(session, 'illegal_action', 'Stand up first');
     const bar = lobby.layout.stations.find((s) => s.kind === 'bar');
+    // On a stool you're where the stool is, not where you stood before sitting.
+    const seat = session.perchId ? lobby.layout.seats.find((s) => s.id === session.perchId) : null;
+    const at = seat ?? session;
     if (
       !bar ||
-      Math.hypot(session.x - bar.x, session.z - bar.z) >
-        bar.interactRadius + SERVER_CONFIG.moveTolerance
+      Math.hypot(at.x - bar.x, at.z - bar.z) > bar.interactRadius + SERVER_CONFIG.moveTolerance
     ) {
       return this.fail(session, 'too_far', 'Walk up to the bar first');
     }
@@ -480,6 +517,7 @@ export class GameServer {
 
   protected leaveLobby(session: Session): void {
     if (session.tableId) this.standUp(session);
+    if (session.perchId) this.unperch(session);
     const lobby = this.lobbyOf(session);
     session.lobbyId = null;
     if (!lobby) return;
