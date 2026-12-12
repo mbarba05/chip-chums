@@ -16,6 +16,7 @@ export * from './core/cards';
 export * from './core/rng';
 export * from './core/fairness';
 export * from './core/verify';
+export * from './core/economy';
 
 export * from './poker/handEvaluator';
 export * from './poker/pots';
