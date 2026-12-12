@@ -25,8 +25,8 @@ How you play:
 | 2   | Multiplayer server: lobbies, movement, tables | ✅ Done (PR #4, #5) |
 | 3   | 3D client                                     | ✅ Done (PR #7)     |
 | 4   | Multiplayer gameplay and NPC patrons          | ✅ Done (PR #8)     |
-| 5   | Game polish: all four table UIs               | ⏭️ Next             |
-| 6   | Persistence and progression                   | Planned             |
+| 5   | Game polish: all four table UIs               | ✅ Done (PR #9)     |
+| 6   | Persistence and progression                   | ⏭️ Next             |
 | 7   | Desktop app and deployment                    | Planned             |
 | 8   | Polish and launch                             | Planned             |
 
@@ -52,7 +52,7 @@ Turn the prototype (`prototypes/3d-lobby`) into the real client in `packages/cli
 - Name tags, chat bubbles and emotes
 - Sit and stand animations; the camera swoops to the table view
 - **Hold'em fully playable** from the table view: cards, chips, bet slider, turn timer
-- **NPC patrons** (design in [ARCHITECTURE.md](ARCHITECTURE.md#npc-patrons-planned-phase-4)):
+- **NPC patrons** (design in [ARCHITECTURE.md](ARCHITECTURE.md#npc-patrons)):
   server-side AI guests that walk around and play, take at most half a table, give up seats
   to real players, and act within 1–3s so they never stall a round
 
@@ -104,26 +104,30 @@ Decisions about how the game should feel. Follow these when building features.
 
 ## Decision log
 
-| Date       | Decision                                                    | Why                                                                                                         |
-| ---------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| 2026-12-11 | TypeScript web stack                                        | Recruiters can play it from a link; one language end to end; easy to wrap as a desktop app                  |
-| 2026-12-11 | Cartoon casino party game                                   | Plays to code-drawn art; multiplayer networking is strong resume material                                   |
-| 2026-12-11 | Art drawn in code, not AI image generators                  | Consistent, crisp at any size, easy to animate and recolor                                                  |
-| 2026-12-11 | **3D walkable casino** (Three.js) instead of 2D (PixiJS)    | Walking up to tables with friends is the core fantasy; real-time movement sync is a great engineering topic |
-| 2026-12-11 | Electron for desktop, Steam later                           | Friends can download it; the same code runs in the browser                                                  |
-| 2026-12-11 | Server-authoritative design                                 | Prevents cheating; one source of truth for chips and cards                                                  |
-| 2026-12-11 | Public matchmaking plus private invite lobbies              | Players should never need to type server addresses                                                          |
-| 2026-12-11 | Provably fair commit–reveal shuffling                       | Players can verify the server never rigged a deal                                                           |
-| 2026-12-11 | TypeScript pinned to ~6.0                                   | typescript-eslint doesn't support TypeScript 7 yet; upgrade when it does                                    |
-| 2026-12-11 | One branch and pull request per phase, Conventional Commits | Clean, reviewable history for the portfolio                                                                 |
-| 2026-12-11 | Per-table stakes and NPC patrons                            | Variety for different bankrolls; keep the casino lively without blocking players                            |
-| 2026-12-11 | Vite for the client; tsc only type-checks                   | Fast dev server and production bundles; one source of truth for types                                       |
-| 2026-12-11 | Movement rules shared by client and server                  | Client prediction and server validation can never disagree                                                  |
-| 2026-12-11 | Snapshot interpolation (120 ms) for other players           | Smooth motion from 15 Hz updates, the standard approach in online games                                     |
-| 2026-12-11 | Invite links use `?join=CODE`                               | Works on static hosting such as GitHub Pages with no server-side routing                                    |
-| 2026-12-11 | Plain DOM for menus (no UI framework)                       | A few screens don't justify React; a tiny h() helper keeps it safe and simple                               |
-| 2026-12-11 | Blackjack deals early once every seated player has bet      | A ready table never waits out the 12s timer; the timer still stops one slow player stalling it              |
-| 2026-12-11 | Typed table views (discriminated union on `game`)           | Client and server can't disagree about a game's state shape                                                 |
-| 2026-12-11 | NPCs are socket-less clients using the normal message path  | They obey every rule players do and need no special client code                                             |
-| 2026-12-11 | NPCs at most half a table, yield seats, think 1–3 s         | Keep the casino lively without ever blocking or stalling real players                                       |
-| 2026-12-11 | NTP-style clock sync for countdowns                         | Turn timers match the server even when a player's clock is wrong                                            |
+| Date       | Decision                                                      | Why                                                                                                         |
+| ---------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| 2026-12-11 | TypeScript web stack                                          | Recruiters can play it from a link; one language end to end; easy to wrap as a desktop app                  |
+| 2026-12-11 | Cartoon casino party game                                     | Plays to code-drawn art; multiplayer networking is strong resume material                                   |
+| 2026-12-11 | Art drawn in code, not AI image generators                    | Consistent, crisp at any size, easy to animate and recolor                                                  |
+| 2026-12-11 | **3D walkable casino** (Three.js) instead of 2D (PixiJS)      | Walking up to tables with friends is the core fantasy; real-time movement sync is a great engineering topic |
+| 2026-12-11 | Electron for desktop, Steam later                             | Friends can download it; the same code runs in the browser                                                  |
+| 2026-12-11 | Server-authoritative design                                   | Prevents cheating; one source of truth for chips and cards                                                  |
+| 2026-12-11 | Public matchmaking plus private invite lobbies                | Players should never need to type server addresses                                                          |
+| 2026-12-11 | Provably fair commit–reveal shuffling                         | Players can verify the server never rigged a deal                                                           |
+| 2026-12-11 | TypeScript pinned to ~6.0                                     | typescript-eslint doesn't support TypeScript 7 yet; upgrade when it does                                    |
+| 2026-12-11 | One branch and pull request per phase, Conventional Commits   | Clean, reviewable history for the portfolio                                                                 |
+| 2026-12-11 | Per-table stakes and NPC patrons                              | Variety for different bankrolls; keep the casino lively without blocking players                            |
+| 2026-12-11 | Vite for the client; tsc only type-checks                     | Fast dev server and production bundles; one source of truth for types                                       |
+| 2026-12-11 | Movement rules shared by client and server                    | Client prediction and server validation can never disagree                                                  |
+| 2026-12-11 | Snapshot interpolation (120 ms) for other players             | Smooth motion from 15 Hz updates, the standard approach in online games                                     |
+| 2026-12-11 | Invite links use `?join=CODE`                                 | Works on static hosting such as GitHub Pages with no server-side routing                                    |
+| 2026-12-11 | Plain DOM for menus (no UI framework)                         | A few screens don't justify React; a tiny h() helper keeps it safe and simple                               |
+| 2026-12-11 | Blackjack deals early once every seated player has bet        | A ready table never waits out the 12s timer; the timer still stops one slow player stalling it              |
+| 2026-12-11 | Typed table views (discriminated union on `game`)             | Client and server can't disagree about a game's state shape                                                 |
+| 2026-12-11 | NPCs are socket-less clients using the normal message path    | They obey every rule players do and need no special client code                                             |
+| 2026-12-11 | NPCs at most half a table, yield seats, think 1–3 s           | Keep the casino lively without ever blocking or stalling real players                                       |
+| 2026-12-11 | NTP-style clock sync for countdowns                           | Turn timers match the server even when a player's clock is wrong                                            |
+| 2026-12-11 | "Verify" replays the seed in the browser, not just the hash   | A matching hash only proves the seed was fixed; replaying proves it produced those cards                    |
+| 2026-12-11 | Results wait for the wheel / reels before showing (chips too) | The server knows instantly, but revealing early would spoil the spin                                        |
+| 2026-12-11 | Roulette chips stay pending until "Place bets"                | A misclick costs nothing, and the server gets one batch per player                                          |
+| 2026-12-11 | Dev-only `window.chipChums` handle for browser tests          | Lets end-to-end tests walk to a chosen chair through the real movement code                                 |

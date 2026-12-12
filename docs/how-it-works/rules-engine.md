@@ -30,6 +30,24 @@ Commit–reveal:
 The server can't swap the deck mid-hand without the hash changing. Players can't predict cards
 because SHA-256 can't be reversed.
 
+### Verifying a round (`core/verify.ts`)
+
+A matching hash proves only that the seed was fixed in advance. It doesn't prove that the seed
+was actually used. So `verify.ts` replays a finished round from its revealed seed with the
+same shuffle code the server used, and checks it against what players saw:
+
+- **Hold'em:** hole cards go out one at a time starting left of the dealer, then burn + flop,
+  burn + turn, burn + river. That fixes each visible card's index in the deck: with n players,
+  hole card r of the k-th player dealt to is `deck[r·n + k]`, and the board is
+  `deck[2n + 1, 2, 3, 5, 7]`. Hidden opponent cards are skipped.
+- **Blackjack:** the order of hits depends on players' choices, so the check is that all the
+  cards dealt are exactly the top of the six-deck shoe.
+- **Roulette and slots:** the seed's first draws reproduce the pocket and the three reel stops.
+
+Tests play real hands with the engines, then catch a swapped card or a wrong seed. The server's
+fairness tests replay the actual revealed seeds for all four games, and the **🔍 Verify** button
+in the game runs these checks in the browser.
+
 ## Poker hand evaluation (`poker/handEvaluator.ts`)
 
 Each 5-card hand becomes one integer:

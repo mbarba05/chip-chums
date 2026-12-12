@@ -6,10 +6,14 @@
 
 ![Playing Texas Hold'em against an NPC patron](docs/screenshots/holdem.png)
 
-**Status:** walk around the 3D casino with friends (online or in a private lobby), chat and
-emote, and play **Texas Hold'em** against friends and AI patrons. Blackjack, roulette and slots
-already run on the server (the patrons play them) and get their table screens in the next phase.
-See the [roadmap](#roadmap).
+**Status:** all four games are playable. Walk around the 3D casino with friends (online or in a
+private lobby), chat and emote, and play **Texas Hold'em, blackjack, roulette and slots** with
+friends and AI patrons. Every finished round can be **verified in your browser**. Next up: saved
+accounts and progression. See the [roadmap](#roadmap).
+
+| Blackjack                                                           | Roulette                                                                              | Slots                                                                            |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| ![Blackjack: dealer busts, you win](docs/screenshots/blackjack.png) | ![Roulette: the 3D wheel lands on the server's number](docs/screenshots/roulette.png) | ![Slots: reels stop on the server's strip positions](docs/screenshots/slots.png) |
 
 ## Features
 
@@ -20,7 +24,8 @@ See the [roadmap](#roadmap).
 - Shared timed rounds: everyone at a table plays the same round together
 - AI patrons that keep the casino lively without hogging the tables
 - Cartoon avatars, chat with speech bubbles, and emotes
-- Server-authoritative game logic with provably fair shuffling
+- Server-authoritative game logic with provably fair dealing: press **🔍 Verify** after any
+  round to check it yourself
 - Play in the browser or install the desktop app
 
 > Chip Chums uses **play money only**. Chips can never be purchased or cashed out.
@@ -67,7 +72,7 @@ Full plan and decision log: [docs/ROADMAP.md](docs/ROADMAP.md).
 - [x] Phase 2 — Multiplayer server
 - [x] Phase 3 — 3D world & client engine
 - [x] Phase 4 — Chat & emotes, playable Hold'em, NPC patrons
-- [ ] Phase 5 — More games
+- [x] Phase 5 — Blackjack, roulette & slots screens, "verify this round"
 - [ ] Phase 6 — Persistence & progression
 - [ ] Phase 7 — Desktop app & deployment
 - [ ] Phase 8 — Polish
