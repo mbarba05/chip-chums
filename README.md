@@ -12,7 +12,7 @@
 
 - A walkable 3D casino lobby where you see your friends' avatars move in real time
 - Walk up to any table and press E to sit down and play
-- Private rooms with shareable join codes
+- **Play Online** in public casinos, or create a **Private Lobby** and invite friends with a link
 - Texas Hold'em, Blackjack, Roulette and Slots
 - Customizable cartoon avatars, emotes and chat
 - Server-authoritative game logic with provably fair shuffling
