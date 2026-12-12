@@ -11,15 +11,13 @@ export const HOLDEM_TIMING = {
   showResultMs: 5000,
 };
 
-const CONFIG: holdem.HoldemConfig = { smallBlind: 5, bigBlind: 10 };
-
 /**
  * Runs back-to-back Hold'em hands for whoever is seated.
  *
- * Chip safety: when a hand starts, each player's chips move onto the table
- * (their wallet goes to 0) and the final stacks are paid back when the hand
- * ends. A player who stands up mid-hand can't spend chips that are still in
- * play, and they're auto-folded when their turn comes.
+ * Chip safety: when a hand starts, each player's stack (their wallet, capped
+ * at the table's max buy-in) moves onto the table and the final stack is paid
+ * back when the hand ends. A player who stands up mid-hand can't spend chips
+ * that are still in play, and they're auto-folded when their turn comes.
  */
 export class HoldemTable extends Table {
   private state: holdem.HoldemState | null = null;
@@ -31,6 +29,17 @@ export class HoldemTable extends Table {
   private turnDeadline: number | null = null;
   private readonly left = new Set<string>();
   private handNumber = 0;
+
+  /** Blinds come from the table's stakes: minBet is the big blind. */
+  private get blinds(): holdem.HoldemConfig {
+    const big = this.layout.stakes.minBet;
+    return { smallBlind: Math.max(1, Math.floor(big / 2)), bigBlind: big };
+  }
+
+  /** The most chips a player can bring into a hand at this table. */
+  private get maxBuyIn(): number {
+    return this.layout.stakes.maxBet;
+  }
 
   protected override onSeatsChanged(): void {
     const handRunning = this.state !== null && !this.state.isComplete;
@@ -75,7 +84,7 @@ export class HoldemTable extends Table {
   }
 
   private eligible(): Session[] {
-    return this.seated.filter((s) => s.chips >= CONFIG.bigBlind);
+    return this.seated.filter((s) => s.chips >= this.blinds.bigBlind);
   }
 
   private startNextHand(): void {
@@ -96,12 +105,16 @@ export class HoldemTable extends Table {
     this.handPlayers = players;
     this.handNumber++;
     this.state = holdem.startHand({
-      players: players.map((s) => ({ id: s.id, stack: s.chips })),
+      players: players.map((s) => ({ id: s.id, stack: Math.min(s.chips, this.maxBuyIn) })),
       dealerIndex: players.indexOf(after),
-      config: CONFIG,
+      config: this.blinds,
       seed: this.fair.seed,
     });
-    for (const s of players) this.setChips(s, 0); // chips are now on the table
+    // Move each player's stack (up to the max buy-in) from their wallet onto the table.
+    for (const p of this.state.players) {
+      const session = players.find((s) => s.id === p.id)!;
+      this.setChips(session, session.chips - p.stack - p.committed);
+    }
     this.afterChange();
   }
 
@@ -135,7 +148,8 @@ export class HoldemTable extends Table {
     const s = this.state;
     const base = {
       seats: this.seats.map((x) => (x ? { id: x.id, name: x.name, chips: x.chips } : null)),
-      blinds: CONFIG,
+      blinds: this.blinds,
+      maxBuyIn: this.maxBuyIn,
       nextHandAt: this.nextHandAt,
     };
     if (!s) return { ...base, phase: 'waiting' };
