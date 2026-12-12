@@ -128,20 +128,24 @@ table and players only watch and act:
 Each table has its own **stakes** in the layout (friendly vs high-limit), so limits are data,
 not code.
 
-## NPC patrons (planned, Phase 4)
+## NPC patrons
 
 AI-controlled guests make the casino feel alive, especially when few real players are online.
-They run **on the server** like any other player, so everyone in a lobby sees the same NPCs
-walking, chatting and playing.
+They run **on the server** as clients without a socket: they receive the same filtered messages
+a player would and act by sending ordinary client messages through the same validation path, so
+they obey every rule a player does and everyone in a lobby sees the same NPCs. See
+[how-it-works/npc-patrons.md](how-it-works/npc-patrons.md).
 
 Rules they follow:
 
 - **They never crowd out real players.** NPCs use at most half the seats at any table and skip
-  single-seat slot machines when players are nearby. When a real player walks up to a busy table,
-  an NPC stands up to make room.
+  single-seat slot machines when players are nearby. When a real player walks up to a table with
+  no free seat, an NPC stands up to make room.
 - **They never stall a game.** NPCs act after a short, natural-looking pause (1–3s) and never use
   the turn timer.
 - **They play sensibly, not perfectly.** Blackjack uses basic strategy, poker bets by hand
   strength with a little randomness, and roulette and slots pick bets within the table's stakes.
-- **They have their own chip supply,** separate from the player economy, so they can't inflate
-  or drain it.
+- **They have their own chip supply.** NPCs top themselves back up when they run low, so they
+  never go broke and leave a table empty. Players can win chips from them at poker; with play money
+  only, that's simply part of the fun.
+- **They never count toward lobby capacity** or matchmaking, and leave when the last real player does.
