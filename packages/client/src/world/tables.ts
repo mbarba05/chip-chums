@@ -6,6 +6,8 @@ import type { TableLayout } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
+import { ROULETTE_SPIN_MS } from '../ui/rouletteLogic';
+import { drawWheelFace, easeOutCubic, pocketLocal } from './rouletteWheel';
 
 export interface TableModel {
   layout: TableLayout;
@@ -13,7 +15,13 @@ export interface TableModel {
   /** World-space spots where seated avatars go, one per seat. */
   seats: THREE.Vector3[];
   update?(time: number, dt: number): void;
+  /** Roulette: spin the wheel so the ball lands on `number` (or just put it there). */
+  spinTo?(number: number, animate: boolean): void;
+  /** Slots: show this pay line on the machine's screen. */
+  showLine?(icons: readonly string[]): void;
 }
+
+type Extras = Pick<TableModel, 'update' | 'spinTo' | 'showLine'>;
 
 const rounded = (w: number, h: number, d: number, r = 0.1) => new RoundedBoxGeometry(w, h, d, 3, r);
 const mat = {
@@ -32,7 +40,7 @@ export function buildTable(layout: TableLayout): TableModel {
   group.rotation.y = layout.rotY;
   const local: THREE.Vector3[] = [];
 
-  let update: TableModel['update'];
+  let extras: Extras = {};
   switch (layout.game) {
     case 'holdem':
       buildHoldem(group, layout.seats, local);
@@ -41,16 +49,16 @@ export function buildTable(layout: TableLayout): TableModel {
       buildBlackjack(group, layout.seats, local);
       break;
     case 'roulette':
-      update = buildRoulette(group, layout.seats, local);
+      extras = buildRoulette(group, layout.seats, local);
       break;
     case 'slots':
-      update = buildSlotMachine(group, layout.stakes.minBet >= 10 ? '#7b4bd1' : PALETTE.red, local);
+      extras = buildSlotMachine(group, layout.stakes.minBet >= 10 ? '#7b4bd1' : PALETTE.red, local);
       break;
   }
 
   group.updateMatrixWorld(true);
   const seats = local.map((p) => group.localToWorld(p.clone()));
-  return { layout, group, seats, ...(update ? { update } : {}) };
+  return { layout, group, seats, ...extras };
 }
 
 // ---------------------------------------------------------------------------
@@ -182,19 +190,13 @@ function buildBlackjack(g: THREE.Group, seatCount: number, seats: THREE.Vector3[
     new THREE.CylinderGeometry(r, r, h, 40, 1, false, -Math.PI / 2, Math.PI);
   addMesh(g, half(2.4, 0.28), mat.wood, { y: 1.0, z: -0.6 }).scale.z = 0.8;
   addMesh(g, half(2.15, 0.3), toon(PALETTE.feltBlue), { y: 1.03, z: -0.6 }).scale.z = 0.78;
-  cardMesh(g, 'K', '♣', -0.2, 1.19, -0.25);
-  cardMesh(g, 'back', '', 0.2, 1.19, -0.25);
   for (let i = 0; i < seatCount; i++) {
     const a = Math.PI * 0.15 + (i / Math.max(1, seatCount - 1)) * Math.PI * 0.7;
     seat(g, seats, Math.cos(a) * 2.6, -0.6 + Math.sin(a) * 2.2, 0, -0.6);
   }
 }
 
-function buildRoulette(
-  g: THREE.Group,
-  seatCount: number,
-  seats: THREE.Vector3[],
-): TableModel['update'] {
+function buildRoulette(g: THREE.Group, seatCount: number, seats: THREE.Vector3[]): Extras {
   addMesh(g, rounded(4.6, 0.9, 2.4), mat.woodDark, { y: 0.45 });
   addMesh(g, rounded(4.8, 0.25, 2.6), mat.wood, { y: 1.0 });
   const layoutTex = canvasTexture(512, 256, (c, w, h) => {
@@ -234,20 +236,15 @@ function buildRoulette(
   felt.castShadow = false;
 
   addMesh(g, new THREE.CylinderGeometry(0.95, 0.85, 0.25, 32), mat.wood, { x: -1.45, y: 1.2 });
-  const wheelTex = canvasTexture(256, 256, (c, w) => {
-    const n = 37;
-    for (let i = 0; i < n; i++) {
-      c.beginPath();
-      c.moveTo(w / 2, w / 2);
-      c.arc(w / 2, w / 2, w / 2, (i / n) * Math.PI * 2, ((i + 1) / n) * Math.PI * 2);
-      c.fillStyle = i === 0 ? PALETTE.felt : i % 2 ? PALETTE.red : PALETTE.ink;
-      c.fill();
-    }
-    c.fillStyle = PALETTE.gold;
-    c.beginPath();
-    c.arc(w / 2, w / 2, w * 0.18, 0, Math.PI * 2);
-    c.fill();
-  });
+  const wheelTex = canvasTexture(512, 512, (c, w) =>
+    drawWheelFace(c, w, {
+      red: PALETTE.red,
+      black: PALETTE.ink,
+      green: PALETTE.felt,
+      gold: PALETTE.gold,
+      font: FONT,
+    }),
+  );
   const rim = noOutline(toon(PALETTE.woodDark));
   const wheel = addMesh(
     g,
@@ -268,34 +265,83 @@ function buildRoulette(
     seats.push(new THREE.Vector3(x, 0, 2.0));
   }
 
-  return (time, dt) => {
-    wheel.rotation.y += dt * 1.8;
-    ball.position.set(-1.45 + Math.cos(-time * 4) * 0.68, 1.42, Math.sin(-time * 4) * 0.68);
+  // The ball rests in a pocket and turns with the wheel. A spin turns the wheel
+  // three times while the ball circles the other way, slowing, and drops into
+  // the target pocket exactly as the wheel stops.
+  const centre = new THREE.Vector3(-1.45, 1.4, 0);
+  const up = new THREE.Vector3(0, 1, 0);
+  const REST_R = 0.5;
+  let resting = 0;
+  let spin: { start: number; from: number; to: number; endAngle: number } | null = null;
+  const pocketAt = (n: number, wheelAngle: number, r: number) => {
+    const p = pocketLocal(n, r);
+    return new THREE.Vector3(p.x, 0, p.z).applyAxisAngle(up, wheelAngle);
+  };
+  const placeBall = (offset: THREE.Vector3, lift = 0) =>
+    ball.position
+      .copy(centre)
+      .add(offset)
+      .setY(centre.y + lift);
+
+  return {
+    update(_time, dt) {
+      const now = performance.now();
+      if (!spin) {
+        wheel.rotation.y += dt * 0.5;
+        placeBall(pocketAt(resting, wheel.rotation.y, REST_R));
+        return;
+      }
+      const t = Math.min(1, (now - spin.start) / ROULETTE_SPIN_MS);
+      wheel.rotation.y = spin.from + (spin.to - spin.from) * easeOutCubic(t);
+      // Ball angle in the table's x/z plane; it ends on the pocket.
+      const angle = spin.endAngle - Math.PI * 2 * 5 * (1 - easeOutCubic(Math.min(1, t * 1.15)));
+      const drop = Math.max(0, (t - 0.6) / 0.4);
+      const r = 0.74 - (0.74 - REST_R) * easeOutCubic(drop);
+      const bounce =
+        drop > 0 && drop < 1 ? Math.abs(Math.sin(drop * Math.PI * 4)) * 0.05 * (1 - drop) : 0;
+      placeBall(new THREE.Vector3(Math.cos(angle) * r, 0, Math.sin(angle) * r), bounce);
+      if (t >= 1) spin = null;
+    },
+    spinTo(number, animate) {
+      resting = number;
+      if (!animate) {
+        spin = null;
+        return;
+      }
+      const from = wheel.rotation.y;
+      const to = from + Math.PI * 2 * 3;
+      const end = pocketAt(number, to, REST_R);
+      spin = { start: performance.now(), from, to, endAngle: Math.atan2(end.z, end.x) };
+    },
   };
 }
 
-function buildSlotMachine(
-  g: THREE.Group,
-  color: string,
-  seats: THREE.Vector3[],
-): TableModel['update'] {
+function buildSlotMachine(g: THREE.Group, color: string, seats: THREE.Vector3[]): Extras {
   addMesh(g, rounded(1.5, 2.6, 1.1, 0.18), toon(color), { y: 1.3 });
   addMesh(g, rounded(1.6, 0.25, 1.2), mat.gold, { y: 2.62 });
   addMesh(g, rounded(1.3, 0.3, 0.5), toon(PALETTE.ink), { y: 1.05, z: 0.55 });
-  const screen = canvasTexture(256, 160, (c, w, h) => {
-    c.beginPath();
-    c.roundRect(0, 0, w, h, 18);
-    c.fillStyle = '#fffaf0';
-    c.fill();
-    c.font = `900 92px ${FONT}`;
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.fillStyle = PALETTE.red;
-    for (let i = 0; i < 3; i++) c.fillText('7', 45 + i * 83, h / 2 + 6);
-    c.fillStyle = '#2a183844';
-    c.fillRect(86, 10, 4, h - 20);
-    c.fillRect(168, 10, 4, h - 20);
-  });
+  const drawScreen =
+    (icons: readonly string[]) => (c: CanvasRenderingContext2D, w: number, h: number) => {
+      c.clearRect(0, 0, w, h);
+      c.beginPath();
+      c.roundRect(0, 0, w, h, 18);
+      c.fillStyle = '#fffaf0';
+      c.fill();
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      icons.forEach((icon, i) => {
+        const seven = icon === '7';
+        c.font = seven
+          ? `900 92px ${FONT}`
+          : '72px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
+        c.fillStyle = PALETTE.red;
+        c.fillText(icon, 45 + i * 83, h / 2 + 6);
+      });
+      c.fillStyle = '#2a183844';
+      c.fillRect(86, 10, 4, h - 20);
+      c.fillRect(168, 10, 4, h - 20);
+    };
+  const screen = canvasTexture(256, 160, drawScreen(['7', '7', '7']));
   addMesh(
     g,
     new THREE.PlaneGeometry(1.1, 0.7),
@@ -321,6 +367,13 @@ function buildSlotMachine(
   });
   seats.push(new THREE.Vector3(0, 0, 1.3));
   const phase = Math.random() * 10;
-  return (time) =>
-    lightMat.color.set(Math.sin(time * 6 + phase) > 0 ? PALETTE.neonGold : PALETTE.neonPink);
+  return {
+    update: (time) =>
+      lightMat.color.set(Math.sin(time * 6 + phase) > 0 ? PALETTE.neonGold : PALETTE.neonPink),
+    showLine(icons) {
+      const canvas = screen.image as HTMLCanvasElement;
+      drawScreen(icons)(canvas.getContext('2d')!, canvas.width, canvas.height);
+      screen.needsUpdate = true;
+    },
+  };
 }
