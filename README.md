@@ -28,18 +28,20 @@ TypeScript · Three.js · Node.js · WebSockets · Zod · SQLite · Electron · 
 
 ```bash
 npm install
-npm test
+npm test          # run all tests
+npm run server    # start the multiplayer server on ws://localhost:8080
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for all scripts and the commit conventions, and
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the project is put together, and
-[docs/how-it-works/rules-engine.md](docs/how-it-works/rules-engine.md) for the algorithms behind the games.
+[docs/how-it-works/rules-engine.md](docs/how-it-works/rules-engine.md) for the algorithms behind the games, and
+[docs/how-it-works/multiplayer-server.md](docs/how-it-works/multiplayer-server.md) for the online server.
 
 ## Roadmap
 
 - [x] Phase 0 — Project foundation (monorepo, tooling, CI)
 - [x] Phase 1 — Game rules engine (cards, RNG, poker, blackjack, roulette, slots)
-- [ ] Phase 2 — Multiplayer server
+- [x] Phase 2 — Multiplayer server
 - [ ] Phase 3 — 3D world & client engine
 - [ ] Phase 4 — Multiplayer lobby & playable Hold'em
 - [ ] Phase 5 — More games
