@@ -11,3 +11,15 @@ describe('shared package', () => {
     expect(PROTOCOL_VERSION).toBeGreaterThan(0);
   });
 });
+
+describe('public API', () => {
+  it('exposes every game module through the package entry point', async () => {
+    const api = await import('./index');
+    expect(typeof api.createDeck).toBe('function');
+    expect(typeof api.evaluateHand).toBe('function');
+    expect(typeof api.holdem.startHand).toBe('function');
+    expect(typeof api.blackjack.startRound).toBe('function');
+    expect(typeof api.roulette.spinWheel).toBe('function');
+    expect(typeof api.slots.playSlots).toBe('function');
+  });
+});
