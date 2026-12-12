@@ -248,12 +248,7 @@ export class GameServer {
       tables: [...lobby.tables.values()].map((t) => t.info()),
     });
     for (const table of lobby.tables.values()) {
-      session.send({
-        type: 'tableState',
-        tableId: table.id,
-        game: table.game,
-        state: table.viewFor(session.id),
-      });
+      session.send({ type: 'tableState', tableId: table.id, ...table.viewFor(session.id) });
     }
   }
 

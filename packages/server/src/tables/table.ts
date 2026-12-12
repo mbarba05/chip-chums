@@ -1,5 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
-import type { ErrorCode, GameKind, TableAction, TableInfo, TableLayout } from '@chip-chums/shared';
+import type {
+  ErrorCode,
+  GameKind,
+  TableAction,
+  TableInfo,
+  TableLayout,
+  TableView,
+} from '@chip-chums/shared';
 import type { Lobby } from '../lobby';
 import type { Session } from '../session';
 
@@ -80,12 +87,7 @@ export abstract class Table {
   /** Send every lobby member this table's state, filtered to what they may see. */
   publish(): void {
     for (const member of this.lobby.members.values()) {
-      member.send({
-        type: 'tableState',
-        tableId: this.id,
-        game: this.game,
-        state: this.viewFor(member.id),
-      });
+      member.send({ type: 'tableState', tableId: this.id, ...this.viewFor(member.id) });
     }
   }
 
@@ -97,7 +99,8 @@ export abstract class Table {
 
   abstract handleAction(session: Session, action: TableAction['action']): TableError | null;
   abstract update(now: number): void;
-  abstract viewFor(viewerId: string): unknown;
+  /** This table's state as one viewer may see it, tagged with the game. */
+  abstract viewFor(viewerId: string): TableView;
   protected onSeatsChanged(): void {}
   protected onStand(_session: Session): void {}
 }

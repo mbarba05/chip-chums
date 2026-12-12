@@ -25,5 +25,6 @@ export * as roulette from './roulette/roulette';
 export * as slots from './slots/slots';
 
 export * from './protocol/messages';
+export * from './protocol/views';
 export * from './world/layout';
 export * from './world/movement';
