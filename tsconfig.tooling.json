@@ -5,5 +5,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["vitest.config.ts", "packages/*/src/**/*.test.ts"]
+  "include": ["vitest.config.ts", "packages/*/src/**/*.test.ts", "packages/client/vite.config.ts"]
 }

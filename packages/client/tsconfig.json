@@ -2,14 +2,13 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "rootDir": "src",
-    "outDir": "dist",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"]
+    // Vite bundles the real build; tsc only type-checks (and emits declarations for project references).
+    "outDir": ".tsbuild",
+    "emitDeclarationOnly": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["vite/client"]
   },
   "include": ["src"],
-  "references": [
-    {
-      "path": "../shared"
-    }
-  ],
-  "exclude": ["src/**/*.test.ts"]
+  "exclude": ["src/**/*.test.ts"],
+  "references": [{ "path": "../shared" }]
 }
