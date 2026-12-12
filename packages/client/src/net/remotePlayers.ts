@@ -50,6 +50,14 @@ export class RemotePlayers {
     return this.players.get(id)?.rig;
   }
 
+  /** Hide name tags for these players (e.g. those at your table, already listed on screen). */
+  hideTagsFor(ids: ReadonlySet<string>): void {
+    for (const [id, r] of this.players) {
+      const tag = r.rig.root.getObjectByName('nametag');
+      if (tag) tag.visible = !ids.has(id);
+    }
+  }
+
   ids(): string[] {
     return [...this.players.keys()];
   }
@@ -57,7 +65,9 @@ export class RemotePlayers {
   add(p: PlayerSnapshot, now: number): void {
     this.remove(p.id);
     const rig = buildCharacter(p.avatar);
-    rig.root.add(nameTag(p.name));
+    const tag = nameTag(p.name);
+    tag.name = 'nametag';
+    rig.root.add(tag);
     const buffer = new SnapshotBuffer();
     buffer.reset({ t: now, x: p.x, z: p.z, rotY: p.rotY });
     this.players.set(p.id, { rig, buffer, seat: null });

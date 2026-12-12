@@ -8,6 +8,7 @@ import {
   CASINO_FLOOR,
   PROTOCOL_VERSION,
   type Avatar,
+  type HoldemView,
   type LobbyInfo,
   type TableInfo,
 } from '@chip-chums/shared';
@@ -17,19 +18,24 @@ import { buildCharacter, type CharacterRig } from './characters/character';
 import { Input } from './engine/input';
 import { OrbitCamera, type CameraShot } from './engine/orbitCamera';
 import { createRenderer } from './engine/renderer';
+import { ServerClock } from './net/clock';
 import { Connection } from './net/connection';
 import { RemotePlayers } from './net/remotePlayers';
 import { PlayerController } from './player/playerController';
 import { createOutlineEffect } from './style/toon';
 import { ChatBox } from './ui/chat';
+import { HoldemPanel } from './ui/holdemPanel';
 import { Hud } from './ui/hud';
 import { MainMenu, loadProfile, type MenuChoice, type MenuProfile } from './ui/menu';
 import { InteractPrompt, toast } from './ui/prompt';
 import { buildCasino, type CasinoScene } from './world/casino';
+import { HoldemVisual } from './world/holdemVisual';
 import { findNearest, tableInteractions } from './world/interactions';
 
 /** Movement updates sent per second (matches the server tick). */
 const SEND_RATE = 15;
+/** How often to re-sync the server clock while in a lobby. */
+const PING_INTERVAL_MS = 10_000;
 
 type Seat = { x: number; z: number; rotY: number };
 
@@ -50,6 +56,16 @@ export class Game {
   private readonly prompt: InteractPrompt;
   private readonly hint: HTMLElement;
   private readonly chat: ChatBox;
+  private readonly holdemPanel: HoldemPanel;
+  private readonly holdemVisuals = new Map<string, HoldemVisual>();
+  /** Latest Hold'em state per table, so the panel can draw immediately on sitting down. */
+  private readonly holdemViews = new Map<string, HoldemView>();
+  private readonly clock = new ServerClock();
+  private pingTimer: ReturnType<typeof setInterval> | undefined;
+  /** The table we're seated at, if any. */
+  private myTable: TableInfo | null = null;
+  /** Chips in our wallet, as last reported by the server. */
+  private wallet = 0;
   private readonly timer = new THREE.Timer();
 
   private conn: Connection | undefined;
@@ -72,6 +88,9 @@ export class Game {
     this.player = new PlayerController(buildCharacter(loadProfile().avatar), CASINO_FLOOR);
     this.scene.add(this.player.rig.root);
     this.remotes = new RemotePlayers(this.scene);
+    for (const [id, model] of this.casino.tables) {
+      if (model.layout.game === 'holdem') this.holdemVisuals.set(id, new HoldemVisual(model));
+    }
 
     this.ui = uiEl;
     this.prompt = new InteractPrompt(uiEl);
@@ -81,6 +100,19 @@ export class Game {
       'WASD walk · drag to look · scroll to zoom · E interact · Enter chat · 1–6 emotes';
     uiEl.append(this.hint);
     this.hud = new Hud(uiEl, () => this.leave());
+    this.holdemPanel = new HoldemPanel(
+      uiEl,
+      (action) => {
+        if (this.myTable) {
+          this.conn?.send({
+            type: 'tableAction',
+            tableId: this.myTable.id,
+            action: { game: 'holdem', action },
+          });
+        }
+      },
+      this.clock,
+    );
     this.chat = new ChatBox(
       uiEl,
       (text) => this.conn?.send({ type: 'chat', text }),
@@ -131,7 +163,8 @@ export class Game {
         avatar: profile.avatar,
       });
       const welcome = await conn.next('welcome');
-      this.hud.setChips(welcome.chips);
+      this.wallet = welcome.chips;
+      this.refreshChips();
       conn.send(
         choice.kind === 'public'
           ? { type: 'joinPublic' }
@@ -166,7 +199,12 @@ export class Game {
     }
     this.me = null;
     this.lobby = null;
+    this.myTable = null;
     this.tables.clear();
+    clearInterval(this.pingTimer);
+    this.holdemPanel.show(false);
+    this.holdemViews.clear();
+    for (const v of this.holdemVisuals.values()) v.reset();
     this.remotes.clear();
     this.showMenu();
     // Drop ?join= from the address bar so a refresh doesn't re-join.
@@ -202,6 +240,10 @@ export class Game {
       this.player.frozen = false;
       this.orbit.state = { yaw: 0, pitch: 0.45, distance: 9 };
       this.lastSent = { x: NaN, z: NaN, rotY: NaN };
+      const ping = () => conn.send({ type: 'ping', t: Date.now() });
+      ping();
+      clearInterval(this.pingTimer);
+      this.pingTimer = setInterval(ping, PING_INTERVAL_MS);
       toast(
         this.ui,
         m.lobby.kind === 'private'
@@ -228,7 +270,18 @@ export class Game {
       this.tables.set(m.table.id, m.table);
       this.applySeats();
     });
-    conn.on('chips', (m) => this.hud.setChips(m.chips));
+    conn.on('chips', (m) => {
+      this.wallet = m.chips;
+      this.refreshChips();
+    });
+    conn.on('pong', (m) => this.clock.addSample(m.t, m.serverTime, Date.now()));
+    conn.on('tableState', (m) => {
+      if (m.game !== 'holdem') return; // other games get their screens in Phase 5
+      this.holdemViews.set(m.tableId, m.state);
+      if (this.myTable?.id === m.tableId) this.refreshChips();
+      this.holdemVisuals.get(m.tableId)?.update(m.state);
+      if (this.myTable?.id === m.tableId && this.me) this.holdemPanel.render(m.state, this.me);
+    });
     conn.on('chat', (m) => {
       this.chat.add(m.name, m.text);
       const rig = this.rigOf(m.from);
@@ -243,6 +296,16 @@ export class Game {
     conn.on('error', (m) => {
       if (this.lobby) toast(this.ui, m.message);
     });
+  }
+
+  /**
+   * Chips shown in the HUD: the wallet plus anything on the table in a hand
+   * that's still being played (Hold'em moves your stack onto the table).
+   */
+  private refreshChips(): void {
+    const view = this.myTable && this.holdemViews.get(this.myTable.id);
+    const me = view?.phase === 'playing' ? view.players.find((p) => p.id === this.me) : undefined;
+    this.hud.setChips(this.wallet + (me ? me.stack + me.committed : 0));
   }
 
   private rigOf(playerId: string): CharacterRig | undefined {
@@ -274,7 +337,22 @@ export class Game {
       this.player.seatAt(mine?.seat ?? null);
       this.orbit.setShot(mine ? this.tableShot(mine.table.id, mine.seat) : null);
     }
-    this.hud.setSeated(mine?.table.name ?? null);
+    const wasAt = this.myTable?.id;
+    this.myTable = mine?.table ?? null;
+    const holdemSeat = this.myTable?.game === 'holdem';
+    if (this.myTable?.id !== wasAt) {
+      this.holdemPanel.show(holdemSeat);
+      const view = this.myTable && this.holdemViews.get(this.myTable.id);
+      if (holdemSeat && view && this.me) this.holdemPanel.render(view, this.me);
+    }
+    this.hud.setSeated(mine && !holdemSeat ? mine.table.name : null);
+    this.hint.hidden = !this.lobby || this.myTable !== null;
+    for (const [id, label] of this.casino.labels) label.visible = id !== this.myTable?.id;
+    const tablemates = new Set(
+      this.myTable ? this.myTable.occupants.filter((id): id is string => !!id) : [],
+    );
+    this.remotes.hideTagsFor(tablemates);
+    this.refreshChips();
   }
 
   /** Over-the-shoulder view of a table from a seat, looking at the felt. */
@@ -282,8 +360,8 @@ export class Game {
     const layout = this.casino.tables.get(tableId)!.layout;
     const toTable = new THREE.Vector3(layout.x - seat.x, 0, layout.z - seat.z).normalize();
     const slots = layout.game === 'slots';
-    const back = slots ? 2.2 : 2.6;
-    const up = slots ? 2.9 : 4.2;
+    const back = slots ? 2.4 : 3.6;
+    const up = slots ? 3.1 : 5.8;
     const position = new THREE.Vector3(seat.x, up, seat.z).addScaledVector(toTable, -back);
     const lookAt = slots
       ? new THREE.Vector3(layout.x, 1.9, layout.z)
@@ -310,6 +388,7 @@ export class Game {
     if (inLobby) this.lobbyFrame(dt);
     else this.prompt.show(undefined);
 
+    if (this.holdemPanel.visible) this.holdemPanel.tick();
     this.remotes.update(performance.now(), time);
     this.casino.update(time, dt);
     this.outline.render(this.scene, this.camera);

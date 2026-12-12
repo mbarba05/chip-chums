@@ -15,6 +15,8 @@ export interface CasinoScene {
   /** Solid meshes the camera should not pass through. */
   cameraBlockers: THREE.Object3D[];
   tables: Map<string, TableModel>;
+  /** Floating name signs of the big tables, by table id. */
+  labels: Map<string, THREE.Object3D>;
   update(time: number, dt: number): void;
 }
 
@@ -29,13 +31,16 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
   cameraBlockers.push(...addRoom(root, layout));
 
   const tables = new Map<string, TableModel>();
+  const labels = new Map<string, THREE.Object3D>();
   for (const t of layout.tables) {
     const model = buildTable(t);
     root.add(model.group);
     tables.set(t.id, model);
     if (t.game !== 'slots') {
       addLamp(root, t.x, t.z);
-      root.add(tableLabel(t, t.x, 3.9, t.z, 1));
+      const label = tableLabel(t, t.x, 3.9, t.z, 1);
+      labels.set(t.id, label);
+      root.add(label);
     }
   }
   // Slot machines share one sign per bank (e.g. "Penny Slots"), floating in front of them.
@@ -65,6 +70,7 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
     root,
     cameraBlockers,
     tables,
+    labels,
     update(time, dt) {
       for (const model of tables.values()) model.update?.(time, dt);
     },
