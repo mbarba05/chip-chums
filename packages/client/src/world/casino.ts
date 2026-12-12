@@ -5,7 +5,7 @@
  * layout's table list, so the server's view of the world and what players
  * see always match. Add a table to the layout and it appears here.
  */
-import type { AreaLayout, TableLayout } from '@chip-chums/shared';
+import { levelOf, type AreaLayout, type OnLevel, type TableLayout } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { buildBar, type BarModel } from './bar';
@@ -13,6 +13,7 @@ import { buildCashier, type CashierModel } from './cashier';
 import { buildCouch, buildTv, couchGroups } from './lounge';
 import { TvChannel } from './tvChannel';
 import { buildTable, type TableModel } from './tables';
+import { addStairs, addUpperFloor, UPPER_WALL_HEIGHT } from './upstairs';
 
 export interface CasinoScene {
   root: THREE.Group;
@@ -25,6 +26,8 @@ export interface CasinoScene {
   cashier: CashierModel | null;
   /** The bar, if this area has one. */
   bar: BarModel | null;
+  /** Show the floors up to this one; the ones above are cut away so you can see in. */
+  setViewLevel(level: number): void;
   update(time: number, dt: number): void;
 }
 
@@ -36,7 +39,24 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
   const cameraBlockers: THREE.Object3D[] = [];
 
   addLights(root, layout);
-  cameraBlockers.push(...addRoom(root, layout));
+  // One group per floor, raised to its height. Everything on a floor goes in its group.
+  const floors = new Map<number, THREE.Group>();
+  for (const floor of layout.floors.length ? layout.floors : [{ level: 0, y: 0 }]) {
+    const g = new THREE.Group();
+    g.name = `floor-${floor.level}`;
+    g.position.y = floor.y;
+    root.add(g);
+    floors.set(floor.level, g);
+  }
+  const ground = floors.get(0)!;
+  const on = (thing: OnLevel) => floors.get(levelOf(thing)) ?? ground;
+  /** How high a hanging lamp's cord reaches on a floor. */
+  const ceiling = (thing: OnLevel) => (levelOf(thing) === 0 ? WALL_HEIGHT : UPPER_WALL_HEIGHT);
+
+  cameraBlockers.push(...addRoom(ground, layout));
+  for (const floor of layout.floors.filter((f) => f.level > 0))
+    cameraBlockers.push(...addUpperFloor(floors.get(floor.level)!, layout, floor));
+  for (const stairs of layout.stairs) addStairs(ground, layout, stairs);
 
   const tables = new Map<string, TableModel>();
   const labels = new Map<string, THREE.Object3D>();
@@ -45,21 +65,21 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
   for (const s of layout.stations) {
     if (s.kind === 'cashier') {
       cashier = buildCashier(s);
-      root.add(cashier.group);
+      on(s).add(cashier.group);
     } else if (s.kind === 'bar') {
       bar = buildBar(s);
-      root.add(bar.group);
+      on(s).add(bar.group);
     }
   }
   for (const t of layout.tables) {
     const model = buildTable(t);
-    root.add(model.group);
+    on(t).add(model.group);
     tables.set(t.id, model);
     if (t.game !== 'slots') {
-      addLamp(root, t.x, t.z);
+      addLamp(on(t), t.x, t.z, Math.min(6, ceiling(t) - 1.4), ceiling(t));
       const label = tableLabel(t, t.x, 3.9, t.z, 1);
       labels.set(t.id, label);
-      root.add(label);
+      on(t).add(label);
     }
   }
   // Slot machines share one sign per bank (e.g. "Penny Slots"), floating in front of them.
@@ -74,21 +94,34 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
       new THREE.Vector3(0, 1, 0),
       first.rotY,
     );
-    root.add(tableLabel(first, first.x + facing.x, 3.5, z + facing.z, 0.75));
-  }
-  // One lamp for the whole slot machine row.
-  const slots = layout.tables.filter((t) => t.game === 'slots');
-  if (slots.length) {
-    const avgZ = slots.reduce((s, t) => s + t.z, 0) / slots.length;
-    addLamp(root, slots[0]!.x - 2.5, avgZ);
+    on(first).add(tableLabel(first, first.x + facing.x, 3.5, z + facing.z, 0.75));
+    // One lamp for each row of machines.
+    addLamp(
+      on(first),
+      first.x + facing.x * 1.6,
+      z,
+      Math.min(6, ceiling(first) - 1.4),
+      ceiling(first),
+    );
   }
 
-  addPlants(root, layout);
+  addPlants(ground, layout);
 
-  // The lounge: couches, and TVs all tuned to the same cartoon channel.
-  for (const seats of couchGroups(layout.seats)) root.add(buildCouch(seats));
+  // The lounges: couches, and TVs all tuned to the same cartoon channel.
+  for (const seats of couchGroups(layout.seats)) on(seats[0]!).add(buildCouch(seats));
   const channel = layout.tvs.length ? new TvChannel() : null;
-  for (const tv of layout.tvs) root.add(buildTv(tv, channel!));
+  for (const tv of layout.tvs) on(tv).add(buildTv(tv, channel!));
+
+  // Each floor's lamp lights, so a floor you're standing above can go dark (it's mostly
+  // hidden under the slab, and lighting two floors at once costs frame rate).
+  const lamps = new Map<number, THREE.Light[]>();
+  for (const [level, g] of floors) {
+    const lights: THREE.Light[] = [];
+    g.traverse((o) => {
+      if (o instanceof THREE.PointLight) lights.push(o);
+    });
+    lamps.set(level, lights);
+  }
 
   return {
     root,
@@ -97,6 +130,10 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
     labels,
     cashier,
     bar,
+    setViewLevel(level) {
+      for (const [l, g] of floors) g.visible = l <= level;
+      for (const [l, lights] of lamps) for (const light of lights) light.visible = l === level;
+    },
     update(time, dt) {
       for (const model of tables.values()) model.update?.(time, dt);
       cashier?.update(time);
@@ -228,18 +265,19 @@ function addRoom(root: THREE.Group, layout: AreaLayout): THREE.Object3D[] {
     g.fillStyle = PALETTE.cream;
     g.fillText('CHIP CHUMS', w / 2, h / 2 + 8);
   });
+  // Above the lounge TV (the stairs run up the middle of the back wall).
   const sign = addMesh(
     root,
-    new THREE.PlaneGeometry(12, 3),
+    new THREE.PlaneGeometry(9, 2.25),
     noOutline(new THREE.MeshBasicMaterial({ map: signTex, transparent: true })),
-    { x: cx, y: 7.4, z: back + 0.3 },
+    { x: -8.5, y: 7.75, z: back + 0.3 },
   );
   sign.castShadow = false;
 
   return walls;
 }
 
-function addLamp(root: THREE.Group, x: number, z: number, y = 6): void {
+function addLamp(root: THREE.Group, x: number, z: number, y = 6, top = WALL_HEIGHT): void {
   const shade = addMesh(
     root,
     new THREE.ConeGeometry(0.9, 0.7, 20, 1, true),
@@ -251,9 +289,9 @@ function addLamp(root: THREE.Group, x: number, z: number, y = 6): void {
     },
   );
   shade.castShadow = false;
-  addMesh(root, new THREE.CylinderGeometry(0.03, 0.03, WALL_HEIGHT - y, 6), toon(PALETTE.ink), {
+  addMesh(root, new THREE.CylinderGeometry(0.03, 0.03, top - y, 6), toon(PALETTE.ink), {
     x,
-    y: y + (WALL_HEIGHT - y) / 2,
+    y: y + (top - y) / 2,
     z,
   }).castShadow = false;
   addMesh(
@@ -331,7 +369,6 @@ function addPlants(root: THREE.Group, layout: AreaLayout): void {
     [maxX + 0.3, minZ - 0.3],
     [minX - 0.3, maxZ - 1],
     [-6, minZ - 0.3],
-    [6, minZ - 0.3],
   ];
   for (const [x, z] of spots) {
     addMesh(root, new THREE.CylinderGeometry(0.45, 0.35, 0.8, 12), toon(PALETTE.gold), {

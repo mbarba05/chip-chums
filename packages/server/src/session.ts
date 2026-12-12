@@ -31,6 +31,9 @@ export class Session {
   x = 0;
   z = 0;
   rotY = 0;
+  /** Which floor the player is on (0 is the ground floor). */
+  level = 0;
+  lastJumpAt = 0;
   /** Server time (ms) of the last accepted movement update. */
   lastMoveAt = 0;
   /** Messages refused in a row by the rate limiter. */

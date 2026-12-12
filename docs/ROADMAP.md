@@ -89,9 +89,10 @@ Turn the prototype (`prototypes/3d-lobby`) into the real client in `packages/cli
 
 ### Phase 8: A livelier casino: crowds, the bar, TVs and a second floor
 
-The casino should feel busy even when you're the only real player. Shipped in three PRs:
+The casino should feel busy even when you're the only real player. Shipped in five PRs:
 **8a** the bar, drinks, getting drunk and transfer codes (done); **8b** crowds and TVs (done);
-**8c** the second floor.
+**8c** the second floor, stairs and jumping (done); **8d** dealers and more distinct
+characters; **8e** a front door and the outside.
 
 - **Crowds of NPCs who aren't gambling.** Patrons watch the TVs, sit at the bar, chat in
   groups and wander, while others still play at the tables as they do today. Each NPC picks an
@@ -124,6 +125,16 @@ The casino should feel busy even when you're the only real player. Shipped in th
   hashed and limits wrong guesses, like it does with tokens.
 - **A second floor** joined by a staircase. Movement, collision, the camera, NPCs and the
   server's checks all learn about height and floors. NPCs use the stairs.
+- **Done in 8c:** the High Roller Lounge upstairs, with VIP Hold'em, VIP Blackjack, VIP
+  Roulette, jackpot slots and a TV lounge, reached by a staircase along the back wall. Floors
+  above you are cut away so you can always see in. NPCs take the stairs. Space to jump.
+- **8d: dealers and distinct characters.** A dealer NPC behind every table who deals, spins
+  and collects (visual only; the server still runs the game). Each species gets its own shape,
+  not just ears: a big round bear, a long-snouted fox, a small bunny with buck teeth and big
+  feet, a raccoon with a ringed tail, a cat with whiskers.
+- **8e: a front door and the outside.** A real front wall with doors (walls between the camera
+  and you fade out), and a street outside: sidewalk, lamp posts, a big casino sign and a sky.
+  Built as one connected space so the rest of the world can grow from it later.
 
 Decided by the user: the drinks are alcoholic, and being drunk shows on screen. Simulated
 gambling already sets the game's age rating, so this doesn't change it much.
@@ -162,61 +173,67 @@ Decisions about how the game should feel. Follow these when building features.
 
 ## Decision log
 
-| Date       | Decision                                                            | Why                                                                                                            |
-| ---------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| 2026-12-11 | TypeScript web stack                                                | Recruiters can play it from a link; one language end to end; easy to wrap as a desktop app                     |
-| 2026-12-11 | Cartoon casino party game                                           | Plays to code-drawn art; multiplayer networking is strong resume material                                      |
-| 2026-12-11 | Art drawn in code, not AI image generators                          | Consistent, crisp at any size, easy to animate and recolor                                                     |
-| 2026-12-11 | **3D walkable casino** (Three.js) instead of 2D (PixiJS)            | Walking up to tables with friends is the core fantasy; real-time movement sync is a great engineering topic    |
-| 2026-12-11 | Electron for desktop, Steam later                                   | Friends can download it; the same code runs in the browser                                                     |
-| 2026-12-11 | Server-authoritative design                                         | Prevents cheating; one source of truth for chips and cards                                                     |
-| 2026-12-11 | Public matchmaking plus private invite lobbies                      | Players should never need to type server addresses                                                             |
-| 2026-12-11 | Provably fair commit–reveal shuffling                               | Players can verify the server never rigged a deal                                                              |
-| 2026-12-11 | TypeScript pinned to ~6.0                                           | typescript-eslint doesn't support TypeScript 7 yet; upgrade when it does                                       |
-| 2026-12-11 | One branch and pull request per phase, Conventional Commits         | Clean, reviewable history for the portfolio                                                                    |
-| 2026-12-11 | Per-table stakes and NPC patrons                                    | Variety for different bankrolls; keep the casino lively without blocking players                               |
-| 2026-12-11 | Vite for the client; tsc only type-checks                           | Fast dev server and production bundles; one source of truth for types                                          |
-| 2026-12-11 | Movement rules shared by client and server                          | Client prediction and server validation can never disagree                                                     |
-| 2026-12-11 | Snapshot interpolation (120 ms) for other players                   | Smooth motion from 15 Hz updates, the standard approach in online games                                        |
-| 2026-12-11 | Invite links use `?join=CODE`                                       | Works on static hosting such as GitHub Pages with no server-side routing                                       |
-| 2026-12-11 | Plain DOM for menus (no UI framework)                               | A few screens don't justify React; a tiny h() helper keeps it safe and simple                                  |
-| 2026-12-11 | Blackjack deals early once every seated player has bet              | A ready table never waits out the 12s timer; the timer still stops one slow player stalling it                 |
-| 2026-12-11 | Typed table views (discriminated union on `game`)                   | Client and server can't disagree about a game's state shape                                                    |
-| 2026-12-11 | NPCs are socket-less clients using the normal message path          | They obey every rule players do and need no special client code                                                |
-| 2026-12-11 | NPCs at most half a table, yield seats, think 1–3 s                 | Keep the casino lively without ever blocking or stalling real players                                          |
-| 2026-12-11 | NTP-style clock sync for countdowns                                 | Turn timers match the server even when a player's clock is wrong                                               |
-| 2026-12-11 | "Verify" replays the seed in the browser, not just the hash         | A matching hash only proves the seed was fixed; replaying proves it produced those cards                       |
-| 2026-12-11 | Results wait for the wheel / reels before showing (chips too)       | The server knows instantly, but revealing early would spoil the spin                                           |
-| 2026-12-11 | Roulette chips stay pending until "Place bets"                      | A misclick costs nothing, and the server gets one batch per player                                             |
-| 2026-12-11 | Dev-only `window.chipChums` handle for browser tests                | Lets end-to-end tests walk to a chosen chair through the real movement code                                    |
-| 2026-12-11 | SQLite via Node's built-in `node:sqlite`                            | No native add-on to compile (matters for the desktop app); synchronous calls suit the game loop                |
-| 2026-12-11 | Guest accounts keyed by a random token; only its hash stored        | No passwords to manage, and a leaked database file can't be used to sign in                                    |
-| 2026-12-11 | Balances live on the account, not the connection                    | A dropped player who reconnects mid-hand still gets their winnings                                             |
-| 2026-12-11 | Write-behind saves every 2 s, counting chips still on tables        | Hundreds of bets don't mean hundreds of disk writes, and a crash never eats a bet                              |
-| 2026-12-11 | One live connection per account (newest wins)                       | Two tabs can't both spend the same chips                                                                       |
-| 2026-12-11 | Two currencies: cash (earned, later from jobs) and chips (bet)      | Jobs and shops can use cash without touching the table economy; the cashier links the two at 1:1               |
-| 2026-12-11 | The cashier is a world station the server checks distance for       | Trades happen at the counter, like the tables, and stations are ready for jobs and shops                       |
-| 2026-12-11 | Friends leaderboard and cosmetics moved to FUTURE.md                | Both depend on systems (friends list, stores) that don't exist yet                                             |
-| 2026-12-11 | Offline play runs the real GameServer in a Web Worker               | One server codebase; a "Play now" link always works, even before (or without) a hosted server                  |
-| 2026-12-11 | Pure synchronous SHA-256 in shared                                  | Web Crypto's digest is async, and the server hashes seeds inside the game loop                                 |
-| 2026-12-11 | Desktop app serves the client from an `app://` scheme               | A real origin makes Web Workers and localStorage behave like the web; `file://` breaks both                    |
-| 2026-12-11 | Server shipped as a one-file esbuild bundle in a slim image         | No node_modules or build tools in production; CI builds the image and checks `/health` on every PR             |
-| 2026-12-11 | Fly.io recommended, but any Docker host works                       | WebSockets + a volume for SQLite + stop-when-idle keeps a hobby server nearly free                             |
-| 2026-12-11 | Second floor, craps and horse racing become Phase 8                 | Requested with Phase 7 but too large to share its PR; polish moves to Phase 9                                  |
-| 2026-12-12 | Free online server on Cloudflare Durable Objects                    | $0 with no card, no cold starts, built-in SQLite; the portable GameServer runs there unchanged                 |
-| 2026-12-12 | One SQL account store, a small driver per SQLite engine             | node:sqlite and Durable Object SQLite share every query and migration                                          |
-| 2026-12-12 | The casino Durable Object ticks only while players are online       | Idle days cost nothing against the free plan's daily limits                                                    |
-| 2026-12-12 | Phase 8 is "a livelier casino": crowds, bar, TVs, upstairs          | The user wants a busy social space, not only tables; new games move to Phase 9, polish to 10                   |
-| 2026-12-12 | Drinks cost cash and are sipped from a held item                    | Gives cash a second use, and sipping is more fun than an instant buy; held items are reusable later            |
-| 2026-12-12 | Drowsiness is tracked by the server                                 | It changes walking speed, which the server enforces                                                            |
-| 2026-12-12 | Drinks are alcoholic, with a "drunk" screen effect                  | The user's call; intensity scales with drinks, and a setting can tone it down for motion sickness              |
-| 2026-12-12 | Stay on Cloudflare, not Supabase                                    | Supabase's free 2M Realtime messages/month would last hours at 15 position updates/s, with no game loop        |
-| 2026-12-12 | Transfer codes to move an account between devices                   | Keeps sign-up-free guest accounts but nobody loses their chips to cleared storage or a new PC                  |
-| 2026-12-12 | Phase 8 ships as three PRs (8a bar, 8b crowds and TVs, 8c upstairs) | Each part is big enough to review on its own, and the bar doesn't wait for the second floor                    |
-| 2026-12-12 | Transfer codes are 6 characters, not 4                              | 4 characters is only ~1M codes; 6 plus a server-wide cap of 20 wrong guesses a minute can't be brute-forced    |
-| 2026-12-12 | A transferred device gets its own token                             | Moving to a phone shouldn't sign the laptop out; a `device_tokens` table (schema v2) holds the extra tokens    |
-| 2026-12-12 | Fixed a flaky NPC test: it trimmed the newest messages              | It kept the first 5,000 messages, so late table states were lost and an NPC turn looked endless                |
-| 2026-12-12 | The bar keeps protocol v2                                           | Every change only adds fields and messages old clients ignore, so v0.7.1 and the live site keep working online |
-| 2026-12-12 | Seats beyond tables use one generic "perch" message                 | Stools and couches work the same way: the server keeps your standing spot and clients draw you on the seat     |
-| 2026-12-12 | NPCs always leave one stool and one couch seat free                 | The crowd should never stop a real player from sitting down, the same idea as "half a table at most"           |
-| 2026-12-12 | NPCs claim seats and TV spots before walking there                  | The long simulation caught two patrons heading for the last two stools, which filled the bar                   |
+| Date       | Decision                                                                  | Why                                                                                                                        |
+| ---------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-11 | TypeScript web stack                                                      | Recruiters can play it from a link; one language end to end; easy to wrap as a desktop app                                 |
+| 2026-12-11 | Cartoon casino party game                                                 | Plays to code-drawn art; multiplayer networking is strong resume material                                                  |
+| 2026-12-11 | Art drawn in code, not AI image generators                                | Consistent, crisp at any size, easy to animate and recolor                                                                 |
+| 2026-12-11 | **3D walkable casino** (Three.js) instead of 2D (PixiJS)                  | Walking up to tables with friends is the core fantasy; real-time movement sync is a great engineering topic                |
+| 2026-12-11 | Electron for desktop, Steam later                                         | Friends can download it; the same code runs in the browser                                                                 |
+| 2026-12-11 | Server-authoritative design                                               | Prevents cheating; one source of truth for chips and cards                                                                 |
+| 2026-12-11 | Public matchmaking plus private invite lobbies                            | Players should never need to type server addresses                                                                         |
+| 2026-12-11 | Provably fair commit–reveal shuffling                                     | Players can verify the server never rigged a deal                                                                          |
+| 2026-12-11 | TypeScript pinned to ~6.0                                                 | typescript-eslint doesn't support TypeScript 7 yet; upgrade when it does                                                   |
+| 2026-12-11 | One branch and pull request per phase, Conventional Commits               | Clean, reviewable history for the portfolio                                                                                |
+| 2026-12-11 | Per-table stakes and NPC patrons                                          | Variety for different bankrolls; keep the casino lively without blocking players                                           |
+| 2026-12-11 | Vite for the client; tsc only type-checks                                 | Fast dev server and production bundles; one source of truth for types                                                      |
+| 2026-12-11 | Movement rules shared by client and server                                | Client prediction and server validation can never disagree                                                                 |
+| 2026-12-11 | Snapshot interpolation (120 ms) for other players                         | Smooth motion from 15 Hz updates, the standard approach in online games                                                    |
+| 2026-12-11 | Invite links use `?join=CODE`                                             | Works on static hosting such as GitHub Pages with no server-side routing                                                   |
+| 2026-12-11 | Plain DOM for menus (no UI framework)                                     | A few screens don't justify React; a tiny h() helper keeps it safe and simple                                              |
+| 2026-12-11 | Blackjack deals early once every seated player has bet                    | A ready table never waits out the 12s timer; the timer still stops one slow player stalling it                             |
+| 2026-12-11 | Typed table views (discriminated union on `game`)                         | Client and server can't disagree about a game's state shape                                                                |
+| 2026-12-11 | NPCs are socket-less clients using the normal message path                | They obey every rule players do and need no special client code                                                            |
+| 2026-12-11 | NPCs at most half a table, yield seats, think 1–3 s                       | Keep the casino lively without ever blocking or stalling real players                                                      |
+| 2026-12-11 | NTP-style clock sync for countdowns                                       | Turn timers match the server even when a player's clock is wrong                                                           |
+| 2026-12-11 | "Verify" replays the seed in the browser, not just the hash               | A matching hash only proves the seed was fixed; replaying proves it produced those cards                                   |
+| 2026-12-11 | Results wait for the wheel / reels before showing (chips too)             | The server knows instantly, but revealing early would spoil the spin                                                       |
+| 2026-12-11 | Roulette chips stay pending until "Place bets"                            | A misclick costs nothing, and the server gets one batch per player                                                         |
+| 2026-12-11 | Dev-only `window.chipChums` handle for browser tests                      | Lets end-to-end tests walk to a chosen chair through the real movement code                                                |
+| 2026-12-11 | SQLite via Node's built-in `node:sqlite`                                  | No native add-on to compile (matters for the desktop app); synchronous calls suit the game loop                            |
+| 2026-12-11 | Guest accounts keyed by a random token; only its hash stored              | No passwords to manage, and a leaked database file can't be used to sign in                                                |
+| 2026-12-11 | Balances live on the account, not the connection                          | A dropped player who reconnects mid-hand still gets their winnings                                                         |
+| 2026-12-11 | Write-behind saves every 2 s, counting chips still on tables              | Hundreds of bets don't mean hundreds of disk writes, and a crash never eats a bet                                          |
+| 2026-12-11 | One live connection per account (newest wins)                             | Two tabs can't both spend the same chips                                                                                   |
+| 2026-12-11 | Two currencies: cash (earned, later from jobs) and chips (bet)            | Jobs and shops can use cash without touching the table economy; the cashier links the two at 1:1                           |
+| 2026-12-11 | The cashier is a world station the server checks distance for             | Trades happen at the counter, like the tables, and stations are ready for jobs and shops                                   |
+| 2026-12-11 | Friends leaderboard and cosmetics moved to FUTURE.md                      | Both depend on systems (friends list, stores) that don't exist yet                                                         |
+| 2026-12-11 | Offline play runs the real GameServer in a Web Worker                     | One server codebase; a "Play now" link always works, even before (or without) a hosted server                              |
+| 2026-12-11 | Pure synchronous SHA-256 in shared                                        | Web Crypto's digest is async, and the server hashes seeds inside the game loop                                             |
+| 2026-12-11 | Desktop app serves the client from an `app://` scheme                     | A real origin makes Web Workers and localStorage behave like the web; `file://` breaks both                                |
+| 2026-12-11 | Server shipped as a one-file esbuild bundle in a slim image               | No node_modules or build tools in production; CI builds the image and checks `/health` on every PR                         |
+| 2026-12-11 | Fly.io recommended, but any Docker host works                             | WebSockets + a volume for SQLite + stop-when-idle keeps a hobby server nearly free                                         |
+| 2026-12-11 | Second floor, craps and horse racing become Phase 8                       | Requested with Phase 7 but too large to share its PR; polish moves to Phase 9                                              |
+| 2026-12-12 | Free online server on Cloudflare Durable Objects                          | $0 with no card, no cold starts, built-in SQLite; the portable GameServer runs there unchanged                             |
+| 2026-12-12 | One SQL account store, a small driver per SQLite engine                   | node:sqlite and Durable Object SQLite share every query and migration                                                      |
+| 2026-12-12 | The casino Durable Object ticks only while players are online             | Idle days cost nothing against the free plan's daily limits                                                                |
+| 2026-12-12 | Phase 8 is "a livelier casino": crowds, bar, TVs, upstairs                | The user wants a busy social space, not only tables; new games move to Phase 9, polish to 10                               |
+| 2026-12-12 | Drinks cost cash and are sipped from a held item                          | Gives cash a second use, and sipping is more fun than an instant buy; held items are reusable later                        |
+| 2026-12-12 | Drowsiness is tracked by the server                                       | It changes walking speed, which the server enforces                                                                        |
+| 2026-12-12 | Drinks are alcoholic, with a "drunk" screen effect                        | The user's call; intensity scales with drinks, and a setting can tone it down for motion sickness                          |
+| 2026-12-12 | Stay on Cloudflare, not Supabase                                          | Supabase's free 2M Realtime messages/month would last hours at 15 position updates/s, with no game loop                    |
+| 2026-12-12 | Transfer codes to move an account between devices                         | Keeps sign-up-free guest accounts but nobody loses their chips to cleared storage or a new PC                              |
+| 2026-12-12 | Phase 8 ships as three PRs (8a bar, 8b crowds and TVs, 8c upstairs)       | Each part is big enough to review on its own, and the bar doesn't wait for the second floor                                |
+| 2026-12-12 | Transfer codes are 6 characters, not 4                                    | 4 characters is only ~1M codes; 6 plus a server-wide cap of 20 wrong guesses a minute can't be brute-forced                |
+| 2026-12-12 | A transferred device gets its own token                                   | Moving to a phone shouldn't sign the laptop out; a `device_tokens` table (schema v2) holds the extra tokens                |
+| 2026-12-12 | Fixed a flaky NPC test: it trimmed the newest messages                    | It kept the first 5,000 messages, so late table states were lost and an NPC turn looked endless                            |
+| 2026-12-12 | The bar keeps protocol v2                                                 | Every change only adds fields and messages old clients ignore, so v0.7.1 and the live site keep working online             |
+| 2026-12-12 | Seats beyond tables use one generic "perch" message                       | Stools and couches work the same way: the server keeps your standing spot and clients draw you on the seat                 |
+| 2026-12-12 | NPCs always leave one stool and one couch seat free                       | The crowd should never stop a real player from sitting down, the same idea as "half a table at most"                       |
+| 2026-12-12 | NPCs claim seats and TV spots before walking there                        | The long simulation caught two patrons heading for the last two stools, which filled the bar                               |
+| 2026-12-12 | Upstairs, jumping, dealers, better characters and an outside join Phase 8 | Requested by the user; 8c floors and jumping, 8d dealers and species shapes, 8e front door and outside                     |
+| 2026-12-12 | Floors are a `level` on things in one layout, not separate layouts        | Tables, seats and obstacles just say which floor they're on (ground floor by default), so nothing else had to change shape |
+| 2026-12-12 | Height is never sent, only `level`                                        | Height follows from where you stand (a floor, or partway up the stairs), so both sides compute it the same way             |
+| 2026-12-12 | Floors above you are cut away                                             | The camera looks down from above; showing the upper floor from below would hide the room you're standing in                |
+| 2026-12-12 | Stairs are entered by where a step crosses their end                      | The server sees ~15 positions a second; judging by the start point rejected slightly diagonal steps onto them              |
+| 2026-12-12 | Jumping is only for show                                                  | No position change, so it can't get anyone past walls or limits; a 600 ms server cooldown stops spam                       |

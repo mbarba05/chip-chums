@@ -9,7 +9,10 @@ import {
   PROTOCOL_VERSION,
   type Avatar,
   clampToBounds,
-  isWalkable,
+  levelOf,
+  tryMove,
+  type Circle,
+  type OnLevel,
   parseClientMessage,
   type ClientMessage,
   type ErrorCode,
@@ -42,6 +45,9 @@ export interface GameServerOptions {
   /** Where accounts are saved. Defaults to a throwaway in-memory database. */
   store?: AccountStore;
 }
+
+/** Jumps are only for show; this keeps a held Space bar from flooding the lobby. */
+export const JUMP_COOLDOWN_MS = 600;
 
 /**
  * The authoritative game server, independent of any network library.
@@ -221,7 +227,13 @@ export class GameServer {
     const players = [...lobby.moved]
       .map((id) => lobby.members.get(id))
       .filter((m): m is Session => m !== undefined)
-      .map((m) => ({ id: m.id, x: round(m.x), z: round(m.z), rotY: round(m.rotY) }));
+      .map((m) => ({
+        id: m.id,
+        x: round(m.x),
+        z: round(m.z),
+        rotY: round(m.rotY),
+        level: m.level,
+      }));
     lobby.moved.clear();
     if (players.length) lobby.broadcast({ type: 'positions', tick: this.tickCount, players });
   }
@@ -238,22 +250,27 @@ export class GameServer {
     if (session.tableId || session.perchId) return; // seated players don't walk
 
     const now = this.now();
-    if (session.asleep(now)) {
-      return session.send({ type: 'correction', seq: message.seq, x: session.x, z: session.z });
-    }
+    const correct = () =>
+      session.send({
+        type: 'correction',
+        seq: message.seq,
+        x: session.x,
+        z: session.z,
+        level: session.level,
+      });
+    if (session.asleep(now)) return correct();
     const elapsed = Math.max(now - session.lastMoveAt, 1000 / SERVER_CONFIG.tickRate) / 1000;
     // Drunk critters walk slower; the client slows down by the same rule.
     const speed = SERVER_CONFIG.maxWalkSpeed * walkSpeedFactor(session.drunkLevel(now));
     const maxDistance = speed * elapsed + SERVER_CONFIG.moveTolerance;
     const target = clampToBounds(lobby.layout, message.x, message.z);
     const distance = Math.hypot(target.x - session.x, target.z - session.z);
-    const blocked = !isWalkable(lobby.layout, target.x, target.z);
-
-    if (distance > maxDistance || blocked) {
-      return session.send({ type: 'correction', seq: message.seq, x: session.x, z: session.z });
-    }
-    session.x = target.x;
-    session.z = target.z;
+    // The same rule the client walks by: walls, obstacles on this floor, stair railings.
+    const next = tryMove(lobby.layout, session, target.x, target.z);
+    if (distance > maxDistance || !next) return correct();
+    session.x = next.x;
+    session.z = next.z;
+    session.level = next.level;
     session.rotY = message.rotY;
     session.lastMoveAt = now;
     lobby.moved.add(session.id);
@@ -336,6 +353,8 @@ export class GameServer {
           leaderboard: this.accounts.leaderboard(10, account.id),
         });
       }
+      case 'jump':
+        return this.onJump(session);
       case 'emote': {
         const lobby = this.lobbyOf(session);
         if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
@@ -344,6 +363,18 @@ export class GameServer {
       default:
         return this.fail(session, 'bad_message', `Unsupported message: ${message.type}`);
     }
+  }
+
+  /** Is the player on the same floor as something, and within reach of it? */
+  private within(
+    at: { x: number; z: number; level: number },
+    thing: Circle | (OnLevel & { x: number; z: number }),
+    reach: number,
+  ): boolean {
+    return (
+      levelOf(thing) === at.level &&
+      Math.hypot(at.x - thing.x, at.z - thing.z) <= reach + SERVER_CONFIG.moveTolerance
+    );
   }
 
   protected lobbyOf(session: Session): Lobby | undefined {
@@ -356,11 +387,7 @@ export class GameServer {
     if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
     if (session.tableId) return this.fail(session, 'illegal_action', 'Stand up first');
     const cashier = lobby.layout.stations.find((s) => s.kind === 'cashier');
-    if (
-      !cashier ||
-      Math.hypot(session.x - cashier.x, session.z - cashier.z) >
-        cashier.interactRadius + SERVER_CONFIG.moveTolerance
-    ) {
+    if (!cashier || !this.within(session, cashier, cashier.interactRadius)) {
       return this.fail(session, 'too_far', 'Walk up to the cashier first');
     }
     const error = this.accounts.exchange(session.account, direction, amount, this.now());
@@ -384,16 +411,25 @@ export class GameServer {
     if (session.asleep(this.now())) return this.fail(session, 'illegal_action', 'You’re napping');
     const seat = lobby.layout.seats.find((s) => s.id === seatId);
     if (!seat) return this.fail(session, 'illegal_action', 'No such seat');
-    if (
-      Math.hypot(session.x - seat.x, session.z - seat.z) >
-      SEAT_REACH + SERVER_CONFIG.moveTolerance
-    ) {
+    if (!this.within(session, seat, SEAT_REACH)) {
       return this.fail(session, 'too_far', 'Walk closer to sit down');
     }
     if (lobby.perchedOn(seatId))
       return this.fail(session, 'illegal_action', 'Someone’s sitting there');
     session.perchId = seatId;
     lobby.broadcast({ type: 'perched', playerId: session.id, seatId });
+  }
+
+  /** A hop, for show. Not while seated or napping, and at most every 600 ms. */
+  private onJump(session: Session): void {
+    const lobby = this.lobbyOf(session);
+    if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
+    const now = this.now();
+    if (session.tableId || session.perchId || session.asleep(now)) return;
+    if (now - session.lastJumpAt < JUMP_COOLDOWN_MS) return;
+    session.lastJumpAt = now;
+    for (const member of lobby.members.values())
+      if (member !== session) member.send({ type: 'jumped', playerId: session.id });
   }
 
   private unperch(session: Session): void {
@@ -410,11 +446,8 @@ export class GameServer {
     const bar = lobby.layout.stations.find((s) => s.kind === 'bar');
     // On a stool you're where the stool is, not where you stood before sitting.
     const seat = session.perchId ? lobby.layout.seats.find((s) => s.id === session.perchId) : null;
-    const at = seat ?? session;
-    if (
-      !bar ||
-      Math.hypot(at.x - bar.x, at.z - bar.z) > bar.interactRadius + SERVER_CONFIG.moveTolerance
-    ) {
+    const at = seat ? { ...seat, level: levelOf(seat) } : session;
+    if (!bar || !this.within(at, bar, bar.interactRadius)) {
       return this.fail(session, 'too_far', 'Walk up to the bar first');
     }
     if (session.drink)
@@ -469,8 +502,7 @@ export class GameServer {
     if (!table) return this.fail(session, 'table_not_found', 'No such table');
     if (session.tableId)
       return this.fail(session, 'illegal_action', 'Stand up from your current table first');
-    const { x, z, interactRadius } = table.layout;
-    if (Math.hypot(session.x - x, session.z - z) > interactRadius + SERVER_CONFIG.moveTolerance) {
+    if (!this.within(session, table.layout, table.layout.interactRadius)) {
       return this.fail(session, 'illegal_action', 'Walk closer to the table to sit down');
     }
     const error = table.sit(session);
@@ -498,6 +530,7 @@ export class GameServer {
     session.lobbyId = lobby.id;
     session.x = spawn.x;
     session.z = spawn.z;
+    session.level = 0;
     session.rotY = spawn.rotY;
     session.lastMoveAt = this.now();
 

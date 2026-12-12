@@ -5,9 +5,13 @@
 import {
   SEAT_REACH,
   isWalkable,
+  levelOf,
+  stairsAt,
   type AreaLayout,
   type DrinkId,
   type LoungeSeat,
+  type Placement,
+  type Stairs,
 } from '@chip-chums/shared';
 import type { Random } from './strategy';
 
@@ -81,17 +85,50 @@ export function seatApproach(
   seat: LoungeSeat,
   from: { x: number; z: number },
 ): { x: number; z: number } | null {
+  const level = levelOf(seat);
   const back = { x: seat.x - Math.sin(seat.rotY) * 1.2, z: seat.z - Math.cos(seat.rotY) * 1.2 };
-  if (isWalkable(layout, back.x, back.z)) return back;
+  if (isWalkable(layout, back.x, back.z, level)) return back;
   const r = SEAT_REACH - 0.5;
   let best: { x: number; z: number } | null = null;
   let bestDist = Infinity;
   for (let i = 0; i < 24; i++) {
     const a = (i / 24) * Math.PI * 2;
     const p = { x: seat.x + Math.cos(a) * r, z: seat.z + Math.sin(a) * r };
-    if (!isWalkable(layout, p.x, p.z)) continue;
+    if (!isWalkable(layout, p.x, p.z, level)) continue;
     const d = Math.hypot(p.x - from.x, p.z - from.z);
     if (d < bestDist) [best, bestDist] = [p, d];
   }
   return best;
+}
+
+/** A spot just off one end of the stairs, in line with them. */
+export function stairsEnd(s: Stairs, end: 'bottom' | 'top', gap = 0.7): { x: number; z: number } {
+  const atMax = (end === 'top') === (s.ascends === 1);
+  if (s.axis === 'x') return { x: atMax ? s.maxX + gap : s.minX - gap, z: (s.minZ + s.maxZ) / 2 };
+  return { x: (s.minX + s.maxX) / 2, z: atMax ? s.maxZ + gap : s.minZ - gap };
+}
+
+/**
+ * The next point to walk toward on the way to `target`: the target itself on
+ * the same floor, otherwise the near end of the stairs, then the far end.
+ * Straight lines between these work because the stairs' ends are open floor.
+ */
+export function nextWaypoint(
+  layout: AreaLayout,
+  at: Placement,
+  target: Placement,
+): { x: number; z: number } | null {
+  const on = stairsAt(layout, at.x, at.z);
+  if (on) return stairsEnd(on.stairs, target.level === on.stairs.to ? 'top' : 'bottom');
+  if (at.level === target.level) return target;
+  const stairs = layout.stairs.find(
+    (s) =>
+      (s.from === at.level && s.to === target.level) ||
+      (s.to === at.level && s.from === target.level),
+  );
+  if (!stairs) return null; // no way there
+  const near = stairsEnd(stairs, at.level === stairs.from ? 'bottom' : 'top');
+  const far = stairsEnd(stairs, at.level === stairs.from ? 'top' : 'bottom');
+  // Close to the near end (which reaches onto the first step): walk straight up or down.
+  return Math.hypot(at.x - near.x, at.z - near.z) < 1 ? far : near;
 }

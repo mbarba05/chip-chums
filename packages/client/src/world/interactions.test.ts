@@ -7,13 +7,14 @@ import {
   type InteractionPoint,
 } from './interactions';
 
-const point = (id: string, x: number, z: number, radius = 2): InteractionPoint => ({
+const point = (id: string, x: number, z: number, radius = 2, level = 0): InteractionPoint => ({
   id,
   x,
   z,
   radius,
   label: id,
   kind: 'table',
+  level,
 });
 
 describe('findNearest', () => {
@@ -24,6 +25,12 @@ describe('findNearest', () => {
   it('picks the closest point in range', () => {
     const points = [point('far', 0, 0, 5), point('near', 3, 0, 5)];
     expect(findNearest(points, 2.5, 0)?.id).toBe('near');
+  });
+
+  it('ignores points on other floors, even right overhead', () => {
+    const points = [point('upstairs', 0, 0, 5, 1), point('here', 3, 0, 5)];
+    expect(findNearest(points, 0, 0)?.id).toBe('here');
+    expect(findNearest(points, 0, 0, 1)?.id).toBe('upstairs');
   });
 });
 

@@ -2,24 +2,134 @@
  * Movement rules shared by the client (prediction) and the server (validation).
  *
  * The client moves the player immediately using these functions; the server
- * re-checks the result with `isWalkable`. Because both sides use the same
- * code, honest players never get corrected.
+ * re-checks the result with `tryMove`. Because both sides use the same code,
+ * honest players never get corrected.
+ *
+ * Positions are 2D (x, z) plus a floor `level`. Height is never sent: it
+ * follows from where you stand (a floor's height, or partway up the stairs).
  */
-import { clampToBounds, type AreaLayout } from './layout';
+import { clampToBounds, levelOf, type AreaLayout, type Rect, type Stairs } from './layout';
 
 /** Walking speed in world units per second. Below the server's limit, with headroom for jitter. */
 export const WALK_SPEED = 6;
 
-/** A point is walkable if it is inside the bounds and outside every obstacle. */
-export function isWalkable(area: AreaLayout, x: number, z: number): boolean {
-  const { minX, maxX, minZ, maxZ } = area.bounds;
-  if (x < minX || x > maxX || z < minZ || z > maxZ) return false;
-  return area.obstacles.every((o) => Math.hypot(x - o.x, z - o.z) >= o.r);
+/** Where someone stands: a point on the floor plan, and which floor. */
+export interface Placement {
+  x: number;
+  z: number;
+  level: number;
+}
+
+const inRect = (r: Rect, x: number, z: number) =>
+  x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ;
+
+/** The stairs at a point (if any), and how far up them it is (0 bottom, 1 top). */
+export function stairsAt(
+  area: AreaLayout,
+  x: number,
+  z: number,
+): { stairs: Stairs; progress: number } | null {
+  for (const stairs of area.stairs) {
+    if (!inRect(stairs, x, z)) continue;
+    const [lo, hi, at] =
+      stairs.axis === 'x' ? [stairs.minX, stairs.maxX, x] : [stairs.minZ, stairs.maxZ, z];
+    const t = (at - lo) / (hi - lo);
+    return { stairs, progress: stairs.ascends === 1 ? t : 1 - t };
+  }
+  return null;
+}
+
+/** Which floor you're on partway up a flight: the top floor once you're past halfway. */
+const levelOnStairs = (s: Stairs, progress: number) => (progress >= 0.5 ? s.to : s.from);
+
+/** A floor's height (0 for the ground floor, or a level the layout doesn't list). */
+export function floorHeight(area: AreaLayout, level: number): number {
+  return area.floors.find((f) => f.level === level)?.y ?? 0;
+}
+
+/** How high someone standing here is: a floor's height, or partway up the stairs. */
+export function heightAt(area: AreaLayout, x: number, z: number, level: number): number {
+  const on = stairsAt(area, x, z);
+  if (!on) return floorHeight(area, level);
+  const bottom = floorHeight(area, on.stairs.from);
+  return bottom + (floorHeight(area, on.stairs.to) - bottom) * on.progress;
 }
 
 /**
- * Move from (x, z) by (dx, dz), sliding along walls and around obstacles
- * instead of stopping dead. The result is always walkable if the start was.
+ * A point is walkable on a floor if it is inside the bounds, outside that
+ * floor's obstacles and holes. The stairs themselves are always walkable
+ * (`tryMove` decides who may step onto them).
+ */
+export function isWalkable(area: AreaLayout, x: number, z: number, level = 0): boolean {
+  const { minX, maxX, minZ, maxZ } = area.bounds;
+  if (x < minX || x > maxX || z < minZ || z > maxZ) return false;
+  if (stairsAt(area, x, z)) return true;
+  const floor = area.floors.find((f) => f.level === level);
+  if (floor?.holes.some((h) => inRect(h, x, z))) return false;
+  return area.obstacles.every((o) => levelOf(o) !== level || Math.hypot(x - o.x, z - o.z) >= o.r);
+}
+
+/** Along-the-stairs and across-the-stairs coordinates of a point. */
+function axes(s: Stairs, x: number, z: number): { along: number; across: number } {
+  return s.axis === 'x' ? { along: x, across: z } : { along: z, across: x };
+}
+
+/**
+ * Which open end of the stairs a step passes through, if any. Judged by where
+ * the step crosses the end's line, not where it started, so a slightly diagonal
+ * step onto the stairs counts even when the server only sees every few frames.
+ */
+function crossedEnd(
+  s: Stairs,
+  from: { x: number; z: number },
+  to: { x: number; z: number },
+): 'bottom' | 'top' | null {
+  const a = axes(s, from.x, from.z);
+  const b = axes(s, to.x, to.z);
+  const [lo, hi, acrossLo, acrossHi] =
+    s.axis === 'x' ? [s.minX, s.maxX, s.minZ, s.maxZ] : [s.minZ, s.maxZ, s.minX, s.maxX];
+  const line = a.along < lo !== b.along < lo ? lo : a.along > hi !== b.along > hi ? hi : null;
+  if (line === null) return null; // through a side, or not across an end at all
+  const t = (line - a.along) / (b.along - a.along);
+  const across = a.across + t * (b.across - a.across);
+  if (across < acrossLo - 1e-9 || across > acrossHi + 1e-9) return null;
+  return (line === hi) === (s.ascends === 1) ? 'top' : 'bottom';
+}
+
+/**
+ * Validate one step from `from` to (x, z). Returns where you end up (with the
+ * floor you're now on), or null if the step isn't allowed: into a wall or
+ * obstacle, through a stair railing, or onto stairs from the wrong floor.
+ */
+export function tryMove(area: AreaLayout, from: Placement, x: number, z: number): Placement | null {
+  const { minX, maxX, minZ, maxZ } = area.bounds;
+  if (x < minX || x > maxX || z < minZ || z > maxZ) return null;
+  const was = stairsAt(area, from.x, from.z);
+  const now = stairsAt(area, x, z);
+  if (now) {
+    if (!was) {
+      // Stepping on: only at the bottom from the lower floor, or the top from the upper one.
+      const end = crossedEnd(now.stairs, from, { x, z });
+      const ok =
+        (end === 'bottom' && from.level === now.stairs.from) ||
+        (end === 'top' && from.level === now.stairs.to);
+      if (!ok) return null;
+    } else if (was.stairs !== now.stairs) return null;
+    return { x, z, level: levelOnStairs(now.stairs, now.progress) };
+  }
+  if (was) {
+    // Stepping off: only past an end, onto that end's floor.
+    const end = crossedEnd(was.stairs, from, { x, z });
+    if (!end) return null;
+    const level = end === 'top' ? was.stairs.to : was.stairs.from;
+    return isWalkable(area, x, z, level) ? { x, z, level } : null;
+  }
+  return isWalkable(area, x, z, from.level) ? { x, z, level: from.level } : null;
+}
+
+/**
+ * Move from `from` by (dx, dz), sliding along walls, obstacles and railings
+ * instead of stopping dead. The result is always a legal step.
  */
 export function stepMovement(
   area: AreaLayout,
@@ -27,12 +137,15 @@ export function stepMovement(
   z: number,
   dx: number,
   dz: number,
-): { x: number; z: number } {
+  level = 0,
+): Placement {
+  const from = { x, z, level };
   let next = clampToBounds(area, x + dx, z + dz);
-  // Push out of any obstacle we walked into (a few passes handle overlapping circles).
+  // Push out of any obstacle on this floor (a few passes handle overlapping circles).
   for (let pass = 0; pass < 3; pass++) {
     let pushed = false;
     for (const o of area.obstacles) {
+      if (levelOf(o) !== level) continue;
       const ox = next.x - o.x;
       const oz = next.z - o.z;
       const d = Math.hypot(ox, oz);
@@ -45,6 +158,11 @@ export function stepMovement(
     }
     if (!pushed) break;
   }
-  // If pushing left us somewhere invalid (e.g. squeezed against a wall), stay put.
-  return isWalkable(area, next.x, next.z) ? next : { x, z };
+  // Blocked (a railing, a hole, squeezed against a wall)? Try sliding along one axis.
+  return (
+    tryMove(area, from, next.x, next.z) ??
+    tryMove(area, from, x + dx, z) ??
+    tryMove(area, from, x, z + dz) ??
+    from
+  );
 }

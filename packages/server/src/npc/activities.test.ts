@@ -1,4 +1,4 @@
-import { CASINO_FLOOR, SEAT_REACH, isWalkable } from '@chip-chums/shared';
+import { CASINO_FLOOR, SEAT_REACH, isWalkable, levelOf } from '@chip-chums/shared';
 import { describe, expect, it } from 'vitest';
 import { ACTIVITY_WEIGHTS, npcMayTakeSeat, pickActivity, seatApproach } from './activities';
 
@@ -30,7 +30,7 @@ describe('NPC activities', () => {
     for (const seat of CASINO_FLOOR.seats) {
       const spot = seatApproach(CASINO_FLOOR, seat, { x: 0, z: 0 });
       expect(spot, seat.id).not.toBeNull();
-      expect(isWalkable(CASINO_FLOOR, spot!.x, spot!.z)).toBe(true);
+      expect(isWalkable(CASINO_FLOOR, spot!.x, spot!.z, levelOf(seat))).toBe(true);
       expect(Math.hypot(spot!.x - seat.x, spot!.z - seat.z)).toBeLessThan(SEAT_REACH);
     }
   });

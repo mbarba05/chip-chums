@@ -2,9 +2,16 @@
  * Everyone else in the lobby: builds their avatar, gives them a name tag and
  * moves them smoothly using snapshot interpolation.
  */
-import type { PlayerSnapshot } from '@chip-chums/shared';
+import {
+  floorHeight,
+  heightAt,
+  stairsAt,
+  type AreaLayout,
+  type PlayerSnapshot,
+} from '@chip-chums/shared';
 import * as THREE from 'three';
 import { buildCharacter, type CharacterRig } from '../characters/character';
+import { jumpOffset } from '../player/jump';
 import { FONT, PALETTE, canvasTexture, noOutline } from '../style/toon';
 import { SnapshotBuffer } from './interpolation';
 
@@ -14,6 +21,10 @@ interface Remote {
   /** Set while seated: the avatar is placed in a chair instead of interpolated. */
   seat: { x: number; z: number; rotY: number; lift?: number } | null;
   npc: boolean;
+  /** Floor they're on, from the latest update. */
+  level: number;
+  /** When their last jump started (seconds). */
+  jumpedAt: number;
 }
 
 /** A floating name tag. NPC patrons get a teal tag so players can tell them apart. */
@@ -40,8 +51,13 @@ export function nameTag(name: string, npc = false): THREE.Sprite {
 
 export class RemotePlayers {
   private readonly players = new Map<string, Remote>();
+  /** The floor we're on: players on other floors are hidden (unless on the stairs). */
+  viewLevel = 0;
 
-  constructor(private readonly scene: THREE.Object3D) {}
+  constructor(
+    private readonly scene: THREE.Object3D,
+    private readonly area: AreaLayout,
+  ) {}
 
   /** Other real players (not NPC patrons). */
   get humanCount(): number {
@@ -79,7 +95,7 @@ export class RemotePlayers {
     rig.root.add(tag);
     const buffer = new SnapshotBuffer();
     buffer.reset({ t: now, x: p.x, z: p.z, rotY: p.rotY });
-    this.players.set(p.id, { rig, buffer, seat: null, npc: p.npc });
+    this.players.set(p.id, { rig, buffer, seat: null, npc: p.npc, level: p.level, jumpedAt: -1e9 });
     this.scene.add(rig.root);
   }
 
@@ -94,8 +110,22 @@ export class RemotePlayers {
     for (const id of [...this.players.keys()]) this.remove(id);
   }
 
-  push(id: string, t: number, x: number, z: number, rotY: number): void {
-    this.players.get(id)?.buffer.push({ t, x, z, rotY });
+  push(id: string, t: number, x: number, z: number, rotY: number, level = 0): void {
+    const r = this.players.get(id);
+    if (!r) return;
+    r.buffer.push({ t, x, z, rotY });
+    r.level = level;
+  }
+
+  /** Play a jump (time in seconds, the same clock as update()). */
+  jump(id: string, time: number): void {
+    const r = this.players.get(id);
+    if (r) r.jumpedAt = time;
+  }
+
+  /** Which floor a player is on (0 if unknown). */
+  levelOf(id: string): number {
+    return this.players.get(id)?.level ?? 0;
   }
 
   /** Seat (or unseat with null) a remote player in a chair. */
@@ -116,14 +146,19 @@ export class RemotePlayers {
   update(now: number, time: number): void {
     for (const r of this.players.values()) {
       if (r.seat) {
-        r.rig.root.position.set(r.seat.x, 0, r.seat.z);
+        r.rig.root.visible = r.level === this.viewLevel;
+        r.rig.root.position.set(r.seat.x, floorHeight(this.area, r.level), r.seat.z);
         r.rig.root.rotation.y = r.seat.rotY;
         r.rig.animate(time, 0);
         continue;
       }
       const pose = r.buffer.sample(now);
       if (!pose) continue;
-      r.rig.root.position.set(pose.x, 0, pose.z);
+      // Height follows from where they stand; the hop adds on top.
+      const y = heightAt(this.area, pose.x, pose.z, r.level) + jumpOffset(time - r.jumpedAt);
+      r.rig.root.visible =
+        r.level === this.viewLevel || stairsAt(this.area, pose.x, pose.z) !== null;
+      r.rig.root.position.set(pose.x, y, pose.z);
       r.rig.root.rotation.y = pose.rotY;
       r.rig.animate(time, pose.speed);
     }
