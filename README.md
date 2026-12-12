@@ -47,6 +47,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for all scripts and the commit convention
 - [ ] Phase 7 — Desktop app & deployment
 - [ ] Phase 8 — Polish
 
+## Beyond the core game
+
+Jobs, a small town to explore, deep character customization and more are planned. See [docs/FUTURE.md](docs/FUTURE.md).
+
 ## License
 
 [MIT](LICENSE)
