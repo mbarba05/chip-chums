@@ -71,6 +71,8 @@ describe('NPC patrons', () => {
     let longestNpcTurn = 0;
     /** Highest hand number seen at each Hold'em table. */
     const hands = new Map<string, number>();
+    /** Inbox messages already counted. */
+    let seen = 0;
     let turn = null as { key: string; since: number } | null;
     const npcIds = () =>
       new Set([...lobby.members.values()].filter((m) => m.isNpc).map((m) => m.id));
@@ -99,12 +101,16 @@ describe('NPC patrons', () => {
         if (turn?.key !== key) turn = { key, since: time };
         longestNpcTurn = Math.max(longestNpcTurn, time - turn.since);
       }
-      for (const m of a.inbox) {
+      for (const m of a.inbox.slice(seen)) {
         if (m.type === 'tableState' && m.game === 'holdem' && m.state.phase !== 'waiting')
           hands.set(m.tableId, Math.max(hands.get(m.tableId) ?? 0, m.state.handNumber));
       }
+      seen = a.inbox.length;
       // Keep memory flat, dropping the oldest messages (the latest table states matter).
-      if (a.inbox.length > 5000) a.inbox.splice(0, a.inbox.length - 1000);
+      if (a.inbox.length > 5000) {
+        a.inbox.splice(0, a.inbox.length - 1000);
+        seen = a.inbox.length;
+      }
     }
 
     expect(maxNpcShare).toBeLessThanOrEqual(0.5);
@@ -117,7 +123,7 @@ describe('NPC patrons', () => {
     const director = server.npcDirectors.get(lobby.id)!;
     const errors = director.patrons.flatMap((p) => p.errors);
     expect(errors.filter((e) => e.code === 'rate_limited' || e.code === 'bad_message')).toEqual([]);
-  });
+  }, 30_000); // simulates 20 minutes of play
 
   it('give up a full table to a real player who walks up', () => {
     const a = human('Ann');
