@@ -254,7 +254,7 @@ export class Game {
     conn.on('playerJoined', (m) => {
       this.remotes.add(m.player, performance.now());
       this.updatePlayerCount();
-      this.chat.add('', `${m.player.name} joined the casino`, true);
+      if (!m.player.npc) this.chat.add('', `${m.player.name} joined the casino`, true);
     });
     conn.on('playerLeft', (m) => {
       this.remotes.remove(m.playerId);
@@ -313,7 +313,13 @@ export class Game {
   }
 
   private updatePlayerCount(): void {
-    if (this.lobby) this.hud.setPlayerCount(this.remotes.count + 1, this.lobby.capacity);
+    if (this.lobby) {
+      this.hud.setPlayerCount(
+        this.remotes.humanCount + 1,
+        this.lobby.capacity,
+        this.remotes.npcCount,
+      );
+    }
   }
 
   /** Put every seated player (including us) in the right chair. */
