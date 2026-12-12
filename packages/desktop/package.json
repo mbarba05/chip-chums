@@ -55,7 +55,8 @@
       "category": "Game",
       "icon": "build/icon.png",
       "artifactName": "Chip-Chums-${version}.${ext}"
-    }
+    },
+    "executableName": "chip-chums"
   },
   "devDependencies": {
     "electron": "45.7.0",
