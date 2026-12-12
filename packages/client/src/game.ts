@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { showBubble } from './characters/bubble';
 import { buildCharacter, type CharacterRig } from './characters/character';
 import { Input } from './engine/input';
-import { OrbitCamera } from './engine/orbitCamera';
+import { OrbitCamera, type CameraShot } from './engine/orbitCamera';
 import { createRenderer } from './engine/renderer';
 import { Connection } from './net/connection';
 import { RemotePlayers } from './net/remotePlayers';
@@ -101,6 +101,7 @@ export class Game {
   private showMenu(): void {
     this.player.frozen = true;
     this.player.seatAt(null);
+    this.orbit.setShot(null);
     this.player.teleport(CASINO_FLOOR.spawn.x, CASINO_FLOOR.spawn.z, 0);
     this.orbit.state = { yaw: 0.5, pitch: 0.25, distance: 7 };
     this.menu.show(true);
@@ -269,8 +270,25 @@ export class Game {
     for (const id of this.remotes.ids())
       this.remotes.setSeat(id, seatOf.get(id)?.seat ?? null, now);
     const mine = this.me ? seatOf.get(this.me) : undefined;
-    if (!!mine !== this.player.seated) this.player.seatAt(mine?.seat ?? null);
+    if (!!mine !== this.player.seated) {
+      this.player.seatAt(mine?.seat ?? null);
+      this.orbit.setShot(mine ? this.tableShot(mine.table.id, mine.seat) : null);
+    }
     this.hud.setSeated(mine?.table.name ?? null);
+  }
+
+  /** Over-the-shoulder view of a table from a seat, looking at the felt. */
+  private tableShot(tableId: string, seat: Seat): CameraShot {
+    const layout = this.casino.tables.get(tableId)!.layout;
+    const toTable = new THREE.Vector3(layout.x - seat.x, 0, layout.z - seat.z).normalize();
+    const slots = layout.game === 'slots';
+    const back = slots ? 2.2 : 2.6;
+    const up = slots ? 2.9 : 4.2;
+    const position = new THREE.Vector3(seat.x, up, seat.z).addScaledVector(toTable, -back);
+    const lookAt = slots
+      ? new THREE.Vector3(layout.x, 1.9, layout.z)
+      : new THREE.Vector3(layout.x, 1.0, layout.z).addScaledVector(toTable, -0.4);
+    return { position, lookAt };
   }
 
   // ---------------------------------------------------------------- per frame
@@ -282,7 +300,7 @@ export class Game {
     const inLobby = this.lobby !== null;
 
     const look = this.input.consumeLook();
-    if (inLobby) this.orbit.look(look.dx, look.dy, look.wheel);
+    if (inLobby && !this.orbit.inShot) this.orbit.look(look.dx, look.dy, look.wheel);
     else this.orbit.state.yaw += dt * 0.15; // slow showcase spin behind the menu
 
     this.player.update(this.input, this.orbit.state.yaw, time, dt);

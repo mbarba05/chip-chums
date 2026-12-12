@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { CAMERA_LIMITS, OrbitCamera, applyLook, orbitOffset } from './orbitCamera';
+import {
+  CAMERA_LIMITS,
+  OrbitCamera,
+  SHOT_BLEND_SECONDS,
+  applyLook,
+  orbitOffset,
+} from './orbitCamera';
 
 describe('applyLook', () => {
   const start = { yaw: 0, pitch: 0.4, distance: 8 };
@@ -49,5 +55,26 @@ describe('OrbitCamera wall collision', () => {
     for (let i = 0; i < 5; i++) cam.update(focus, 1);
     expect(cam.camera.position.z).toBeLessThan(2.75);
     expect(cam.camera.position.z).toBeGreaterThan(0);
+  });
+});
+
+describe('OrbitCamera shots', () => {
+  it('swoops to a fixed shot and back to the orbit', () => {
+    const cam = new OrbitCamera(new THREE.PerspectiveCamera(), []);
+    const focus = new THREE.Vector3(0, 2, 0);
+    for (let i = 0; i < 10; i++) cam.update(focus, 0.1);
+    const orbitPos = cam.camera.position.clone();
+
+    const shot = { position: new THREE.Vector3(5, 4, 5), lookAt: new THREE.Vector3(5, 1, 0) };
+    cam.setShot(shot);
+    cam.update(focus, SHOT_BLEND_SECONDS / 2);
+    const halfway = cam.camera.position.clone();
+    expect(halfway.distanceTo(shot.position)).toBeGreaterThan(0.1); // still moving
+    for (let i = 0; i < 10; i++) cam.update(focus, 0.1);
+    expect(cam.camera.position.distanceTo(shot.position)).toBeLessThan(1e-6);
+
+    cam.setShot(null);
+    for (let i = 0; i < 10; i++) cam.update(focus, 0.1);
+    expect(cam.camera.position.distanceTo(orbitPos)).toBeLessThan(1e-3);
   });
 });
