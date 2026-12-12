@@ -3,13 +3,13 @@ import { SERVER_CONFIG } from './config';
 import { GameServer } from './gameServer';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { AccountStore } from './accounts/store';
+import { SqliteAccountStore } from './accounts/sqliteStore';
 import { startServer } from './wsServer';
 
 mkdirSync(dirname(SERVER_CONFIG.dbPath), { recursive: true });
 const game = new GameServer({
   npcs: SERVER_CONFIG.npcs,
-  store: new AccountStore(SERVER_CONFIG.dbPath),
+  store: new SqliteAccountStore(SERVER_CONFIG.dbPath),
 });
 const server = await startServer({ game });
 console.log(

@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import {
   ECONOMY,
   PROTOCOL_VERSION,
@@ -11,7 +10,9 @@ import {
 } from '@chip-chums/shared';
 import type { PlayerAccount } from './accounts/account';
 import { AccountService } from './accounts/service';
-import { AccountStore } from './accounts/store';
+import { randomUUID } from './random';
+import { MemoryAccountStore } from './accounts/memoryStore';
+import type { AccountStore } from './accounts/types';
 import { SERVER_CONFIG } from './config';
 import { Lobby } from './lobby';
 import { LobbyManager } from './lobbyManager';
@@ -64,7 +65,7 @@ export class GameServer {
     this.startingChips = options.startingChips ?? ECONOMY.startingChips;
     this.lobbies = options.lobbies ?? new LobbyManager({ newId: this.newId, now: this.now });
     this.accounts = new AccountService(
-      options.store ?? new AccountStore(),
+      options.store ?? new MemoryAccountStore(),
       this.newId,
       this.startingChips,
     );

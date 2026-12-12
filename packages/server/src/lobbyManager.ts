@@ -1,4 +1,4 @@
-import { randomInt, randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from './random';
 import { Lobby } from './lobby';
 
 /** Letters and digits that are hard to confuse when read aloud or typed (no 0/O, 1/I/L). */
@@ -35,7 +35,7 @@ export class LobbyManager {
 
   constructor(options: LobbyManagerOptions = {}) {
     this.newId = options.newId ?? randomUUID;
-    this.randomIndex = options.randomIndex ?? ((max) => randomInt(max));
+    this.randomIndex = options.randomIndex ?? randomInt;
     this.capacity = options.capacity;
     this.now = options.now ?? Date.now;
   }

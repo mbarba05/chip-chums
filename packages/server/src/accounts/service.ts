@@ -9,7 +9,8 @@
  * second, at the cost of losing at most a couple of seconds of changes if the
  * process crashes.
  */
-import { createHash, randomBytes } from 'node:crypto';
+import { sha256HexSync } from '@chip-chums/shared';
+import { randomToken } from '../random';
 import {
   ECONOMY,
   exchange,
@@ -19,9 +20,9 @@ import {
   type LeaderboardEntry,
 } from '@chip-chums/shared';
 import { PlayerAccount, emptyStats } from './account';
-import type { AccountRow, AccountStore } from './store';
+import type { AccountRow, AccountStore } from './types';
 
-export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+export const hashToken = (token: string) => sha256HexSync(token);
 
 export interface LoginResult {
   account: PlayerAccount;
@@ -46,7 +47,7 @@ export class AccountService {
     const today = utcDay(now);
     const row = token ? this.store.findByTokenHash(hashToken(token)) : undefined;
     if (!token || !row) {
-      const newToken = randomBytes(32).toString('base64url');
+      const newToken = randomToken(32);
       const account = new PlayerAccount(
         this.newId(),
         this.startingChips,

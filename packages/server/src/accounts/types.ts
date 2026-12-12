@@ -1,0 +1,38 @@
+/**
+ * What the account service needs from storage. Two implementations:
+ * - SqliteAccountStore: the real server, a file on disk (node:sqlite)
+ * - MemoryAccountStore: tests and offline play in the browser, where the
+ *   whole store is saved as one JSON snapshot
+ */
+import type { Avatar, PlayerStats } from '@chip-chums/shared';
+
+export interface AccountRow {
+  id: string;
+  name: string;
+  avatar: Avatar | null;
+  chips: number;
+  cash: number;
+  stats: PlayerStats;
+  lastDailyDay: number;
+}
+
+export type LedgerKind = 'signup' | 'daily' | 'buyChips' | 'cashOut';
+
+export interface LedgerEntry {
+  kind: LedgerKind;
+  chipsDelta: number;
+  cashDelta: number;
+}
+
+export interface AccountStore {
+  create(row: AccountRow, tokenHash: string, now: number): void;
+  findByTokenHash(tokenHash: string): AccountRow | undefined;
+  findById(id: string): AccountRow | undefined;
+  /** Save many accounts at once (one transaction where the store supports it). */
+  saveMany(rows: readonly AccountRow[], now: number): void;
+  log(accountId: string, kind: LedgerKind, chipsDelta: number, cashDelta: number, at: number): void;
+  ledger(accountId: string): LedgerEntry[];
+  /** Richest accounts by chips + cash, oldest first on ties. */
+  leaderboard(limit: number): Array<{ id: string; name: string; worth: number }>;
+  close(): void;
+}
