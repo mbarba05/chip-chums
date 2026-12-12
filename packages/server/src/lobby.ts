@@ -12,6 +12,8 @@ import type { Session } from './session';
 /** One shared casino instance: everyone in it sees each other. */
 export class Lobby {
   readonly members = new Map<string, Session>();
+  /** Players who moved since the last broadcast tick. */
+  readonly moved = new Set<string>();
   readonly layout: AreaLayout = CASINO_FLOOR;
 
   constructor(

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   PROTOCOL_VERSION,
+  clampToBounds,
   parseClientMessage,
   type ClientMessage,
   type ErrorCode,
@@ -74,8 +75,59 @@ export class GameServer {
     }
   }
 
+  private tickCount = 0;
+
   /** Called on a fixed interval by the transport layer. */
-  tick(): void {}
+  tick(): void {
+    this.tickCount++;
+    for (const lobby of this.lobbies.lobbies.values()) this.broadcastPositions(lobby);
+  }
+
+  /**
+   * Send everyone in the lobby the latest positions of players who moved.
+   * Batching per tick (instead of relaying every move instantly) caps the
+   * bandwidth: one message per player per tick, however often clients send.
+   */
+  private broadcastPositions(lobby: Lobby): void {
+    if (lobby.moved.size === 0) return;
+    const round = (n: number) => Math.round(n * 100) / 100;
+    const players = [...lobby.moved]
+      .map((id) => lobby.members.get(id))
+      .filter((m): m is Session => m !== undefined)
+      .map((m) => ({ id: m.id, x: round(m.x), z: round(m.z), rotY: round(m.rotY) }));
+    lobby.moved.clear();
+    if (players.length) lobby.broadcast({ type: 'positions', tick: this.tickCount, players });
+  }
+
+  /**
+   * Validate a movement update. The client moves its own character
+   * immediately (so controls feel instant) and the server checks the result:
+   * a move that is too far for the time elapsed, leaves the room, or ends
+   * inside a table is refused, and the client is snapped back.
+   */
+  private onMove(session: Session, message: Extract<ClientMessage, { type: 'move' }>): void {
+    const lobby = this.lobbyOf(session);
+    if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
+    if (session.tableId) return; // seated players don't walk
+
+    const now = this.now();
+    const elapsed = Math.max(now - session.lastMoveAt, 1000 / SERVER_CONFIG.tickRate) / 1000;
+    const maxDistance = SERVER_CONFIG.maxWalkSpeed * elapsed + SERVER_CONFIG.moveTolerance;
+    const target = clampToBounds(lobby.layout, message.x, message.z);
+    const distance = Math.hypot(target.x - session.x, target.z - session.z);
+    const blocked = lobby.layout.obstacles.some(
+      (o) => Math.hypot(target.x - o.x, target.z - o.z) < o.r,
+    );
+
+    if (distance > maxDistance || blocked) {
+      return session.send({ type: 'correction', seq: message.seq, x: session.x, z: session.z });
+    }
+    session.x = target.x;
+    session.z = target.z;
+    session.rotY = message.rotY;
+    session.lastMoveAt = now;
+    lobby.moved.add(session.id);
+  }
 
   /** Route a validated message from a ready player. */
   protected handle(session: Session, message: ClientMessage): void {
@@ -93,6 +145,8 @@ export class GameServer {
       case 'leaveLobby':
         this.leaveLobby(session);
         return session.send({ type: 'lobbyLeft' });
+      case 'move':
+        return this.onMove(session, message);
       case 'chat': {
         const lobby = this.lobbyOf(session);
         if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby to chat');
@@ -146,6 +200,7 @@ export class GameServer {
     session.lobbyId = null;
     if (!lobby) return;
     lobby.members.delete(session.id);
+    lobby.moved.delete(session.id);
     lobby.broadcast({ type: 'playerLeft', playerId: session.id });
     this.lobbies.removeIfEmpty(lobby);
   }
