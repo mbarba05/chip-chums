@@ -109,6 +109,12 @@ The casino should feel busy even when you're the only real player.
     course. Other players see the walk and the face.
   - **Too many in a row** and your critter nods off for a moment.
   - A setting tones the screen effects down or off for anyone who gets motion sick.
+- **Transfer codes: take your account to another device.** Accounts have no password: they're
+  tied to a token saved in the browser or app, so clearing browser data or switching computers
+  starts a new account. In the 🏆 profile panel, "Get transfer code" shows a short code (like
+  `CHIP-7K2Q`) that works once and expires after 10 minutes. On the other device, enter it in
+  the menu ("Have a transfer code?") to sign in to the same account. The server stores codes
+  hashed and limits wrong guesses, like it does with tokens.
 - **A second floor** joined by a staircase. Movement, collision, the camera, NPCs and the
   server's checks all learn about height and floors. NPCs use the stairs.
 
@@ -198,3 +204,4 @@ Decisions about how the game should feel. Follow these when building features.
 | 2026-12-12 | Drowsiness is tracked by the server                            | It changes walking speed, which the server enforces                                                         |
 | 2026-12-12 | Drinks are alcoholic, with a "drunk" screen effect             | The user's call; intensity scales with drinks, and a setting can tone it down for motion sickness           |
 | 2026-12-12 | Stay on Cloudflare, not Supabase                               | Supabase's free 2M Realtime messages/month would last hours at 15 position updates/s, with no game loop     |
+| 2026-12-12 | Transfer codes to move an account between devices              | Keeps sign-up-free guest accounts but nobody loses their chips to cleared storage or a new PC               |
