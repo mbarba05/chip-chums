@@ -37,6 +37,19 @@ describe('buildCharacter', () => {
     expect(maxY).toBeLessThan(3.2);
   });
 
+  it('sits and stands without drifting', () => {
+    const rig = buildCharacter({ species: 'bear', fur: '#a0703a', outfit: '#4b8bff' });
+    const headY = () => rig.head.getWorldPosition(rig.head.position.clone()).y;
+    rig.root.updateMatrixWorld(true);
+    const standing = headY();
+    rig.setSitting(true);
+    rig.root.updateMatrixWorld(true);
+    expect(headY()).not.toBeCloseTo(standing);
+    rig.setSitting(false);
+    rig.root.updateMatrixWorld(true);
+    expect(headY()).toBeCloseTo(standing);
+  });
+
   it('adds accessories only when requested', () => {
     const plain = buildCharacter({ species: 'raccoon', fur: '#9aa0b5', outfit: '#d9344a' });
     const dealer = buildCharacter({

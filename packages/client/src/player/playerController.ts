@@ -17,11 +17,22 @@ export class PlayerController {
   /** Facing angle; 0 faces +z. */
   rotY: number;
   speed = 0;
-  /** Set while seated or in a menu. */
+  /** Set while in a menu. */
   frozen = false;
+  /** Where the avatar is drawn while seated; x/z keep the spot the player stood up from. */
+  private seat: { x: number; z: number; rotY: number } | null = null;
+
+  get seated(): boolean {
+    return this.seat !== null;
+  }
+
+  /** Where the camera should look: the chair while seated, otherwise the player. */
+  get focus(): { x: number; z: number } {
+    return this.seat ?? this;
+  }
 
   constructor(
-    readonly rig: CharacterRig,
+    public rig: CharacterRig,
     private area: AreaLayout,
   ) {
     ({ x: this.x, z: this.z, rotY: this.rotY } = area.spawn);
@@ -37,8 +48,25 @@ export class PlayerController {
     this.sync();
   }
 
+  /** Swap the avatar model (e.g. when the look changes in the menu). Returns the old one. */
+  setRig(rig: CharacterRig): CharacterRig {
+    const old = this.rig;
+    this.rig = rig;
+    rig.setSitting(this.seat !== null);
+    this.sync();
+    return old;
+  }
+
+  /** Sit in a chair (or stand back up with null). */
+  seatAt(seat: { x: number; z: number; rotY: number } | null): void {
+    this.seat = seat;
+    this.rig.setSitting(seat !== null);
+    this.speed = 0;
+    this.sync();
+  }
+
   update(input: Input, cameraYaw: number, time: number, dt: number): void {
-    const axes = this.frozen ? { x: 0, y: 0 } : input.moveAxes();
+    const axes = this.frozen || this.seat ? { x: 0, y: 0 } : input.moveAxes();
     let moving = false;
     if (axes.x || axes.y) {
       // Camera-relative: forward points away from the camera.
@@ -67,7 +95,8 @@ export class PlayerController {
   }
 
   private sync(): void {
-    this.rig.root.position.set(this.x, 0, this.z);
-    this.rig.root.rotation.y = this.rotY;
+    const at = this.seat ?? this;
+    this.rig.root.position.set(at.x, 0, at.z);
+    this.rig.root.rotation.y = at.rotY;
   }
 }

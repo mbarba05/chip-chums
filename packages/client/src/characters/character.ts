@@ -19,6 +19,8 @@ export interface CharacterRig {
   head: THREE.Group;
   /** Advance the walk/idle animation. `speed` is in world units per second. */
   animate(time: number, speed: number): void;
+  /** Switch between the standing and seated pose. */
+  setSitting(sitting: boolean): void;
 }
 
 function heartShape(): THREE.Shape {
@@ -207,10 +209,26 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
   }
 
   const phase = Math.random() * 10;
+  let sitting = false;
+  // Seated: legs forward, body raised to chair height.
+  const SIT_LIFT = 0.22;
   return {
     root,
     head,
+    setSitting(value) {
+      if (value === sitting) return;
+      sitting = value;
+      for (const leg of legs) leg.rotation.x = value ? -Math.PI / 2 : 0;
+      for (const arm of arms) arm.rotation.x = value ? -0.9 : 0;
+      body.position.y = value ? SIT_LIFT : 0;
+      for (const part of [...legs, tail]) part.position.y += value ? SIT_LIFT : -SIT_LIFT;
+    },
     animate(time, speed) {
+      tail.rotation.y = Math.sin(time * 3 + phase) * 0.3;
+      if (sitting) {
+        head.rotation.z = Math.sin(time * 1.5 + phase) * 0.05;
+        return;
+      }
       const walk = Math.min(speed / 6, 1);
       const s = Math.sin(time * 11 + phase);
       legs[0]!.rotation.x = s * 0.7 * walk;
@@ -218,7 +236,6 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
       arms[0]!.rotation.x = -s * 0.6 * walk;
       arms[1]!.rotation.x = s * 0.6 * walk;
       body.position.y = Math.abs(s) * 0.09 * walk + Math.sin(time * 2 + phase) * 0.025 * (1 - walk);
-      tail.rotation.y = Math.sin(time * 3 + phase) * 0.3;
     },
   };
 }
