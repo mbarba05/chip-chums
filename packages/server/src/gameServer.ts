@@ -6,6 +6,8 @@ import {
   type ErrorCode,
 } from '@chip-chums/shared';
 import { SERVER_CONFIG } from './config';
+import { Lobby } from './lobby';
+import { LobbyManager } from './lobbyManager';
 import { Session, type Transport } from './session';
 
 export interface GameServerOptions {
@@ -14,6 +16,8 @@ export interface GameServerOptions {
   /** ID generator; injectable for readable test output. */
   newId?: () => string;
   startingChips?: number;
+  /** Override lobby creation (capacity, deterministic invite codes) in tests. */
+  lobbies?: LobbyManager;
 }
 
 /**
@@ -26,6 +30,7 @@ export interface GameServerOptions {
  */
 export class GameServer {
   readonly sessions = new Map<string, Session>();
+  readonly lobbies: LobbyManager;
   protected readonly now: () => number;
   private readonly newId: () => string;
   private readonly startingChips: number;
@@ -34,6 +39,7 @@ export class GameServer {
     this.now = options.now ?? Date.now;
     this.newId = options.newId ?? randomUUID;
     this.startingChips = options.startingChips ?? SERVER_CONFIG.startingChips;
+    this.lobbies = options.lobbies ?? new LobbyManager({ newId: this.newId });
   }
 
   connect(transport: Transport): Session {
@@ -43,6 +49,7 @@ export class GameServer {
   }
 
   disconnect(session: Session): void {
+    this.leaveLobby(session);
     this.sessions.delete(session.id);
   }
 
@@ -70,9 +77,77 @@ export class GameServer {
   /** Called on a fixed interval by the transport layer. */
   tick(): void {}
 
-  /** Route a validated message from a ready player. Extended as features are added. */
+  /** Route a validated message from a ready player. */
   protected handle(session: Session, message: ClientMessage): void {
-    this.fail(session, 'bad_message', `Unsupported message: ${message.type}`);
+    switch (message.type) {
+      case 'joinPublic':
+        return this.joinLobby(session, this.lobbies.findPublic());
+      case 'createPrivate':
+        return this.joinLobby(session, this.lobbies.createPrivate(session.name!));
+      case 'joinPrivate': {
+        const lobby = this.lobbies.findByInvite(message.invite);
+        if (!lobby)
+          return this.fail(session, 'lobby_not_found', 'That invite code doesn’t match any lobby');
+        return this.joinLobby(session, lobby);
+      }
+      case 'leaveLobby':
+        this.leaveLobby(session);
+        return session.send({ type: 'lobbyLeft' });
+      case 'chat': {
+        const lobby = this.lobbyOf(session);
+        if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby to chat');
+        return lobby.broadcast({
+          type: 'chat',
+          from: session.id,
+          name: session.name!,
+          text: message.text,
+        });
+      }
+      case 'emote': {
+        const lobby = this.lobbyOf(session);
+        if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
+        return lobby.broadcast({ type: 'emote', from: session.id, emote: message.emote });
+      }
+      default:
+        return this.fail(session, 'bad_message', `Unsupported message: ${message.type}`);
+    }
+  }
+
+  protected lobbyOf(session: Session): Lobby | undefined {
+    return session.lobbyId ? this.lobbies.lobbies.get(session.lobbyId) : undefined;
+  }
+
+  private joinLobby(session: Session, lobby: Lobby): void {
+    if (session.lobbyId === lobby.id)
+      return this.fail(session, 'bad_message', 'You are already in this lobby');
+    if (lobby.isFull) return this.fail(session, 'lobby_full', 'That lobby is full');
+    this.leaveLobby(session);
+
+    const { spawn } = lobby.layout;
+    session.lobbyId = lobby.id;
+    session.x = spawn.x;
+    session.z = spawn.z;
+    session.rotY = spawn.rotY;
+    session.lastMoveAt = this.now();
+
+    lobby.broadcast({ type: 'playerJoined', player: Lobby.snapshot(session) });
+    lobby.members.set(session.id, session);
+    session.send({
+      type: 'lobbyJoined',
+      lobby: lobby.info(),
+      you: session.id,
+      players: [...lobby.members.values()].map((m) => Lobby.snapshot(m)),
+      tables: [],
+    });
+  }
+
+  protected leaveLobby(session: Session): void {
+    const lobby = this.lobbyOf(session);
+    session.lobbyId = null;
+    if (!lobby) return;
+    lobby.members.delete(session.id);
+    lobby.broadcast({ type: 'playerLeft', playerId: session.id });
+    this.lobbies.removeIfEmpty(lobby);
   }
 
   protected fail(session: Session, code: ErrorCode, message: string): void {
