@@ -1,0 +1,180 @@
+/**
+ * The accounts database, written once for any SQLite.
+ *
+ * Two engines run it:
+ * - Node's built-in `node:sqlite` (the Docker server): SqliteAccountStore
+ * - Cloudflare Durable Objects' built-in SQLite (the free hosted server):
+ *   packages/edge
+ *
+ * Each engine supplies a small SqlDriver. The queries, migrations and the
+ * token-hash rule live here. Tokens are never stored, only their SHA-256, so
+ * a copied database can't be used to sign in. The schema is versioned and
+ * migrates in order on startup.
+ */
+import type { Avatar, PlayerStats } from '@chip-chums/shared';
+import type { AccountRow, AccountStore, LedgerEntry, LedgerKind } from './types';
+
+export type SqlValue = string | number | null;
+
+/** The few things the store needs from a SQLite engine. All calls are synchronous. */
+export interface SqlDriver {
+  /** Run SQL with no parameters (may hold several statements). */
+  exec(sql: string): void;
+  run(sql: string, ...params: SqlValue[]): void;
+  get<T>(sql: string, ...params: SqlValue[]): T | undefined;
+  all<T>(sql: string, ...params: SqlValue[]): T[];
+  transaction<T>(fn: () => T): T;
+  /** The schema version saved in the database (0 when new). */
+  getVersion(): number;
+  setVersion(version: number): void;
+  close(): void;
+}
+
+export const MIGRATIONS: string[] = [
+  // v1: accounts and a ledger of every chip or cash grant and exchange
+  `CREATE TABLE accounts (
+     id             TEXT PRIMARY KEY,
+     token_hash     TEXT NOT NULL UNIQUE,
+     name           TEXT NOT NULL,
+     avatar         TEXT,
+     chips          INTEGER NOT NULL CHECK (chips >= 0),
+     cash           INTEGER NOT NULL CHECK (cash >= 0),
+     stats          TEXT NOT NULL,
+     last_daily_day INTEGER NOT NULL DEFAULT 0,
+     created_at     INTEGER NOT NULL,
+     last_seen_at   INTEGER NOT NULL
+   );
+   CREATE INDEX accounts_by_worth ON accounts (chips + cash DESC);
+   CREATE TABLE ledger (
+     id          INTEGER PRIMARY KEY,
+     account_id  TEXT NOT NULL REFERENCES accounts (id),
+     kind        TEXT NOT NULL,
+     chips_delta INTEGER NOT NULL,
+     cash_delta  INTEGER NOT NULL,
+     at          INTEGER NOT NULL
+   );
+   CREATE INDEX ledger_by_account ON ledger (account_id, at);`,
+];
+
+interface RawRow {
+  id: string;
+  name: string;
+  avatar: string | null;
+  chips: number;
+  cash: number;
+  stats: string;
+  last_daily_day: number;
+}
+
+const fromRaw = (r: RawRow): AccountRow => ({
+  id: r.id,
+  name: r.name,
+  avatar: r.avatar ? (JSON.parse(r.avatar) as Avatar) : null,
+  chips: r.chips,
+  cash: r.cash,
+  stats: JSON.parse(r.stats) as PlayerStats,
+  lastDailyDay: r.last_daily_day,
+});
+
+const SELECT_ROW = 'SELECT id, name, avatar, chips, cash, stats, last_daily_day FROM accounts';
+
+export class SqlAccountStore implements AccountStore {
+  constructor(protected readonly db: SqlDriver) {
+    for (let v = db.getVersion(); v < MIGRATIONS.length; v++) {
+      db.transaction(() => {
+        db.exec(MIGRATIONS[v]!);
+        db.setVersion(v + 1);
+      });
+    }
+  }
+
+  get schemaVersion(): number {
+    return this.db.getVersion();
+  }
+
+  create(row: AccountRow, tokenHash: string, now: number): void {
+    this.db.run(
+      `INSERT INTO accounts (id, token_hash, name, avatar, chips, cash, stats, last_daily_day, created_at, last_seen_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      row.id,
+      tokenHash,
+      row.name,
+      row.avatar ? JSON.stringify(row.avatar) : null,
+      row.chips,
+      row.cash,
+      JSON.stringify(row.stats),
+      row.lastDailyDay,
+      now,
+      now,
+    );
+  }
+
+  findByTokenHash(tokenHash: string): AccountRow | undefined {
+    const raw = this.db.get<RawRow>(`${SELECT_ROW} WHERE token_hash = ?`, tokenHash);
+    return raw && fromRaw(raw);
+  }
+
+  findById(id: string): AccountRow | undefined {
+    const raw = this.db.get<RawRow>(`${SELECT_ROW} WHERE id = ?`, id);
+    return raw && fromRaw(raw);
+  }
+
+  /** Save many accounts in one transaction (one disk sync instead of one per account). */
+  saveMany(rows: readonly AccountRow[], now: number): void {
+    if (!rows.length) return;
+    this.db.transaction(() => {
+      for (const r of rows) {
+        this.db.run(
+          `UPDATE accounts SET name = ?, avatar = ?, chips = ?, cash = ?, stats = ?, last_daily_day = ?, last_seen_at = ?
+           WHERE id = ?`,
+          r.name,
+          r.avatar ? JSON.stringify(r.avatar) : null,
+          r.chips,
+          r.cash,
+          JSON.stringify(r.stats),
+          r.lastDailyDay,
+          now,
+          r.id,
+        );
+      }
+    });
+  }
+
+  log(
+    accountId: string,
+    kind: LedgerKind,
+    chipsDelta: number,
+    cashDelta: number,
+    at: number,
+  ): void {
+    this.db.run(
+      'INSERT INTO ledger (account_id, kind, chips_delta, cash_delta, at) VALUES (?, ?, ?, ?, ?)',
+      accountId,
+      kind,
+      chipsDelta,
+      cashDelta,
+      at,
+    );
+  }
+
+  ledger(accountId: string): LedgerEntry[] {
+    return this.db
+      .all<{ kind: LedgerKind; chips_delta: number; cash_delta: number }>(
+        'SELECT kind, chips_delta, cash_delta FROM ledger WHERE account_id = ? ORDER BY id',
+        accountId,
+      )
+      .map((r) => ({ kind: r.kind, chipsDelta: r.chips_delta, cashDelta: r.cash_delta }));
+  }
+
+  /** Richest accounts by chips + cash. */
+  leaderboard(limit: number): Array<{ id: string; name: string; worth: number }> {
+    return this.db.all<{ id: string; name: string; worth: number }>(
+      'SELECT id, name, chips + cash AS worth FROM accounts ORDER BY chips + cash DESC, created_at LIMIT ?',
+      limit,
+    );
+  }
+
+  close(): void {
+    this.db.close();
+  }
+}

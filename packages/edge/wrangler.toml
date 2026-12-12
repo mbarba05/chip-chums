@@ -1,0 +1,19 @@
+# Chip Chums online server on Cloudflare's free plan.
+# Deploy: `npx wrangler login`, then `npm run deploy -w @chip-chums/edge`.
+# See docs/DEPLOYMENT.md.
+name = "chip-chums"
+main = "src/worker.ts"
+compatibility_date = "2026-12-01"
+
+# The whole casino (every lobby) lives in one Durable Object. It keeps the
+# game in memory and saves accounts in its built-in SQLite database.
+[[durable_objects.bindings]]
+name = "CASINO"
+class_name = "Casino"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Casino"]
+
+[observability]
+enabled = true

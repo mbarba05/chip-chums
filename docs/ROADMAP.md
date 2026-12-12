@@ -27,9 +27,10 @@ How you play:
 | 4   | Multiplayer gameplay and NPC patrons          | ✅ Done (PR #8)     |
 | 5   | Game polish: all four table UIs               | ✅ Done (PR #9)     |
 | 6   | Persistence and progression                   | ✅ Done (PR #10)    |
-| 7   | Desktop app, offline play and deployment      | ✅ Done (PR #11)    |
-| 8   | Bigger casino: second floor, craps, horses    | ⏭️ Next             |
-| 9   | Polish and launch                             | Planned             |
+| 7   | Desktop app, offline play and deployment      | ✅ Done (PR #11–13) |
+| 8   | A livelier casino: crowds, bar, TVs, upstairs | ⏭️ Next             |
+| 9   | New games: craps and horse racing             | Planned             |
+| 10  | Polish and launch                             | Planned             |
 
 ### Phase 3: 3D client
 
@@ -86,16 +87,38 @@ Turn the prototype (`prototypes/3d-lobby`) into the real client in `packages/cli
   workflow; the web client on GitHub Pages
 - "Play now" link in the README. See [DEPLOYMENT.md](DEPLOYMENT.md).
 
-### Phase 8: Bigger casino: second floor, craps and horse racing
+### Phase 8: A livelier casino: crowds, the bar, TVs and a second floor
 
-- The casino grows to **two floors** joined by a staircase. Movement, collision, the camera,
-  NPCs and the server's checks all learn about height and floors.
+The casino should feel busy even when you're the only real player.
+
+- **Crowds of NPCs who aren't gambling.** Patrons watch the TVs, sit at the bar, chat in
+  groups and wander, while others still play at the tables as they do today. Each NPC picks an
+  activity, does it for a while, then moves on. They keep yielding seats to real players.
+- **TVs** around the casino play something: a cartoon "channel" of looping animated shows,
+  drawn in code like the rest of the art. Later they show the horse races live (Phase 9).
+- **The bar.** A bartender sells drinks for **cash** (not chips). The server checks you're at
+  the counter and charges your wallet, like the cashier.
+- **Hold and sip.** A bought drink sits in your character's hand. Press a button to take a sip,
+  and the liquid visibly drops (in the 3D glass and on a small HUD gauge) until it's empty. A
+  new "held item" system, so food or other items can use it later.
+- **Drowsiness.** Several drinks in a short time make your character drowsy: yawns, a sleepy
+  face, slower walking and a gentle screen sway, all wearing off over time. The server tracks
+  it, because it changes the legal walking speed. Too many in a row and your critter nods off
+  for a moment. Other players see it too.
+- **A second floor** joined by a staircase. Movement, collision, the camera, NPCs and the
+  server's checks all learn about height and floors. NPCs use the stairs.
+
+Open question: drinks are cartoon-style. Sodas, milkshakes and a "Sleepy Cocoa" keep the
+drowsy mechanic while staying friendly for recruiters and a future Steam age rating. That's
+the user's call.
+
+### Phase 9: New games: craps and horse racing
+
 - **Craps:** a shared table with pass/don't pass, come, field and odds bets, and 3D dice
-- **Horse racing:** a betting lounge with a track. Each race is decided by a committed seed
-  like every other game, then shown as an animated race on a big screen.
-- More tables per floor, and NPC patrons that use the stairs
+- **Horse racing:** a betting lounge. Each race is decided by a committed seed like every other
+  game, then shown as an animated race on the big screen and on the casino's TVs.
 
-### Phase 9: Polish and launch
+### Phase 10: Polish and launch
 
 - Sound effects and music, settings menu (volume, graphics quality, controls)
 - Accessibility pass (readable fonts, colorblind-safe suits)
@@ -164,3 +187,9 @@ Decisions about how the game should feel. Follow these when building features.
 | 2026-12-11 | Server shipped as a one-file esbuild bundle in a slim image    | No node_modules or build tools in production; CI builds the image and checks `/health` on every PR          |
 | 2026-12-11 | Fly.io recommended, but any Docker host works                  | WebSockets + a volume for SQLite + stop-when-idle keeps a hobby server nearly free                          |
 | 2026-12-11 | Second floor, craps and horse racing become Phase 8            | Requested with Phase 7 but too large to share its PR; polish moves to Phase 9                               |
+| 2026-12-12 | Free online server on Cloudflare Durable Objects               | $0 with no card, no cold starts, built-in SQLite; the portable GameServer runs there unchanged              |
+| 2026-12-12 | One SQL account store, a small driver per SQLite engine        | node:sqlite and Durable Object SQLite share every query and migration                                       |
+| 2026-12-12 | The casino Durable Object ticks only while players are online  | Idle days cost nothing against the free plan's daily limits                                                 |
+| 2026-12-12 | Phase 8 is "a livelier casino": crowds, bar, TVs, upstairs     | The user wants a busy social space, not only tables; new games move to Phase 9, polish to 10                |
+| 2026-12-12 | Drinks cost cash and are sipped from a held item               | Gives cash a second use, and sipping is more fun than an instant buy; held items are reusable later         |
+| 2026-12-12 | Drowsiness is tracked by the server                            | It changes walking speed, which the server enforces                                                         |

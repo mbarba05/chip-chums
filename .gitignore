@@ -37,3 +37,7 @@ coverage/
 
 # Server save data (accounts database)
 packages/server/data/
+.smoke-token
+
+# Cloudflare local dev state
+.wrangler/
