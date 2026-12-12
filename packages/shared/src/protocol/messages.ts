@@ -161,9 +161,22 @@ export interface LobbyInfo {
 
 export type GameKind = 'holdem' | 'blackjack' | 'roulette' | 'slots';
 
+/**
+ * Betting limits for a table. For Hold'em, `minBet` is the big blind (the
+ * small blind is half) and `maxBet` is the largest stack you can bring to
+ * the table (the max buy-in). For the other games they limit each bet.
+ */
+export interface TableStakes {
+  minBet: number;
+  maxBet: number;
+}
+
 export interface TableInfo {
   id: string;
   game: GameKind;
+  /** Display name, e.g. "High Limit Blackjack". */
+  name: string;
+  stakes: TableStakes;
   seats: number;
   occupants: string[];
 }
