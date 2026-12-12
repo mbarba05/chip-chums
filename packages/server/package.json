@@ -1,0 +1,10 @@
+{
+  "name": "@chip-chums/server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Authoritative multiplayer game server",
+  "type": "module",
+  "dependencies": {
+    "@chip-chums/shared": "*"
+  }
+}

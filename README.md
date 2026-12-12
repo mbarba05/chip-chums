@@ -1,12 +1,17 @@
-﻿# Chip Chums
+# Chip Chums
 
-> A real-time multiplayer cartoon casino party game — play poker, blackjack, roulette and slots with your friends using play money.
+[![CI](https://github.com/mbarba05/chip-chums/actions/workflows/ci.yml/badge.svg)](https://github.com/mbarba05/chip-chums/actions/workflows/ci.yml)
 
-![Chip Chums concept art](docs/concept/style-test.png)
+> A real-time multiplayer cartoon casino party game. Walk around a 3D casino with your friends and play poker, blackjack, roulette and slots using play money.
+
+![Chip Chums 3D lobby prototype](docs/concept/3d-lobby.png)
 
 **Status:** early development — see the [roadmap](#roadmap).
 
 ## Planned features
+
+- A walkable 3D casino lobby where you see your friends' avatars move in real time
+- Walk up to any table and press E to sit down and play
 - Private rooms with shareable join codes
 - Texas Hold'em, Blackjack, Roulette and Slots
 - Customizable cartoon avatars, emotes and chat
@@ -16,18 +21,31 @@
 > Chip Chums uses **play money only**. Chips can never be purchased or cashed out.
 
 ## Tech stack
-TypeScript · PixiJS · Node.js · WebSockets · Zod · SQLite · Electron · Vitest · GitHub Actions
+
+TypeScript · Three.js · Node.js · WebSockets · Zod · SQLite · Electron · Vitest · GitHub Actions
+
+## Development
+
+```bash
+npm install
+npm test
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for all scripts and the commit conventions, and
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the project is put together.
 
 ## Roadmap
-- [ ] Phase 0 — Project foundation (monorepo, tooling, CI)
+
+- [x] Phase 0 — Project foundation (monorepo, tooling, CI)
 - [ ] Phase 1 — Game rules engine (cards, RNG, poker, blackjack, roulette, slots)
 - [ ] Phase 2 — Multiplayer server
-- [ ] Phase 3 — Art & client engine
-- [ ] Phase 4 — Playable multiplayer Hold'em
+- [ ] Phase 3 — 3D world & client engine
+- [ ] Phase 4 — Multiplayer lobby & playable Hold'em
 - [ ] Phase 5 — More games
 - [ ] Phase 6 — Persistence & progression
 - [ ] Phase 7 — Desktop app & deployment
 - [ ] Phase 8 — Polish
 
 ## License
+
 [MIT](LICENSE)
