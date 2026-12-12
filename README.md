@@ -41,6 +41,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for all scripts and the commit convention
 
 ## Roadmap
 
+Full plan and decision log: [docs/ROADMAP.md](docs/ROADMAP.md).
+
 - [x] Phase 0 — Project foundation (monorepo, tooling, CI)
 - [x] Phase 1 — Game rules engine (cards, RNG, poker, blackjack, roulette, slots)
 - [x] Phase 2 — Multiplayer server
