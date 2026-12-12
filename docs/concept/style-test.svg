@@ -1,0 +1,233 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <defs>
+    <pattern id="stripes" width="80" height="80" patternUnits="userSpaceOnUse">
+      <rect width="80" height="80" fill="#3d2756"/>
+      <rect width="40" height="80" fill="#452b62"/>
+      <circle cx="60" cy="40" r="4" fill="#5a3a7e"/>
+    </pattern>
+    <radialGradient id="vignette" cx="50%" cy="45%" r="75%">
+      <stop offset="60%" stop-color="#000" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#0b0612" stop-opacity="0.75"/>
+    </radialGradient>
+    <radialGradient id="felt" cx="50%" cy="40%" r="60%">
+      <stop offset="0%" stop-color="#4fd286"/>
+      <stop offset="100%" stop-color="#1f7446"/>
+    </radialGradient>
+    <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#b8703f"/>
+      <stop offset="100%" stop-color="#5e2c1a"/>
+    </linearGradient>
+    <linearGradient id="cone" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fff1a8" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#fff1a8" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="catHead" cx="40%" cy="35%" r="70%">
+      <stop offset="0%" stop-color="#ffcf85"/>
+      <stop offset="100%" stop-color="#ff972b"/>
+    </radialGradient>
+    <radialGradient id="racHead" cx="40%" cy="35%" r="70%">
+      <stop offset="0%" stop-color="#c8cde0"/>
+      <stop offset="100%" stop-color="#868ca6"/>
+    </radialGradient>
+    <radialGradient id="bunHead" cx="40%" cy="35%" r="70%">
+      <stop offset="0%" stop-color="#ffcfe4"/>
+      <stop offset="100%" stop-color="#ff82b5"/>
+    </radialGradient>
+    <filter id="glow" x="-20%" y="-60%" width="140%" height="220%">
+      <feGaussianBlur stdDeviation="5" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="4" flood-color="#0b0612" flood-opacity="0.45"/>
+    </filter>
+
+    <g id="chipR">
+      <path d="M-30 0 v9 a30 10 0 0 0 60 0 v-9" fill="#b8283a" stroke="#2a1838" stroke-width="4"/>
+      <ellipse rx="30" ry="10" fill="#ef4a5a" stroke="#2a1838" stroke-width="4"/>
+      <ellipse rx="19" ry="6" fill="none" stroke="#ffe9ee" stroke-width="3" stroke-dasharray="5 4"/>
+    </g>
+    <g id="chipB">
+      <path d="M-30 0 v9 a30 10 0 0 0 60 0 v-9" fill="#2a63c9" stroke="#2a1838" stroke-width="4"/>
+      <ellipse rx="30" ry="10" fill="#4b8bff" stroke="#2a1838" stroke-width="4"/>
+      <ellipse rx="19" ry="6" fill="none" stroke="#e6f0ff" stroke-width="3" stroke-dasharray="5 4"/>
+    </g>
+    <g id="chipG">
+      <path d="M-30 0 v9 a30 10 0 0 0 60 0 v-9" fill="#d99a12" stroke="#2a1838" stroke-width="4"/>
+      <ellipse rx="30" ry="10" fill="#ffc83d" stroke="#2a1838" stroke-width="4"/>
+      <ellipse rx="19" ry="6" fill="none" stroke="#fff6d6" stroke-width="3" stroke-dasharray="5 4"/>
+    </g>
+    <g id="cardFace">
+      <rect x="-31" y="-43" width="62" height="86" rx="9" fill="#fffaf0" stroke="#2a1838" stroke-width="4"/>
+    </g>
+    <g id="cardBack">
+      <rect x="-31" y="-43" width="62" height="86" rx="9" fill="#e8414b" stroke="#2a1838" stroke-width="4"/>
+      <rect x="-22" y="-34" width="44" height="68" rx="5" fill="none" stroke="#ffd6db" stroke-width="3"/>
+      <path d="M0 -20 L12 0 L0 20 L-12 0 Z" fill="#ffd6db"/>
+    </g>
+    <path id="heart" d="M0 12 C-26 -4 -22 -26 -8 -24 C-3 -23 0 -18 0 -14 C0 -18 3 -23 8 -24 C22 -26 26 -4 0 12 Z"/>
+    <path id="spark" d="M0 -10 Q2 -2 10 0 Q2 2 0 10 Q-2 2 -10 0 Q-2 -2 0 -10 Z"/>
+  </defs>
+
+  <!-- Room -->
+  <rect width="1280" height="720" fill="url(#stripes)"/>
+  <rect y="380" width="1280" height="340" fill="#24163a"/>
+  <rect y="372" width="1280" height="14" fill="#5a3a7e"/>
+  <g fill="#ffe58a" opacity="0.8">
+    <use href="#spark" x="120" y="90"/><use href="#spark" x="1170" y="70" transform="scale(1)"/>
+    <use href="#spark" x="210" y="190"/><use href="#spark" x="1090" y="250"/>
+    <use href="#spark" x="70" y="300"/><use href="#spark" x="1220" y="330"/>
+  </g>
+
+  <!-- Neon sign -->
+  <rect x="440" y="26" width="400" height="88" rx="22" fill="#1a1026" stroke="#ff4fa3" stroke-width="5" filter="url(#glow)"/>
+  <text x="640" y="88" text-anchor="middle" font-family="'Arial Rounded MT Bold','Segoe UI',sans-serif" font-weight="900" font-size="52" letter-spacing="3" fill="#fff3a8" stroke="#ffb13b" stroke-width="2" filter="url(#glow)">CHIP CHUMS</text>
+
+  <!-- Lamps -->
+  <g stroke="#2a1838" stroke-width="4">
+    <line x1="420" y1="0" x2="420" y2="62"/><line x1="860" y1="0" x2="860" y2="62"/>
+    <path d="M375 108 L398 60 L442 60 L465 108 Z" fill="#ffc83d"/>
+    <path d="M815 108 L838 60 L882 60 L905 108 Z" fill="#ffc83d"/>
+    <ellipse cx="420" cy="108" rx="45" ry="9" fill="#fff3a8"/>
+    <ellipse cx="860" cy="108" rx="45" ry="9" fill="#fff3a8"/>
+  </g>
+
+  <!-- ===== Mango the cat ===== -->
+  <g stroke="#2a1838" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M205 470 Q205 385 290 372 Q375 385 375 470 Z" fill="#3cc6c0"/>
+    <path d="M250 382 Q290 400 330 382" fill="none" stroke="#2a8f8b" stroke-width="5"/>
+    <line x1="276" y1="392" x2="273" y2="420" stroke="#fff" stroke-width="4"/>
+    <line x1="304" y1="392" x2="307" y2="420" stroke="#fff" stroke-width="4"/>
+    <path d="M225 262 L228 188 L282 228 Z" fill="#ff9f3a"/>
+    <path d="M355 262 L352 188 L298 228 Z" fill="#ff9f3a"/>
+    <path d="M238 244 L240 207 L266 227 Z" fill="#ff8fae" stroke="none"/>
+    <path d="M342 244 L340 207 L314 227 Z" fill="#ff8fae" stroke="none"/>
+    <circle cx="290" cy="295" r="80" fill="url(#catHead)"/>
+    <path d="M290 218 v22 M270 222 l4 16 M310 222 l-4 16" stroke="#e0761a" stroke-width="6"/>
+    <ellipse cx="262" cy="285" rx="17" ry="19" fill="#fff"/>
+    <ellipse cx="318" cy="285" rx="17" ry="19" fill="#fff"/>
+    <circle cx="267" cy="290" r="9" fill="#2a1838" stroke="none"/>
+    <circle cx="323" cy="290" r="9" fill="#2a1838" stroke="none"/>
+    <circle cx="270" cy="287" r="3" fill="#fff" stroke="none"/>
+    <circle cx="326" cy="287" r="3" fill="#fff" stroke="none"/>
+    <path d="M242 281 Q262 270 282 281 L282 262 L242 262 Z" fill="#ffb555" stroke="none"/>
+    <path d="M298 281 Q318 270 338 281 L338 262 L298 262 Z" fill="#ffb555" stroke="none"/>
+    <path d="M244 281 Q262 273 280 281 M300 281 Q318 273 336 281"/>
+    <path d="M244 258 Q262 253 280 258" stroke-width="6"/>
+    <path d="M302 254 Q320 241 338 250" stroke-width="6"/>
+    <ellipse cx="238" cy="312" rx="11" ry="6" fill="#ff7aa2" opacity="0.55" stroke="none"/>
+    <ellipse cx="342" cy="312" rx="11" ry="6" fill="#ff7aa2" opacity="0.55" stroke="none"/>
+    <ellipse cx="290" cy="323" rx="38" ry="24" fill="#fff4e4"/>
+    <path d="M281 310 L299 310 L290 320 Z" fill="#ff7aa2" stroke-width="3"/>
+    <path d="M290 320 Q285 332 274 328 M290 320 Q301 334 314 324" fill="none" stroke-width="4"/>
+    <path d="M253 320 L213 313 M253 329 L212 333 M327 320 L367 313 M327 329 L368 333" stroke-width="3"/>
+  </g>
+
+  <!-- ===== Bandit the raccoon dealer ===== -->
+  <g stroke="#2a1838" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M545 440 Q548 342 640 330 Q732 342 735 440 Z" fill="#fffaf0"/>
+    <path d="M545 440 Q548 342 612 333 L630 440 Z" fill="#d9344a"/>
+    <path d="M735 440 Q732 342 668 333 L650 440 Z" fill="#d9344a"/>
+    <circle cx="640" cy="392" r="5" fill="#ffc83d" stroke-width="3"/>
+    <circle cx="640" cy="414" r="5" fill="#ffc83d" stroke-width="3"/>
+    <circle cx="578" cy="182" r="27" fill="#6d7290"/>
+    <circle cx="702" cy="182" r="27" fill="#6d7290"/>
+    <circle cx="578" cy="184" r="13" fill="#ff9ec7" stroke="none"/>
+    <circle cx="702" cy="184" r="13" fill="#ff9ec7" stroke="none"/>
+    <circle cx="640" cy="252" r="85" fill="url(#racHead)"/>
+    <path d="M565 257 Q575 222 610 230 Q640 240 670 230 Q705 222 715 257 Q705 287 670 277 Q640 270 610 277 Q575 287 565 257 Z" fill="#3a3550"/>
+    <circle cx="610" cy="254" r="18" fill="#fff"/>
+    <circle cx="670" cy="254" r="18" fill="#fff"/>
+    <circle cx="604" cy="260" r="9" fill="#2a1838" stroke="none"/>
+    <circle cx="664" cy="260" r="9" fill="#2a1838" stroke="none"/>
+    <circle cx="607" cy="256" r="3" fill="#fff" stroke="none"/>
+    <circle cx="667" cy="256" r="3" fill="#fff" stroke="none"/>
+    <ellipse cx="640" cy="295" rx="46" ry="30" fill="#fffaf0"/>
+    <ellipse cx="640" cy="280" rx="13" ry="9" fill="#2a1838"/>
+    <path d="M620 297 Q640 324 660 297 Q640 304 620 297 Z" fill="#8f2a4a" stroke-width="4"/>
+    <ellipse cx="640" cy="310" rx="8" ry="4" fill="#ff7aa2" stroke="none"/>
+    <path d="M553 216 Q640 158 727 216 L737 234 Q640 192 543 234 Z" fill="#2fbf71" fill-opacity="0.9"/>
+    <path d="M570 214 Q640 176 710 214" fill="none" stroke="#9ff0c4" stroke-width="4" opacity="0.8"/>
+    <path d="M640 346 L611 332 L611 362 Z M640 346 L669 332 L669 362 Z" fill="#ffc83d"/>
+    <circle cx="640" cy="347" r="7" fill="#e0a419"/>
+  </g>
+
+  <!-- ===== Lulu the bunny ===== -->
+  <g stroke="#2a1838" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M905 470 Q905 385 990 373 Q1075 385 1075 470 Z" fill="#ffd23f"/>
+    <g fill="#fff" stroke="none"><use href="#spark" x="935" y="420"/><use href="#spark" x="1040" y="440" transform="scale(1)"/></g>
+    <ellipse cx="955" cy="175" rx="24" ry="72" transform="rotate(-12 955 175)" fill="#ff9ec7"/>
+    <ellipse cx="1025" cy="175" rx="24" ry="72" transform="rotate(12 1025 175)" fill="#ff9ec7"/>
+    <ellipse cx="955" cy="182" rx="11" ry="50" transform="rotate(-12 955 182)" fill="#ffd3e6" stroke="none"/>
+    <ellipse cx="1025" cy="182" rx="11" ry="50" transform="rotate(12 1025 182)" fill="#ffd3e6" stroke="none"/>
+    <circle cx="990" cy="295" r="78" fill="url(#bunHead)"/>
+    <path d="M928 281 L913 275 M1052 281 L1067 275" stroke-width="5"/>
+    <path d="M975 281 Q990 273 1005 281" fill="none" stroke-width="5"/>
+    <g transform="translate(958 288) scale(1.4)"><use href="#heart" fill="#4b1f63" stroke-width="3.5"/></g>
+    <g transform="translate(1022 288) scale(1.4)"><use href="#heart" fill="#4b1f63" stroke-width="3.5"/></g>
+    <ellipse cx="948" cy="276" rx="6" ry="4" fill="#fff" stroke="none" transform="rotate(-25 948 276)"/>
+    <ellipse cx="1012" cy="276" rx="6" ry="4" fill="#fff" stroke="none" transform="rotate(-25 1012 276)"/>
+    <ellipse cx="938" cy="318" rx="11" ry="6" fill="#ff5f95" opacity="0.5" stroke="none"/>
+    <ellipse cx="1042" cy="318" rx="11" ry="6" fill="#ff5f95" opacity="0.5" stroke="none"/>
+    <path d="M983 307 L997 307 L990 315 Z" fill="#c2306a" stroke-width="3"/>
+    <path d="M955 320 Q990 366 1025 320 Q990 332 955 320 Z" fill="#8f2a4a" stroke-width="4"/>
+    <path d="M983 326 L983 338 L997 338 L997 326" fill="#fff" stroke-width="3"/>
+    <line x1="990" y1="327" x2="990" y2="337" stroke-width="2"/>
+    <line x1="1045" y1="430" x2="1064" y2="380" stroke-width="34"/>
+    <line x1="1045" y1="430" x2="1064" y2="380" stroke="#ffd23f" stroke-width="24"/>
+    <ellipse cx="1068" cy="336" rx="12" ry="26" fill="#ffc83d" stroke-width="4"/>
+    <ellipse cx="1068" cy="336" rx="6" ry="15" fill="none" stroke="#fff6d6" stroke-width="3" stroke-dasharray="4 4"/>
+    <circle cx="1066" cy="368" r="17" fill="#ff9ec7"/>
+  </g>
+
+  <!-- Speech bubble -->
+  <g filter="url(#shadow)" stroke="#2a1838" stroke-width="5" stroke-linejoin="round">
+    <path d="M1100 206 L1078 232 L1124 206 Z" fill="#fff"/>
+    <rect x="1080" y="150" width="160" height="58" rx="29" fill="#fff"/>
+    <path d="M1102 203 L1122 203" stroke="#fff" stroke-width="8"/>
+  </g>
+  <text x="1160" y="190" text-anchor="middle" font-family="'Arial Rounded MT Bold','Segoe UI',sans-serif" font-weight="900" font-size="30" fill="#e8414b">ALL IN!</text>
+
+  <!-- ===== Table ===== -->
+  <g filter="url(#shadow)">
+    <ellipse cx="640" cy="565" rx="585" ry="178" fill="url(#wood)" stroke="#2a1838" stroke-width="6"/>
+  </g>
+  <path d="M90 520 Q640 360 1190 520" fill="none" stroke="#e0965f" stroke-width="6" stroke-linecap="round" opacity="0.7"/>
+  <ellipse cx="640" cy="560" rx="530" ry="140" fill="url(#felt)" stroke="#2a1838" stroke-width="5"/>
+  <ellipse cx="640" cy="560" rx="468" ry="112" fill="none" stroke="#8af0b4" stroke-width="4" stroke-dasharray="14 10" opacity="0.55"/>
+  <text x="640" y="680" text-anchor="middle" font-family="'Arial Rounded MT Bold','Segoe UI',sans-serif" font-weight="900" font-size="22" fill="#8af0b4" opacity="0.6" letter-spacing="6">POT  ·  1,250</text>
+
+  <!-- Paws over the rim -->
+  <g stroke="#2a1838" stroke-width="5" stroke-linejoin="round">
+    <g transform="translate(318 398) rotate(-16)"><use href="#cardBack"/></g>
+    <g transform="translate(350 402) rotate(8)"><use href="#cardBack"/></g>
+    <circle cx="308" cy="428" r="17" fill="#ff9f3a"/>
+    <circle cx="356" cy="432" r="17" fill="#ff9f3a"/>
+    <ellipse cx="585" cy="410" rx="24" ry="16" fill="#6d7290"/>
+    <ellipse cx="695" cy="410" rx="24" ry="16" fill="#6d7290"/>
+    <path d="M577 404 v10 M587 403 v11 M687 403 v11 M697 404 v10" stroke-width="3"/>
+    <circle cx="945" cy="430" r="17" fill="#ff9ec7"/>
+  </g>
+
+  <!-- Chips -->
+  <g>
+    <use href="#chipR" x="590" y="508"/><use href="#chipR" x="590" y="498"/><use href="#chipR" x="590" y="488"/><use href="#chipR" x="590" y="478"/>
+    <use href="#chipG" x="645" y="500"/><use href="#chipG" x="645" y="490"/><use href="#chipG" x="645" y="480"/><use href="#chipG" x="645" y="470"/><use href="#chipG" x="645" y="460"/>
+    <use href="#chipB" x="700" y="510"/><use href="#chipB" x="700" y="500"/><use href="#chipB" x="700" y="490"/>
+    <use href="#chipB" x="250" y="500"/><use href="#chipB" x="250" y="490"/><use href="#chipR" x="300" y="508"/>
+    <use href="#chipG" x="1000" y="500"/><use href="#chipG" x="1000" y="490"/><use href="#chipG" x="1000" y="480"/><use href="#chipR" x="1050" y="508"/><use href="#chipR" x="1050" y="498"/>
+  </g>
+
+  <!-- Community cards -->
+  <g font-family="'Arial Rounded MT Bold','Segoe UI',sans-serif" font-weight="900" filter="url(#shadow)">
+    <g transform="translate(492 590) rotate(-3)"><use href="#cardFace"/><text x="-21" y="-18" font-size="20" fill="#2a1838">A</text><text y="20" font-size="38" text-anchor="middle" fill="#2a1838">♠</text></g>
+    <g transform="translate(566 588) rotate(-1)"><use href="#cardFace"/><text x="-21" y="-18" font-size="20" fill="#e8414b">K</text><text y="20" font-size="38" text-anchor="middle" fill="#e8414b">♥</text></g>
+    <g transform="translate(640 587)"><use href="#cardFace"/><text x="-21" y="-18" font-size="20" fill="#e8414b">7</text><text y="20" font-size="38" text-anchor="middle" fill="#e8414b">♦</text></g>
+    <g transform="translate(714 588) rotate(1)"><use href="#cardFace"/><text x="-21" y="-18" font-size="20" fill="#2a1838">7</text><text y="20" font-size="38" text-anchor="middle" fill="#2a1838">♣</text></g>
+    <g transform="translate(788 590) rotate(3)"><use href="#cardBack"/></g>
+  </g>
+
+  <!-- Light -->
+  <polygon points="380,110 460,110 600,540 240,540" fill="url(#cone)"/>
+  <polygon points="820,110 900,110 1040,540 680,540" fill="url(#cone)"/>
+  <rect width="1280" height="720" fill="url(#vignette)"/>
+</svg>
