@@ -5,22 +5,20 @@
  * player) and sends back actions the view says are legal; the server
  * re-validates everything anyway.
  */
-import type { HoldemHandView, HoldemView, holdem } from '@chip-chums/shared';
+import {
+  replayHoldem,
+  type HoldemHandView,
+  type HoldemView,
+  type holdem,
+} from '@chip-chums/shared';
 import type { ServerClock } from '../net/clock';
 import { cardEl } from './cards';
 import { h } from './dom';
+import { burstSize, coinBurst } from './effects';
 import { STREET_LABELS, describeResult, raisePresets } from './holdemLogic';
+import { countdown, fmt, verifyButton, type FairnessProof, type TableScreen } from './tableKit';
 
-const fmt = (n: number) => n.toLocaleString('en-US');
-
-/** A span that tick() keeps updated with the seconds left until `deadline`. */
-function countdown(deadline: number): HTMLElement {
-  const el = h('span');
-  el.dataset.deadline = String(deadline);
-  return el;
-}
-
-export class HoldemPanel {
+export class HoldemPanel implements TableScreen<HoldemView> {
   readonly el: HTMLElement;
   private readonly street = h('div', { className: 'hd-street' });
   private readonly board = h('div', { className: 'hd-board' });
@@ -30,6 +28,11 @@ export class HoldemPanel {
   private readonly actions = h('div', { className: 'hd-actions' });
   private readonly timer = h('div', { className: 'hd-timer' }, h('i'));
   private readonly help = h('div', { className: 'hd-help' });
+  private readonly verify = verifyButton(() => {
+    const p = this.proof();
+    if (p) this.onVerify(p);
+  });
+  private celebrated = -1;
   private view: HoldemView | null = null;
   private me = '';
   private raiseTo = 0;
@@ -40,13 +43,21 @@ export class HoldemPanel {
     parent: HTMLElement,
     private readonly send: (action: holdem.HoldemAction) => void,
     private readonly clock: ServerClock,
+    private readonly onVerify: (proof: FairnessProof) => void,
   ) {
     this.el = h(
       'div',
-      { className: 'holdem', hidden: true },
+      { className: 'table-screen', hidden: true },
       h('div', { className: 'hd-table' }, this.street, this.board, this.banner),
       this.seats,
-      h('div', { className: 'hd-me' }, this.hole, this.actions, this.timer, this.help),
+      h(
+        'div',
+        { className: 'hd-me' },
+        this.hole,
+        this.actions,
+        this.timer,
+        h('div', { className: 'hd-foot' }, this.help, this.verify),
+      ),
     );
     parent.append(this.el);
   }
@@ -79,6 +90,7 @@ export class HoldemPanel {
       this.hole.replaceChildren();
       this.actions.replaceChildren();
       this.renderSeats(view, null);
+      this.verify.hidden = true;
       this.tick();
       return;
     }
@@ -97,10 +109,14 @@ export class HoldemPanel {
     this.renderSeats(view, view);
     if (turnChanged || !view.legal) this.renderActions(view);
     this.banner.textContent = view.phase === 'result' ? describeResult(view, nameOf) : '';
-    this.banner.classList.toggle(
-      'win',
-      view.phase === 'result' && (view.result?.payouts[me] ?? 0) > 0,
-    );
+    const won = view.phase === 'result' ? (view.result?.payouts[me] ?? 0) : 0;
+    this.banner.classList.toggle('win', won > 0);
+    if (won > 0 && this.celebrated !== view.handNumber) {
+      this.celebrated = view.handNumber;
+      const put = mine?.committed ?? 0;
+      coinBurst(this.banner, burstSize(won - put, Math.max(put, view.blinds.bigBlind)));
+    }
+    this.verify.hidden = !this.proof();
     this.tick();
   }
 
@@ -142,6 +158,19 @@ export class HoldemPanel {
       bar.style.width = `${total > 0 ? (left / total) * 100 : 0}%`;
       bar.classList.toggle('hurry', left < 8000);
     }
+  }
+
+  private proof(): FairnessProof | null {
+    const v = this.view;
+    if (!v || v.phase !== 'result' || !v.fairness.seed || !v.fairness.commitment) return null;
+    const seed = v.fairness.seed;
+    const input = { seed, players: v.players, dealerId: v.dealerId, board: v.board };
+    return {
+      game: "Hold'em",
+      commitment: v.fairness.commitment,
+      seed,
+      replay: () => replayHoldem(input),
+    };
   }
 
   private renderSeats(view: HoldemView, hand: HoldemHandView | null): void {
