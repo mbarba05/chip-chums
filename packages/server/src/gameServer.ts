@@ -1,0 +1,295 @@
+import { randomUUID } from 'node:crypto';
+import {
+  PROTOCOL_VERSION,
+  clampToBounds,
+  parseClientMessage,
+  type ClientMessage,
+  type ErrorCode,
+} from '@chip-chums/shared';
+import { SERVER_CONFIG } from './config';
+import { Lobby } from './lobby';
+import { LobbyManager } from './lobbyManager';
+import { Session, type Transport } from './session';
+
+export interface GameServerOptions {
+  /** Clock in milliseconds; injectable so tests can control time. */
+  now?: () => number;
+  /** ID generator; injectable for readable test output. */
+  newId?: () => string;
+  startingChips?: number;
+  /** Override lobby creation (capacity, deterministic invite codes) in tests. */
+  lobbies?: LobbyManager;
+}
+
+/**
+ * The authoritative game server, independent of any network library.
+ *
+ * The transport layer (see wsServer.ts) calls connect / receive / disconnect
+ * and tick; everything else (validation, lobbies, games) happens here. Keeping
+ * sockets out of this class means almost all server behaviour can be unit
+ * tested with fake transports and a fake clock.
+ */
+export class GameServer {
+  readonly sessions = new Map<string, Session>();
+  readonly lobbies: LobbyManager;
+  protected readonly now: () => number;
+  private readonly newId: () => string;
+  private readonly startingChips: number;
+
+  constructor(options: GameServerOptions = {}) {
+    this.now = options.now ?? Date.now;
+    this.newId = options.newId ?? randomUUID;
+    this.startingChips = options.startingChips ?? SERVER_CONFIG.startingChips;
+    this.lobbies = options.lobbies ?? new LobbyManager({ newId: this.newId, now: this.now });
+  }
+
+  connect(transport: Transport): Session {
+    const session = new Session(this.newId(), this.startingChips, transport, this.now());
+    this.sessions.set(session.id, session);
+    return session;
+  }
+
+  disconnect(session: Session): void {
+    this.leaveLobby(session);
+    this.sessions.delete(session.id);
+  }
+
+  /** Handle one raw message from a client. Never throws. */
+  receive(session: Session, raw: string): void {
+    if (!session.limiter.take(this.now())) {
+      session.strikes++;
+      if (session.strikes === 1) this.fail(session, 'rate_limited', 'Slow down! Too many messages');
+      if (session.strikes >= SERVER_CONFIG.floodDisconnectAfter) session.close(4008, 'flooding');
+      return;
+    }
+    session.strikes = 0;
+    const parsed = parseClientMessage(raw);
+    if (!parsed.ok) return this.fail(session, 'bad_message', parsed.error);
+    const message = parsed.message;
+
+    if (message.type === 'hello') return this.onHello(session, message);
+    if (message.type === 'ping') {
+      return session.send({ type: 'pong', t: message.t, serverTime: this.now() });
+    }
+    if (!session.ready) return this.fail(session, 'not_ready', 'Say hello first');
+
+    try {
+      this.handle(session, message);
+    } catch (error) {
+      // A bug in one handler must never take down the server for everyone.
+      console.error('Unhandled error while processing', message.type, error);
+      this.fail(session, 'bad_message', 'Something went wrong handling that message');
+    }
+  }
+
+  private tickCount = 0;
+
+  /** Called on a fixed interval by the transport layer. */
+  tick(): void {
+    this.tickCount++;
+    const now = this.now();
+    for (const lobby of this.lobbies.lobbies.values()) {
+      for (const table of lobby.tables.values()) table.update(now);
+      this.broadcastPositions(lobby);
+    }
+  }
+
+  /**
+   * Send everyone in the lobby the latest positions of players who moved.
+   * Batching per tick (instead of relaying every move instantly) caps the
+   * bandwidth: one message per player per tick, however often clients send.
+   */
+  private broadcastPositions(lobby: Lobby): void {
+    if (lobby.moved.size === 0) return;
+    const round = (n: number) => Math.round(n * 100) / 100;
+    const players = [...lobby.moved]
+      .map((id) => lobby.members.get(id))
+      .filter((m): m is Session => m !== undefined)
+      .map((m) => ({ id: m.id, x: round(m.x), z: round(m.z), rotY: round(m.rotY) }));
+    lobby.moved.clear();
+    if (players.length) lobby.broadcast({ type: 'positions', tick: this.tickCount, players });
+  }
+
+  /**
+   * Validate a movement update. The client moves its own character
+   * immediately (so controls feel instant) and the server checks the result:
+   * a move that is too far for the time elapsed, leaves the room, or ends
+   * inside a table is refused, and the client is snapped back.
+   */
+  private onMove(session: Session, message: Extract<ClientMessage, { type: 'move' }>): void {
+    const lobby = this.lobbyOf(session);
+    if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
+    if (session.tableId) return; // seated players don't walk
+
+    const now = this.now();
+    const elapsed = Math.max(now - session.lastMoveAt, 1000 / SERVER_CONFIG.tickRate) / 1000;
+    const maxDistance = SERVER_CONFIG.maxWalkSpeed * elapsed + SERVER_CONFIG.moveTolerance;
+    const target = clampToBounds(lobby.layout, message.x, message.z);
+    const distance = Math.hypot(target.x - session.x, target.z - session.z);
+    const blocked = lobby.layout.obstacles.some(
+      (o) => Math.hypot(target.x - o.x, target.z - o.z) < o.r,
+    );
+
+    if (distance > maxDistance || blocked) {
+      return session.send({ type: 'correction', seq: message.seq, x: session.x, z: session.z });
+    }
+    session.x = target.x;
+    session.z = target.z;
+    session.rotY = message.rotY;
+    session.lastMoveAt = now;
+    lobby.moved.add(session.id);
+  }
+
+  /** Route a validated message from a ready player. */
+  protected handle(session: Session, message: ClientMessage): void {
+    switch (message.type) {
+      case 'joinPublic':
+        return this.joinLobby(session, this.lobbies.findPublic());
+      case 'createPrivate':
+        return this.joinLobby(session, this.lobbies.createPrivate(session.name!));
+      case 'joinPrivate': {
+        const lobby = this.lobbies.findByInvite(message.invite);
+        if (!lobby)
+          return this.fail(session, 'lobby_not_found', 'That invite code doesn’t match any lobby');
+        return this.joinLobby(session, lobby);
+      }
+      case 'leaveLobby':
+        this.leaveLobby(session);
+        return session.send({ type: 'lobbyLeft' });
+      case 'move':
+        return this.onMove(session, message);
+      case 'sit':
+        return this.onSit(session, message.tableId);
+      case 'stand':
+        if (!session.tableId) return this.fail(session, 'not_seated', 'You are not seated');
+        return this.standUp(session);
+      case 'tableAction': {
+        const lobby = this.lobbyOf(session);
+        const table = lobby?.tables.get(message.tableId);
+        if (!table || session.tableId !== table.id) {
+          return this.fail(session, 'not_seated', 'Sit at that table first');
+        }
+        if (message.action.game !== table.game) {
+          return this.fail(session, 'illegal_action', `That is not a ${message.action.game} table`);
+        }
+        const error = table.handleAction(session, message.action.action);
+        if (error) this.fail(session, error.code, error.message);
+        return;
+      }
+      case 'chat': {
+        const lobby = this.lobbyOf(session);
+        if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby to chat');
+        return lobby.broadcast({
+          type: 'chat',
+          from: session.id,
+          name: session.name!,
+          text: message.text,
+        });
+      }
+      case 'emote': {
+        const lobby = this.lobbyOf(session);
+        if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
+        return lobby.broadcast({ type: 'emote', from: session.id, emote: message.emote });
+      }
+      default:
+        return this.fail(session, 'bad_message', `Unsupported message: ${message.type}`);
+    }
+  }
+
+  protected lobbyOf(session: Session): Lobby | undefined {
+    return session.lobbyId ? this.lobbies.lobbies.get(session.lobbyId) : undefined;
+  }
+
+  private onSit(session: Session, tableId: string): void {
+    const lobby = this.lobbyOf(session);
+    if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
+    const table = lobby.tables.get(tableId);
+    if (!table) return this.fail(session, 'table_not_found', 'No such table');
+    if (session.tableId)
+      return this.fail(session, 'illegal_action', 'Stand up from your current table first');
+    const { x, z, interactRadius } = table.layout;
+    if (Math.hypot(session.x - x, session.z - z) > interactRadius + SERVER_CONFIG.moveTolerance) {
+      return this.fail(session, 'illegal_action', 'Walk closer to the table to sit down');
+    }
+    const error = table.sit(session);
+    if (error) return this.fail(session, error.code, error.message);
+    session.tableId = table.id;
+    lobby.broadcast({ type: 'tableUpdate', table: table.info() });
+  }
+
+  protected standUp(session: Session): void {
+    const lobby = this.lobbyOf(session);
+    const table = session.tableId ? lobby?.tables.get(session.tableId) : undefined;
+    session.tableId = null;
+    if (!lobby || !table) return;
+    table.stand(session);
+    lobby.broadcast({ type: 'tableUpdate', table: table.info() });
+  }
+
+  private joinLobby(session: Session, lobby: Lobby): void {
+    if (session.lobbyId === lobby.id)
+      return this.fail(session, 'bad_message', 'You are already in this lobby');
+    if (lobby.isFull) return this.fail(session, 'lobby_full', 'That lobby is full');
+    this.leaveLobby(session);
+
+    const { spawn } = lobby.layout;
+    session.lobbyId = lobby.id;
+    session.x = spawn.x;
+    session.z = spawn.z;
+    session.rotY = spawn.rotY;
+    session.lastMoveAt = this.now();
+
+    lobby.broadcast({ type: 'playerJoined', player: Lobby.snapshot(session) });
+    lobby.members.set(session.id, session);
+    session.send({
+      type: 'lobbyJoined',
+      lobby: lobby.info(),
+      you: session.id,
+      players: [...lobby.members.values()].map((m) => Lobby.snapshot(m)),
+      tables: [...lobby.tables.values()].map((t) => t.info()),
+    });
+    for (const table of lobby.tables.values()) {
+      session.send({
+        type: 'tableState',
+        tableId: table.id,
+        game: table.game,
+        state: table.viewFor(session.id),
+      });
+    }
+  }
+
+  protected leaveLobby(session: Session): void {
+    if (session.tableId) this.standUp(session);
+    const lobby = this.lobbyOf(session);
+    session.lobbyId = null;
+    if (!lobby) return;
+    lobby.members.delete(session.id);
+    lobby.moved.delete(session.id);
+    lobby.broadcast({ type: 'playerLeft', playerId: session.id });
+    this.lobbies.removeIfEmpty(lobby);
+  }
+
+  protected fail(session: Session, code: ErrorCode, message: string): void {
+    session.send({ type: 'error', code, message });
+  }
+
+  private onHello(session: Session, message: Extract<ClientMessage, { type: 'hello' }>): void {
+    if (message.protocol !== PROTOCOL_VERSION) {
+      this.fail(
+        session,
+        'protocol_mismatch',
+        `Client protocol ${message.protocol} does not match server protocol ${PROTOCOL_VERSION}. Please update the game.`,
+      );
+      return session.close(4000, 'protocol mismatch');
+    }
+    if (session.ready) return this.fail(session, 'bad_message', 'Already said hello');
+    session.name = message.name;
+    session.avatar = message.avatar;
+    session.send({
+      type: 'welcome',
+      playerId: session.id,
+      chips: session.chips,
+      protocol: PROTOCOL_VERSION,
+    });
+  }
+}

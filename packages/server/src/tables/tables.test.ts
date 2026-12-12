@@ -1,0 +1,281 @@
+import { createHash } from 'node:crypto';
+import { CASINO_FLOOR } from '@chip-chums/shared';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { GameServer } from '../gameServer';
+import { FakeClient } from '../testUtils';
+import { HOLDEM_TIMING } from './holdemTable';
+import { ROULETTE_TIMING } from './rouletteTable';
+
+/* eslint-disable @typescript-eslint/no-explicit-any -- table views are untyped JSON in tests */
+
+let time: number;
+let server: GameServer;
+
+const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+
+function player(name: string): FakeClient {
+  const c = new FakeClient(server).hello(name);
+  c.send({ type: 'joinPublic' });
+  return c;
+}
+
+/** Put a player right next to a table (as if they had walked there). */
+function walkTo(c: FakeClient, tableId: string): void {
+  const t = CASINO_FLOOR.tables.find((x) => x.id === tableId)!;
+  c.session.x = t.x;
+  c.session.z = t.z + t.interactRadius - 0.5;
+}
+
+function sit(c: FakeClient, tableId: string): void {
+  walkTo(c, tableId);
+  c.send({ type: 'sit', tableId });
+}
+
+function view(c: FakeClient, tableId: string): any {
+  return c
+    .received('tableState')
+    .filter((m) => m.tableId === tableId)
+    .at(-1)?.state;
+}
+
+function advance(ms: number): void {
+  time += ms;
+  server.tick();
+}
+
+const act = (c: FakeClient, tableId: string, action: object) =>
+  c.send({ type: 'tableAction', tableId, action });
+
+beforeEach(() => {
+  time = 1_000_000;
+  server = new GameServer({ now: () => time, startingChips: 1000 });
+});
+
+describe('seating', () => {
+  it('lists the layout tables when joining a lobby', () => {
+    const a = player('Ann');
+    expect(a.last('lobbyJoined')!.tables.map((t) => t.id)).toEqual(
+      CASINO_FLOOR.tables.map((t) => t.id),
+    );
+  });
+
+  it('requires walking up to the table', () => {
+    const a = player('Ann');
+    a.send({ type: 'sit', tableId: 'poker-1' }); // still at the spawn point
+    expect(a.last('error')?.message).toMatch(/Walk closer/);
+    sit(a, 'poker-1');
+    expect(a.last('tableUpdate')!.table.occupants).toEqual([a.session.id]);
+  });
+
+  it('enforces seat limits and one table at a time', () => {
+    const a = player('Ann');
+    const b = player('Ben');
+    sit(a, 'slots-1');
+    sit(b, 'slots-1');
+    expect(b.last('error')?.code).toBe('table_full');
+    sit(a, 'slots-2');
+    expect(a.last('error')?.message).toMatch(/Stand up/);
+  });
+
+  it('rejects actions for the wrong table or game', () => {
+    const a = player('Ann');
+    act(a, 'poker-1', { game: 'holdem', action: { type: 'fold' } });
+    expect(a.last('error')?.code).toBe('not_seated');
+    sit(a, 'slots-1');
+    act(a, 'slots-1', { game: 'holdem', action: { type: 'fold' } });
+    expect(a.last('error')?.message).toMatch(/not a holdem table/);
+  });
+
+  it('frees the seat when a player stands, leaves or disconnects', () => {
+    const a = player('Ann');
+    const b = player('Ben');
+    sit(a, 'slots-1');
+    a.send({ type: 'stand' });
+    expect(b.last('tableUpdate')!.table.occupants).toEqual([]);
+    sit(a, 'slots-1');
+    a.disconnect();
+    expect(b.last('tableUpdate')!.table.occupants).toEqual([]);
+  });
+});
+
+describe("Hold'em table", () => {
+  function startHeadsUp() {
+    const a = player('Ann');
+    const b = player('Ben');
+    sit(a, 'poker-1');
+    sit(b, 'poker-1');
+    advance(HOLDEM_TIMING.startDelayMs);
+    return { a, b };
+  }
+
+  it('deals a hand once two players sit, hiding opponents’ cards', () => {
+    const { a, b } = startHeadsUp();
+    const va = view(a, 'poker-1');
+    expect(va.phase).toBe('playing');
+    const meA = va.players.find((p: any) => p.id === a.session.id);
+    const themA = va.players.find((p: any) => p.id === b.session.id);
+    expect(meA.hole.every((c: unknown) => typeof c === 'string')).toBe(true);
+    expect(themA.hole).toEqual([null, null]);
+    expect(JSON.stringify(va)).not.toContain('"deck"');
+    expect(va.fairness.commitment).toMatch(/^[0-9a-f]{64}$/);
+    expect(va.fairness.seed).toBeNull();
+  });
+
+  it('moves chips onto the table and pays them back after the hand', () => {
+    const { a, b } = startHeadsUp();
+    expect(a.session.chips + b.session.chips).toBe(0); // all in play
+    const toAct = view(a, 'poker-1').toAct === a.session.id ? a : b;
+    act(toAct, 'poker-1', { game: 'holdem', action: { type: 'fold' } });
+    const v = view(a, 'poker-1');
+    expect(v.phase).toBe('result');
+    expect(a.session.chips + b.session.chips).toBe(2000);
+    expect(a.last('chips')).toBeDefined();
+    // The seed is revealed and matches the commitment shown before the deal.
+    expect(sha256(v.fairness.seed)).toBe(v.fairness.commitment);
+  });
+
+  it('only offers buttons to the player whose turn it is', () => {
+    const { a, b } = startHeadsUp();
+    const turn = view(a, 'poker-1').toAct;
+    const [mine, theirs] = turn === a.session.id ? [a, b] : [b, a];
+    expect(view(mine, 'poker-1').legal).toMatchObject({ canCall: true });
+    expect(view(theirs, 'poker-1').legal).toBeNull();
+    act(theirs, 'poker-1', { game: 'holdem', action: { type: 'check' } });
+    expect(theirs.last('error')?.message).toMatch(/not your turn/);
+  });
+
+  it('auto-acts when the turn timer runs out', () => {
+    const { a } = startHeadsUp();
+    advance(HOLDEM_TIMING.turnMs);
+    // Facing the big blind, the timed-out player folds and the hand ends.
+    expect(view(a, 'poker-1').phase).toBe('result');
+  });
+
+  it('folds a player who walks away mid-hand and still pays them their stack', () => {
+    const { a, b } = startHeadsUp();
+    a.send({ type: 'stand' });
+    const v = view(b, 'poker-1');
+    expect(v.phase).toBe('result');
+    expect(a.session.chips + b.session.chips).toBe(2000);
+  });
+
+  it('starts the next hand automatically', () => {
+    const { a, b } = startHeadsUp();
+    const toAct = view(a, 'poker-1').toAct === a.session.id ? a : b;
+    act(toAct, 'poker-1', { game: 'holdem', action: { type: 'fold' } });
+    advance(HOLDEM_TIMING.showResultMs);
+    expect(view(a, 'poker-1')).toMatchObject({ phase: 'playing', handNumber: 2 });
+  });
+});
+
+describe('Blackjack table', () => {
+  it('starts as soon as every seated player has bet, and settles chips', () => {
+    const a = player('Ann');
+    sit(a, 'blackjack-1');
+    act(a, 'blackjack-1', { game: 'blackjack', action: { type: 'bet', amount: 50 } });
+    let v = view(a, 'blackjack-1');
+    expect(['playing', 'result']).toContain(v.phase);
+    if (v.phase === 'playing') {
+      expect(a.session.chips).toBe(950);
+      expect(v.dealer[1]).toBeNull(); // hole card hidden
+      expect(v.legal).toMatchObject({ canHit: true, canStand: true });
+      act(a, 'blackjack-1', { game: 'blackjack', action: { type: 'stand' } });
+      v = view(a, 'blackjack-1');
+    }
+    expect(v.phase).toBe('result');
+    const hand = v.players[0].hands[0];
+    expect(a.session.chips).toBe(950 + hand.payout);
+    expect(sha256(v.fairness.seed)).toBe(v.fairness.commitment);
+  });
+
+  it('validates bets', () => {
+    const a = player('Ann');
+    sit(a, 'blackjack-1');
+    act(a, 'blackjack-1', { game: 'blackjack', action: { type: 'bet', amount: 5 } });
+    expect(a.last('error')?.message).toMatch(/Bets are 10 to 1000/);
+    a.session.chips = 30;
+    act(a, 'blackjack-1', { game: 'blackjack', action: { type: 'bet', amount: 40 } });
+    expect(a.last('error')?.code).toBe('insufficient_chips');
+  });
+
+  it('waits for the betting timer when not everyone has bet', () => {
+    const a = player('Ann');
+    const b = player('Ben');
+    sit(a, 'blackjack-1');
+    sit(b, 'blackjack-1');
+    act(a, 'blackjack-1', { game: 'blackjack', action: { type: 'bet', amount: 20 } });
+    expect(view(a, 'blackjack-1').phase).toBe('betting');
+    advance(12_000);
+    expect(['playing', 'result']).toContain(view(a, 'blackjack-1').phase);
+    expect(view(a, 'blackjack-1').players.map((p: any) => p.id)).toEqual([a.session.id]);
+  });
+});
+
+describe('Roulette table', () => {
+  it('takes bets, spins after the timer, and pays winners', () => {
+    const a = player('Ann');
+    sit(a, 'roulette-1');
+    const commitment = view(a, 'roulette-1').fairness.commitment;
+    act(a, 'roulette-1', {
+      game: 'roulette',
+      action: {
+        type: 'bets',
+        bets: [
+          { type: 'red', amount: 100 },
+          { type: 'straight', number: 7, amount: 10 },
+        ],
+      },
+    });
+    expect(a.session.chips).toBe(890);
+    advance(ROULETTE_TIMING.bettingMs);
+    const v = view(a, 'roulette-1');
+    expect(v.phase).toBe('result');
+    expect(a.session.chips).toBe(890 + v.lastResult.returned[a.session.id]);
+    expect(v.lastResult.commitment).toBe(commitment);
+    expect(sha256(v.lastResult.seed)).toBe(commitment);
+
+    act(a, 'roulette-1', {
+      game: 'roulette',
+      action: { type: 'bets', bets: [{ type: 'odd', amount: 1 }] },
+    });
+    expect(a.last('error')?.message).toMatch(/No more bets/);
+    advance(ROULETTE_TIMING.showResultMs);
+    expect(view(a, 'roulette-1').phase).toBe('betting');
+    expect(view(a, 'roulette-1').fairness.commitment).not.toBe(commitment);
+  });
+
+  it('refuses bets you cannot afford', () => {
+    const a = player('Ann');
+    sit(a, 'roulette-1');
+    act(a, 'roulette-1', {
+      game: 'roulette',
+      action: { type: 'bets', bets: [{ type: 'black', amount: 5000 }] },
+    });
+    expect(a.last('error')?.code).toBe('insufficient_chips');
+    expect(a.session.chips).toBe(1000);
+  });
+});
+
+describe('Slot machine', () => {
+  it('spins instantly and proves the result was committed in advance', () => {
+    const a = player('Ann');
+    sit(a, 'slots-1');
+    const committed = view(a, 'slots-1').fairness.nextCommitment;
+    act(a, 'slots-1', { game: 'slots', action: { type: 'spin', bet: 10 } });
+    const v = view(a, 'slots-1');
+    expect(a.session.chips).toBe(1000 - 10 + v.lastResult.payout);
+    expect(sha256(v.lastResult.seed)).toBe(committed);
+    expect(v.fairness.nextCommitment).not.toBe(committed);
+  });
+
+  it('enforces the spin cooldown', () => {
+    const a = player('Ann');
+    sit(a, 'slots-1');
+    act(a, 'slots-1', { game: 'slots', action: { type: 'spin', bet: 10 } });
+    act(a, 'slots-1', { game: 'slots', action: { type: 'spin', bet: 10 } });
+    expect(a.last('error')?.message).toMatch(/still spinning/);
+    time += 1200;
+    act(a, 'slots-1', { game: 'slots', action: { type: 'spin', bet: 10 } });
+    expect(view(a, 'slots-1').lastResult).toBeDefined();
+  });
+});

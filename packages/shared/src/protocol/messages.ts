@@ -1,0 +1,212 @@
+/**
+ * Network protocol between the game client and the server.
+ *
+ * Messages are JSON objects with a `type` field. Everything a CLIENT sends is
+ * untrusted, so each client message has a Zod schema and the server parses
+ * (never just casts) incoming data with `parseClientMessage`. Server
+ * messages are plain TypeScript types: the client trusts its own server.
+ */
+import { z } from 'zod';
+
+// ---------------------------------------------------------------------------
+// shared pieces
+
+export const MAX_NAME_LENGTH = 16;
+export const MAX_CHAT_LENGTH = 200;
+export const LOBBY_CAPACITY = 24;
+
+const hexColor = z.string().regex(/^#[0-9a-f]{6}$/i, 'Expected a #rrggbb color');
+
+export const SPECIES = ['cat', 'bunny', 'raccoon', 'bear', 'fox'] as const;
+export type Species = (typeof SPECIES)[number];
+
+/** How a player's character looks. Grows into the full customization system later. */
+export const avatarSchema = z.object({
+  species: z.enum(SPECIES),
+  fur: hexColor,
+  outfit: hexColor,
+});
+export type Avatar = z.infer<typeof avatarSchema>;
+
+export const EMOTES = ['wave', 'cheer', 'laugh', 'cry', 'angry', 'heart'] as const;
+export type Emote = (typeof EMOTES)[number];
+
+const playerName = z
+  .string()
+  .trim()
+  .min(1, 'Name is required')
+  .max(MAX_NAME_LENGTH, `Names are at most ${MAX_NAME_LENGTH} characters`)
+  .regex(/^[\p{L}\p{N} _'-]+$/u, "Names may use letters, numbers, spaces, _ - and '");
+
+const finite = z.number().finite();
+const chips = z.number().int().positive();
+
+// Game-specific table actions ------------------------------------------------
+
+const holdemAction = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('fold') }),
+  z.object({ type: z.literal('check') }),
+  z.object({ type: z.literal('call') }),
+  z.object({ type: z.literal('raise'), to: chips }),
+  z.object({ type: z.literal('allIn') }),
+]);
+
+const rouletteBet = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('straight'), number: z.number().int().min(0).max(36), amount: chips }),
+  z.object({ type: z.enum(['red', 'black', 'odd', 'even', 'low', 'high']), amount: chips }),
+  z.object({
+    type: z.enum(['dozen', 'column']),
+    index: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    amount: chips,
+  }),
+]);
+
+export const tableActionSchema = z.discriminatedUnion('game', [
+  z.object({ game: z.literal('holdem'), action: holdemAction }),
+  z.object({
+    game: z.literal('blackjack'),
+    action: z.discriminatedUnion('type', [
+      z.object({ type: z.literal('bet'), amount: chips }),
+      z.object({ type: z.enum(['hit', 'stand', 'double', 'split']) }),
+    ]),
+  }),
+  z.object({
+    game: z.literal('roulette'),
+    action: z.object({ type: z.literal('bets'), bets: z.array(rouletteBet).min(1).max(20) }),
+  }),
+  z.object({ game: z.literal('slots'), action: z.object({ type: z.literal('spin'), bet: chips }) }),
+]);
+export type TableAction = z.infer<typeof tableActionSchema>;
+
+// ---------------------------------------------------------------------------
+// client → server
+
+export const clientMessageSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('hello'),
+    protocol: z.number().int(),
+    name: playerName,
+    avatar: avatarSchema,
+  }),
+  z.object({ type: z.literal('joinPublic') }),
+  z.object({ type: z.literal('createPrivate') }),
+  z.object({ type: z.literal('joinPrivate'), invite: z.string().trim().min(4).max(64) }),
+  z.object({ type: z.literal('leaveLobby') }),
+  z.object({
+    type: z.literal('move'),
+    x: finite,
+    z: finite,
+    rotY: finite,
+    /** Client's increasing sequence number, echoed back so it can reconcile. */
+    seq: z.number().int().nonnegative(),
+  }),
+  z.object({ type: z.literal('chat'), text: z.string().trim().min(1).max(MAX_CHAT_LENGTH) }),
+  z.object({ type: z.literal('emote'), emote: z.enum(EMOTES) }),
+  z.object({ type: z.literal('sit'), tableId: z.string().max(32) }),
+  z.object({ type: z.literal('stand') }),
+  z.object({
+    type: z.literal('tableAction'),
+    tableId: z.string().max(32),
+    action: tableActionSchema,
+  }),
+  z.object({ type: z.literal('ping'), t: finite }),
+]);
+export type ClientMessage = z.infer<typeof clientMessageSchema>;
+
+export type ParseResult = { ok: true; message: ClientMessage } | { ok: false; error: string };
+
+/** Safely parse raw text from a socket. Never throws. */
+export function parseClientMessage(raw: string): ParseResult {
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return { ok: false, error: 'Message is not valid JSON' };
+  }
+  const result = clientMessageSchema.safeParse(data);
+  if (!result.success) {
+    const issue = result.error.issues[0];
+    return {
+      ok: false,
+      error: issue ? `${issue.path.join('.') || 'message'}: ${issue.message}` : 'Invalid message',
+    };
+  }
+  return { ok: true, message: result.data };
+}
+
+// ---------------------------------------------------------------------------
+// server → client
+
+export interface PlayerSnapshot {
+  id: string;
+  name: string;
+  avatar: Avatar;
+  x: number;
+  z: number;
+  rotY: number;
+  /** Table the player is seated at, if any. */
+  tableId: string | null;
+}
+
+export type LobbyKind = 'public' | 'private';
+
+export interface LobbyInfo {
+  id: string;
+  kind: LobbyKind;
+  name: string;
+  /** Private lobbies only: short code and link friends can use to join. */
+  inviteCode: string | null;
+  capacity: number;
+}
+
+export type GameKind = 'holdem' | 'blackjack' | 'roulette' | 'slots';
+
+export interface TableInfo {
+  id: string;
+  game: GameKind;
+  seats: number;
+  occupants: string[];
+}
+
+export type ErrorCode =
+  | 'bad_message'
+  | 'protocol_mismatch'
+  | 'not_ready'
+  | 'lobby_full'
+  | 'lobby_not_found'
+  | 'not_in_lobby'
+  | 'table_not_found'
+  | 'table_full'
+  | 'not_seated'
+  | 'illegal_action'
+  | 'insufficient_chips'
+  | 'rate_limited';
+
+export type ServerMessage =
+  | { type: 'welcome'; playerId: string; chips: number; protocol: number }
+  | { type: 'error'; code: ErrorCode; message: string }
+  | {
+      type: 'lobbyJoined';
+      lobby: LobbyInfo;
+      you: string;
+      players: PlayerSnapshot[];
+      tables: TableInfo[];
+    }
+  | { type: 'lobbyLeft' }
+  | { type: 'playerJoined'; player: PlayerSnapshot }
+  | { type: 'playerLeft'; playerId: string }
+  /** Batched positions of every player who moved since the last tick. */
+  | {
+      type: 'positions';
+      tick: number;
+      players: Array<{ id: string; x: number; z: number; rotY: number }>;
+    }
+  /** Sent only to the mover when the server rejected or corrected a move. */
+  | { type: 'correction'; seq: number; x: number; z: number }
+  | { type: 'chat'; from: string; name: string; text: string }
+  | { type: 'emote'; from: string; emote: Emote }
+  | { type: 'tableUpdate'; table: TableInfo }
+  /** Game state for one table, already filtered to what this player may see. */
+  | { type: 'tableState'; tableId: string; game: GameKind; state: unknown }
+  | { type: 'chips'; chips: number }
+  | { type: 'pong'; t: number; serverTime: number };
