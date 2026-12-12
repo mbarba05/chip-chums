@@ -19,6 +19,8 @@ jobs:
     name: Build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
+      # Build every platform even if one fails, so a release isn't all-or-nothing.
+      fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
     env:
