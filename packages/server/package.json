@@ -5,6 +5,7 @@
   "description": "Authoritative multiplayer game server",
   "type": "module",
   "dependencies": {
-    "@chip-chums/shared": "*"
+    "@chip-chums/shared": "*",
+    "ws": "^8.23.2"
   }
 }
