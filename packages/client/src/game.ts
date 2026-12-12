@@ -5,7 +5,9 @@
  * concerns live in the world/ and characters/ modules; this file is the glue.
  */
 import {
+  BAR,
   CASINO_FLOOR,
+  drunkStage,
   PROTOCOL_VERSION,
   type Avatar,
   type LobbyInfo,
@@ -18,13 +20,24 @@ import { showBubble } from './characters/bubble';
 import { buildCharacter, type CharacterRig } from './characters/character';
 import { Input } from './engine/input';
 import { OrbitCamera, type CameraShot } from './engine/orbitCamera';
+import { DrunkPass } from './engine/drunkPass';
 import { createRenderer } from './engine/renderer';
+import { DrinkHud } from './drinks/drinkHud';
+import {
+  effectAmount,
+  loadEffectSetting,
+  saveEffectSetting,
+  wanderAngle,
+  type EffectSetting,
+} from './drinks/drinkLogic';
+import { Drinks } from './drinks/drinks';
 import { loadToken, saveToken } from './net/account';
 import { ServerClock } from './net/clock';
 import { Connection } from './net/connection';
 import { RemotePlayers } from './net/remotePlayers';
 import { PlayerController } from './player/playerController';
 import { createOutlineEffect } from './style/toon';
+import { BarPanel } from './ui/barPanel';
 import { CashierPanel } from './ui/cashierPanel';
 import { ChatBox } from './ui/chat';
 import { BlackjackPanel } from './ui/blackjackPanel';
@@ -80,8 +93,16 @@ export class Game {
   private readonly interactions = areaInteractions(CASINO_FLOOR);
   private readonly cashierPanel: CashierPanel;
   private readonly profilePanel: ProfilePanel;
+  private readonly barPanel: BarPanel;
+  private readonly drinks: Drinks;
+  private readonly drinkHud: DrinkHud;
+  private readonly drunkPass: DrunkPass;
+  private effectSetting: EffectSetting = loadEffectSetting();
   /** Was the player at the cashier last frame (so the attendant waves once per visit)? */
   private atCashier = false;
+  private atBar = false;
+  /** When we last asked for a sip (performance.now), to pace held-down F. */
+  private lastSipAt = 0;
   private readonly ui: HTMLElement;
   private readonly menu: MainMenu;
   private readonly hud: Hud;
@@ -149,7 +170,27 @@ export class Game {
       (direction, amount) => this.conn?.send({ type: 'exchange', direction, amount }),
       () => this.orbit.setShot(null),
     );
-    this.profilePanel = new ProfilePanel(uiEl);
+    this.barPanel = new BarPanel(
+      uiEl,
+      (drink) => this.conn?.send({ type: 'buyDrink', drink }),
+      () => this.orbit.setShot(null),
+    );
+    this.drinks = new Drinks(
+      (id) => this.rigOf(id),
+      () => this.clock.now(),
+    );
+    this.drinkHud = new DrinkHud(uiEl);
+    this.drunkPass = new DrunkPass(this.renderer);
+    this.profilePanel = new ProfilePanel(
+      uiEl,
+      (setting) => {
+        this.effectSetting = setting;
+        saveEffectSetting(setting);
+        this.profilePanel.setEffectSetting(setting);
+      },
+      () => this.conn?.send({ type: 'getTransferCode' }),
+    );
+    this.profilePanel.setEffectSetting(this.effectSetting);
     this.verifyDialog = new VerifyDialog(uiEl);
     const verify = (proof: FairnessProof) => void this.verifyDialog.show(proof);
     this.screens = {
@@ -219,6 +260,7 @@ export class Game {
     this.menu.setStatus('Connecting…');
     const conn = new Connection();
     const offline = choice.kind === 'offline';
+    const transferCode = choice.kind === 'transfer' ? choice.code : null;
     try {
       if (offline) await conn.connectOffline();
       else await conn.connect();
@@ -228,7 +270,11 @@ export class Game {
         protocol: PROTOCOL_VERSION,
         name: profile.name,
         avatar: profile.avatar,
-        ...(loadToken(offline) ? { token: loadToken(offline)! } : {}),
+        ...(transferCode
+          ? { transferCode }
+          : loadToken(offline)
+            ? { token: loadToken(offline)! }
+            : {}),
       });
       const welcome = await conn.next('welcome');
       this.myName = profile.name;
@@ -242,6 +288,8 @@ export class Game {
           `Daily bonus! +${welcome.dailyBonus.toLocaleString('en-US')} chips 🎁`,
           4000,
         );
+      } else if (transferCode) {
+        toast(this.ui, 'Account moved to this device! Your chips came with you. 🎉', 4500);
       } else if (welcome.isNew) {
         toast(
           this.ui,
@@ -250,7 +298,7 @@ export class Game {
         );
       }
       conn.send(
-        choice.kind === 'public' || offline
+        choice.kind === 'public' || choice.kind === 'transfer' || offline
           ? { type: 'joinPublic' }
           : choice.kind === 'private'
             ? { type: 'createPrivate' }
@@ -291,7 +339,10 @@ export class Game {
     for (const screen of Object.values(this.screens)) screen.show(false);
     this.verifyDialog.close();
     this.cashierPanel.close();
+    this.barPanel.close();
     this.profilePanel.close();
+    this.drinks.clear();
+    this.drinkHud.hide();
     this.tableViews.clear();
     for (const v of this.visuals.values()) v.reset();
     this.remotes.clear();
@@ -314,10 +365,13 @@ export class Game {
       this.lobby = m.lobby;
       this.remotes.clear();
       const now = performance.now();
+      this.drinks.clear();
       for (const p of m.players) {
         if (p.id === m.you) this.player.teleport(p.x, p.z, p.rotY);
         else this.remotes.add(p, now);
+        this.drinks.set(p.id, p.drink, this.timer.getElapsed());
       }
+      this.profilePanel.setOnline(!conn.offline);
       this.tables = new Map(m.tables.map((t) => [t.id, t]));
       this.applySeats();
       this.menu.show(false);
@@ -342,10 +396,12 @@ export class Game {
     });
     conn.on('playerJoined', (m) => {
       this.remotes.add(m.player, performance.now());
+      this.drinks.set(m.player.id, m.player.drink, this.timer.getElapsed());
       this.updatePlayerCount();
       if (!m.player.npc) this.chat.add('', `${m.player.name} joined the casino`, true);
     });
     conn.on('playerLeft', (m) => {
+      this.drinks.remove(m.playerId);
       this.remotes.remove(m.playerId);
       this.updatePlayerCount();
     });
@@ -364,6 +420,7 @@ export class Game {
       this.cash = m.cash;
       this.refreshChips();
       this.cashierPanel.setWallet({ chips: m.chips, cash: m.cash });
+      this.barPanel.update(m.cash, this.holding);
       const view = this.myTable && this.tableViews.get(this.myTable.id);
       if (view) this.renderScreen(view); // re-enable chips the player can now afford
     });
@@ -387,6 +444,24 @@ export class Game {
         });
       }
     });
+    conn.on('drinkStatus', (m) => {
+      this.drinks.set(m.playerId, m.status, this.timer.getElapsed());
+      if (m.playerId === this.me) this.barPanel.update(this.cash, this.holding);
+    });
+    conn.on('drinkBought', (m) => {
+      const bar = this.casino.bar;
+      if (bar) {
+        bar.serve(this.timer.getElapsed());
+        showBubble(bar.bartender.root, {
+          text: m.drink === 'water' ? 'Stay hydrated!' : 'Cheers! 🍻',
+        });
+      }
+      this.barPanel.close();
+      toast(this.ui, 'Hold F to sip your drink');
+    });
+    conn.on('transferCode', (m) =>
+      this.profilePanel.showTransferCode(m.code, m.expiresAt, this.clock.now()),
+    );
     conn.on('profile', (m) => {
       if (this.profilePanel.open) this.profilePanel.render(m.name, m.stats, m.leaderboard);
     });
@@ -507,8 +582,12 @@ export class Game {
    * The player ends up behind the trade panel (on the right of the screen)
    * and the attendant stays in view on the left.
    */
-  private cashierShot(): CameraShot | null {
-    const s = CASINO_FLOOR.stations.find((x) => x.kind === 'cashier');
+  private get holding(): boolean {
+    return !!(this.me && this.drinks.status(this.me)?.held);
+  }
+
+  private stationShot(kind: 'cashier' | 'bar'): CameraShot | null {
+    const s = CASINO_FLOOR.stations.find((x) => x.kind === kind);
     if (!s) return null;
     const front = { x: Math.sin(s.rotY), z: Math.cos(s.rotY) };
     // Looking at the counter (toward -front), screen-right is this direction.
@@ -553,9 +632,12 @@ export class Game {
     if (inLobby && !this.orbit.inShot) this.orbit.look(look.dx, look.dy, look.wheel);
     else this.orbit.state.yaw += dt * 0.15; // slow showcase spin behind the menu
 
+    const drunkAmount = this.drunkFrame(inLobby, time, dt);
     this.player.update(this.input, this.orbit.state.yaw, time, dt);
     const focus = this.player.focus;
     this.orbit.update(new THREE.Vector3(focus.x, inLobby ? 2.2 : 1.6, focus.z), dt);
+    // The room tilts gently when you've had a few.
+    if (drunkAmount > 0) this.camera.rotateZ(Math.sin(time * 0.7) * 0.07 * drunkAmount);
 
     if (inLobby) this.lobbyFrame(dt);
     else this.prompt.show(undefined);
@@ -565,12 +647,51 @@ export class Game {
     if (this.chipsDirty && !screen?.spinning) this.refreshChips();
     this.remotes.update(performance.now(), time);
     this.casino.update(time, dt);
-    this.outline.render(this.scene, this.camera);
+    this.drinks.update(time);
+    this.drunkPass.render(() => this.outline.render(this.scene, this.camera), time);
+  }
+
+  /**
+   * How drunk we are this frame: slows and bends our walk, and sets the
+   * screen effect. Returns the effect amount (0–1) for the camera tilt.
+   */
+  private drunkFrame(inLobby: boolean, time: number, dt: number): number {
+    const state = inLobby && this.me ? this.drinks.state(this.me) : null;
+    const level = state?.level ?? 0;
+    this.player.speedScale = state?.speed ?? 1;
+    this.player.wander = state ? wanderAngle(level, time, this.effectSetting) : 0;
+    const ease = Math.min(1, dt * 2);
+    const pass = this.drunkPass;
+    pass.amount += (effectAmount(level, this.effectSetting) - pass.amount) * ease;
+    pass.sleep += ((state?.asleep ? 1 : 0) - pass.sleep) * Math.min(1, dt * 3);
+    if (pass.amount < 0.002) pass.amount = 0;
+    if (pass.sleep < 0.002) pass.sleep = 0;
+    if (this.me && inLobby) {
+      const status = this.drinks.status(this.me);
+      const asleepFor = status ? status.asleepUntil - this.clock.now() : 0;
+      this.drinkHud.render(status, level, asleepFor, this.player.seated);
+    }
+    return pass.amount;
+  }
+
+  /** F to sip (hold it to keep sipping), X to put the drink down. */
+  private drinkControls(conn: Connection): void {
+    if (!this.holding) return;
+    if (this.input.wasPressed('KeyX')) {
+      conn.send({ type: 'putDown' });
+      return;
+    }
+    const now = performance.now();
+    if (this.input.isDown('KeyF') && now - this.lastSipAt > BAR.sipCooldownMs + 60) {
+      this.lastSipAt = now;
+      conn.send({ type: 'sip' });
+    }
   }
 
   private lobbyFrame(dt: number): void {
     const conn = this.conn;
     if (!conn) return;
+    this.drinkControls(conn);
     if (this.player.seated) {
       this.prompt.show(undefined);
       if (this.input.wasPressed('Escape')) {
@@ -586,16 +707,27 @@ export class Game {
       cashier.greet(this.timer.getElapsed()); // the attendant waves as you walk up
     }
     this.atCashier = atCashier;
+    const bar = this.casino.bar;
+    const atBar = near?.kind === 'bar';
+    if (atBar && !this.atBar && bar) bar.greet(this.timer.getElapsed());
+    this.atBar = atBar;
     if (this.cashierPanel.open) {
       this.prompt.show(undefined);
       if (!atCashier || this.input.wasPressed('Escape')) this.cashierPanel.close();
+    } else if (this.barPanel.open) {
+      this.prompt.show(undefined);
+      if (!atBar || this.input.wasPressed('Escape')) this.barPanel.close();
     } else {
       this.prompt.show(near);
       if (near && this.input.wasPressed('KeyE')) {
         if (near.kind === 'cashier') {
           this.cashierPanel.show(this.myName, { chips: this.wallet, cash: this.cash });
-          this.orbit.setShot(this.cashierShot());
+          this.orbit.setShot(this.stationShot('cashier'));
           if (cashier) showBubble(cashier.attendant.root, { text: 'Hi there!' });
+        } else if (near.kind === 'bar') {
+          const stage = drunkStage(this.me ? this.drinks.state(this.me).level : 0);
+          this.barPanel.show(this.myName, stage, this.cash, this.holding);
+          this.orbit.setShot(this.stationShot('bar'));
         } else {
           conn.send({ type: 'sit', tableId: near.id });
         }

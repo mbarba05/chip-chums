@@ -72,6 +72,7 @@ export class Lobby {
       rotY: session.rotY,
       tableId: session.tableId,
       npc: session.isNpc,
+      drink: session.drinkStatus,
     };
   }
 }

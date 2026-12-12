@@ -54,6 +54,12 @@ export const MIGRATIONS: string[] = [
      at          INTEGER NOT NULL
    );
    CREATE INDEX ledger_by_account ON ledger (account_id, at);`,
+  // v2: extra sign-in tokens, one per device added with a transfer code
+  `CREATE TABLE device_tokens (
+     token_hash TEXT PRIMARY KEY,
+     account_id TEXT NOT NULL REFERENCES accounts (id),
+     created_at INTEGER NOT NULL
+   );`,
 ];
 
 interface RawRow {
@@ -109,8 +115,22 @@ export class SqlAccountStore implements AccountStore {
     );
   }
 
+  addToken(accountId: string, tokenHash: string, now: number): void {
+    this.db.run(
+      'INSERT INTO device_tokens (token_hash, account_id, created_at) VALUES (?, ?, ?)',
+      tokenHash,
+      accountId,
+      now,
+    );
+  }
+
   findByTokenHash(tokenHash: string): AccountRow | undefined {
-    const raw = this.db.get<RawRow>(`${SELECT_ROW} WHERE token_hash = ?`, tokenHash);
+    const raw =
+      this.db.get<RawRow>(`${SELECT_ROW} WHERE token_hash = ?`, tokenHash) ??
+      this.db.get<RawRow>(
+        `${SELECT_ROW} WHERE id = (SELECT account_id FROM device_tokens WHERE token_hash = ?)`,
+        tokenHash,
+      );
     return raw && fromRaw(raw);
   }
 

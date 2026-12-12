@@ -174,6 +174,12 @@ shops will take it). The **cashier** is a world _station_: like a table, the ser
 accepts a trade from a player standing at it. See
 [how-it-works/saving-progress.md](how-it-works/saving-progress.md).
 
+**The bar** is a second station, and the first thing cash buys. Drinks are a _held item_: the
+server tracks what's in your paw and how full it is, and broadcasts it so everyone sees your
+glass empty sip by sip. Intoxication is stored as `{ level, at }` and decayed on read by a
+shared function, so the server (which slows drunk players' legal walking speed) and every
+client agree without a timer. See [how-it-works/bar-and-drinks.md](how-it-works/bar-and-drinks.md).
+
 ## One server, four places to run it
 
 The game server never touches a socket or the file system directly (see "the server is the

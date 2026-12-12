@@ -16,7 +16,7 @@ export interface AccountRow {
   lastDailyDay: number;
 }
 
-export type LedgerKind = 'signup' | 'daily' | 'buyChips' | 'cashOut';
+export type LedgerKind = 'signup' | 'daily' | 'buyChips' | 'cashOut' | 'drink';
 
 export interface LedgerEntry {
   kind: LedgerKind;
@@ -28,6 +28,8 @@ export interface AccountStore {
   create(row: AccountRow, tokenHash: string, now: number): void;
   findByTokenHash(tokenHash: string): AccountRow | undefined;
   findById(id: string): AccountRow | undefined;
+  /** Let another token (a second device, via a transfer code) sign in to an account. */
+  addToken(accountId: string, tokenHash: string, now: number): void;
   /** Save many accounts at once (one transaction where the store supports it). */
   saveMany(rows: readonly AccountRow[], now: number): void;
   log(accountId: string, kind: LedgerKind, chipsDelta: number, cashDelta: number, at: number): void;

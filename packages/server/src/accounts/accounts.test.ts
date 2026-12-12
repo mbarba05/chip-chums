@@ -1,11 +1,13 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { CASINO_FLOOR, ECONOMY, type HoldemHandView } from '@chip-chums/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { GameServer } from '../gameServer';
 import { FakeClient } from '../testUtils';
 import { hashToken } from './service';
+import { MIGRATIONS } from './sqlStore';
 import { SqliteAccountStore } from './sqliteStore';
 
 const DAY = 86_400_000;
@@ -61,9 +63,38 @@ function sit(c: FakeClient, tableId: string): void {
 }
 
 describe('SqliteAccountStore', () => {
+  it('upgrades a v1 database to v2 without losing accounts, then takes device tokens', () => {
+    // A database from before transfer codes: only the first migration has run.
+    const raw = new DatabaseSync(dbPath);
+    raw.exec(MIGRATIONS[0]!);
+    raw.exec('PRAGMA user_version = 1');
+    raw
+      .prepare(
+        `INSERT INTO accounts (id, token_hash, name, avatar, chips, cash, stats, last_daily_day, created_at, last_seen_at)
+         VALUES ('old', 'hash-old', 'Old Timer', NULL, 777, 50, ?, 0, 1, 1)`,
+      )
+      .run(
+        JSON.stringify({
+          roundsPlayed: 0,
+          roundsByGame: { holdem: 0, blackjack: 0, roulette: 0, slots: 0 },
+          biggestWin: 0,
+          netWinnings: 0,
+        }),
+      );
+    raw.close();
+
+    const store = openStore();
+    expect(store.schemaVersion).toBe(MIGRATIONS.length);
+    expect(store.findByTokenHash('hash-old')).toMatchObject({ id: 'old', chips: 777 });
+    store.addToken('old', 'hash-phone', 2);
+    expect(store.findByTokenHash('hash-phone')).toMatchObject({ id: 'old', chips: 777 });
+    expect(store.findByTokenHash('hash-old')).toMatchObject({ id: 'old' }); // first device still works
+    expect(store.findByTokenHash('nope')).toBeUndefined();
+  });
+
   it('creates the schema once and keeps data when reopened', () => {
     const store = openStore();
-    expect(store.schemaVersion).toBe(1);
+    expect(store.schemaVersion).toBe(MIGRATIONS.length);
     store.create(
       {
         id: 'a1',
@@ -84,7 +115,7 @@ describe('SqliteAccountStore', () => {
     );
     store.close();
     const again = openStore();
-    expect(again.schemaVersion).toBe(1);
+    expect(again.schemaVersion).toBe(MIGRATIONS.length);
     expect(again.findByTokenHash(hashToken('secret-token-123456'))).toMatchObject({
       id: 'a1',
       chips: 5,

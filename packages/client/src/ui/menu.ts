@@ -7,7 +7,12 @@ import { h } from './dom';
 import { onlineAvailable } from '../net/connection';
 
 export type MenuChoice =
-  { kind: 'public' } | { kind: 'private' } | { kind: 'join'; invite: string } | { kind: 'offline' };
+  | { kind: 'public' }
+  | { kind: 'private' }
+  | { kind: 'join'; invite: string }
+  | { kind: 'offline' }
+  /** Sign in to an account from another device, then join the public casino. */
+  | { kind: 'transfer'; code: string };
 
 export interface MenuProfile {
   name: string;
@@ -124,11 +129,7 @@ export class MainMenu {
             const name = this.profile.name.trim();
             if (!name) return (this.setStatus('Pick a name first!', true), nameInput.focus());
             const c = choice();
-            if (!c)
-              return (
-                this.setStatus('Enter an invite code or paste a link', true),
-                codeInput.focus()
-              );
+            if (!c) return (this.setStatus('Type a code first', true), codeInput.focus());
             localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...this.profile, name }));
             this.onPlay(c, { ...this.profile, name });
           },
@@ -149,6 +150,26 @@ export class MainMenu {
       const invite = codeInput.value.trim();
       return invite ? { kind: 'join', invite } : null;
     });
+    const transferInput = h('input', {
+      className: 'field code',
+      placeholder: 'CHIP-XXXXXX',
+      maxLength: 16,
+    });
+    const transferButton = button('Use code', 'secondary', () => {
+      const code = transferInput.value.trim();
+      return code ? { kind: 'transfer', code } : null;
+    });
+    const transfer = h(
+      'details',
+      { className: 'transfer' },
+      h('summary', {}, 'Have a transfer code?'),
+      h(
+        'p',
+        { className: 'muted small' },
+        'Moving your chips from another device? On that device, open 🏆 and get a code.',
+      ),
+      h('div', { className: 'join' }, transferInput, transferButton),
+    );
     const offlineButton = button(
       online ? 'Play Offline' : 'Play',
       online ? 'tertiary' : 'primary',
@@ -180,7 +201,7 @@ export class MainMenu {
       ...onlineButtons,
       h('div', { className: 'join' }, codeInput, joinButton),
       ...(online
-        ? [offlineButton]
+        ? [offlineButton, transfer]
         : [h('p', { className: 'muted small' }, 'Online play is coming soon for this version.')]),
       this.status,
     );

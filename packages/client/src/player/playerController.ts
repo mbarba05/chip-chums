@@ -22,6 +22,10 @@ export class PlayerController {
   speed = 0;
   /** Set while in a menu. */
   frozen = false;
+  /** Walking speed multiplier (drinks slow you down; 0 while napping). */
+  speedScale = 1;
+  /** Bends the walking direction, in radians (drunk wandering). */
+  wander = 0;
   /** Where the avatar is drawn while seated; x/z keep the spot the player stood up from. */
   private seat: { x: number; z: number; rotY: number } | null = null;
   /** In-progress glide into or out of a chair (t: 0 → 1). */
@@ -79,8 +83,12 @@ export class PlayerController {
       // Camera-relative: forward points away from the camera.
       const fwd = new THREE.Vector2(-Math.sin(cameraYaw), -Math.cos(cameraYaw));
       const right = new THREE.Vector2(-fwd.y, fwd.x);
-      const dir = fwd.multiplyScalar(axes.y).add(right.multiplyScalar(axes.x)).normalize();
-      const step = WALK_SPEED * dt;
+      const dir = fwd
+        .multiplyScalar(axes.y)
+        .add(right.multiplyScalar(axes.x))
+        .normalize()
+        .rotateAround(new THREE.Vector2(), this.wander);
+      const step = WALK_SPEED * this.speedScale * dt;
       const before = { x: this.x, z: this.z };
       ({ x: this.x, z: this.z } = stepMovement(
         this.area,
@@ -96,7 +104,8 @@ export class PlayerController {
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
       this.rotY += diff * Math.min(1, dt * 12);
     }
-    this.speed = THREE.MathUtils.lerp(this.speed, moving ? WALK_SPEED : 0, Math.min(1, dt * 10));
+    const target = moving ? WALK_SPEED * this.speedScale : 0;
+    this.speed = THREE.MathUtils.lerp(this.speed, target, Math.min(1, dt * 10));
     if (this.glide) {
       this.glide.t += dt / GLIDE_SECONDS;
       if (this.glide.t >= 1) this.glide = null;
