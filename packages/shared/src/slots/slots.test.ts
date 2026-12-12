@@ -25,6 +25,8 @@ describe('evaluateLine', () => {
       multiplier: 8,
       label: 'Three lemons!',
     });
+    // Irregular plural (this once read "Three cherrys!").
+    expect(evaluateLine(['cherry', 'cherry', 'cherry']).label).toBe('Three cherries!');
   });
 
   it('pays two cherries in any position', () => {

@@ -1,0 +1,152 @@
+/**
+ * What each table shows in 3D, so anyone walking past can watch: Hold'em and
+ * blackjack cards on the felt, the roulette wheel spinning to the real result,
+ * and a slot machine's last pay line on its screen.
+ */
+import type { BlackjackView, SlotsView, TableView } from '@chip-chums/shared';
+import * as THREE from 'three';
+import { PALETTE } from '../style/toon';
+import { cardParts } from '../ui/cards';
+import { REEL_STOP_MS, SYMBOL_ICONS } from '../ui/slotsLogic';
+import { HoldemVisual } from './holdemVisual';
+import { cardMesh, chipStack, type TableModel } from './tables';
+
+export interface TableVisual {
+  update(view: TableView): void;
+  /** Forget everything (e.g. after leaving the lobby). */
+  reset(): void;
+}
+
+export function createVisual(model: TableModel): TableVisual {
+  switch (model.layout.game) {
+    case 'holdem': {
+      const v = new HoldemVisual(model);
+      return { update: (t) => t.game === 'holdem' && v.update(t.state), reset: () => v.reset() };
+    }
+    case 'blackjack':
+      return new BlackjackVisual(model);
+    case 'roulette':
+      return new RouletteVisual(model);
+    case 'slots':
+      return new SlotsVisual(model);
+  }
+}
+
+const FELT_Y = 1.19;
+const cardAt = (
+  layer: THREE.Object3D,
+  card: string | null,
+  x: number,
+  z: number,
+  rot: number,
+  i: number,
+) => {
+  const p = card ? cardParts(card) : { rank: 'back', suit: '' };
+  cardMesh(layer, p.rank, p.suit, x, FELT_Y + 0.003 * i, z, rot);
+};
+
+class BlackjackVisual implements TableVisual {
+  private readonly layer = new THREE.Group();
+  private lastKey = '';
+
+  constructor(private readonly model: TableModel) {
+    model.group.add(this.layer);
+  }
+
+  update(t: TableView): void {
+    if (t.game !== 'blackjack') return;
+    const view: BlackjackView = t.state;
+    const key = JSON.stringify([view.phase, view.dealer, view.players, view.bets]);
+    if (key === this.lastKey) return;
+    this.lastKey = key;
+    this.layer.clear();
+
+    // The dealer's cards along the straight edge of the table.
+    view.dealer.forEach((c, i) =>
+      cardAt(this.layer, c, (i - (view.dealer.length - 1) / 2) * 0.34, -0.3, 0, i),
+    );
+
+    view.seats.forEach((seat, i) => {
+      const pos = this.model.seats[i];
+      if (!seat || !pos) return;
+      const local = this.model.group.worldToLocal(pos.clone());
+      // Cards sit between the chair and the dealer.
+      const spot = new THREE.Vector3(local.x * 0.62, 0, -0.6 + (local.z + 0.6) * 0.62);
+      const facing = Math.atan2(spot.x, spot.z + 0.6);
+      const p = view.players.find((x) => x.id === seat.id);
+      if (!p) {
+        const bet = view.bets[seat.id];
+        if (bet)
+          chipStack(
+            this.layer,
+            spot.x,
+            FELT_Y - 0.02,
+            spot.z,
+            Math.min(8, 1 + Math.floor(Math.log2(bet))),
+            PALETTE.red,
+          );
+        return;
+      }
+      p.hands.forEach((hand, h) => {
+        const handOffset = (h - (p.hands.length - 1) / 2) * 0.5;
+        hand.cards.forEach((c, k) => {
+          const along = handOffset + (k - (hand.cards.length - 1) / 2) * 0.16;
+          cardAt(
+            this.layer,
+            c,
+            spot.x + Math.cos(facing) * along,
+            spot.z - Math.sin(facing) * along,
+            facing,
+            k,
+          );
+        });
+      });
+    });
+  }
+
+  reset(): void {
+    this.lastKey = '';
+    this.layer.clear();
+  }
+}
+
+class RouletteVisual implements TableVisual {
+  private seen: string | null = null;
+
+  constructor(private readonly model: TableModel) {}
+
+  update(t: TableView): void {
+    if (t.game !== 'roulette' || !t.state.lastResult) return;
+    const r = t.state.lastResult;
+    if (r.commitment === this.seen) return;
+    // Spins we saw happen animate; a result from before we arrived just sits there.
+    this.model.spinTo?.(r.number, this.seen !== null);
+    this.seen = r.commitment;
+  }
+
+  reset(): void {
+    this.seen = null;
+  }
+}
+
+class SlotsVisual implements TableVisual {
+  private seen: string | null = null;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(private readonly model: TableModel) {}
+
+  update(t: TableView): void {
+    if (t.game !== 'slots' || !t.state.lastResult) return;
+    const r: NonNullable<SlotsView['lastResult']> = t.state.lastResult;
+    if (r.commitment === this.seen) return;
+    const delay = this.seen === null ? 0 : REEL_STOP_MS[2];
+    this.seen = r.commitment;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.model.showLine?.(r.line.map((s) => SYMBOL_ICONS[s])), delay);
+  }
+
+  reset(): void {
+    this.seen = null;
+    clearTimeout(this.timer);
+  }
+}

@@ -1,0 +1,112 @@
+/**
+ * "Verify this hand": replay a finished round from its revealed seed.
+ *
+ * Checking SHA-256(seed) === commitment proves the seed was fixed before the
+ * round. These functions go one step further and prove the seed actually
+ * produced what everyone saw: the same cards in the same places, the same
+ * pocket, the same reels. They run in the browser using the exact shuffle
+ * code the server uses.
+ */
+import * as blackjack from '../blackjack/blackjack';
+import { POCKETS } from '../roulette/roulette';
+import { spinReels } from '../slots/slots';
+import { cardToString, createDeck, parseCard } from './cards';
+import { deckFromSeed } from './fairness';
+import { createRng, shuffle } from './rng';
+
+export interface ReplayResult {
+  ok: boolean;
+  /** What was checked, or what didn't match, in plain words. */
+  details: string[];
+}
+
+const result = (problems: string[], checked: string): ReplayResult =>
+  problems.length ? { ok: false, details: problems } : { ok: true, details: [checked] };
+
+/**
+ * Hold'em: hole cards go out one at a time starting left of the dealer, then
+ * burn + flop, burn + turn, burn + river. Every card that was shown must be
+ * exactly where that order puts it in the seeded deck.
+ */
+export function replayHoldem(input: {
+  seed: string;
+  /** Players in seat order for this hand, with any visible hole cards ("Ah", or null if hidden). */
+  players: ReadonlyArray<{ id: string; hole: ReadonlyArray<string | null> }>;
+  dealerId: string;
+  board: readonly string[];
+}): ReplayResult {
+  const deck = deckFromSeed(input.seed).map(cardToString);
+  const n = input.players.length;
+  const dealer = input.players.findIndex((p) => p.id === input.dealerId);
+  if (dealer === -1) return { ok: false, details: ['The dealer is not one of the players'] };
+  const problems: string[] = [];
+  let checked = 0;
+  input.players.forEach((p, seat) => {
+    const k = (seat - dealer + n - 1) % n; // 0 = first player dealt to (left of the dealer)
+    p.hole.forEach((card, round) => {
+      if (card === null) return;
+      checked++;
+      const expected = deck[round * n + k];
+      if (card !== expected)
+        problems.push(`Hole card ${round + 1} for a player was ${card}, the deck says ${expected}`);
+    });
+  });
+  const boardIndex = [1, 2, 3, 5, 7].map((i) => 2 * n + i);
+  input.board.forEach((card, i) => {
+    checked++;
+    const expected = deck[boardIndex[i]!];
+    if (card !== expected)
+      problems.push(`Board card ${i + 1} was ${card}, the deck says ${expected}`);
+  });
+  return result(problems, `All ${checked} visible cards match the deck shuffled from this seed`);
+}
+
+/**
+ * Blackjack: once a round is over every card is face up, and together they
+ * must be exactly the top cards of the shoe shuffled from the seed (the order
+ * of hits depends on players' choices, so the check is "same cards").
+ */
+export function replayBlackjack(input: {
+  seed: string;
+  decks?: number;
+  /** Every card dealt this round: all player hands and the dealer's. */
+  cards: readonly string[];
+}): ReplayResult {
+  const decks = input.decks ?? blackjack.DEFAULT_BLACKJACK_CONFIG.decks;
+  const shoe = shuffle(Array.from({ length: decks }, createDeck).flat(), createRng(input.seed));
+  const top = shoe.slice(0, input.cards.length).map(cardToString).sort();
+  const seen = input.cards.map((c) => cardToString(parseCard(c))).sort();
+  const same = top.length === seen.length && top.every((c, i) => c === seen[i]);
+  return same
+    ? {
+        ok: true,
+        details: [`All ${seen.length} cards are the top of the shoe shuffled from this seed`],
+      }
+    : {
+        ok: false,
+        details: ['The cards dealt are not the top of the shoe shuffled from this seed'],
+      };
+}
+
+/** Roulette: the seed's first draw picks the pocket. */
+export function replayRoulette(input: { seed: string; number: number }): ReplayResult {
+  const expected = createRng(input.seed).int(POCKETS);
+  return result(
+    expected === input.number
+      ? []
+      : [`The ball landed on ${input.number}, the seed says ${expected}`],
+    `The seed lands the ball on ${expected}`,
+  );
+}
+
+/** Slots: the seed picks each reel's stop position on the strip. */
+export function replaySlots(input: { seed: string; stops: readonly number[] }): ReplayResult {
+  const expected = spinReels(createRng(input.seed)).stops;
+  const same = expected.every((s, i) => s === input.stops[i]);
+  return result(
+    same
+      ? []
+      : [`The reels stopped at ${input.stops.join(', ')}, the seed says ${expected.join(', ')}`],
+    `The seed stops the reels at positions ${expected.join(', ')}`,
+  );
+}

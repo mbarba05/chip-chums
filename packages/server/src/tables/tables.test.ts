@@ -1,4 +1,11 @@
-import type { HoldemHandView, TableViews } from '@chip-chums/shared';
+import {
+  replayBlackjack,
+  replayHoldem,
+  replayRoulette,
+  replaySlots,
+  type HoldemHandView,
+  type TableViews,
+} from '@chip-chums/shared';
 import { createHash } from 'node:crypto';
 import { CASINO_FLOOR } from '@chip-chums/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -154,8 +161,17 @@ describe("Hold'em table", () => {
     expect(v.phase).toBe('result');
     expect(a.session.chips + b.session.chips).toBe(2000);
     expect(a.last('chips')).toBeDefined();
-    // The seed is revealed and matches the commitment shown before the deal.
+    // The seed is revealed and matches the commitment shown before the deal,
+    // and replaying it reproduces every card this player saw.
     expect(sha256(v.fairness.seed!)).toBe(v.fairness.commitment);
+    expect(
+      replayHoldem({
+        seed: v.fairness.seed!,
+        players: v.players,
+        dealerId: v.dealerId,
+        board: v.board,
+      }).ok,
+    ).toBe(true);
   });
 
   it('only offers buttons to the player whose turn it is', () => {
@@ -210,6 +226,11 @@ describe('Blackjack table', () => {
     const hand = v.players[0]!.hands[0]!;
     expect(a.session.chips).toBe(950 + hand.payout);
     expect(sha256(v.fairness.seed!)).toBe(v.fairness.commitment);
+    const cards = [
+      ...v.players.flatMap((p) => p.hands.flatMap((h) => h.cards)),
+      ...v.dealer.map((c) => c!),
+    ];
+    expect(replayBlackjack({ seed: v.fairness.seed!, cards }).ok).toBe(true);
   });
 
   it('validates bets', () => {
@@ -257,6 +278,9 @@ describe('Roulette table', () => {
     expect(a.session.chips).toBe(890 + v.lastResult!.returned[a.session.id]!);
     expect(v.lastResult!.commitment).toBe(commitment);
     expect(sha256(v.lastResult!.seed)).toBe(commitment);
+    expect(replayRoulette({ seed: v.lastResult!.seed, number: v.lastResult!.number }).ok).toBe(
+      true,
+    );
 
     act(a, 'roulette-1', {
       game: 'roulette',
@@ -290,6 +314,7 @@ describe('Slot machine', () => {
     const v = view(a, 'slots-1');
     expect(a.session.chips).toBe(1000 - 10 + v.lastResult!.payout);
     expect(sha256(v.lastResult!.seed)).toBe(committed);
+    expect(replaySlots({ seed: v.lastResult!.seed, stops: v.lastResult!.stops }).ok).toBe(true);
     expect(v.fairness.nextCommitment).not.toBe(committed);
   });
 

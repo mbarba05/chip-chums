@@ -8,9 +8,10 @@ import {
   CASINO_FLOOR,
   PROTOCOL_VERSION,
   type Avatar,
-  type HoldemView,
   type LobbyInfo,
   type TableInfo,
+  type TableView,
+  type TableViews,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { showBubble } from './characters/bubble';
@@ -24,13 +25,18 @@ import { RemotePlayers } from './net/remotePlayers';
 import { PlayerController } from './player/playerController';
 import { createOutlineEffect } from './style/toon';
 import { ChatBox } from './ui/chat';
+import { BlackjackPanel } from './ui/blackjackPanel';
 import { HoldemPanel } from './ui/holdemPanel';
 import { Hud } from './ui/hud';
 import { MainMenu, loadProfile, type MenuChoice, type MenuProfile } from './ui/menu';
 import { InteractPrompt, toast } from './ui/prompt';
+import { RoulettePanel } from './ui/roulettePanel';
+import { SlotsPanel } from './ui/slotsPanel';
+import type { FairnessProof, TableScreen } from './ui/tableKit';
+import { VerifyDialog } from './ui/verifyDialog';
 import { buildCasino, type CasinoScene } from './world/casino';
-import { HoldemVisual } from './world/holdemVisual';
 import { findNearest, tableInteractions } from './world/interactions';
+import { createVisual, type TableVisual } from './world/tableVisuals';
 
 /** Movement updates sent per second (matches the server tick). */
 const SEND_RATE = 15;
@@ -38,6 +44,25 @@ const SEND_RATE = 15;
 const PING_INTERVAL_MS = 10_000;
 
 type Seat = { x: number; z: number; rotY: number };
+type GameKind = TableView['game'];
+
+/**
+ * Camera framing while seated, per game: `focus` is the point of interest in
+ * the table's local space; the camera sits `back` behind the seat and `up`
+ * high, aiming `lead` short of the focus and `drop` below it, which pushes
+ * the focus up the screen, clear of the betting controls at the bottom.
+ */
+const TABLE_SHOTS: Record<
+  GameKind,
+  { focus: [number, number, number]; back: number; up: number; lead: number; drop: number }
+> = {
+  holdem: { focus: [0, 1.0, 0], back: 3.6, up: 5.8, lead: 0.4, drop: 0 },
+  blackjack: { focus: [0, 1.0, 0.3], back: 0.7, up: 6.2, lead: 0.5, drop: 0.5 },
+  roulette: { focus: [-1.45, 1.3, 0], back: 0.4, up: 5.4, lead: 0.7, drop: 0.7 },
+  slots: { focus: [0, 1.9, 0], back: 2.4, up: 3.1, lead: 0, drop: 0 },
+};
+/** Each game's table screen, typed to the view that game's tables send. */
+type Screens = { [G in GameKind]: TableScreen<TableViews[G]> & { readonly spinning?: boolean } };
 
 export class Game {
   private readonly renderer;
@@ -56,10 +81,14 @@ export class Game {
   private readonly prompt: InteractPrompt;
   private readonly hint: HTMLElement;
   private readonly chat: ChatBox;
-  private readonly holdemPanel: HoldemPanel;
-  private readonly holdemVisuals = new Map<string, HoldemVisual>();
-  /** Latest Hold'em state per table, so the panel can draw immediately on sitting down. */
-  private readonly holdemViews = new Map<string, HoldemView>();
+  private readonly screens: Screens;
+  private readonly verifyDialog: VerifyDialog;
+  /** 3D state of every table (cards on the felt, the wheel, slot screens). */
+  private readonly visuals = new Map<string, TableVisual>();
+  /** Latest state per table, so a screen can draw immediately on sitting down. */
+  private readonly tableViews = new Map<string, TableView>();
+  /** A chip update arrived while a wheel or reels were still turning. */
+  private chipsDirty = false;
   private readonly clock = new ServerClock();
   private pingTimer: ReturnType<typeof setInterval> | undefined;
   /** The table we're seated at, if any. */
@@ -88,9 +117,7 @@ export class Game {
     this.player = new PlayerController(buildCharacter(loadProfile().avatar), CASINO_FLOOR);
     this.scene.add(this.player.rig.root);
     this.remotes = new RemotePlayers(this.scene);
-    for (const [id, model] of this.casino.tables) {
-      if (model.layout.game === 'holdem') this.holdemVisuals.set(id, new HoldemVisual(model));
-    }
+    for (const [id, model] of this.casino.tables) this.visuals.set(id, createVisual(model));
 
     this.ui = uiEl;
     this.prompt = new InteractPrompt(uiEl);
@@ -100,19 +127,34 @@ export class Game {
       'WASD walk · drag to look · scroll to zoom · E interact · Enter chat · 1–6 emotes';
     uiEl.append(this.hint);
     this.hud = new Hud(uiEl, () => this.leave());
-    this.holdemPanel = new HoldemPanel(
-      uiEl,
-      (action) => {
-        if (this.myTable) {
-          this.conn?.send({
-            type: 'tableAction',
-            tableId: this.myTable.id,
-            action: { game: 'holdem', action },
-          });
-        }
-      },
-      this.clock,
-    );
+    this.verifyDialog = new VerifyDialog(uiEl);
+    const verify = (proof: FairnessProof) => void this.verifyDialog.show(proof);
+    this.screens = {
+      holdem: new HoldemPanel(
+        uiEl,
+        (action) => this.act({ game: 'holdem', action }),
+        this.clock,
+        verify,
+      ),
+      blackjack: new BlackjackPanel(
+        uiEl,
+        (action) => this.act({ game: 'blackjack', action }),
+        this.clock,
+        verify,
+      ),
+      roulette: new RoulettePanel(
+        uiEl,
+        (bets) => this.act({ game: 'roulette', action: { type: 'bets', bets } }),
+        this.clock,
+        verify,
+        (message) => toast(uiEl, message),
+      ),
+      slots: new SlotsPanel(
+        uiEl,
+        (bet) => this.act({ game: 'slots', action: { type: 'spin', bet } }),
+        verify,
+      ),
+    };
     this.chat = new ChatBox(
       uiEl,
       (text) => this.conn?.send({ type: 'chat', text }),
@@ -202,9 +244,10 @@ export class Game {
     this.myTable = null;
     this.tables.clear();
     clearInterval(this.pingTimer);
-    this.holdemPanel.show(false);
-    this.holdemViews.clear();
-    for (const v of this.holdemVisuals.values()) v.reset();
+    for (const screen of Object.values(this.screens)) screen.show(false);
+    this.verifyDialog.close();
+    this.tableViews.clear();
+    for (const v of this.visuals.values()) v.reset();
     this.remotes.clear();
     this.showMenu();
     // Drop ?join= from the address bar so a refresh doesn't re-join.
@@ -273,14 +316,18 @@ export class Game {
     conn.on('chips', (m) => {
       this.wallet = m.chips;
       this.refreshChips();
+      const view = this.myTable && this.tableViews.get(this.myTable.id);
+      if (view) this.renderScreen(view); // re-enable chips the player can now afford
     });
     conn.on('pong', (m) => this.clock.addSample(m.t, m.serverTime, Date.now()));
     conn.on('tableState', (m) => {
-      if (m.game !== 'holdem') return; // other games get their screens in Phase 5
-      this.holdemViews.set(m.tableId, m.state);
-      if (this.myTable?.id === m.tableId) this.refreshChips();
-      this.holdemVisuals.get(m.tableId)?.update(m.state);
-      if (this.myTable?.id === m.tableId && this.me) this.holdemPanel.render(m.state, this.me);
+      const { type: _type, tableId, ...view } = m;
+      this.tableViews.set(tableId, view);
+      this.visuals.get(tableId)?.update(view);
+      if (this.myTable?.id === tableId) {
+        this.renderScreen(view);
+        this.refreshChips();
+      }
     });
     conn.on('chat', (m) => {
       this.chat.add(m.name, m.text);
@@ -303,9 +350,41 @@ export class Game {
    * that's still being played (Hold'em moves your stack onto the table).
    */
   private refreshChips(): void {
-    const view = this.myTable && this.holdemViews.get(this.myTable.id);
-    const me = view?.phase === 'playing' ? view.players.find((p) => p.id === this.me) : undefined;
+    // Don't spoil a spin: keep the old total until the wheel or reels stop.
+    if (this.myScreen()?.spinning) {
+      this.chipsDirty = true;
+      return;
+    }
+    this.chipsDirty = false;
+    const view = this.myTable && this.tableViews.get(this.myTable.id);
+    const hand = view?.game === 'holdem' && view.state.phase === 'playing' ? view.state : null;
+    const me = hand?.players.find((p) => p.id === this.me);
     this.hud.setChips(this.wallet + (me ? me.stack + me.committed : 0));
+  }
+
+  private act(
+    action: Extract<Parameters<Connection['send']>[0], { type: 'tableAction' }>['action'],
+  ): void {
+    if (this.myTable) this.conn?.send({ type: 'tableAction', tableId: this.myTable.id, action });
+  }
+
+  private myScreen(): Screens[GameKind] | null {
+    return this.myTable ? this.screens[this.myTable.game] : null;
+  }
+
+  /** Draw a table's state on its game's screen. */
+  private renderScreen(view: TableView): void {
+    if (!this.me) return;
+    switch (view.game) {
+      case 'holdem':
+        return this.screens.holdem.render(view.state, this.me, this.wallet);
+      case 'blackjack':
+        return this.screens.blackjack.render(view.state, this.me, this.wallet);
+      case 'roulette':
+        return this.screens.roulette.render(view.state, this.me, this.wallet);
+      case 'slots':
+        return this.screens.slots.render(view.state, this.me, this.wallet);
+    }
   }
 
   private rigOf(playerId: string): CharacterRig | undefined {
@@ -345,13 +424,14 @@ export class Game {
     }
     const wasAt = this.myTable?.id;
     this.myTable = mine?.table ?? null;
-    const holdemSeat = this.myTable?.game === 'holdem';
     if (this.myTable?.id !== wasAt) {
-      this.holdemPanel.show(holdemSeat);
-      const view = this.myTable && this.holdemViews.get(this.myTable.id);
-      if (holdemSeat && view && this.me) this.holdemPanel.render(view, this.me);
+      for (const [game, screen] of Object.entries(this.screens)) {
+        screen.show(game === this.myTable?.game);
+      }
+      if (!this.myTable) this.verifyDialog.close();
+      const view = this.myTable && this.tableViews.get(this.myTable.id);
+      if (view) this.renderScreen(view);
     }
-    this.hud.setSeated(mine && !holdemSeat ? mine.table.name : null);
     this.hint.hidden = !this.lobby || this.myTable !== null;
     for (const [id, label] of this.casino.labels) label.visible = id !== this.myTable?.id;
     const tablemates = new Set(
@@ -363,15 +443,20 @@ export class Game {
 
   /** Over-the-shoulder view of a table from a seat, looking at the felt. */
   private tableShot(tableId: string, seat: Seat): CameraShot {
-    const layout = this.casino.tables.get(tableId)!.layout;
-    const toTable = new THREE.Vector3(layout.x - seat.x, 0, layout.z - seat.z).normalize();
-    const slots = layout.game === 'slots';
-    const back = slots ? 2.4 : 3.6;
-    const up = slots ? 3.1 : 5.8;
-    const position = new THREE.Vector3(seat.x, up, seat.z).addScaledVector(toTable, -back);
-    const lookAt = slots
-      ? new THREE.Vector3(layout.x, 1.9, layout.z)
-      : new THREE.Vector3(layout.x, 1.0, layout.z).addScaledVector(toTable, -0.4);
+    const model = this.casino.tables.get(tableId)!;
+    const shot = TABLE_SHOTS[model.layout.game];
+    // What to look at, in the table's own coordinates (e.g. the roulette wheel).
+    const focus = model.group.localToWorld(new THREE.Vector3(...shot.focus));
+    const toFocus = new THREE.Vector3(focus.x - seat.x, 0, focus.z - seat.z).normalize();
+    const position = new THREE.Vector3(seat.x, shot.up, seat.z).addScaledVector(
+      toFocus,
+      -shot.back,
+    );
+    // Aim a little short of the focus so it sits above the screen's controls.
+    const lookAt = focus
+      .clone()
+      .addScaledVector(toFocus, -shot.lead)
+      .setY(focus.y - shot.drop);
     return { position, lookAt };
   }
 
@@ -394,7 +479,9 @@ export class Game {
     if (inLobby) this.lobbyFrame(dt);
     else this.prompt.show(undefined);
 
-    if (this.holdemPanel.visible) this.holdemPanel.tick();
+    const screen = this.myScreen();
+    if (screen?.visible) screen.tick();
+    if (this.chipsDirty && !screen?.spinning) this.refreshChips();
     this.remotes.update(performance.now(), time);
     this.casino.update(time, dt);
     this.outline.render(this.scene, this.camera);
@@ -405,7 +492,10 @@ export class Game {
     if (!conn) return;
     if (this.player.seated) {
       this.prompt.show(undefined);
-      if (this.input.wasPressed('Escape')) conn.send({ type: 'stand' });
+      if (this.input.wasPressed('Escape')) {
+        if (this.verifyDialog.open) this.verifyDialog.close();
+        else conn.send({ type: 'stand' });
+      }
       return;
     }
     const near = findNearest(this.interactions, this.player.x, this.player.z);

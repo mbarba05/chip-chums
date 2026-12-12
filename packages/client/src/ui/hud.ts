@@ -1,4 +1,4 @@
-/** In-lobby overlay: lobby name and player count, invite code, chips, seated banner, leave button. */
+/** In-lobby overlay: lobby name and player count, invite code, chips, leave button. */
 import type { LobbyInfo } from '@chip-chums/shared';
 import { h } from './dom';
 import { toast } from './prompt';
@@ -9,7 +9,6 @@ export class Hud {
   private readonly players = h('span', { className: 'muted' });
   private readonly invite = h('div', { className: 'invite' });
   private readonly chips = h('div', { className: 'chips' });
-  private readonly seated = h('div', { className: 'seated' });
 
   constructor(
     private readonly parent: HTMLElement,
@@ -21,9 +20,7 @@ export class Hud {
       h('div', { className: 'panel lobby' }, this.lobbyName, this.players, this.invite),
       this.chips,
       h('button', { className: 'btn small leave', onclick: onLeave }, 'Leave'),
-      this.seated,
     );
-    this.seated.hidden = true;
     parent.append(this.el);
   }
 
@@ -63,11 +60,5 @@ export class Hud {
 
   setChips(chips: number): void {
     this.chips.textContent = `🪙 ${chips.toLocaleString('en-US')}`;
-  }
-
-  setSeated(tableName: string | null): void {
-    this.seated.hidden = !tableName;
-    if (tableName)
-      this.seated.textContent = `Seated at ${tableName} · games open in the next update · Esc to stand up`;
   }
 }

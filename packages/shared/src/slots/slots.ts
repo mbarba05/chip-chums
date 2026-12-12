@@ -51,6 +51,15 @@ export const THREE_OF_A_KIND: Readonly<Record<SlotSymbol, number>> = {
 /** Any two cherries on the line return twice the bet. */
 export const TWO_CHERRIES = 2;
 
+const PLURAL: Readonly<Record<SlotSymbol, string>> = {
+  cherry: 'cherries',
+  lemon: 'lemons',
+  bell: 'bells',
+  star: 'stars',
+  seven: 'sevens',
+  chum: 'chums',
+};
+
 export interface LineResult {
   multiplier: number;
   /** Text for the win banner, or null for no win. */
@@ -61,7 +70,10 @@ export function evaluateLine(line: readonly SlotSymbol[]): LineResult {
   if (line.length !== 3) throw new Error('A pay line has exactly 3 symbols');
   const [a, b, c] = line as [SlotSymbol, SlotSymbol, SlotSymbol];
   if (a === b && b === c) {
-    return { multiplier: THREE_OF_A_KIND[a], label: a === 'chum' ? 'JACKPOT!' : `Three ${a}s!` };
+    return {
+      multiplier: THREE_OF_A_KIND[a],
+      label: a === 'chum' ? 'JACKPOT!' : `Three ${PLURAL[a]}!`,
+    };
   }
   if (line.filter((s) => s === 'cherry').length === 2) {
     return { multiplier: TWO_CHERRIES, label: 'Two cherries!' };

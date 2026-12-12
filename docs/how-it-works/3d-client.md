@@ -93,6 +93,27 @@ ping at local time t0, the server replies with its time S, and the pong arrives 
 read S at about (t0 + t1) / 2, so offset = S − (t0 + t1) / 2, keeping the sample with the
 shortest round trip. Countdowns match the server even if the player's PC clock is minutes off.
 
+## The other table screens
+
+Every game implements one `TableScreen` interface (`render(view, me, wallet)`, `tick()`), and
+`game.ts` routes each table's state to its screen and its 3D visual. Adding a game means
+adding a screen and a visual, with no special cases in the game loop. The display rules live in
+pure modules (`blackjackLogic`, `rouletteLogic`, `slotsLogic`, `tableKit`) with their own
+tests.
+
+- **Roulette:** the 3D wheel is drawn in real European pocket order. To land the ball in the
+  server's number, the client has to know where pocket n sits on the wheel mesh. three.js puts
+  cylinder-cap vertex θ at (r·sinθ, r·cosθ) with uv (½ + ½cosθ, ½ + ½sinθ), and a canvas
+  texture maps canvas angle a to uv (½ + ½cos a, ½ − ½sin a), so θ = −a. A unit test checks
+  this against three.js's real geometry. The spin is fixed-length: the wheel turns three
+  times while the ball circles the other way. The ball's final angle is worked out first, so
+  it lands in the right pocket at the moment the wheel stops.
+- **Slots:** each reel is a DOM strip of five copies of the real reel strip, and spinning
+  animates `translateY` to the last copy at the server's stop index. A test checks against 50
+  seeded spins that the 3×3 window drawn is exactly the window the server computed.
+- **No spoilers:** the server settles a spin instantly, but the result banner and the HUD's
+  chip count wait until the wheel or reels stop.
+
 ## Chat, bubbles and emotes
 
 Chat messages appear in the log and as a comic speech bubble drawn on a canvas above the
@@ -109,6 +130,10 @@ accepted. Future job stations, shops and doors use the same system.
 
 ## Testing it for real
 
-Besides unit tests, the client was tested end to end by driving two headless Edge browsers via
-the Chrome DevTools Protocol. One created a private lobby, the other joined from the invite
-link, both saw each other walk, and one sat at a table while the other watched.
+Besides unit tests, the client was tested end to end by driving headless Edge browsers via the
+Chrome DevTools Protocol: joining lobbies by invite link, chatting, and playing every game. In
+dev builds, `window.chipChums` exposes the game, so a test can read the player's position and
+aim the camera to walk to a chosen chair through the real movement code. In one run a test
+player bet 50 at blackjack and won when the dealer busted, placed four roulette bets and watched
+the wheel land, spun the slots four times, and played a Hold'em hand against a second browser.
+Each time, **🔍 Verify** confirmed the round in the browser.
