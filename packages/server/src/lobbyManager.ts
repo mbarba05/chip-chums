@@ -45,7 +45,7 @@ export class LobbyManager {
     let best: Lobby | undefined;
     for (const lobby of this.lobbies.values()) {
       if (lobby.kind !== 'public' || lobby.isFull) continue;
-      if (!best || lobby.members.size > best.members.size) best = lobby;
+      if (!best || lobby.humanCount > best.humanCount) best = lobby;
     }
     if (best) return best;
     const lobby = new Lobby(

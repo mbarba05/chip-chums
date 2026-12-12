@@ -7,7 +7,6 @@ import { FakeClient } from '../testUtils';
 import { HOLDEM_TIMING } from './holdemTable';
 import { ROULETTE_TIMING } from './rouletteTable';
 
-
 let time: number;
 let server: GameServer;
 

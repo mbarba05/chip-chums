@@ -31,12 +31,20 @@ export class Lobby {
     for (const t of this.layout.tables) this.tables.set(t.id, createTable(t, this, now));
   }
 
-  get isFull(): boolean {
-    return this.members.size >= this.capacity;
+  /** Real (connected) players. NPC patrons never count toward capacity or matchmaking. */
+  get humanCount(): number {
+    let n = 0;
+    for (const m of this.members.values()) if (!m.isNpc) n++;
+    return n;
   }
 
+  get isFull(): boolean {
+    return this.humanCount >= this.capacity;
+  }
+
+  /** No real players left (any NPCs are about to be sent home). */
   get isEmpty(): boolean {
-    return this.members.size === 0;
+    return this.humanCount === 0;
   }
 
   info(): LobbyInfo {
@@ -63,6 +71,7 @@ export class Lobby {
       z: session.z,
       rotY: session.rotY,
       tableId: session.tableId,
+      npc: session.isNpc,
     };
   }
 }

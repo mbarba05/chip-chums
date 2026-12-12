@@ -147,6 +147,8 @@ export interface PlayerSnapshot {
   rotY: number;
   /** Table the player is seated at, if any. */
   tableId: string | null;
+  /** True for AI casino patrons run by the server. */
+  npc: boolean;
 }
 
 export type LobbyKind = 'public' | 'private';
