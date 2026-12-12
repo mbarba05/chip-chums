@@ -1,0 +1,119 @@
+# Roadmap and decision log
+
+The full plan for the core game, plus the reasoning behind the big decisions. Ideas for
+after launch live in [FUTURE.md](FUTURE.md).
+
+## Vision
+
+**Chip Chums** is an online cartoon casino party game. You walk your avatar around a 3D
+casino, see other players moving in real time, and walk up to any table to play poker,
+blackjack, roulette or slots together. Everything uses **play money only**.
+
+How you play:
+
+- **Play Online:** join a public casino with other people (instances open automatically as
+  others fill up)
+- **Private Lobby:** your own casino, with friends invited by link or code
+- **Platforms:** in the browser, and later as a downloadable desktop app, possibly on Steam
+
+## Phases
+
+| #   | Phase                                         | Status              |
+| --- | --------------------------------------------- | ------------------- |
+| 0   | Foundation: monorepo, tooling, CI             | ✅ Done (PR #1)     |
+| 1   | Rules engine: all four games, provably fair   | ✅ Done (PR #2)     |
+| 2   | Multiplayer server: lobbies, movement, tables | ✅ Done (PR #4, #5) |
+| 3   | 3D client                                     | ⏭️ Next             |
+| 4   | Multiplayer gameplay and NPC patrons          | Planned             |
+| 5   | Game polish: all four table UIs               | Planned             |
+| 6   | Persistence and progression                   | Planned             |
+| 7   | Desktop app and deployment                    | Planned             |
+| 8   | Polish and launch                             | Planned             |
+
+### Phase 3: 3D client
+
+Turn the prototype (`prototypes/3d-lobby`) into the real client in `packages/client`.
+
+- Vite + TypeScript + Three.js project setup
+- Build the casino **from the shared layout data** (`CASINO_FLOOR`), including both high-limit tables
+- Toon shading and outline style from the prototype
+- **Modular character builder:** body, head, ears, eyes, outfit and accessories as swappable
+  parts, ready for future customization
+- Third-person controls: WASD, plus a **full mouse-orbit camera that can look up and down**,
+  scroll to zoom, and camera collision so it never clips through walls
+- **Areas and interaction points:** "Press E" works for any interactable (tables now; jobs and
+  doors later)
+- Main menu: name and avatar, **Play Online**, **Create Private Lobby**, **Join with code**
+- Connect to the server: handshake, join a lobby, send movement, apply corrections
+
+### Phase 4: Multiplayer gameplay and NPC patrons
+
+- Other players' avatars, smoothed with interpolation between server ticks
+- Name tags, chat bubbles and emotes
+- Sit and stand animations; the camera swoops to the table view
+- **Hold'em fully playable** from the table view: cards, chips, bet slider, turn timer
+- **NPC patrons** (design in [ARCHITECTURE.md](ARCHITECTURE.md#npc-patrons-planned-phase-4)):
+  server-side AI guests that walk around and play, take at most half a table, give up seats
+  to real players, and act within 1–3s so they never stall a round
+
+### Phase 5: Game polish
+
+- Blackjack, roulette (spinning wheel landing on the real pocket order) and slots (reels
+  stopping on the real strip positions) table UIs
+- Betting timers shown on screen, so everyone sees when the round starts
+- Win and lose animations, chip-stack visuals and payout banners
+- "Verify this hand" view showing the fairness commitment and revealed seed
+
+### Phase 6: Persistence and progression
+
+- SQLite storage: guest accounts with a saved token, so chip balances survive restarts
+- Daily free chips, stats (hands played, biggest win), a friends leaderboard
+- Saved avatar look; unlockable cosmetics
+
+### Phase 7: Desktop app and deployment
+
+- Electron wrapper and a Windows installer (electron-builder)
+- GitHub Actions release workflow that attaches the installer to GitHub Releases
+- Host the server (e.g. Fly.io or Render) and the web client (GitHub Pages)
+- "Play now" link in the README
+
+### Phase 8: Polish and launch
+
+- Sound effects and music, settings menu (volume, graphics quality, controls)
+- Accessibility pass (readable fonts, colorblind-safe suits)
+- Performance pass, README with GIFs, final architecture docs
+
+### Later: Steam
+
+- `steamworks.js` for friend invites, achievements and the overlay; a store page. Steam
+  Direct charges a one-time $100 fee per game. Play money with no purchase or cash-out keeps
+  it within Steam's rules.
+
+## Game design rules
+
+Decisions about how the game should feel. Follow these when building features.
+
+- **Shared, timed rounds.** Everyone at a table plays the same round together. Blackjack and
+  roulette start a timer at the first bet; Hold'em auto-deals and has a turn timer.
+- **Different stakes per table.** Friendly and high-limit tables, configured in layout data.
+- **NPCs never block players.** At most half a table, give up seats, act quickly.
+- **Play money only.** Chips can never be bought or cashed out.
+- **Original content.** Our own characters, name and art; no copying existing games.
+- **Built to extend.** Layouts, characters, areas and interactions are data-driven, so the
+  ideas in [FUTURE.md](FUTURE.md) (jobs, a town, deep customization) slot in later.
+
+## Decision log
+
+| Date       | Decision                                                    | Why                                                                                                         |
+| ---------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| 2026-12-11 | TypeScript web stack                                        | Recruiters can play it from a link; one language end to end; easy to wrap as a desktop app                  |
+| 2026-12-11 | Cartoon casino party game                                   | Plays to code-drawn art; multiplayer networking is strong resume material                                   |
+| 2026-12-11 | Art drawn in code, not AI image generators                  | Consistent, crisp at any size, easy to animate and recolor                                                  |
+| 2026-12-11 | **3D walkable casino** (Three.js) instead of 2D (PixiJS)    | Walking up to tables with friends is the core fantasy; real-time movement sync is a great engineering topic |
+| 2026-12-11 | Electron for desktop, Steam later                           | Friends can download it; the same code runs in the browser                                                  |
+| 2026-12-11 | Server-authoritative design                                 | Prevents cheating; one source of truth for chips and cards                                                  |
+| 2026-12-11 | Public matchmaking plus private invite lobbies              | Players should never need to type server addresses                                                          |
+| 2026-12-11 | Provably fair commit–reveal shuffling                       | Players can verify the server never rigged a deal                                                           |
+| 2026-12-11 | TypeScript pinned to ~6.0                                   | typescript-eslint doesn't support TypeScript 7 yet; upgrade when it does                                    |
+| 2026-12-11 | One branch and pull request per phase, Conventional Commits | Clean, reviewable history for the portfolio                                                                 |
+| 2026-12-11 | Per-table stakes and NPC patrons                            | Variety for different bankrolls; keep the casino lively without blocking players                            |
