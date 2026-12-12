@@ -6,7 +6,7 @@ There are three pieces. Each one works without the others:
 | ------------- | --------------------------- | ----------------------------------------------------------- |
 | Website       | GitHub Pages                | `.github/workflows/pages.yml` on every push to `main`       |
 | Desktop app   | GitHub Releases             | `.github/workflows/release.yml` when a `v*` tag is pushed   |
-| Online server | Fly.io (or any Docker host) | `.github/workflows/deploy-server.yml` once a token is added |
+| Online server | Cloudflare (free) or Docker | `.github/workflows/deploy-server.yml` once a token is added |
 
 With no online server, the website and the desktop app **play offline**: the game server runs
 inside the page in a Web Worker, with NPC patrons, and saves on the device. Online play (friends
@@ -33,44 +33,93 @@ The installer isn't code-signed, so Windows SmartScreen shows "Windows protected
 first time. Click **More info → Run anyway**. Signing needs a paid certificate. It's on the
 roadmap for a Steam release.
 
-## Online server
+## Online server: free on Cloudflare (recommended)
 
-The server is a single Docker image (see `Dockerfile`). It needs:
+`packages/edge` runs the game server on **Cloudflare Workers + Durable Objects**. It's the same
+GameServer as everywhere else, inside a single Durable Object that keeps the game in memory and
+saves accounts in its built-in SQLite.
 
-- **WebSockets** (any host that supports them)
-- **A persistent disk** at `/data` for the SQLite accounts file
-- `PORT` (default 8080), `DB_PATH` (default `/data/chip-chums.db`) and `NPCS` (`off` disables
-  NPC patrons)
+- **$0.** Durable Objects are on Cloudflare's free plan.
+- **No sleeping.** It wakes in milliseconds, unlike free Node hosts that take about a minute.
+- **Accounts persist.** Storage survives restarts and deploys.
+- **TLS included.** You get a `wss://` address that works from the HTTPS website.
 
-It answers `GET /health` with `{"ok":true,"protocol":2,"players":0}` for health checks.
+### First deploy (about 5 minutes)
 
-### Fly.io (recommended: config included)
+1. Create a free account at https://dash.cloudflare.com/sign-up. The free Workers plan
+   shouldn't ask for a payment card.
+2. Pick your free `workers.dev` subdomain when asked (Workers & Pages → Overview).
+3. From the repo:
 
-Fly.io supports WebSockets and volumes, and the included `fly.toml` stops the machine when
-nobody is connected, so a hobby server costs very little. Fly asks for a payment card.
+   ```bash
+   npx wrangler login                 # opens the browser to approve
+   npm run deploy -w @chip-chums/edge # prints https://chip-chums.<subdomain>.workers.dev
+   ```
+
+4. Open `https://chip-chums.<subdomain>.workers.dev/health`. It should say `"ok":true`.
+5. Point the game at it. On GitHub, go to Settings → Secrets and variables → Actions →
+   **Variables** and add `SERVER_URL` = `wss://chip-chums.<subdomain>.workers.dev`. Then go to
+   Actions → **Deploy website** → Run workflow. The website now has Play Online and private
+   lobbies. The desktop app gets it in the next release.
+
+### Automatic deploys (optional)
+
+In Cloudflare, go to My Profile → API Tokens → Create Token → template **Edit Cloudflare
+Workers**. Add it as the repository **secret** `CLOUDFLARE_API_TOKEN`. Then add your account ID
+(Workers & Pages → Overview, right side) as the secret `CLOUDFLARE_ACCOUNT_ID`. After that,
+every change to the server code on `main` redeploys it.
+
+### Free plan limits
+
+From Cloudflare's Durable Objects pricing page (they reset daily at 00:00 UTC):
+
+| Limit            | Free plan       | What uses it                                                      |
+| ---------------- | --------------- | ----------------------------------------------------------------- |
+| Requests         | 100,000 / day   | Each connection; incoming WebSocket messages count 20 per request |
+| Duration         | 13,000 GB-s/day | Time the casino is awake: about 28 hours a day at 128 MB          |
+| SQL rows written | 100,000 / day   | Account saves (every 2 s, only for players whose balance changed) |
+| SQL storage      | 5 GB total      | Accounts are tiny; this is millions of players                    |
+
+The casino only runs while someone is connected, so a quiet day uses almost nothing. A busy day
+with friends fits comfortably. If a limit is hit, new connections are refused until the daily
+reset, and the menu offers **Play Offline**, so nobody is stuck.
+
+### Testing it locally
+
+`npm run dev -w @chip-chums/edge` starts it at `ws://localhost:8787` in Cloudflare's local
+runtime. On some Windows PCs, Smart App Control blocks the unsigned `workerd.exe` runtime. CI
+runs the same local runtime on Linux for every pull request, so you don't need it. Deploying
+doesn't use it either.
+
+## Other ways to host the server
+
+The Docker image (`Dockerfile`) runs anywhere. It needs WebSockets, a persistent disk at
+`/data` for the SQLite file, and optionally `PORT` (default 8080), `DB_PATH` (default
+`/data/chip-chums.db`) and `NPCS=off`. It answers `GET /health`.
+
+| Option                   | Cost                  | Catch                                                                           |
+| ------------------------ | --------------------- | ------------------------------------------------------------------------------- |
+| Cloudflare (above)       | Free                  | Daily request limits                                                            |
+| Oracle Cloud Always Free | Free                  | Needs a card to verify; you set up the VM, firewall and TLS yourself            |
+| Render free web service  | Free                  | Sleeps after 15 min (about 1 min to wake) and wipes the disk, so accounts reset |
+| Fly.io (`fly.toml`)      | A few dollars a month | Needs a card                                                                    |
+| Your own PC              | Free                  | Only online while it's on; needs a tunnel for a `wss://` address                |
+
+Supabase Realtime and Photon came up as free options too. They don't fit this game: Supabase
+relays messages but doesn't run a game loop, and Photon is built for Unity and C#. Either would
+mean rewriting the server, which already runs free as is.
+
+### Fly.io
 
 ```bash
-# one time
 fly auth signup                      # or: fly auth login
-fly launch --copy-config --no-deploy # pick a unique app name, e.g. chip-chums-yourname
+fly launch --copy-config --no-deploy # pick a unique app name
 fly volumes create chip_chums_data --size 1
 fly deploy
 ```
 
-Then connect everything to it:
-
-1. **Website and desktop app:** add a repository _variable_ `SERVER_URL` =
-   `wss://<your-app>.fly.dev` (Settings → Secrets and variables → Actions → Variables). The
-   next Pages deploy and the next release pick it up.
-2. **Automatic server deploys:** run `fly tokens create deploy` and add the result as a
-   repository _secret_ named `FLY_API_TOKEN`. After that, every change to the server or shared
-   code on `main` redeploys it.
-
-### Any other Docker host
-
-Render, Railway, Koyeb or your own VPS all work. Build from the `Dockerfile`, expose port 8080,
-mount a disk at `/data`, and set `SERVER_URL` as above. Hosts without a persistent disk (like
-Render's free tier) will reset accounts on every deploy.
+Set `SERVER_URL` to `wss://<your-app>.fly.dev`. Then add the token from
+`fly tokens create deploy` as the secret `FLY_API_TOKEN` for automatic deploys.
 
 ### Running the server image locally
 

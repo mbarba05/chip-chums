@@ -14,7 +14,7 @@ private lobby), chat and emote, and play **Texas Hold'em, blackjack, roulette an
 friends and AI patrons. Every finished round can be **verified in your browser**. Your chips,
 cash and stats are **saved** between visits, and the cashier trades cash for chips. Play in the
 browser or the Windows app, even **offline**: the game server runs right in the page. Next up: a
-second floor with craps and horse racing. See the [roadmap](#roadmap).
+livelier casino with crowds, a bar and TVs. See the [roadmap](#roadmap).
 
 | Blackjack                                                           | Roulette                                                                              | Slots                                                                            |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -93,9 +93,10 @@ Full plan and decision log: [docs/ROADMAP.md](docs/ROADMAP.md).
 - [x] Phase 4 — Chat & emotes, playable Hold'em, NPC patrons
 - [x] Phase 5 — Blackjack, roulette & slots screens, "verify this round"
 - [x] Phase 6 — Saved accounts, stats, leaderboard & the cashier
-- [x] Phase 7 — Desktop app, offline play & deployment
-- [ ] Phase 8 — Second floor, craps & horse racing
-- [ ] Phase 9 — Polish
+- [x] Phase 7 — Desktop app, offline play & deployment (free server on Cloudflare)
+- [ ] Phase 8 — A livelier casino: crowds, a bar with drinks, TVs, a second floor
+- [ ] Phase 9 — Craps & horse racing
+- [ ] Phase 10 — Polish
 
 ## Beyond the core game
 
