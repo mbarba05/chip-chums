@@ -12,7 +12,7 @@
 
 - A walkable 3D casino lobby where you see your friends' avatars move in real time
 - Walk up to any table and press E to sit down and play
-- Private rooms with shareable join codes
+- **Play Online** in public casinos, or create a **Private Lobby** and invite friends with a link
 - Texas Hold'em, Blackjack, Roulette and Slots
 - Customizable cartoon avatars, emotes and chat
 - Server-authoritative game logic with provably fair shuffling
@@ -46,6 +46,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for all scripts and the commit convention
 - [ ] Phase 6 — Persistence & progression
 - [ ] Phase 7 — Desktop app & deployment
 - [ ] Phase 8 — Polish
+
+## Beyond the core game
+
+Jobs, a small town to explore, deep character customization and more are planned. See [docs/FUTURE.md](docs/FUTURE.md).
 
 ## License
 

@@ -28,6 +28,31 @@ itself chips, because it never holds that power.
 Each player only receives the information they are allowed to see. Opponents' hole cards are
 stripped out of the state before it is sent.
 
+## How players connect: online and private lobbies
+
+The game server is hosted online, so players never run it or type addresses. From the main menu:
+
+| Mode              | How it works                                                                                                                                                                      |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Play Online**   | Matchmaking drops you into a public casino with other players. Each casino instance holds up to ~24 players; when one fills, the server opens another automatically.              |
+| **Private Lobby** | Create your own casino instance and invite friends with an **invite link**. Later this also works through a friends list or Steam invites. A short join code is kept as a backup. |
+
+Under the hood both modes use the same pieces:
+
+```
+              ┌──────────────── Game server ────────────────┐
+ Player ──▶   │  Lobby manager                              │
+              │   ├─ Public casino #1  (18/24 players)      │
+              │   ├─ Public casino #2  (24/24, full)        │
+              │   └─ Private lobby "maria's place" (4/24)   │
+              │        └─ Poker table, Blackjack, ...       │
+              └─────────────────────────────────────────────┘
+```
+
+A **lobby** is one shared 3D casino: everyone in it sees each other walk around. Each **table** in
+a lobby runs one game using the rules engine. Public and private lobbies differ only in who can
+join.
+
 ## Why a `shared` package?
 
 Game rules are written once as **pure functions**: `(state, action) => newState`.
@@ -54,3 +79,16 @@ can re-hash it to confirm it matches the commitment, then re-run the shuffle and
 | Storage      | SQLite                  | Zero-config, file-based, plenty for this scale                     |
 | Desktop      | Electron                | Ships the same web client as a Windows app; Steam-compatible       |
 | Tests and CI | Vitest + GitHub Actions | Fast tests on every push and pull request                          |
+
+## Designed for extension
+
+The core game is built so future features (see [FUTURE.md](FUTURE.md)) slot in without rewrites:
+
+- **Data-driven layouts.** Areas such as the casino floor are described as data (positions of tables,
+  machines, decorations and doors), not hard-coded scenes.
+- **Areas connected by doors.** The casino is the first area; a town, a store or a house is just another one.
+- **Generic interaction points.** "Press E" can open a poker table, a job minigame or a store.
+- **Modular characters.** Avatars are assembled from parts (body, hair, eyes, outfit, hat,
+  accessories, face decals), so a new item is a new part definition.
+- **One server-owned economy.** Every chip change, from a bet to a job payout, goes through the
+  server, so new ways to earn or spend are automatically cheat-resistant.
