@@ -1,0 +1,54 @@
+/**
+ * Generic "walk up and press E" interaction points.
+ *
+ * Anything in the world can register one: game tables today; job stations,
+ * shop counters and doors to other areas later (see docs/FUTURE.md). The
+ * system only knows positions, radii and labels, never what the action does.
+ */
+import type { AreaLayout } from '@chip-chums/shared';
+import { formatStakes } from './casino';
+
+export interface InteractionPoint {
+  id: string;
+  x: number;
+  z: number;
+  radius: number;
+  /** Verb phrase shown in the prompt, e.g. "sit at Blackjack". */
+  label: string;
+  /** Optional smaller line, e.g. the stakes. */
+  detail?: string;
+  /** What kind of thing this is, for routing the action. */
+  kind: 'table';
+}
+
+/** The closest point the player is within range of, if any. */
+export function findNearest(
+  points: readonly InteractionPoint[],
+  x: number,
+  z: number,
+): InteractionPoint | undefined {
+  let best: InteractionPoint | undefined;
+  let bestDist = Infinity;
+  for (const p of points) {
+    const d = Math.hypot(p.x - x, p.z - z);
+    if (d <= p.radius && d < bestDist) {
+      best = p;
+      bestDist = d;
+    }
+  }
+  return best;
+}
+
+/** Interaction points for every table in an area. */
+export function tableInteractions(area: AreaLayout): InteractionPoint[] {
+  return area.tables.map((t) => ({
+    id: t.id,
+    x: t.x,
+    z: t.z,
+    // A little inside the server's radius, so a prompt we show is always accepted.
+    radius: t.interactRadius - 0.3,
+    label: t.game === 'slots' ? `play ${t.name}` : `sit at ${t.name}`,
+    detail: formatStakes(t),
+    kind: 'table',
+  }));
+}
