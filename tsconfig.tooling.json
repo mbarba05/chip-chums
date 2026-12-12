@@ -3,7 +3,8 @@
   "compilerOptions": {
     "composite": false,
     "noEmit": true,
-    "types": ["node"]
+    "types": ["node"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
   },
-  "include": ["vitest.config.ts", "packages/*/src/**/*.test.ts"]
+  "include": ["vitest.config.ts", "packages/*/src/**/*.test.ts", "packages/client/vite.config.ts"]
 }

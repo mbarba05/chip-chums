@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   PROTOCOL_VERSION,
   clampToBounds,
+  isWalkable,
   parseClientMessage,
   type ClientMessage,
   type ErrorCode,
@@ -126,9 +127,7 @@ export class GameServer {
     const maxDistance = SERVER_CONFIG.maxWalkSpeed * elapsed + SERVER_CONFIG.moveTolerance;
     const target = clampToBounds(lobby.layout, message.x, message.z);
     const distance = Math.hypot(target.x - session.x, target.z - session.z);
-    const blocked = lobby.layout.obstacles.some(
-      (o) => Math.hypot(target.x - o.x, target.z - o.z) < o.r,
-    );
+    const blocked = !isWalkable(lobby.layout, target.x, target.z);
 
     if (distance > maxDistance || blocked) {
       return session.send({ type: 'correction', seq: message.seq, x: session.x, z: session.z });

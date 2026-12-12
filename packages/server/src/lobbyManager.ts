@@ -76,9 +76,10 @@ export class LobbyManager {
   }
 
   /** Accepts a bare code ("K7MXQ2"), lowercase, or a full invite link ending in the code. */
+  /** Accepts a bare code ("ab3k9z"), a path link (".../join/AB3K9Z") or a query link ("...?join=AB3K9Z"). */
   findByInvite(invite: string): Lobby | undefined {
-    const code = invite.trim().split('/').pop()?.toUpperCase() ?? '';
-    return this.byCode.get(code);
+    const match = /(?:^|[/=])([A-Za-z0-9]{6})\/?$/.exec(invite.trim());
+    return match ? this.byCode.get(match[1]!.toUpperCase()) : undefined;
   }
 
   removeIfEmpty(lobby: Lobby): void {

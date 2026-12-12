@@ -1,0 +1,107 @@
+/**
+ * Everyone else in the lobby: builds their avatar, gives them a name tag and
+ * moves them smoothly using snapshot interpolation.
+ */
+import type { PlayerSnapshot } from '@chip-chums/shared';
+import * as THREE from 'three';
+import { buildCharacter, type CharacterRig } from '../characters/character';
+import { FONT, PALETTE, canvasTexture, noOutline } from '../style/toon';
+import { SnapshotBuffer } from './interpolation';
+
+interface Remote {
+  rig: CharacterRig;
+  buffer: SnapshotBuffer;
+  /** Set while seated: the avatar is placed in a chair instead of interpolated. */
+  seat: { x: number; z: number; rotY: number } | null;
+}
+
+export function nameTag(name: string): THREE.Sprite {
+  const tex = canvasTexture(256, 64, (g, w, h) => {
+    g.font = `900 34px ${FONT}`;
+    const width = Math.min(w - 8, g.measureText(name).width + 32);
+    g.beginPath();
+    g.roundRect((w - width) / 2, 6, width, h - 12, 26);
+    g.fillStyle = 'rgba(26, 16, 38, 0.8)';
+    g.fill();
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = PALETTE.cream;
+    g.fillText(name, w / 2, h / 2 + 2);
+  });
+  const sprite = new THREE.Sprite(
+    noOutline(new THREE.SpriteMaterial({ map: tex, depthWrite: false })),
+  );
+  sprite.scale.set(2, 0.5, 1);
+  sprite.position.y = 3.3;
+  return sprite;
+}
+
+export class RemotePlayers {
+  private readonly players = new Map<string, Remote>();
+
+  constructor(private readonly scene: THREE.Object3D) {}
+
+  get count(): number {
+    return this.players.size;
+  }
+
+  ids(): string[] {
+    return [...this.players.keys()];
+  }
+
+  add(p: PlayerSnapshot, now: number): void {
+    this.remove(p.id);
+    const rig = buildCharacter(p.avatar);
+    rig.root.add(nameTag(p.name));
+    const buffer = new SnapshotBuffer();
+    buffer.reset({ t: now, x: p.x, z: p.z, rotY: p.rotY });
+    this.players.set(p.id, { rig, buffer, seat: null });
+    this.scene.add(rig.root);
+  }
+
+  remove(id: string): void {
+    const r = this.players.get(id);
+    if (!r) return;
+    this.scene.remove(r.rig.root);
+    this.players.delete(id);
+  }
+
+  clear(): void {
+    for (const id of [...this.players.keys()]) this.remove(id);
+  }
+
+  push(id: string, t: number, x: number, z: number, rotY: number): void {
+    this.players.get(id)?.buffer.push({ t, x, z, rotY });
+  }
+
+  /** Seat (or unseat with null) a remote player in a chair. */
+  setSeat(id: string, seat: Remote['seat'], now: number): void {
+    const r = this.players.get(id);
+    if (!r) return;
+    if (!seat && r.seat)
+      r.buffer.reset({
+        t: now,
+        x: r.rig.root.position.x,
+        z: r.rig.root.position.z,
+        rotY: r.rig.root.rotation.y,
+      });
+    r.seat = seat;
+    r.rig.setSitting(seat !== null);
+  }
+
+  update(now: number, time: number): void {
+    for (const r of this.players.values()) {
+      if (r.seat) {
+        r.rig.root.position.set(r.seat.x, 0, r.seat.z);
+        r.rig.root.rotation.y = r.seat.rotY;
+        r.rig.animate(time, 0);
+        continue;
+      }
+      const pose = r.buffer.sample(now);
+      if (!pose) continue;
+      r.rig.root.position.set(pose.x, 0, pose.z);
+      r.rig.root.rotation.y = pose.rotY;
+      r.rig.animate(time, pose.speed);
+    }
+  }
+}

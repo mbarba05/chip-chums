@@ -26,3 +26,4 @@ export * as slots from './slots/slots';
 
 export * from './protocol/messages';
 export * from './world/layout';
+export * from './world/movement';

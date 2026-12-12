@@ -178,7 +178,8 @@ export interface TableInfo {
   name: string;
   stakes: TableStakes;
   seats: number;
-  occupants: string[];
+  /** Player id in each seat, in seat order (null = empty), so clients can place avatars. */
+  occupants: Array<string | null>;
 }
 
 export type ErrorCode =

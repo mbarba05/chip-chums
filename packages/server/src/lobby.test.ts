@@ -68,6 +68,16 @@ describe('Private lobbies', () => {
     const friend = join('Sam');
     friend.send({ type: 'joinPrivate', invite: `https://chipchums.example/join/${code}` });
     expect(friend.last('lobbyJoined')).toBeDefined();
+    const other = join('Lee');
+    other.send({ type: 'joinPrivate', invite: `http://localhost:5173/?join=${code}` });
+    expect(other.last('lobbyJoined')).toBeDefined();
+  });
+
+  it('rejects malformed invites', () => {
+    const { join } = setup();
+    const friend = join('Sam');
+    friend.send({ type: 'joinPrivate', invite: 'not a real code' });
+    expect(friend.last('error')?.code).toBe('lobby_not_found');
   });
 
   it('is never chosen by public matchmaking', () => {

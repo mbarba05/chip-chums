@@ -7,6 +7,7 @@ build/
 release/
 out/
 *.tsbuildinfo
+.tsbuild/
 
 # Environment / secrets
 .env
@@ -31,3 +32,4 @@ Thumbs.db
 
 # Test coverage
 coverage/
+.shots/

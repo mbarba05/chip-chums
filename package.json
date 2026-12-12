@@ -16,7 +16,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "coverage": "vitest run --coverage",
-    "server": "npm run dev -w @chip-chums/server"
+    "server": "npm run dev -w @chip-chums/server",
+    "client": "npm run dev -w @chip-chums/client"
   },
   "engines": {
     "node": ">=20"
