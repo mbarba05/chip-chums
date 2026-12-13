@@ -64,8 +64,14 @@ const STATION_TEXT: Record<
 > = {
   cashier: { label: (name) => `talk to the ${name}`, detail: 'Trade cash ⇄ chips' },
   bar: { label: () => 'order a drink', detail: 'Drinks are paid in cash' },
-  salon: { label: () => 'get a new fur color', detail: 'Critter Cuts salon · paid in cash' },
-  tailor: { label: () => 'try on new outfits', detail: 'Threads clothing store · paid in cash' },
+  salon: {
+    label: () => 'get a new hairstyle',
+    detail: 'Critter Cuts · hair, beards & fur dye · paid in cash',
+  },
+  tailor: {
+    label: () => 'shop for clothes',
+    detail: 'Threads · tops, hats & glasses · paid in cash',
+  },
   dealership: { label: () => 'shop for a car', detail: 'Chip Motors · paid in cash' },
 };
 

@@ -383,6 +383,72 @@ export function storefrontAt(i: number): { x: number; doorX: number } {
   return { x, doorX: x + 3.2 };
 }
 
+/** How deep a shop is, front to back. */
+export const SHOP_DEPTH = 9;
+
+/**
+ * An open shop you can walk into: the room, the doorway from the sidewalk,
+ * the counter (with a worker behind it), and the furniture in the way.
+ */
+export interface ShopInterior {
+  kind: 'salon' | 'tailor';
+  /** The storefront's center along the street, and its door. */
+  x: number;
+  doorX: number;
+  room: Rect;
+  door: Rect;
+  /** The middle of the counter; the worker stands behind it (+z), customers in front. */
+  counter: { x: number; z: number };
+  obstacles: Circle[];
+}
+
+function shopInterior(kind: 'salon' | 'tailor', i: number): ShopInterior {
+  const { x, doorX } = storefrontAt(i);
+  const front = STOREFRONT_Z;
+  const back = STOREFRONT_Z + SHOP_DEPTH;
+  const counter = { x: x - 1.5, z: back - 2.6 };
+  const furniture =
+    kind === 'salon'
+      ? // Two barber chairs facing mirrors on the left wall, and the waiting bench.
+        [
+          { x: x - 4, z: front + 2.6, r: 0.7 },
+          { x: x - 4, z: front + 4.9, r: 0.7 },
+          { x: x + 4.2, z: back - 2.2, r: 0.6 },
+          { x: x + 4.2, z: back - 3.4, r: 0.6 },
+        ]
+      : // Two round clothes racks, a mannequin, and the hat stand.
+        [
+          { x: x - 3.4, z: front + 2.8, r: 0.95 },
+          { x: x - 0.6, z: front + 2.8, r: 0.95 },
+          { x: x + 4.1, z: back - 1.4, r: 0.5 },
+          { x: x + 4.1, z: back - 3.2, r: 0.5 },
+        ];
+  return {
+    kind,
+    x,
+    doorX,
+    room: {
+      minX: x - STOREFRONT_WIDTH / 2 + 0.75,
+      maxX: x + STOREFRONT_WIDTH / 2 - 0.75,
+      minZ: front + 0.35,
+      maxZ: back - 0.5,
+    },
+    door: { minX: doorX - 0.75, maxX: doorX + 0.75, minZ: STREET.maxZ - 0.5, maxZ: front + 1 },
+    counter,
+    obstacles: [
+      // The counter, and the space behind it where the worker stands.
+      ...[-1.1, 0, 1.1].map((dx) => ({ x: counter.x + dx, z: counter.z, r: 0.6 })),
+      ...[-1.1, 0, 1.1].map((dx) => ({ x: counter.x + dx, z: counter.z + 1.2, r: 0.7 })),
+      ...furniture,
+    ],
+  };
+}
+
+/** The shops you can go into (the others are still "coming soon"). */
+export const SHOP_INTERIORS: ShopInterior[] = STOREFRONTS.flatMap((shop, i) =>
+  'station' in shop ? [shopInterior(shop.station, i)] : [],
+);
+
 /** The rest of Main Street, either side of the casino's stretch. */
 const MAIN_STREET_WEST: Rect = { ...STREET, minX: -TOWN_EDGE, maxX: STREET.minX + 1 };
 const MAIN_STREET_EAST: Rect = { ...STREET, minX: STREET.maxX - 1, maxX: TOWN_EDGE };
@@ -661,21 +727,16 @@ export const CASINO_FLOOR: AreaLayout = {
       rotY: 0,
       interactRadius: 2.8,
     },
-    ...STOREFRONTS.flatMap((shop, i): StationLayout[] =>
-      'station' in shop
-        ? [
-            {
-              id: shop.station,
-              kind: shop.station,
-              name: shop.station === 'salon' ? 'stylist' : 'tailor',
-              x: storefrontAt(i).doorX,
-              z: STOREFRONT_Z - 1,
-              rotY: Math.PI,
-              interactRadius: 2.6,
-            },
-          ]
-        : [],
-    ),
+    // Inside each open shop, at the counter.
+    ...SHOP_INTERIORS.map((shop): StationLayout => ({
+      id: shop.kind,
+      kind: shop.kind,
+      name: shop.kind === 'salon' ? 'stylist' : 'tailor',
+      x: shop.counter.x,
+      z: shop.counter.z - 1.2,
+      rotY: Math.PI,
+      interactRadius: 2.2,
+    })),
     // Against the back wall, between the poker table and roulette.
     {
       id: 'cashier',
@@ -734,6 +795,7 @@ export const CASINO_FLOOR: AreaLayout = {
     ...VIP_COUCHES.flatMap((c) => c.obstacles),
     ...BALCONY_COUCHES.flatMap((c) => c.obstacles),
     ...BENCHES.flatMap((c) => c.obstacles),
+    ...SHOP_INTERIORS.flatMap((s) => s.obstacles),
     FOUNTAIN,
     POND,
     ...PARK_TREES,
@@ -777,7 +839,14 @@ export const CASINO_FLOOR: AreaLayout = {
       y: 0,
       holes: [],
       regions: [DOORWAY, STREET, HIGH_ROLLER.bounds, wingDoorway(BUILDING, HIGH_ROLLER)],
-      town: [MAIN_STREET_WEST, MAIN_STREET_EAST, LANE, PARK, PARK_GATE],
+      town: [
+        MAIN_STREET_WEST,
+        MAIN_STREET_EAST,
+        LANE,
+        PARK,
+        PARK_GATE,
+        ...SHOP_INTERIORS.flatMap((s) => [s.room, s.door]),
+      ],
     },
     {
       level: 1,
