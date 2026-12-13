@@ -196,7 +196,9 @@ export class BlackjackTable extends Table {
 
   private revealKey(now: number): string {
     const r = this.reveal(now);
-    return `${r.dealt}|${r.flipped}|${Math.min(r.dealerCards, this.state?.dealer.length ?? 0)}`;
+    // Includes the moment the deal ends: that's when the first player may act.
+    const ready = now >= this.dealtAt;
+    return `${r.dealt}|${ready}|${r.flipped}|${Math.min(r.dealerCards, this.state?.dealer.length ?? 0)}`;
   }
 
   private afterChange(): void {

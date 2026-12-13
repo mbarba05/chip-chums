@@ -272,6 +272,29 @@ describe('Blackjack table', () => {
     expect(replayBlackjack({ seed: v.fairness.seed!, cards }).ok).toBe(true);
   });
 
+  it('tells you when your turn opens, right after the last card lands', () => {
+    // Deal until the player gets a hand that's not an instant blackjack.
+    for (let round = 0; round < 20; round++) {
+      const a = player(`Turn${round}`);
+      sit(a, 'blackjack-2');
+      act(a, 'blackjack-2', { game: 'blackjack', action: { type: 'bet', amount: 100 } });
+      advance(BLACKJACK_TIMING.dealMs * 3);
+      // Every card is out, but the dealer's hand is still moving.
+      expect(view(a, 'blackjack-2').legal).toBeNull();
+      a.clear();
+      advance(BLACKJACK_TIMING.dealMs);
+      // Without being asked, the table tells the player it's their turn
+      // (view() throws if nothing new arrived).
+      const v = view(a, 'blackjack-2');
+      a.send({ type: 'stand' });
+      if (v.phase === 'playing' && v.dealer[1] === null) {
+        expect(v.legal).not.toBeNull();
+        return;
+      }
+    }
+    throw new Error('never dealt a playable hand');
+  });
+
   it('validates bets', () => {
     const a = player('Ann');
     sit(a, 'blackjack-1');
