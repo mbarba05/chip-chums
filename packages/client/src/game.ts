@@ -958,6 +958,7 @@ export class Game {
       inLobby && focus.z > CASINO_FLOOR_EDGE,
     );
     this.drunkPass.render(() => this.outline.render(this.scene, this.camera), time);
+    this.input.endFrame();
   }
 
   /**

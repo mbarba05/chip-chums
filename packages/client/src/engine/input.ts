@@ -37,6 +37,15 @@ export class Input {
     return hit;
   }
 
+  /**
+   * The frame's over: forget presses nobody asked about. Otherwise an E
+   * pressed while a panel is open (where E does nothing) would linger and
+   * fire later, reopening something the moment the panel closes.
+   */
+  endFrame(): void {
+    this.pressed.clear();
+  }
+
   /** Mouse drag and wheel accumulated since the last call. */
   consumeLook(): { dx: number; dy: number; wheel: number } {
     const look = { dx: this.dragX, dy: this.dragY, wheel: this.wheel };
