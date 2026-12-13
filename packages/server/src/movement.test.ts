@@ -1,3 +1,4 @@
+import { SPRINT_SPEED } from '@chip-chums/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { GameServer } from './gameServer';
 import { FakeClient } from './testUtils';
@@ -49,6 +50,15 @@ describe('movement sync', () => {
     server.tick();
     server.tick();
     expect(b.received('positions')).toHaveLength(0);
+  });
+
+  it('lets players sprint (Shift), but not go faster than that', () => {
+    time += 500;
+    move(a, 0, 9 - SPRINT_SPEED * 0.5); // half a second of sprinting
+    expect(a.received('correction')).toHaveLength(0);
+    time += 500;
+    move(a, 0, a.session.z - 13 * 0.5); // 13 u/s: too fast
+    expect(a.received('correction')).toHaveLength(1);
   });
 
   it('snaps back a teleport / speed hack', () => {

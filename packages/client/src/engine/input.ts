@@ -45,6 +45,11 @@ export class Input {
   }
 
   /** Movement axes from WASD / arrow keys: x = strafe right, y = forward. */
+  /** Shift held: sprint. */
+  get sprinting(): boolean {
+    return this.isDown('ShiftLeft') || this.isDown('ShiftRight');
+  }
+
   moveAxes(): { x: number; y: number } {
     const k = (a: string, b: string) => (this.isDown(a) || this.isDown(b) ? 1 : 0);
     return {

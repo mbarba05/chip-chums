@@ -6,8 +6,8 @@ export const SERVER_CONFIG = {
   port: Number(env.PORT ?? 8080),
   /** How many times per second positions are broadcast and timers checked. */
   tickRate: 15,
-  /** Fastest a player may walk, in world units per second (the client walks at 6). */
-  maxWalkSpeed: 7,
+  /** Fastest a player may move, in world units per second (the client walks at 6, sprints at 9.5). */
+  maxWalkSpeed: 11,
   /** Extra distance allowed per move to absorb network jitter. */
   moveTolerance: 0.35,
   /** Per-connection message budget: short bursts allowed, sustained floods refused. */
