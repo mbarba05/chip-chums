@@ -5,6 +5,7 @@ import {
   OrbitCamera,
   SHOT_BLEND_SECONDS,
   applyLook,
+  ceilingCap,
   orbitOffset,
 } from './orbitCamera';
 
@@ -55,6 +56,40 @@ describe('OrbitCamera wall collision', () => {
     for (let i = 0; i < 5; i++) cam.update(focus, 1);
     expect(cam.camera.position.z).toBeLessThan(2.75);
     expect(cam.camera.position.z).toBeGreaterThan(0);
+  });
+
+  /** A ceiling slab 6 units up, as the casino tags them. */
+  function ceiling(): THREE.Mesh {
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(100, 0.4, 100));
+    slab.position.set(0, 6.2, 0);
+    slab.userData.ceiling = true;
+    slab.updateMatrixWorld();
+    return slab;
+  }
+
+  it('slides along a ceiling instead of zooming in to the player', () => {
+    const cam = new OrbitCamera(new THREE.PerspectiveCamera(), [ceiling()], -100);
+    cam.state = { yaw: 0, pitch: 1.2, distance: 12 };
+    const focus = new THREE.Vector3(0, 1.5, 0);
+    for (let i = 0; i < 5; i++) cam.update(focus, 1);
+    const p = cam.camera.position;
+    expect(p.y).toBeLessThan(6);
+    // As far back across the floor as the orbit asks for: not pulled in.
+    expect(Math.hypot(p.x, p.z)).toBeCloseTo(12 * Math.cos(1.2), 5);
+  });
+
+  it('treats a floor slab below as a wall when looking up from under it', () => {
+    // Standing on the slab (focus above it), with the camera looking up from below:
+    const cam = new OrbitCamera(new THREE.PerspectiveCamera(), [ceiling()], -100);
+    cam.state = { yaw: 0, pitch: -0.3, distance: 12 };
+    const focus = new THREE.Vector3(0, 7.9, 0);
+    for (let i = 0; i < 5; i++) cam.update(focus, 1);
+    expect(cam.camera.position.y).toBeGreaterThan(6.4);
+  });
+
+  it('never drops below the eyes under a low ceiling', () => {
+    expect(ceilingCap(6, 1.5)).toBeCloseTo(6 - CAMERA_LIMITS.wallPadding);
+    expect(ceilingCap(1.6, 1.5)).toBeCloseTo(1.7);
   });
 });
 

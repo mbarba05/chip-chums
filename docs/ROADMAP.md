@@ -148,7 +148,7 @@ gambling already sets the game's age rating, so this doesn't change it much.
 
 Decided by the user: upstairs stops being the High Roller Lounge and becomes the **Games
 Floor**, home to the new games. The high-stakes tables get a room of their own downstairs.
-Shipped in four PRs:
+Shipped in five PRs:
 
 - **9a: the High Roller Room (done).** A new wing off the right-hand wall of the main floor,
   through a doorway with brass posts, velvet ropes and a sign, with burgundy-and-gold walls and
@@ -157,14 +157,19 @@ Shipped in four PRs:
   its TV lounge. Wings are data (`AreaLayout.wings`). NPCs now plan their walks with A*
   pathfinding on a grid, so they find their way through doorways and around tables instead of
   getting stuck in the pockets between them.
-- **9b: the prize wheel.** Pay to spin a big wheel; it lands on a payout multiplier. 24 slices:
-  6 × 0.1x, 5 × 0.2x, 5 × 0.5x, 3 × 1x, 2 × 2x, 1 × 3x, 1 × 4x, 1 × 5x, for about 96% payback
-  over time. Verifiable like every other game.
+- **9b: ceilings and TV channels (done).** Every floor is always there: the main floor has a
+  ceiling (the Games Floor's slab), so walking up the stairs you see the Games Floor come into
+  view instead of it appearing. The camera slides along ceilings instead of zooming in. Five
+  TV channels (CC Toons, Chip News 24, Chip Sports, Nature Nook, CC Tunes), each TV starting
+  on its own, and **C** flips the TV you're near (on your screen only).
 - **9c: craps.** A shared table with pass/don't pass, come, field and odds bets, a shooter who
   passes around the table, and 3D dice that land on the server's roll.
 - **9d: horse racing.** A betting counter with win, place and show bets on cartoon horses.
   Each race is decided by a committed seed like every other game, then shown as an animated
-  race on the big screen and on every TV in the casino.
+  race on the big screen and on its own TV channel.
+- **9e: the prize wheel.** Pay to spin a big wheel; it lands on a payout multiplier. 24 slices:
+  6 × 0.1x, 5 × 0.2x, 5 × 0.5x, 3 × 1x, 2 × 2x, 1 × 3x, 1 × 4x, 1 × 5x, for about 96% payback
+  over time. Verifiable like every other game.
 
 ### Phase 10: Polish and launch
 
@@ -269,3 +274,6 @@ Decisions about how the game should feel. Follow these when building features.
 | 2026-12-12 | Rooms off the main room are `wings` with a doorway, not new areas         | Same lobby, same layout: walking between rooms needs no loading or new messages, and the server checks it like any wall    |
 | 2026-12-12 | The prize wheel pays about 96% over time                                  | The user's slices (0.1x to 5x); close to the other games' house edge, with a real chance at 2x to 5x                       |
 | 2026-12-12 | NPCs plan walks with A* on a 0.5-unit grid, per floor                     | Straight lines with sliding got stuck ~100 times per simulated 20 minutes (mostly by roulette tables); now about once      |
+| 2026-12-12 | Every floor always shows; ceilings stop the camera                        | Requested by the user: cutting away the floor above looked like magic when walking upstairs                                |
+| 2026-12-12 | TV channels are flipped locally, not synced                               | A remote fight between players isn't fun, and it needs no server messages; each TV starts on a different channel           |
+| 2026-12-12 | Craps and horse racing come before the prize wheel                        | The user asked for them first                                                                                              |

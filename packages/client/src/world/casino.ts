@@ -19,7 +19,7 @@ import { buildCashier, type CashierModel } from './cashier';
 import { Dealer } from './dealers';
 import { buildCouch, buildTv, couchGroups } from './lounge';
 import { buildOutside, type OutsideScene } from './outside';
-import { TvChannel } from './tvChannel';
+import { TvNetwork } from './tvChannel';
 import { addRightWall, buildWing } from './wing';
 import { casinoWallpaper, facadeTexture, wallMaterials } from './wallpaper';
 import { buildTable, type TableModel } from './tables';
@@ -38,13 +38,16 @@ export interface CasinoScene {
   bar: BarModel | null;
   /** The dealer at each table that has one, by table id. */
   dealers: Map<string, Dealer>;
+  /** The TVs, and what each one is showing. */
+  tvs: TvNetwork;
   /** The front of the building and the street, if this area has a way out. */
   outside: OutsideScene | null;
   /**
-   * Show the floors up to this one; the ones above are cut away so you can see
-   * in. From outside, the whole building shows, roof and all.
+   * Light the floor you're on. Every floor is always there (with ceilings
+   * between them); only the lamps of the floor you're on are lit, since
+   * lighting every floor at once costs frame rate.
    */
-  setViewLevel(level: number, outdoors?: boolean): void;
+  setViewLevel(level: number): void;
   update(time: number, dt: number): void;
 }
 
@@ -125,20 +128,17 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
   }
 
   addPlants(ground, layout);
-  const wingRoofs: THREE.Object3D[] = [];
-  for (const wing of layout.wings ?? []) {
-    const built = buildWing(ground, root, wing);
-    cameraBlockers.push(...built.walls);
-    wingRoofs.push(built.roof);
-  }
+  for (const wing of layout.wings ?? [])
+    cameraBlockers.push(...buildWing(ground, root, wing).walls);
   const outside = layout.frontDoor
     ? buildOutside(root, ground, floors.get(1) ?? null, layout)
     : null;
+  if (outside) cameraBlockers.push(outside.ceiling);
 
-  // The lounges: couches, and TVs all tuned to the same cartoon channel.
+  // The lounges: couches, and TVs each on their own channel.
   for (const seats of couchGroups(layout.seats)) on(seats[0]!).add(buildCouch(seats));
-  const channel = layout.tvs.length ? new TvChannel() : null;
-  for (const tv of layout.tvs) on(tv).add(buildTv(tv, channel!));
+  const tvs = new TvNetwork();
+  layout.tvs.forEach((tv, i) => on(tv).add(buildTv(tv, tvs.screenFor(tv, i))));
 
   // Each floor's lamp lights, so a floor you're standing above can go dark (it's mostly
   // hidden under the slab, and lighting two floors at once costs frame rate).
@@ -160,11 +160,9 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
     bar,
     dealers,
     outside,
-    setViewLevel(level, outdoors = false) {
-      for (const [l, g] of floors) g.visible = outdoors || l <= level;
+    tvs,
+    setViewLevel(level) {
       for (const [l, lights] of lamps) for (const light of lights) light.visible = l === level;
-      if (outside) outside.roof.visible = outdoors;
-      for (const roof of wingRoofs) roof.visible = outdoors;
     },
     update(time, dt) {
       for (const model of tables.values()) model.update?.(time, dt);
@@ -172,7 +170,7 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
         if (dealer.rig.root.parent?.visible) dealer.update(time);
       cashier?.update(time);
       bar?.update(time);
-      channel?.update(time);
+      tvs.update(time);
     },
   };
 }

@@ -96,11 +96,14 @@ export class OrbitCamera {
     const dir = orbitOffset(this.state.yaw, this.state.pitch, 1);
     let wanted = this.state.distance;
 
-    // Pull the camera in front of any wall between it and the player.
+    // Pull the camera in front of any wall between it and the player. Looking
+    // down, a floor slab counts as a wall too; looking up, ceilings are handled
+    // below, by lowering the camera instead of zooming in.
+    const up = dir.y > 0;
+    const walls = this.blockers.filter((b) => shown(b) && !(up && isCeiling(b)));
     this.raycaster.set(this.target, dir);
     this.raycaster.far = wanted;
-    // Only walls you can see block the camera (upper floors are hidden from below).
-    const hit = this.raycaster.intersectObjects(this.blockers.filter(shown), false)[0];
+    const hit = this.raycaster.intersectObjects(walls, false)[0];
     if (hit) wanted = Math.max(0.6, hit.distance - CAMERA_LIMITS.wallPadding);
 
     // Snap in immediately when blocked, ease back out afterwards.
@@ -111,6 +114,13 @@ export class OrbitCamera {
 
     const pos = this.target.clone().addScaledVector(dir, this.currentDistance);
     pos.y = Math.max(this.floorY, pos.y);
+    // Under a ceiling, slide along it: the camera stays in the room, as far back as before.
+    if (up) {
+      const ceilings = this.blockers.filter((b) => shown(b) && isCeiling(b));
+      this.raycaster.far = this.currentDistance;
+      const above = this.raycaster.intersectObjects(ceilings, false)[0];
+      if (above) pos.y = Math.min(pos.y, ceilingCap(above.point.y, this.target.y));
+    }
 
     // Blend toward (or away from) a fixed shot with an ease-in-out curve.
     const step = dt / SHOT_BLEND_SECONDS;
@@ -127,6 +137,19 @@ export class OrbitCamera {
 }
 
 /** Visible, and so are all its parents. */
+/** Ceilings (and the floor slabs whose undersides they are) are tagged `userData.ceiling`. */
+function isCeiling(object: THREE.Object3D): boolean {
+  return object.userData.ceiling === true;
+}
+
+/**
+ * How high the camera may go under a ceiling at `ceilingY`: a little below it,
+ * but never below the player's eyes (`focusY`), so it still looks down.
+ */
+export function ceilingCap(ceilingY: number, focusY: number): number {
+  return Math.max(focusY + 0.2, ceilingY - CAMERA_LIMITS.wallPadding);
+}
+
 function shown(object: THREE.Object3D): boolean {
   for (let o: THREE.Object3D | null = object; o; o = o.parent) if (!o.visible) return false;
   return true;

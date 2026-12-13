@@ -2,13 +2,7 @@
  * Everyone else in the lobby: builds their avatar, gives them a name tag and
  * moves them smoothly using snapshot interpolation.
  */
-import {
-  floorHeight,
-  heightAt,
-  stairsAt,
-  type AreaLayout,
-  type PlayerSnapshot,
-} from '@chip-chums/shared';
+import { floorHeight, heightAt, type AreaLayout, type PlayerSnapshot } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { buildCharacter, type CharacterRig } from '../characters/character';
 import { jumpOffset } from '../player/jump';
@@ -51,8 +45,6 @@ export function nameTag(name: string): THREE.Sprite {
 
 export class RemotePlayers {
   private readonly players = new Map<string, Remote>();
-  /** The floor we're on: players on other floors are hidden (unless on the stairs). */
-  viewLevel = 0;
 
   constructor(
     private readonly scene: THREE.Object3D,
@@ -154,7 +146,6 @@ export class RemotePlayers {
   update(now: number, time: number): void {
     for (const r of this.players.values()) {
       if (r.seat) {
-        r.rig.root.visible = r.level === this.viewLevel;
         r.rig.root.position.set(r.seat.x, floorHeight(this.area, r.level), r.seat.z);
         r.rig.root.rotation.y = r.seat.rotY;
         r.rig.animate(time, 0);
@@ -164,8 +155,6 @@ export class RemotePlayers {
       if (!pose) continue;
       // Height follows from where they stand; the hop adds on top.
       const y = heightAt(this.area, pose.x, pose.z, r.level) + jumpOffset(time - r.jumpedAt);
-      r.rig.root.visible =
-        r.level === this.viewLevel || stairsAt(this.area, pose.x, pose.z) !== null;
       r.rig.root.position.set(pose.x, y, pose.z);
       r.rig.root.rotation.y = pose.rotY;
       r.rig.animate(time, pose.speed);

@@ -14,7 +14,7 @@ import {
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
-import { loungeWallpaper, facadeTexture, wallMaterials } from './wallpaper';
+import { ceilingMaterial, facadeTexture, loungeWallpaper, wallMaterials } from './wallpaper';
 
 /** Upstairs is a lounge, not a hall: lower walls. */
 export const UPPER_WALL_HEIGHT = 6;
@@ -43,7 +43,10 @@ export function slabPieces(outer: Rect, holes: readonly Rect[]): Rect[] {
   return pieces;
 }
 
-/** Builds an upper floor into its group (already raised to the floor's height). Returns its walls. */
+/**
+ * Builds an upper floor into its group (already raised to the floor's height).
+ * Returns what blocks the camera: its walls, and its slab (the ceiling below).
+ */
 export function addUpperFloor(
   g: THREE.Group,
   layout: AreaLayout,
@@ -80,12 +83,23 @@ export function addUpperFloor(
   const edge = toon(PALETTE.woodDark);
   // Holes reach the back wall, so the slab doesn't cover the stairwell behind the bounds.
   const holes = floor.holes.map((h) => ({ ...h, minZ: h.minZ <= minZ ? back : h.minZ }));
+  const slabs: THREE.Object3D[] = [];
   for (const p of slabPieces({ minX: left, maxX: right, minZ: back, maxZ: front }, holes)) {
     const w = p.maxX - p.minX;
     const d = p.maxZ - p.minZ;
     const px = (p.minX + p.maxX) / 2;
     const pz = (p.minZ + p.maxZ) / 2;
-    addMesh(g, new THREE.BoxGeometry(w, SLAB, d), edge, { x: px, y: -SLAB / 2 - 0.01, z: pz });
+    // The underside is the ceiling of the floor below.
+    const slab = addMesh(
+      g,
+      new THREE.BoxGeometry(w, SLAB, d),
+      [edge, edge, edge, ceilingMaterial(w, d, '#3a2456', '#24163a'), edge, edge],
+      { x: px, y: -SLAB / 2 - 0.01, z: pz },
+    );
+    // The roof already shades the building; the slab shouldn't darken the room below again.
+    slab.castShadow = false;
+    slab.userData.ceiling = true;
+    slabs.push(slab);
     const surface = addMesh(g, new THREE.PlaneGeometry(w, d), top, { x: px, y: 0.005, z: pz });
     surface.rotation.x = -Math.PI / 2;
     // Line the texture up across pieces.
@@ -176,7 +190,7 @@ export function addUpperFloor(
     noOutline(new THREE.MeshBasicMaterial({ map: sign, transparent: true })),
     { x: 12, y: H - 1.8, z: back + 0.3 },
   ).castShadow = false;
-  return walls;
+  return [...walls, ...slabs];
 }
 
 /** Which edge of the stairwell is the stairs' top end (left open to walk off). */

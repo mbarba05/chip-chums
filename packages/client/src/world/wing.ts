@@ -8,7 +8,7 @@
 import { WALL_GAP, type AreaLayout, type Wing } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
-import { facadeTexture, highRollerWallpaper, wallMaterials } from './wallpaper';
+import { ceilingMaterial, facadeTexture, highRollerWallpaper, wallMaterials } from './wallpaper';
 
 const WALL_HEIGHT = 9.5;
 const THICKNESS = 0.5;
@@ -145,14 +145,15 @@ function wingWallpaper(wing: Wing): THREE.Material {
 
 /**
  * Build a wing into the ground floor's group: its floor, its three own walls
- * (the fourth is the main room's), trim and neon. Returns the walls (they
- * block the camera) and its roof, which only shows from outside.
+ * (the fourth is the main room's), trim and neon. Returns the walls and
+ * ceiling (they keep the camera in the room) and its roof.
  */
 export function buildWing(
   ground: THREE.Object3D,
   root: THREE.Object3D,
   wing: Wing,
 ): { walls: THREE.Object3D[]; roof: THREE.Object3D } {
+  // (walls includes the ceiling: both keep the camera in the room.)
   const { minX, maxX, minZ, maxZ } = wing.bounds;
   const left = minX - WALL_GAP;
   const right = maxX + WALL_GAP;
@@ -232,11 +233,15 @@ export function buildWing(
 
   const roof = new THREE.Group();
   roof.name = `${wing.id}-roof`;
-  addMesh(roof, new THREE.BoxGeometry(W + THICKNESS, 0.3, D + THICKNESS), toon('#3a2850'), {
-    x: cx,
-    y: WALL_HEIGHT + 0.15,
-    z: cz,
-  });
+  const top = toon('#3a2850');
+  const ceiling = addMesh(
+    roof,
+    new THREE.BoxGeometry(W + THICKNESS, 0.3, D + THICKNESS),
+    [top, top, top, ceilingMaterial(W, D, '#4a1028', '#2a0f1c'), top, top],
+    { x: cx, y: WALL_HEIGHT + 0.15, z: cz },
+  );
+  ceiling.castShadow = false;
+  ceiling.userData.ceiling = true;
   const lip = toon('#4a2a6e');
   for (const [w, d, x, z] of [
     [W + THICKNESS, THICKNESS, cx, back],
@@ -245,5 +250,5 @@ export function buildWing(
   ] as const)
     addMesh(roof, new THREE.BoxGeometry(w, 0.8, d), lip, { x, y: WALL_HEIGHT + 0.4, z });
   root.add(roof);
-  return { walls, roof };
+  return { walls: [...walls, ceiling], roof };
 }

@@ -1,26 +1,38 @@
 /**
- * "CC TV": the casino's cartoon channel, drawn in code on a canvas and shared
- * by every TV. Three short shows take turns, each opening with a title card
- * and separated by a burst of static:
+ * The casino's TVs. There are several channels (see tvShows.ts); each one runs
+ * its shows in a loop, each show opening with a title card after a burst of
+ * static. Each TV is tuned to its own channel, and you can flip the one you're
+ * near (only on your screen).
  *
- * - Critter Chef: a bunny chef tosses vegetables into a bubbling pot
- * - Space Bunnies: a rocket with ears cruises past planets
- * - Chip News: a raccoon anchor, with headlines on a ticker
- *
- * Redrawn about 12 times a second (cheap: one small canvas for all TVs).
+ * Every channel is drawn once on its own small canvas, about 12 times a
+ * second, and shared by every TV showing it. Channels nobody is watching
+ * aren't drawn.
  */
+import type { TvLayout } from '@chip-chums/shared';
 import * as THREE from 'three';
-import { FONT } from '../style/toon';
+import { FONT, canvasTexture, noOutline } from '../style/toon';
+import { CHANNELS } from './tvShows';
 
 export const SHOW_SECONDS = 24;
 const TITLE_SECONDS = 2.5;
 const STATIC_SECONDS = 0.5;
 const FPS = 12;
+/** How long the "CH 2 · Chip News 24" banner stays up after a flip. */
+const BANNER_SECONDS = 2.5;
+/** How close you need to be to a TV to change its channel. */
+export const REMOTE_RANGE = 10;
 
 export interface Show {
   title: string;
   color: string;
   draw(c: CanvasRenderingContext2D, w: number, h: number, t: number): void;
+}
+
+export interface Channel {
+  name: string;
+  /** Short name in the corner of the screen. */
+  logo: string;
+  shows: Show[];
 }
 
 /** Which show is on at a time, and how far into it (seconds). */
@@ -29,183 +41,43 @@ export function scheduleAt(time: number, shows: number): { index: number; t: num
   return { index: ((slot % shows) + shows) % shows, t: time - slot * SHOW_SECONDS };
 }
 
-const HEADLINES = [
-  'BAR NOW OPEN: hold F to sip, responsibly',
-  'Local cat wins three hands in a row, refuses to explain',
-  'Roulette wheel still round, experts confirm',
-  'Slot machine says "777", crowd says "ooh"',
-  'Weather: 100% chance of chips',
-];
-
-function circle(c: CanvasRenderingContext2D, x: number, y: number, r: number, fill: string): void {
-  c.beginPath();
-  c.arc(x, y, r, 0, Math.PI * 2);
-  c.fillStyle = fill;
-  c.fill();
-  c.lineWidth = 3;
-  c.strokeStyle = '#2a1838';
-  c.stroke();
+/** The channel a TV starts on: TVs in a row start on different channels. */
+export function startingChannel(index: number, channels = CHANNELS.length): number {
+  return index % channels;
 }
 
-function bunnyHead(
-  c: CanvasRenderingContext2D,
+/**
+ * The TV you'd flip from (x, z): the nearest one on your floor that you're in
+ * front of, within REMOTE_RANGE. Null if there's none.
+ */
+export function tvInReach(
+  tvs: readonly TvLayout[],
   x: number,
-  y: number,
-  r: number,
-  fur: string,
-): void {
-  for (const side of [-1, 1]) {
-    c.beginPath();
-    c.ellipse(x + side * r * 0.45, y - r * 1.2, r * 0.25, r * 0.7, side * 0.15, 0, Math.PI * 2);
-    c.fillStyle = fur;
-    c.fill();
-    c.lineWidth = 3;
-    c.strokeStyle = '#2a1838';
-    c.stroke();
+  z: number,
+  level: number,
+): TvLayout | null {
+  let best: TvLayout | null = null;
+  let bestD = REMOTE_RANGE;
+  for (const tv of tvs) {
+    if ((tv.level ?? 0) !== level) continue;
+    const dx = x - tv.x;
+    const dz = z - tv.z;
+    // The screen faces +z in its own frame, turned by rotY.
+    if (dx * Math.sin(tv.rotY) + dz * Math.cos(tv.rotY) <= 0) continue;
+    const d = Math.hypot(dx, dz);
+    if (d < bestD) [best, bestD] = [tv, d];
   }
-  circle(c, x, y, r, fur);
-  for (const side of [-1, 1]) circle(c, x + side * r * 0.38, y - r * 0.1, r * 0.13, '#2a1838');
-  circle(c, x, y + r * 0.25, r * 0.12, '#ff6f9a');
+  return best;
 }
 
-export const SHOWS: Show[] = [
-  {
-    title: 'Critter Chef',
-    color: '#ff9f3a',
-    draw(c, w, h, t) {
-      // Kitchen tiles
-      for (let y = 0; y < h; y += 24)
-        for (let x = 0; x < w; x += 24) {
-          c.fillStyle = (x + y) % 48 === 0 ? '#fff3e0' : '#ffd9b0';
-          c.fillRect(x, y, 24, 24);
-        }
-      c.fillStyle = '#9a5530';
-      c.fillRect(0, h * 0.72, w, h * 0.28);
-      // The chef, bobbing along
-      const bob = Math.sin(t * 4) * 4;
-      bunnyHead(c, w * 0.3, h * 0.45 + bob, 34, '#f5f0e6');
-      c.fillStyle = '#ffffff';
-      c.fillRect(w * 0.3 - 26, h * 0.45 + bob - 92, 52, 40);
-      circle(c, w * 0.3, h * 0.45 + bob - 96, 26, '#ffffff');
-      // Pot, bubbles, steam
-      c.fillStyle = '#5b5b6e';
-      c.beginPath();
-      c.roundRect(w * 0.52, h * 0.52, 120, 60, 10);
-      c.fill();
-      c.stroke();
-      for (let i = 0; i < 4; i++) {
-        const p = (t * 0.8 + i * 0.25) % 1;
-        c.globalAlpha = 1 - p;
-        circle(c, w * 0.56 + i * 26, h * 0.5 - p * 60, 8 + p * 10, '#ffffff');
-      }
-      c.globalAlpha = 1;
-      // Vegetables arcing into the pot
-      const veg = ['#ff8a3d', '#e8414b', '#5fd38d'];
-      for (let i = 0; i < 3; i++) {
-        const p = (t * 0.6 + i / 3) % 1;
-        const x = w * 0.36 + p * (w * 0.3);
-        const y = h * 0.4 - Math.sin(p * Math.PI) * 70;
-        circle(c, x, y, 9, veg[i]!);
-      }
-      if (Math.floor(t / 3) % 3 === 1) caption(c, w, 'Mmm! A pinch of carrot!');
-    },
-  },
-  {
-    title: 'Space Bunnies',
-    color: '#7b4bd1',
-    draw(c, w, h, t) {
-      c.fillStyle = '#140b2e';
-      c.fillRect(0, 0, w, h);
-      // Scrolling stars (fixed pattern, so no randomness per frame)
-      c.fillStyle = '#fff8c0';
-      for (let i = 0; i < 50; i++) {
-        const x = (((i * 97) % w) - t * (20 + (i % 3) * 25)) % w;
-        c.fillRect(x < 0 ? x + w : x, (i * 53) % h, 2, 2);
-      }
-      // A ringed planet drifting by
-      const px = w - ((t * 18) % (w + 160)) + 80;
-      circle(c, px, h * 0.3, 34, '#ff7aa8');
-      c.beginPath();
-      c.ellipse(px, h * 0.3, 58, 12, -0.3, 0, Math.PI * 2);
-      c.strokeStyle = '#ffd84d';
-      c.lineWidth = 4;
-      c.stroke();
-      // The rocket, with a bunny in the window
-      const rx = w * 0.32 + Math.sin(t * 0.7) * 30;
-      const ry = h * 0.6 + Math.sin(t * 2.1) * 10;
-      c.fillStyle = '#ff9f3a';
-      c.beginPath();
-      c.moveTo(rx - 60 - Math.random() * 14, ry);
-      c.lineTo(rx - 40, ry - 10);
-      c.lineTo(rx - 40, ry + 10);
-      c.fill();
-      c.fillStyle = '#e8e8f0';
-      c.beginPath();
-      c.ellipse(rx, ry, 48, 22, 0, 0, Math.PI * 2);
-      c.fill();
-      c.lineWidth = 3;
-      c.strokeStyle = '#2a1838';
-      c.stroke();
-      circle(c, rx + 14, ry - 2, 14, '#9fd8ff');
-      bunnyHead(c, rx + 14, ry, 8, '#f5f0e6');
-      if (Math.floor(t / 4) % 3 === 2) caption(c, w, 'To the moon! (Again!)');
-    },
-  },
-  {
-    title: 'Chip News',
-    color: '#2b7fd6',
-    draw(c, w, h, t) {
-      c.fillStyle = '#2b7fd6';
-      c.fillRect(0, 0, w, h);
-      c.fillStyle = '#4b8bff';
-      for (let i = 0; i < 6; i++) c.fillRect(i * 70 - ((t * 10) % 70), 0, 30, h);
-      // Anchor: a raccoon in a suit
-      const nod = Math.sin(t * 3) * 3;
-      c.fillStyle = '#2a1838';
-      c.fillRect(w * 0.38, h * 0.55, 90, 50);
-      circle(c, w * 0.38 + 45, h * 0.42 + nod, 32, '#9aa0b5');
-      c.fillStyle = '#2a1838';
-      c.fillRect(w * 0.38 + 18, h * 0.38 + nod, 54, 14);
-      for (const side of [-1, 1]) circle(c, w * 0.38 + 45 + side * 12, h * 0.4 + nod, 5, '#ffffff');
-      // Desk and header
-      c.fillStyle = '#ffc83d';
-      c.fillRect(w * 0.2, h * 0.68, w * 0.6, 26);
-      c.fillStyle = '#e8414b';
-      c.fillRect(12, 12, 150, 32);
-      c.fillStyle = '#ffffff';
-      c.font = `900 22px ${FONT}`;
-      c.textBaseline = 'middle';
-      c.textAlign = 'left';
-      c.fillText('CHIP NEWS', 22, 29);
-      // Ticker
-      c.fillStyle = '#2a1838';
-      c.fillRect(0, h - 30, w, 30);
-      c.fillStyle = '#ffd84d';
-      c.font = `900 17px ${FONT}`;
-      const text = HEADLINES.join('   ★   ');
-      const width = c.measureText(text).width + 60;
-      c.fillText(text, w - ((t * 70) % width), h - 15);
-    },
-  },
-];
-
-function caption(c: CanvasRenderingContext2D, w: number, text: string): void {
-  c.font = `900 20px ${FONT}`;
-  c.textAlign = 'center';
-  c.textBaseline = 'middle';
-  c.lineWidth = 6;
-  c.strokeStyle = '#2a1838';
-  c.strokeText(text, w / 2, 26);
-  c.fillStyle = '#ffffff';
-  c.fillText(text, w / 2, 26);
-}
-
-export class TvChannel {
+/** One channel's picture: a canvas redrawn as the shows play. */
+class ChannelFeed {
   readonly texture: THREE.CanvasTexture;
   private readonly ctx: CanvasRenderingContext2D;
   private lastFrame = -1;
 
   constructor(
+    private readonly channel: Channel,
     private readonly width = 384,
     private readonly height = 216,
   ) {
@@ -222,15 +94,15 @@ export class TvChannel {
     if (frame === this.lastFrame) return;
     this.lastFrame = frame;
     const { ctx: c, width: w, height: h } = this;
-    const { index, t } = scheduleAt(time, SHOWS.length);
-    const show = SHOWS[index]!;
+    const { index, t } = scheduleAt(time, this.channel.shows.length);
+    const show = this.channel.shows[index]!;
     c.save();
     if (t < STATIC_SECONDS) {
       drawStatic(c, w, h);
     } else if (t < TITLE_SECONDS) {
       c.fillStyle = show.color;
       c.fillRect(0, 0, w, h);
-      c.font = `900 44px ${FONT}`;
+      c.font = `900 40px ${FONT}`;
       c.textAlign = 'center';
       c.textBaseline = 'middle';
       c.lineWidth = 10;
@@ -250,9 +122,113 @@ export class TvChannel {
     c.textAlign = 'right';
     c.textBaseline = 'top';
     c.fillStyle = 'rgba(255,255,255,0.75)';
-    c.fillText('CC TV', w - 10, 8);
+    c.fillText(this.channel.logo, w - 10, 8);
     this.texture.needsUpdate = true;
   }
+}
+
+/** A TV's screen and the banner that shows over it when you change channel. */
+export interface TvScreen {
+  screen: THREE.MeshBasicMaterial;
+  banner: THREE.Mesh;
+}
+
+interface Tuned {
+  tv: TvLayout;
+  channel: number;
+  screen: THREE.MeshBasicMaterial;
+  banner: THREE.Mesh;
+  bannerUntil: number;
+}
+
+/** Every TV in the casino, and what each is tuned to. */
+export class TvNetwork {
+  private readonly feeds = new Map<number, ChannelFeed>();
+  private readonly tvs = new Map<string, Tuned>();
+  private time = 0;
+
+  constructor(private readonly channels: Channel[] = CHANNELS) {}
+
+  /** The screen for a TV, tuned to its starting channel. */
+  screenFor(tv: TvLayout, index: number): TvScreen {
+    const channel = startingChannel(index, this.channels.length);
+    const screen = noOutline(
+      new THREE.MeshBasicMaterial({ map: this.feed(channel).texture, toneMapped: false }),
+    );
+    const banner = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 0.25),
+      noOutline(new THREE.MeshBasicMaterial({ transparent: true, toneMapped: false })),
+    );
+    banner.visible = false;
+    banner.castShadow = false;
+    this.tvs.set(tv.id, { tv, channel, screen, banner, bannerUntil: 0 });
+    return { screen, banner };
+  }
+
+  /** What a TV is showing. */
+  channelOf(tvId: string): Channel | undefined {
+    const t = this.tvs.get(tvId);
+    return t && this.channels[t.channel];
+  }
+
+  /** Change the TV at a spot (see tvInReach) to the next channel. Returns it, or null. */
+  flipNear(x: number, z: number, level: number): Channel | null {
+    const tv = tvInReach(
+      [...this.tvs.values()].map((t) => t.tv),
+      x,
+      z,
+      level,
+    );
+    if (!tv) return null;
+    const tuned = this.tvs.get(tv.id)!;
+    tuned.channel = (tuned.channel + 1) % this.channels.length;
+    const channel = this.channels[tuned.channel]!;
+    tuned.screen.map = this.feed(tuned.channel).texture;
+    tuned.screen.needsUpdate = true;
+    const material = tuned.banner.material as THREE.MeshBasicMaterial;
+    material.map?.dispose();
+    material.map = bannerTexture(tuned.channel + 1, channel.name);
+    material.needsUpdate = true;
+    tuned.banner.visible = true;
+    tuned.bannerUntil = this.time + BANNER_SECONDS;
+    return channel;
+  }
+
+  update(time: number): void {
+    this.time = time;
+    const watched = new Set<number>();
+    for (const t of this.tvs.values()) {
+      watched.add(t.channel);
+      if (t.banner.visible && time > t.bannerUntil) t.banner.visible = false;
+    }
+    for (const channel of watched) this.feed(channel).update(time);
+  }
+
+  private feed(channel: number): ChannelFeed {
+    let feed = this.feeds.get(channel);
+    if (!feed) {
+      feed = new ChannelFeed(this.channels[channel]!);
+      this.feeds.set(channel, feed);
+    }
+    return feed;
+  }
+}
+
+function bannerTexture(number: number, name: string): THREE.CanvasTexture {
+  return canvasTexture(512, 128, (c, w, h) => {
+    c.fillStyle = 'rgba(20, 10, 40, 0.82)';
+    c.beginPath();
+    c.roundRect(0, 0, w, h, 24);
+    c.fill();
+    c.font = `900 56px ${FONT}`;
+    c.textAlign = 'left';
+    c.textBaseline = 'middle';
+    c.fillStyle = '#ffd84d';
+    c.fillText(`CH ${number}`, 28, h / 2);
+    c.fillStyle = '#ffffff';
+    c.font = `900 44px ${FONT}`;
+    c.fillText(name, 200, h / 2);
+  });
 }
 
 function drawStatic(c: CanvasRenderingContext2D, w: number, h: number): void {

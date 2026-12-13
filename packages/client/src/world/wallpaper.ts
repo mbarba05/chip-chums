@@ -1,10 +1,10 @@
 /**
- * The two wallpapers: purple stripes downstairs, teal and gold in the High
- * Roller Lounge. Shared by the room's walls and the inside of the front wall,
- * so they match.
+ * Wall and ceiling finishes: purple stripes on the casino floor, teal and gold
+ * on the Games Floor, burgundy in the High Roller Room, the stucco outside,
+ * and coffered ceilings. Shared so walls built in different places match.
  */
 import type * as THREE from 'three';
-import { PALETTE, canvasTexture } from '../style/toon';
+import { PALETTE, canvasTexture, noOutline, toon } from '../style/toon';
 
 /** The casino floor's wallpaper, repeated `[across, up]` times. */
 export function casinoWallpaper(repeat: [number, number]): THREE.CanvasTexture {
@@ -25,7 +25,7 @@ export function casinoWallpaper(repeat: [number, number]): THREE.CanvasTexture {
   );
 }
 
-/** The High Roller Lounge's wallpaper, repeated `[across, up]` times. */
+/** The Games Floor's wallpaper, repeated `[across, up]` times. */
 export function loungeWallpaper(repeat: [number, number]): THREE.CanvasTexture {
   return canvasTexture(
     128,
@@ -106,4 +106,41 @@ export function highRollerWallpaper(repeat: [number, number]): THREE.CanvasTextu
     },
     repeat,
   );
+}
+
+/** A coffered ceiling: square panels framed in gold, repeated `[across, deep]` times. */
+export function ceilingTexture(
+  repeat: [number, number],
+  panel: string,
+  frame: string,
+): THREE.CanvasTexture {
+  return canvasTexture(
+    128,
+    128,
+    (c, w, h) => {
+      c.fillStyle = frame;
+      c.fillRect(0, 0, w, h);
+      c.fillStyle = panel;
+      c.fillRect(10, 10, w - 20, h - 20);
+      c.strokeStyle = PALETTE.goldDeep;
+      c.lineWidth = 3;
+      c.strokeRect(10, 10, w - 20, h - 20);
+      // A little recessed light in the middle of every panel
+      c.fillStyle = '#fff3c2';
+      c.beginPath();
+      c.arc(w / 2, h / 2, 7, 0, Math.PI * 2);
+      c.fill();
+    },
+    repeat,
+  );
+}
+
+/** A ceiling material for a `w` × `d` underside (a box's -y face). */
+export function ceilingMaterial(
+  w: number,
+  d: number,
+  panel: string,
+  frame: string,
+): THREE.Material {
+  return noOutline(toon('#ffffff', { map: ceilingTexture([w / 3, d / 3], panel, frame) }));
 }
