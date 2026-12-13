@@ -5,14 +5,22 @@
  * layout's table list, so the server's view of the world and what players
  * see always match. Add a table to the layout and it appears here.
  */
-import { levelOf, type AreaLayout, type OnLevel, type TableLayout } from '@chip-chums/shared';
+import {
+  levelOf,
+  regionsOn,
+  type AreaLayout,
+  type OnLevel,
+  type TableLayout,
+} from '@chip-chums/shared';
 import * as THREE from 'three';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { buildBar, type BarModel } from './bar';
 import { buildCashier, type CashierModel } from './cashier';
 import { Dealer } from './dealers';
 import { buildCouch, buildTv, couchGroups } from './lounge';
+import { buildOutside, type OutsideScene } from './outside';
 import { TvChannel } from './tvChannel';
+import { casinoWallpaper, facadeTexture, wallMaterials } from './wallpaper';
 import { buildTable, type TableModel } from './tables';
 import { addStairs, addUpperFloor, UPPER_WALL_HEIGHT } from './upstairs';
 
@@ -29,8 +37,13 @@ export interface CasinoScene {
   bar: BarModel | null;
   /** The dealer at each table that has one, by table id. */
   dealers: Map<string, Dealer>;
-  /** Show the floors up to this one; the ones above are cut away so you can see in. */
-  setViewLevel(level: number): void;
+  /** The front of the building and the street, if this area has a way out. */
+  outside: OutsideScene | null;
+  /**
+   * Show the floors up to this one; the ones above are cut away so you can see
+   * in. From outside, the whole building shows, roof and all.
+   */
+  setViewLevel(level: number, outdoors?: boolean): void;
   update(time: number, dt: number): void;
 }
 
@@ -111,6 +124,9 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
   }
 
   addPlants(ground, layout);
+  const outside = layout.frontDoor
+    ? buildOutside(root, ground, floors.get(1) ?? null, layout)
+    : null;
 
   // The lounges: couches, and TVs all tuned to the same cartoon channel.
   for (const seats of couchGroups(layout.seats)) on(seats[0]!).add(buildCouch(seats));
@@ -136,9 +152,11 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
     cashier,
     bar,
     dealers,
-    setViewLevel(level) {
-      for (const [l, g] of floors) g.visible = l <= level;
+    outside,
+    setViewLevel(level, outdoors = false) {
+      for (const [l, g] of floors) g.visible = outdoors || l <= level;
       for (const [l, lights] of lamps) for (const light of lights) light.visible = l === level;
+      if (outside) outside.roof.visible = outdoors;
     },
     update(time, dt) {
       for (const model of tables.values()) model.update?.(time, dt);
@@ -157,13 +175,17 @@ function addLights(root: THREE.Group, layout: AreaLayout): void {
   sun.position.set(8, 20, 12);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  const { minX, maxX, minZ, maxZ } = layout.bounds;
+  const ground = regionsOn(layout, 0);
+  const minX = Math.min(...ground.map((r) => r.minX));
+  const maxX = Math.max(...ground.map((r) => r.maxX));
+  const minZ = Math.min(...ground.map((r) => r.minZ));
+  const maxZ = Math.max(...ground.map((r) => r.maxZ));
   Object.assign(sun.shadow.camera, {
     left: minX - 4,
     right: maxX + 4,
     top: maxZ + 4,
     bottom: minZ - 4,
-    far: 60,
+    far: 90,
   });
   sun.shadow.bias = -0.0005;
   root.add(sun);
@@ -211,7 +233,8 @@ function addRoom(root: THREE.Group, layout: AreaLayout): THREE.Object3D[] {
   );
   const floor = addMesh(
     root,
-    new THREE.PlaneGeometry(W + 6, D + 6),
+    // Just under the walls: outside the front doors, the sidewalk takes over.
+    new THREE.PlaneGeometry(W + 0.5, D + 0.5),
     noOutline(toon('#ffffff', { map: carpet })),
     {
       x: cx,
@@ -220,27 +243,30 @@ function addRoom(root: THREE.Group, layout: AreaLayout): THREE.Object3D[] {
   );
   floor.rotation.x = -Math.PI / 2;
 
-  const wallpaper = canvasTexture(
-    128,
-    128,
-    (g, w, h) => {
-      g.fillStyle = PALETTE.wall;
-      g.fillRect(0, 0, w, h);
-      g.fillStyle = PALETTE.wallStripe;
-      g.fillRect(0, 0, w / 2, h);
-      g.fillStyle = '#6a4590';
-      g.beginPath();
-      g.arc(w * 0.75, h / 2, 7, 0, Math.PI * 2);
-      g.fill();
-    },
-    [W / 2.4, 3],
-  );
-  const wallMat = noOutline(toon('#ffffff', { map: wallpaper }));
+  // Wallpaper inside, the building's stucco outside (seen from the street).
+  const wallMat = noOutline(toon('#ffffff', { map: casinoWallpaper([W / 2.4, 3]) }));
+  const outside = (length: number) =>
+    noOutline(toon('#ffffff', { map: facadeTexture([length / 6, 1]) }));
   const y = WALL_HEIGHT / 2;
   const walls = [
-    addMesh(root, new THREE.BoxGeometry(W, WALL_HEIGHT, 0.5), wallMat, { x: cx, y, z: back }),
-    addMesh(root, new THREE.BoxGeometry(0.5, WALL_HEIGHT, D), wallMat, { x: left, y, z: cz }),
-    addMesh(root, new THREE.BoxGeometry(0.5, WALL_HEIGHT, D), wallMat, { x: right, y, z: cz }),
+    addMesh(
+      root,
+      new THREE.BoxGeometry(W, WALL_HEIGHT, 0.5),
+      wallMaterials(outside(W), wallMat, '+z'),
+      { x: cx, y, z: back },
+    ),
+    addMesh(
+      root,
+      new THREE.BoxGeometry(0.5, WALL_HEIGHT, D),
+      wallMaterials(outside(D), wallMat, '+x'),
+      { x: left, y, z: cz },
+    ),
+    addMesh(
+      root,
+      new THREE.BoxGeometry(0.5, WALL_HEIGHT, D),
+      wallMaterials(outside(D), wallMat, '-x'),
+      { x: right, y, z: cz },
+    ),
   ];
 
   const trim = toon('#24163a');

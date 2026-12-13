@@ -5,6 +5,7 @@
  */
 import {
   STOREY_HEIGHT,
+  WALL_GAP,
   floorHeight,
   type AreaLayout,
   type FloorLayout,
@@ -13,12 +14,11 @@ import {
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
+import { loungeWallpaper, facadeTexture, wallMaterials } from './wallpaper';
 
 /** Upstairs is a lounge, not a hall: lower walls. */
 export const UPPER_WALL_HEIGHT = 6;
 const SLAB = 0.4;
-/** The walls stand just outside the walkable bounds. */
-const WALL_GAP = 1;
 
 /** Split a rectangle into the pieces left after cutting out some holes (holes must touch an edge or not overlap each other). */
 export function slabPieces(outer: Rect, holes: readonly Rect[]): Rect[] {
@@ -98,25 +98,27 @@ export function addUpperFloor(
   }
 
   // Walls: deep teal with gold stripes.
-  const paper = canvasTexture(
-    128,
-    128,
-    (c, w, h) => {
-      c.fillStyle = '#245a66';
-      c.fillRect(0, 0, w, h);
-      c.fillStyle = '#2d6e7c';
-      c.fillRect(0, 0, w / 2, h);
-      c.fillStyle = PALETTE.gold;
-      c.fillRect(w / 2 - 2, 0, 4, h);
-    },
-    [W / 2.4, 2],
-  );
-  const wallMat = noOutline(toon('#ffffff', { map: paper }));
+  const wallMat = noOutline(toon('#ffffff', { map: loungeWallpaper([W / 2.4, 2]) }));
   const H = UPPER_WALL_HEIGHT;
+  // The building's stucco outside, at the same scale as downstairs.
+  const outside = (length: number) =>
+    noOutline(toon('#ffffff', { map: facadeTexture([length / 6, H / STOREY_HEIGHT]) }));
   const walls = [
-    addMesh(g, new THREE.BoxGeometry(W + 0.5, H, 0.5), wallMat, { x: cx, y: H / 2, z: back }),
-    addMesh(g, new THREE.BoxGeometry(0.5, H, D), wallMat, { x: left, y: H / 2, z: cz }),
-    addMesh(g, new THREE.BoxGeometry(0.5, H, D), wallMat, { x: right, y: H / 2, z: cz }),
+    addMesh(g, new THREE.BoxGeometry(W + 0.5, H, 0.5), wallMaterials(outside(W), wallMat, '+z'), {
+      x: cx,
+      y: H / 2,
+      z: back,
+    }),
+    addMesh(g, new THREE.BoxGeometry(0.5, H, D), wallMaterials(outside(D), wallMat, '+x'), {
+      x: left,
+      y: H / 2,
+      z: cz,
+    }),
+    addMesh(g, new THREE.BoxGeometry(0.5, H, D), wallMaterials(outside(D), wallMat, '-x'), {
+      x: right,
+      y: H / 2,
+      z: cz,
+    }),
   ];
   const trim = toon('#163a44');
   addMesh(g, new THREE.BoxGeometry(W, 1, 0.6), trim, { x: cx, y: 0.5, z: back + 0.05 });

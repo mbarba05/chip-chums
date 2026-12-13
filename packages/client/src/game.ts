@@ -8,6 +8,7 @@ import {
   BAR,
   CASINO_FLOOR,
   floorHeight,
+  isIndoors,
   levelOf,
   drunkStage,
   PROTOCOL_VERSION,
@@ -24,6 +25,7 @@ import { Input } from './engine/input';
 import { OrbitCamera, type CameraShot } from './engine/orbitCamera';
 import { DrunkPass } from './engine/drunkPass';
 import { createRenderer } from './engine/renderer';
+import { WallFader } from './engine/wallFader';
 import { DrinkHud } from './drinks/drinkHud';
 import {
   effectAmount,
@@ -95,6 +97,8 @@ export class Game {
   private readonly casino: CasinoScene;
   private readonly input: Input;
   private readonly orbit: OrbitCamera;
+  /** Fades the front wall while it's between the camera and you. */
+  private readonly fader = new WallFader();
   private readonly player: PlayerController;
   private readonly remotes: RemotePlayers;
   private readonly interactions = areaInteractions(CASINO_FLOOR);
@@ -154,6 +158,7 @@ export class Game {
     this.scene.fog = new THREE.Fog('#1a1026', 35, 70);
     this.casino = buildCasino(CASINO_FLOOR);
     this.scene.add(this.casino.root);
+    for (const piece of this.casino.outside?.fadeables ?? []) this.fader.add(piece);
 
     this.input = new Input(this.renderer.domElement);
     this.orbit = new OrbitCamera(this.camera, this.casino.cameraBlockers);
@@ -675,9 +680,15 @@ export class Game {
     const drunkAmount = this.drunkFrame(inLobby, time, dt);
     this.player.update(this.input, this.orbit.state.yaw, time, dt);
     const focus = this.player.focus;
-    this.orbit.update(new THREE.Vector3(focus.x, focus.y + (inLobby ? 2.2 : 1.6), focus.z), dt);
-    // Cut away the floors above us, so we can always see in.
-    this.casino.setViewLevel(this.player.level);
+    const head = new THREE.Vector3(focus.x, focus.y + (inLobby ? 2.2 : 1.6), focus.z);
+    this.orbit.update(head, dt);
+    this.fader.update(this.camera.position, head, dt);
+    // Cut away the floors above us, so we can always see in. Outside, the whole building shows.
+    this.casino.setViewLevel(this.player.level, !isIndoors(CASINO_FLOOR, focus.x, focus.z));
+    this.casino.outside?.update(time, dt, this.camera.position, [
+      focus,
+      ...this.remotes.positions(),
+    ]);
     this.remotes.viewLevel = this.player.level;
     // The room tilts gently when you've had a few.
     if (drunkAmount > 0) this.camera.rotateZ(Math.sin(time * 0.7) * 0.07 * drunkAmount);
