@@ -285,3 +285,4 @@ Decisions about how the game should feel. Follow these when building features.
 | 2026-12-12 | Players start on the street                                               | Requested by the user: you walk in through the front doors                                                                 |
 | 2026-12-12 | A lobby's first NPCs start out already busy, later ones walk in           | Requested by the user: a dozen NPCs appearing on top of you looked like players joining; placed, then announced            |
 | 2026-12-12 | TV channels change with E at the TV, not C from anywhere                  | Requested by the user: more TVs with their own channels, changed by walking up to one                                      |
+| 2026-12-12 | TV shows run 2–8 minutes on the real clock, with ad breaks                | Requested by the user: 24-second loops felt like a clip restarting; now a newscast, live games, episodes and playlists     |
