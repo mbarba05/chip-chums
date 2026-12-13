@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
-import { CASINO_FLOOR, ECONOMY, type HoldemHandView } from '@chip-chums/shared';
+import { CASINO_FLOOR, ECONOMY, PROTOCOL_VERSION, type HoldemHandView } from '@chip-chums/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { GameServer } from '../gameServer';
 import { FakeClient } from '../testUtils';
@@ -178,7 +178,28 @@ describe('accounts', () => {
     const back = join_(restarted, 'Ann the Second', token);
     expect(back.last('welcome')).toMatchObject({ chips, cash: ECONOMY.startingCash, isNew: false });
     expect(back.session.account.stats.roundsByGame.slots).toBe(1);
-    expect(back.session.account.name).toBe('Ann the Second');
+    // The character was made once: a different name or look from the menu doesn't change it.
+    expect(back.session.account.name).toBe('Ann');
+    expect(back.last('welcome')).toMatchObject({ name: 'Ann', avatar: a.session.avatar });
+    expect(back.session.name).toBe('Ann');
+  });
+
+  it('gives an account saved before looks were kept the look it signs in with', () => {
+    const server = newServer();
+    const a = join_(server);
+    const token = tokenOf(a);
+    a.session.account.avatar = null;
+    a.session.account.markDirty();
+    server.shutdown();
+    const back = new FakeClient(newServer());
+    back.send({
+      type: 'hello',
+      protocol: PROTOCOL_VERSION,
+      name: 'Ann',
+      avatar: { species: 'fox', fur: '#ff9f3a', outfit: '#3cc6c0' },
+      token,
+    });
+    expect(back.last('welcome')!.avatar.species).toBe('fox');
   });
 
   it('starts a fresh account for an unknown token', () => {

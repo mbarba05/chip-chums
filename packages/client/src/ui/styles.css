@@ -1778,3 +1778,162 @@ body {
   font-weight: 900;
   cursor: pointer;
 }
+
+/* ---- Studio intro ---- */
+.intro {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: #0b0712;
+  cursor: pointer;
+}
+
+.intro.reveal {
+  animation: intro-reveal 0.9s ease forwards;
+  pointer-events: none;
+}
+
+.intro-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  opacity: 0;
+}
+
+.intro-card.play {
+  animation: intro-card 3.2s ease forwards;
+}
+
+.intro-chip {
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: repeating-conic-gradient(var(--gold) 0 15deg, #d9344a 15deg 30deg);
+  box-shadow: 0 0 40px rgba(255, 177, 59, 0.55);
+}
+
+.play .intro-chip {
+  animation: intro-spin 3.2s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+}
+
+.intro-chip span {
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #1a1026;
+  border: 4px solid var(--cream);
+  color: var(--cream);
+  font-size: 36px;
+  font-weight: 900;
+  letter-spacing: -0.04em;
+}
+
+.intro-name {
+  color: var(--cream);
+  font-size: 40px;
+  font-weight: 900;
+  letter-spacing: 0.35em;
+  text-shadow: 0 0 18px rgba(255, 177, 59, 0.6);
+}
+
+.intro-presents {
+  color: var(--cream);
+  font-size: 14px;
+  letter-spacing: 0.4em;
+  text-transform: uppercase;
+  opacity: 0;
+}
+
+.play .intro-presents {
+  animation: intro-presents 3.2s ease forwards;
+}
+
+@keyframes intro-card {
+  0% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  25%,
+  80% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.03);
+  }
+}
+
+@keyframes intro-spin {
+  from {
+    transform: rotate(-200deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes intro-presents {
+  0%,
+  40% {
+    opacity: 0;
+  }
+  55%,
+  80% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes intro-reveal {
+  to {
+    opacity: 0;
+  }
+}
+
+/* ---- Character card on the menu, and the creator ---- */
+.menu-me {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.menu-me-icon {
+  font-size: 34px;
+}
+
+.menu-me b {
+  display: block;
+  font-size: 20px;
+}
+
+.menu-me small {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.menu-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--cream);
+}
+
+.logo.small {
+  font-size: 32px;
+}
