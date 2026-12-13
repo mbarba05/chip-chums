@@ -38,6 +38,9 @@ export function dealerCue(prev: TableView | undefined, next: TableView): DealerC
       const n = next.state;
       if (n.phase === 'betting' && p && p.phase !== 'betting') return { line: 'Place your bets!' };
       if (n.phase === 'playing' && p?.phase !== 'playing') return { gesture: 'deal' };
+      // The players are done: the dealer turns over the hole card.
+      if (p && p.dealer[1] === null && n.dealer[1] && n.dealerTotal !== null)
+        return { gesture: 'deal', line: `Dealer has ${n.dealerTotal}` };
       if (n.phase === 'playing' && p?.phase === 'playing' && cardCount(n) > cardCount(p))
         return { gesture: 'deal' };
       if (n.phase === 'result' && p?.phase === 'playing') return { gesture: 'collect' };

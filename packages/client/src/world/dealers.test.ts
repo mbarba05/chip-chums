@@ -48,6 +48,21 @@ describe('dealerCue', () => {
     });
   });
 
+  it('turns over the hole card and says what the dealer has', () => {
+    const hidden = {
+      game: 'blackjack',
+      state: { phase: 'playing', dealer: ['Ah', null], dealerTotal: null, players: [] },
+    };
+    const shown = {
+      game: 'blackjack',
+      state: { phase: 'playing', dealer: ['Ah', '6d'], dealerTotal: 17, players: [] },
+    };
+    expect(dealerCue(hidden as unknown as TableView, shown as unknown as TableView)).toEqual({
+      gesture: 'deal',
+      line: 'Dealer has 17',
+    });
+  });
+
   it('spins the roulette wheel for each new result, not when you first sit down', () => {
     expect(dealerCue(undefined, roulette('result', 'old'))).toBeNull();
     expect(dealerCue(roulette('betting', 'old'), roulette('result', 'new'))).toEqual({
