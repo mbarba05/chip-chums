@@ -65,7 +65,12 @@ export function addRightWall(
       ),
     );
     if (!isGap)
-      addMesh(root, new THREE.BoxGeometry(0.6, 1.6, b - a), trim, { x: x - 0.05, y: 0.8, z: mid });
+      // Clear of the wall's outer face and the doorway edges, or they flicker.
+      addMesh(root, new THREE.BoxGeometry(0.3, 1.6, b - a - 0.04), trim, {
+        x: x - 0.2,
+        y: 0.8,
+        z: mid,
+      });
   }
   for (const w of wings) addDoorway(root, x, w);
   return pieces;
@@ -219,10 +224,24 @@ export function buildWing(
     ),
   ];
 
+  // The baseboard sits on the wall's inner face. It must not reach the outer
+  // face (or the wall's ends): two faces in the same plane flicker in and out.
   const trim = toon('#24163a');
-  addMesh(ground, new THREE.BoxGeometry(W, 1.6, 0.6), trim, { x: cx, y: 0.8, z: back + 0.05 });
-  addMesh(ground, new THREE.BoxGeometry(W, 1.6, 0.6), trim, { x: cx, y: 0.8, z: front - 0.05 });
-  addMesh(ground, new THREE.BoxGeometry(0.6, 1.6, D), trim, { x: right - 0.05, y: 0.8, z: cz });
+  addMesh(ground, new THREE.BoxGeometry(W - 0.04, 1.6, 0.3), trim, {
+    x: cx,
+    y: 0.8,
+    z: back + 0.2,
+  });
+  addMesh(ground, new THREE.BoxGeometry(W - 0.04, 1.6, 0.3), trim, {
+    x: cx,
+    y: 0.8,
+    z: front - 0.2,
+  });
+  addMesh(ground, new THREE.BoxGeometry(0.3, 1.6, D - 0.04), trim, {
+    x: right - 0.2,
+    y: 0.8,
+    z: cz,
+  });
   const neon = noOutline(new THREE.MeshBasicMaterial({ color: PALETTE.neonGold }));
   for (const [w, d, x, z] of [
     [W, 0.12, cx, back + 0.35],
