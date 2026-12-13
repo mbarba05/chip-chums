@@ -54,6 +54,8 @@ import { RoulettePanel } from './ui/roulettePanel';
 import { SlotsPanel } from './ui/slotsPanel';
 import type { FairnessProof, TableScreen } from './ui/tableKit';
 import { VerifyDialog } from './ui/verifyDialog';
+import { SettingsPanel } from './ui/settingsPanel';
+import { sound } from './audio/sound';
 import { buildCasino, type CasinoScene } from './world/casino';
 import { areaInteractions, findNearest } from './world/interactions';
 import { createVisual, type TableVisual } from './world/tableVisuals';
@@ -62,6 +64,9 @@ import { createVisual, type TableVisual } from './world/tableVisuals';
 const SEND_RATE = 15;
 /** How much higher than a table chair a seat cushion puts you (table chairs are 0.75 high). */
 const sitLift = (height: number) => height - 0.53;
+/** The casino's front wall: past it, you're out on the street. */
+const CASINO_FLOOR_EDGE = 14.2;
+
 const HINT =
   'WASD walk · Space jump · drag to look · scroll to zoom · E interact · Enter chat · 1–6 emotes';
 const PERCHED_HINT = 'Esc or WASD to stand up · drag to look · Enter chat · 1–6 emotes';
@@ -104,6 +109,7 @@ export class Game {
   private readonly remotes: RemotePlayers;
   private readonly interactions = areaInteractions(CASINO_FLOOR);
   private readonly cashierPanel: CashierPanel;
+  private readonly settingsPanel: SettingsPanel;
   private readonly profilePanel: ProfilePanel;
   private readonly barPanel: BarPanel;
   private readonly drinks: Drinks;
@@ -180,7 +186,10 @@ export class Game {
       () => {
         if (this.profilePanel.toggle()) this.conn?.send({ type: 'getProfile' });
       },
+      () => this.settingsPanel.toggle(),
     );
+    this.settingsPanel = new SettingsPanel(uiEl);
+    sound.install();
     this.cashierPanel = new CashierPanel(
       uiEl,
       (direction, amount) => this.conn?.send({ type: 'exchange', direction, amount }),
@@ -469,6 +478,7 @@ export class Game {
     });
     conn.on('exchanged', (m) => {
       this.cashierPanel.done(m.direction, m.amount);
+      sound.play('register');
       const cashier = this.casino.cashier;
       if (cashier) {
         cashier.thank(this.timer.getElapsed());
@@ -495,6 +505,7 @@ export class Game {
         });
       }
       this.barPanel.close();
+      sound.play('pour');
       toast(this.ui, 'Hold F to sip your drink');
     });
     conn.on('transferCode', (m) =>
@@ -539,7 +550,12 @@ export class Game {
   private act(
     action: Extract<Parameters<Connection['send']>[0], { type: 'tableAction' }>['action'],
   ): void {
-    if (this.myTable) this.conn?.send({ type: 'tableAction', tableId: this.myTable.id, action });
+    if (!this.myTable) return;
+    this.conn?.send({ type: 'tableAction', tableId: this.myTable.id, action });
+    // Chips going down on the felt (the slots lever and the dice have their own sounds).
+    const a = action.action as { type: string };
+    if (['bet', 'bets', 'call', 'raise', 'allIn', 'double', 'split'].includes(a.type))
+      sound.play('chip');
   }
 
   private myScreen(): Screens[GameKind] | null {
@@ -711,6 +727,11 @@ export class Game {
     this.remotes.update(performance.now(), time);
     this.casino.update(time, dt);
     this.drinks.update(time);
+    // Sounds get quieter with distance from you; the murmur drops outside.
+    sound.setListener(
+      { x: focus.x, z: focus.z, level: this.player.level },
+      inLobby && focus.z > CASINO_FLOOR_EDGE,
+    );
     this.drunkPass.render(() => this.outline.render(this.scene, this.camera), time);
   }
 
@@ -773,6 +794,7 @@ export class Game {
     if (this.input.isDown('KeyF') && now - this.lastSipAt > BAR.sipCooldownMs + 60) {
       this.lastSipAt = now;
       conn.send({ type: 'sip' });
+      sound.play('sip');
     }
   }
 
@@ -822,6 +844,7 @@ export class Game {
           this.openBar();
         } else if (near.kind === 'tv') {
           this.casino.tvs.flip(near.id); // just on your screen
+          sound.play('tv');
         } else if (near.kind === 'seat') {
           conn.send({ type: 'perch', seatId: near.id });
         } else {

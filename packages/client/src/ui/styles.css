@@ -1675,3 +1675,51 @@ body {
   border-radius: 10px;
   background: rgba(0, 0, 0, 0.35);
 }
+
+/* ---------------------------------------------------------------- settings */
+
+.panel.settings {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 440px;
+  gap: 10px;
+  padding: 18px 22px;
+  z-index: 20;
+}
+
+.panel.settings h3 {
+  margin: 4px 0 0;
+  color: var(--gold);
+}
+
+.settings-row {
+  display: grid;
+  grid-template-columns: 1fr 150px 44px;
+  align-items: center;
+  gap: 10px;
+}
+
+.settings-row.mute {
+  display: flex;
+  font-weight: 900;
+}
+
+.settings-name {
+  display: grid;
+  font-weight: 900;
+}
+
+.settings-name small {
+  font-weight: 600;
+  font-size: 11px;
+}
+
+.settings-row input[type='range'] {
+  accent-color: var(--gold);
+}
+
+.settings-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
