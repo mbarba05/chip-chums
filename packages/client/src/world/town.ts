@@ -1,38 +1,55 @@
 /**
- * The town around the casino, built from the shared layout: Maple Lane (a
- * street of houses off the west end of Main Street) and Chip Park (lawns, a
- * fountain, a pond and benches) off the east end. Main Street itself, its
- * shops and lamps are built with the rest of the street in outside.ts.
+ * The town around the casino, built from the shared layout: the side streets
+ * of houses (Maple Lane off the west end of Main Street, Oak Street across the
+ * top of town and Birch Lane off that), Chip Park (lawns, a fountain, a pond
+ * and benches) off the east end, and the car dealership. Main Street itself,
+ * its shops and the lamps are built with the rest of the street in outside.ts.
  *
- * Everything here is static, so it's merged into few meshes where it's cheap
- * to do so; the houses are simple boxes with a roof, a door and windows.
+ * Everything here is static, so it's merged into a few meshes per color at
+ * the end (see mergeStatic); the houses are boxes with a roof, a door and
+ * windows, and their walls keep the camera out.
  */
 import {
   DEALERSHIP,
   FOUNTAIN,
   HOUSES,
-  MAPLE_LANE,
+  HOUSE_DEPTH,
+  HOUSE_WIDTH,
+  HOUSE_YARD,
+  LANE_ROAD,
+  LANE_SIDEWALK,
   PARK,
   PARK_GATE,
   PARK_TREES,
   POND,
   ROAD,
+  SIDE_STREETS,
   STREET,
+  streetPoint,
   type AreaLayout,
   type House,
+  type SideStreet,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
+import { mergeStatic } from '../style/merge';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { buildCarMesh } from './carFleet';
 
-export function buildTown(layout: AreaLayout): THREE.Group {
+export interface Town {
+  root: THREE.Group;
+  /** The houses' walls and roofs: the camera stays outside them. */
+  blockers: THREE.Object3D[];
+}
+
+export function buildTown(layout: AreaLayout): Town {
   const g = new THREE.Group();
   g.name = 'town';
-  addMapleLane(g);
+  for (const street of SIDE_STREETS) addSideStreet(g, street);
   for (const house of HOUSES) addHouse(g, house);
   addPark(g, layout);
   addDealership(g);
-  return g;
+  const blockers = mergeStatic(g);
+  return { root: g, blockers };
 }
 
 // ------------------------------------------------------------------ Chip Motors
@@ -162,13 +179,41 @@ const sidewalkTexture = (repeat: [number, number]) =>
     repeat,
   );
 
-// ------------------------------------------------------------------ Maple Lane
+// ------------------------------------------------------------------ side streets
 
-function addMapleLane(g: THREE.Group): void {
-  const { x, roadWidth, sidewalk, maxZ } = MAPLE_LANE;
-  // The lane's road starts at Main Street's far curb and crosses its far sidewalk.
-  const minZ = ROAD.maxZ;
-  const length = maxZ - minZ;
+const LANE_HALF = LANE_ROAD / 2 + LANE_SIDEWALK;
+
+/** A flat strip lying along a street: `along` from a to b, `across` from its center line. */
+function strip(
+  g: THREE.Group,
+  street: SideStreet,
+  a: number,
+  b: number,
+  across: number,
+  width: number,
+  material: THREE.Material,
+  y: number,
+): THREE.Mesh {
+  const at = streetPoint(street, (a + b) / 2, across);
+  const m = flat(g, width, b - a, material, at.x, at.z, y);
+  // Planes are laid along z; turn the ones on an east–west street.
+  if (street.along === 'x') m.rotation.z = Math.PI / 2;
+  return m;
+}
+
+/** The streets that run into this one: where its curb is cut for them, and on which side. */
+function junctionsOn(street: SideStreet): Array<{ at: number; side: 1 | -1 }> {
+  return SIDE_STREETS.filter((t) => t.along !== street.along).flatMap((t) => {
+    const ends = [...(t.joins.from ? [t.from] : []), ...(t.joins.to ? [t.to] : [])];
+    return ends
+      .filter((end) => Math.abs(Math.abs(end - street.at) - LANE_ROAD / 2) < 0.01)
+      .filter(() => t.at >= street.from && t.at <= street.to)
+      .map((end) => ({ at: t.at, side: (end > street.at ? 1 : -1) as 1 | -1 }));
+  });
+}
+
+function addSideStreet(g: THREE.Group, street: SideStreet): void {
+  const length = street.to - street.from;
   const asphalt = canvasTexture(
     128,
     256,
@@ -183,35 +228,105 @@ function addMapleLane(g: THREE.Group): void {
     },
     [1, length / 8],
   );
-  flat(
+  strip(
     g,
-    roadWidth,
-    length,
+    street,
+    street.from,
+    street.to,
+    0,
+    LANE_ROAD,
     noOutline(toon('#ffffff', { map: asphalt })),
-    x,
-    minZ + length / 2,
     0.006,
   );
-  // Sidewalks either side, from Main Street's sidewalk up the lane.
-  const walkStart = STREET.maxZ - 0.2;
-  const walkLength = maxZ - walkStart;
-  for (const side of [-1, 1]) {
-    flat(
+
+  // The sidewalks stop at the sidewalk of a street they run into. (Maple Lane's
+  // start where Main Street's wide far sidewalk does.)
+  const fromMain = street.along === 'z' && street.from === ROAD.maxZ;
+  const start = street.joins.from
+    ? fromMain
+      ? STREET.maxZ - 0.2
+      : street.from + LANE_SIDEWALK
+    : street.from;
+  const end = street.joins.to ? street.to - LANE_SIDEWALK : street.to;
+  const walkLength = end - start;
+  const curb = toon('#b9b4cc');
+  const cuts = junctionsOn(street);
+  for (const side of [-1, 1] as const) {
+    strip(
       g,
-      sidewalk,
-      walkLength,
-      noOutline(toon('#ffffff', { map: sidewalkTexture([sidewalk / 2, walkLength / 2]) })),
-      x + side * (roadWidth / 2 + sidewalk / 2),
-      walkStart + walkLength / 2,
+      street,
+      start,
+      end,
+      side * (LANE_ROAD / 2 + LANE_SIDEWALK / 2),
+      LANE_SIDEWALK,
+      noOutline(toon('#ffffff', { map: sidewalkTexture([LANE_SIDEWALK / 2, walkLength / 2]) })),
       0.005,
     );
-    addMesh(g, new THREE.BoxGeometry(0.3, 0.08, walkLength), toon('#b9b4cc'), {
-      x: x + side * (roadWidth / 2),
-      y: 0.04,
-      z: walkStart + walkLength / 2,
-    }).castShadow = false;
+    // The curb, cut where another street runs in.
+    const gaps = cuts
+      .filter((c) => c.side === side)
+      .map((c) => [c.at - LANE_ROAD / 2, c.at + LANE_ROAD / 2] as const);
+    let from = start;
+    for (const [a, b] of [...gaps, [end, end] as const].sort((p, q) => p[0] - q[0])) {
+      if (a > from) {
+        const at = streetPoint(street, (from + a) / 2, side * (LANE_ROAD / 2));
+        const long = a - from;
+        addMesh(
+          g,
+          street.along === 'z'
+            ? new THREE.BoxGeometry(0.3, 0.08, long)
+            : new THREE.BoxGeometry(long, 0.08, 0.3),
+          curb,
+          { ...at, y: 0.04 },
+        ).castShadow = false;
+      }
+      from = Math.max(from, b);
+    }
+    // A crosswalk across this street's road where another street runs in.
   }
-  // A street sign at the corner.
+  for (const c of cuts) addCrosswalk(g, street, c.at);
+
+  // The street sign, on the corner where it starts.
+  if (street.joins.from) {
+    const corner = streetPoint(
+      street,
+      fromMain ? STREET.maxZ + 0.5 : street.from + LANE_SIDEWALK + 0.5,
+      LANE_HALF - 0.5,
+    );
+    addStreetSign(g, street.name, corner.x, corner.z, street.along === 'z' ? Math.PI / 2 : 0);
+  } else {
+    // A street with no way in from its start (Oak Street) gets its sign where one joins it.
+    const j = cuts[0];
+    if (j) {
+      const corner = streetPoint(street, j.at + LANE_ROAD / 2 + 0.5, j.side * (LANE_HALF - 0.5));
+      addStreetSign(g, street.name, corner.x, corner.z, street.along === 'z' ? Math.PI / 2 : 0);
+    }
+  }
+  // A fence across each end that doesn't run into another street.
+  if (!street.joins.from) addStreetEnd(g, street, street.from, -1);
+  if (!street.joins.to) addStreetEnd(g, street, street.to, 1);
+}
+
+/** Zebra stripes across a street's road, at `along`. */
+function addCrosswalk(g: THREE.Group, street: SideStreet, along: number): void {
+  const zebra = canvasTexture(128, 128, (c, w, h) => {
+    c.fillStyle = '#f3f0ff';
+    for (let i = 0; i < 4; i++) c.fillRect(0, i * (h / 4) + 6, w, h / 4 - 12);
+  });
+  const at = streetPoint(street, along, 0);
+  const m = flat(
+    g,
+    LANE_ROAD - 1,
+    3,
+    noOutline(toon('#ffffff', { map: zebra, transparent: true })),
+    at.x,
+    at.z,
+    0.008,
+  );
+  if (street.along === 'z') m.rotation.z = Math.PI / 2;
+}
+
+function addStreetSign(g: THREE.Group, name: string, x: number, z: number, turn: number): void {
   const sign = canvasTexture(256, 64, (c, w, h) => {
     c.fillStyle = '#2f9a57';
     c.fillRect(0, 0, w, h);
@@ -222,42 +337,54 @@ function addMapleLane(g: THREE.Group): void {
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.fillStyle = '#ffffff';
-    c.fillText('MAPLE LN', w / 2, h / 2 + 2);
+    c.fillText(name, w / 2, h / 2 + 2);
   });
-  const corner = { x: x + roadWidth / 2 + sidewalk - 0.5, z: STREET.maxZ + 0.5 };
-  addMesh(g, new THREE.CylinderGeometry(0.07, 0.07, 3.6, 8), toon('#2a1838'), {
-    ...corner,
-    y: 1.8,
-  });
-  const plate = addMesh(
-    g,
-    new THREE.PlaneGeometry(2, 0.5),
-    noOutline(toon('#ffffff', { map: sign, side: THREE.DoubleSide })),
-    { ...corner, y: 3.4 },
-  );
-  plate.rotation.y = Math.PI / 2;
-  addLaneEnd(g, x, maxZ, roadWidth + sidewalk * 2);
+  addMesh(g, new THREE.CylinderGeometry(0.07, 0.07, 3.6, 8), toon('#2a1838'), { x, z, y: 1.8 });
+  // Two faces back to back, so it reads the right way round from either side.
+  const material = noOutline(toon('#ffffff', { map: sign }));
+  for (const back of [0, Math.PI]) {
+    const plate = addMesh(g, new THREE.PlaneGeometry(2, 0.5), material, {
+      x: x + Math.sin(turn + back) * 0.02,
+      z: z + Math.cos(turn + back) * 0.02,
+      y: 3.4,
+    });
+    plate.rotation.y = turn + back;
+  }
 }
 
-/** A white fence and a turning circle sign at the top of the lane. */
-function addLaneEnd(g: THREE.Group, x: number, z: number, width: number): void {
+/** A white fence across the end of a street (`dir`: which way is past the end). */
+function addStreetEnd(g: THREE.Group, street: SideStreet, along: number, dir: 1 | -1): void {
   const white = toon('#f3f0ff');
+  const width = LANE_HALF * 2;
+  const z = along + dir * 0.3;
   for (let px = -width / 2; px <= width / 2 + 0.01; px += 1)
-    addMesh(g, new THREE.BoxGeometry(0.14, 1.1, 0.14), white, { x: x + px, y: 0.55, z: z + 0.3 });
+    addMesh(g, new THREE.BoxGeometry(0.14, 1.1, 0.14), white, {
+      ...streetPoint(street, z, px),
+      y: 0.55,
+    });
   for (const y of [0.4, 0.85])
-    addMesh(g, new THREE.BoxGeometry(width, 0.1, 0.08), white, { x, y, z: z + 0.3 });
+    addMesh(
+      g,
+      street.along === 'z'
+        ? new THREE.BoxGeometry(width, 0.1, 0.08)
+        : new THREE.BoxGeometry(0.08, 0.1, width),
+      white,
+      { ...streetPoint(street, z, 0), y },
+    );
 }
 
-/** A cartoon house facing the lane: a painted box, a roof, a door, windows and a path. */
+/** A cartoon house facing its street: a painted box, a roof, a door, windows and a path. */
 function addHouse(g: THREE.Group, house: House): void {
-  const width = 9; // along the lane (z)
-  const depth = 8; // away from it (x)
+  const width = HOUSE_WIDTH; // along the street
+  const depth = HOUSE_DEPTH; // away from it
   const height = 4.6;
   const h = new THREE.Group();
   h.position.set(house.x, 0, house.z);
-  // Built facing +x, then turned to face the lane.
-  h.rotation.y = house.facing === 1 ? 0 : Math.PI;
-  addMesh(h, new THREE.BoxGeometry(depth, height, width), toon(house.color), { y: height / 2 });
+  // Built facing +x (rotY π/2), then turned to face the street.
+  h.rotation.y = house.rotY - Math.PI / 2;
+  addMesh(h, new THREE.BoxGeometry(depth, height, width), toon(house.color), {
+    y: height / 2,
+  }).userData.blocker = true;
   // A gable roof: a triangular prism along z.
   const roofShape = new THREE.Shape();
   roofShape.moveTo(-depth / 2 - 0.6, 0);
@@ -271,6 +398,7 @@ function addHouse(g: THREE.Group, house: House): void {
     { y: height, z: -(width + 0.8) / 2 },
   );
   roof.castShadow = true;
+  roof.userData.blocker = true;
   // A chimney.
   addMesh(h, new THREE.BoxGeometry(0.9, 2, 0.9), toon('#8a3b2a'), {
     x: -1.6,
@@ -311,8 +439,7 @@ function addHouse(g: THREE.Group, house: House): void {
   addMesh(h, new THREE.BoxGeometry(1.2, 0.2, 2.2), toon('#b9b4cc'), { x: front + 0.6, y: 0.1 });
   addMesh(h, new THREE.SphereGeometry(0.16, 10, 8), glow, { x: front + 0.15, y: 2.9, z: -1.1 });
   // A path from the door to the sidewalk, and a mailbox by it.
-  const pathLength =
-    Math.abs(house.x - MAPLE_LANE.x) - MAPLE_LANE.roadWidth / 2 - MAPLE_LANE.sidewalk - depth / 2;
+  const pathLength = HOUSE_YARD;
   flat(h, pathLength, 1.4, noOutline(toon('#b9b4cc')), front + pathLength / 2, 0, 0.01);
   const post = toon(PALETTE.woodDark);
   addMesh(h, new THREE.BoxGeometry(0.12, 1.1, 0.12), post, {

@@ -337,9 +337,9 @@ describe('the town', () => {
     }
   });
 
-  it('has benches round the fountain you can walk up to', () => {
+  it('has benches round the fountain and along the sidewalks, all easy to walk up to', () => {
     const benches = area.seats.filter((s) => s.kind === 'bench');
-    expect(benches).toHaveLength(8);
+    expect(benches).toHaveLength(24);
     for (const b of benches) {
       // A step in front of the seat, toward the fountain, is open ground.
       const front = { x: b.x + Math.sin(b.rotY) * 1.2, z: b.z + Math.cos(b.rotY) * 1.2 };

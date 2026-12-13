@@ -515,24 +515,112 @@ export const SHOP_INTERIORS: ShopInterior[] = STOREFRONTS.flatMap((shop, i) =>
 const MAIN_STREET_WEST: Rect = { ...STREET, minX: -TOWN_EDGE, maxX: STREET.minX + 1 };
 const MAIN_STREET_EAST: Rect = { ...STREET, minX: STREET.maxX - 1, maxX: TOWN_EDGE };
 
-/** Maple Lane: a street of houses off the west end of Main Street. Its road runs along z. */
-export const MAPLE_LANE = { x: -60, roadWidth: 6, sidewalk: 3, minZ: ROAD.maxZ, maxZ: 100 };
-export const MAPLE_LANE_AREA: Rect = {
-  minX: MAPLE_LANE.x - MAPLE_LANE.roadWidth / 2 - MAPLE_LANE.sidewalk,
-  maxX: MAPLE_LANE.x + MAPLE_LANE.roadWidth / 2 + MAPLE_LANE.sidewalk,
-  minZ: STREET.maxZ - 1,
-  maxZ: MAPLE_LANE.maxZ,
+/**
+ * A side street: a road with a sidewalk either side. Maple Lane runs north off
+ * Main Street's west end to Oak Street, which runs east–west across the top of
+ * town; Birch Lane runs north off Oak Street.
+ */
+export interface SideStreet {
+  id: string;
+  name: string;
+  /** Which way the road runs: along z (north–south) or along x (east–west). */
+  along: 'x' | 'z';
+  /** The road's center line, across it: x for a street along z, z for one along x. */
+  at: number;
+  /** Where the road starts and ends along its length. */
+  from: number;
+  to: number;
+  /** Which ends run into another street (the rest are closed off with a fence). */
+  joins: { from: boolean; to: boolean };
+}
+/** Every side street has the same road and sidewalks. */
+export const LANE_ROAD = 6;
+export const LANE_SIDEWALK = 3;
+const LANE_HALF = LANE_ROAD / 2 + LANE_SIDEWALK;
+
+export const OAK_STREET: SideStreet = {
+  id: 'oak',
+  name: 'OAK ST',
+  along: 'x',
+  at: 110,
+  from: -96,
+  to: 46,
+  joins: { from: false, to: false },
+};
+export const MAPLE_STREET: SideStreet = {
+  id: 'maple',
+  name: 'MAPLE LN',
+  along: 'z',
+  at: -60,
+  from: ROAD.maxZ,
+  to: OAK_STREET.at - LANE_ROAD / 2,
+  joins: { from: true, to: true },
+};
+export const BIRCH_STREET: SideStreet = {
+  id: 'birch',
+  name: 'BIRCH LN',
+  along: 'z',
+  at: 8,
+  from: OAK_STREET.at + LANE_ROAD / 2,
+  to: 166,
+  joins: { from: true, to: false },
+};
+export const SIDE_STREETS: SideStreet[] = [MAPLE_STREET, OAK_STREET, BIRCH_STREET];
+
+/** Maple Lane in the shape the rest of the town uses: its road runs along z. */
+export const MAPLE_LANE = {
+  x: MAPLE_STREET.at,
+  roadWidth: LANE_ROAD,
+  sidewalk: LANE_SIDEWALK,
+  minZ: MAPLE_STREET.from,
+  maxZ: MAPLE_STREET.to,
 };
 
-/** A house on Maple Lane: where it stands, which way its front door faces (+1: +x), and its paint. */
+/**
+ * Where you can walk (and drive) on a side street: its road and sidewalks.
+ * Where it joins another street it runs on across that one's sidewalk, so
+ * the corners join up.
+ */
+export function streetArea(street: SideStreet): Rect {
+  const across = { min: street.at - LANE_HALF, max: street.at + LANE_HALF };
+  const along = {
+    min: street.from - (street.joins.from ? LANE_SIDEWALK : 0),
+    max: street.to + (street.joins.to ? LANE_SIDEWALK : 0),
+  };
+  return street.along === 'z'
+    ? { minX: across.min, maxX: across.max, minZ: along.min, maxZ: along.max }
+    : { minX: along.min, maxX: along.max, minZ: across.min, maxZ: across.max };
+}
+export const MAPLE_LANE_AREA: Rect = streetArea(MAPLE_STREET);
+export const SIDE_STREET_AREAS: Rect[] = SIDE_STREETS.map(streetArea);
+
+/** A point beside a street: `along` its length, `across` from its center line (+: east/north). */
+export function streetPoint(street: SideStreet, along: number, across: number) {
+  return street.along === 'z'
+    ? { x: street.at + across, z: along }
+    : { x: along, z: street.at + across };
+}
+
+/**
+ * A house beside a side street. Its front door faces (sin rotY, cos rotY),
+ * toward the street; `door` is the doorstep and `gate` where its path meets
+ * the sidewalk.
+ */
 export interface House {
   id: string;
+  street: string;
   x: number;
   z: number;
-  facing: 1 | -1;
+  rotY: number;
   color: string;
   roof: string;
+  door: { x: number; z: number };
+  gate: { x: number; z: number };
 }
+/** A house is this wide along the street and deep away from it; its yard is in front. */
+export const HOUSE_WIDTH = 9;
+export const HOUSE_DEPTH = 8;
+export const HOUSE_YARD = 3;
 const HOUSE_COLORS = [
   ['#ffd1dc', '#c0395b'],
   ['#c9f0d6', '#2f7a50'],
@@ -542,11 +630,30 @@ const HOUSE_COLORS = [
   ['#ffd8b0', '#8a3b2a'],
   ['#d7f4f4', '#2b6f7a'],
 ] as const;
-/** Houses face the lane: on its west side, from Main Street up; on the east, past the shops. */
-export const HOUSES: House[] = [
-  ...[44, 58, 72, 86].map((z) => ({ z, x: MAPLE_LANE_AREA.minX - 7, facing: 1 as const })),
-  ...[58, 72, 86].map((z) => ({ z, x: MAPLE_LANE_AREA.maxX + 7, facing: -1 as const })),
-].map((h, i) => ({
+/** Where houses stand along each street, and on which side (+1: east/north). */
+const HOUSE_PLOTS: Array<[SideStreet, side: 1 | -1, along: number[]]> = [
+  [MAPLE_STREET, -1, [44, 58, 72, 86]],
+  [MAPLE_STREET, 1, [58, 72, 86]],
+  [OAK_STREET, -1, [-88, -40, -24, -8, 24, 38]],
+  [OAK_STREET, 1, [-86, -70, -54, -38, -22, 26, 40]],
+  [BIRCH_STREET, -1, [134, 148, 160]],
+  [BIRCH_STREET, 1, [134, 148, 160]],
+];
+export const HOUSES: House[] = HOUSE_PLOTS.flatMap(([street, side, spots]) =>
+  spots.map((along) => {
+    const offset = LANE_HALF + HOUSE_YARD + HOUSE_DEPTH / 2;
+    // Facing back across the yard to the street.
+    const rotY =
+      street.along === 'z' ? (side === 1 ? -Math.PI / 2 : Math.PI / 2) : side === 1 ? Math.PI : 0;
+    return {
+      street: street.id,
+      ...streetPoint(street, along, side * offset),
+      rotY,
+      door: streetPoint(street, along, side * (LANE_HALF + HOUSE_YARD - 0.4)),
+      gate: streetPoint(street, along, side * (LANE_HALF - 0.6)),
+    };
+  }),
+).map((h, i) => ({
   id: `house-${i + 1}`,
   ...h,
   color: HOUSE_COLORS[i % HOUSE_COLORS.length]![0],
@@ -596,20 +703,62 @@ const BENCHES = [0, 1, 2, 3].map((i) => {
   });
 });
 
-/** Lamp posts along both sidewalks of Main Street, and along Maple Lane. */
-export const STREET_LAMPS: Circle[] = [
+/** A street lamp: a post, with its arm reaching out over the road toward (ax, az). */
+export interface StreetLamp extends Circle {
+  ax: number;
+  az: number;
+}
+/** Lamp posts along both sidewalks of Main Street, and along the side streets. */
+export const STREET_LAMPS: StreetLamp[] = [
   ...[-98, -84, -70, -42, -28, -14, 14, 28, 42, 56, 70, 84, 98].flatMap((x) => [
-    { x, z: ROAD.minZ - 0.8, r: 0.35 },
-    { x, z: ROAD.maxZ + 0.8, r: 0.35 },
+    { x, z: ROAD.minZ - 0.8, r: 0.35, ax: 0, az: 1 },
+    { x, z: ROAD.maxZ + 0.8, r: 0.35, ax: 0, az: -1 },
   ]),
-  ...[40, 54, 68, 82, 96].flatMap((z) =>
-    [-1, 1].map((side) => ({
-      x: MAPLE_LANE.x + side * (MAPLE_LANE.roadWidth / 2 + 0.8),
-      z,
-      r: 0.35,
-    })),
+  ...(
+    [
+      [MAPLE_STREET, [40, 54, 68, 82, 96]],
+      [OAK_STREET, [-90, -76, -48, -32, -16, 0, 18, 32]],
+      [BIRCH_STREET, [124, 140, 156]],
+    ] as const
+  ).flatMap(([street, spots]) =>
+    spots.flatMap((along) =>
+      ([-1, 1] as const).map((side) => {
+        const arm = streetPoint(street, 0, -side);
+        return {
+          ...streetPoint(street, along, side * (LANE_ROAD / 2 + 0.8)),
+          r: 0.35,
+          ax: street.along === 'z' ? arm.x - street.at : 0,
+          az: street.along === 'x' ? arm.z - street.at : 0,
+        };
+      }),
+    ),
   ),
 ];
+
+/**
+ * Benches on the side streets' sidewalks, backs to the yards, facing the
+ * road: somewhere to sit and read the paper.
+ */
+const SIDEWALK_BENCHES = (
+  [
+    [MAPLE_STREET, -1, 65],
+    [MAPLE_STREET, 1, 79],
+    [OAK_STREET, -1, -78],
+    [OAK_STREET, 1, -30],
+    [OAK_STREET, -1, 4],
+    [OAK_STREET, 1, 34],
+    [BIRCH_STREET, -1, 141],
+    [BIRCH_STREET, 1, 154],
+  ] as const
+).map(([street, side, along], i) => {
+  const at = streetPoint(street, along, side * (LANE_HALF - 0.7));
+  // Facing the road: rotY points the seat's front across the street.
+  const rotY =
+    street.along === 'z' ? (side === 1 ? -Math.PI / 2 : Math.PI / 2) : side === 1 ? Math.PI : 0;
+  return bench(BENCHES.length + i + 1, { ...at, rotY });
+});
+/** Every bench in town: round the fountain and along the sidewalks. */
+export const TOWN_BENCHES = [...BENCHES, ...SIDEWALK_BENCHES];
 
 /**
  * The car dealership, on the casino's side of Main Street to the east: a
@@ -865,7 +1014,7 @@ export const CASINO_FLOOR: AreaLayout = {
     // Upstairs: the TV couches
     ...VIP_COUCHES.flatMap((c) => c.obstacles),
     ...BALCONY_COUCHES.flatMap((c) => c.obstacles),
-    ...BENCHES.flatMap((c) => c.obstacles),
+    ...TOWN_BENCHES.flatMap((c) => c.obstacles),
     ...SHOP_INTERIORS.flatMap((s) => s.obstacles),
     // The food court: stall counters with the cook's space behind, and the café tables.
     ...FOOD_STALL_SPOTS.flatMap((s) =>
@@ -890,7 +1039,7 @@ export const CASINO_FLOOR: AreaLayout = {
   ],
   seats: [
     ...barStools(BAR),
-    ...[...COUCHES, ...VIP_COUCHES, ...BALCONY_COUCHES, ...BENCHES].flatMap((c) => c.seats),
+    ...[...COUCHES, ...VIP_COUCHES, ...BALCONY_COUCHES, ...TOWN_BENCHES].flatMap((c) => c.seats),
     ...CAFE_SEATS,
   ],
   tvs: [
@@ -929,7 +1078,7 @@ export const CASINO_FLOOR: AreaLayout = {
       town: [
         MAIN_STREET_WEST,
         MAIN_STREET_EAST,
-        MAPLE_LANE_AREA,
+        ...SIDE_STREET_AREAS,
         PARK,
         PARK_GATE,
         ...SHOP_INTERIORS.flatMap((s) => [s.room, s.door]),

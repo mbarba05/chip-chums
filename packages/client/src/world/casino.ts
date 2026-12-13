@@ -153,7 +153,12 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
   const outside = layout.frontDoor
     ? buildOutside(root, ground, floors.get(1) ?? null, layout)
     : null;
-  if (outside) cameraBlockers.push(outside.ceiling, ...outside.shops.flatMap((s) => s.blockers));
+  if (outside)
+    cameraBlockers.push(
+      outside.ceiling,
+      ...outside.shops.flatMap((s) => s.blockers),
+      ...outside.houses,
+    );
 
   // The lounges: couches, and TVs each on their own channel.
   for (const seats of couchGroups(layout.seats)) on(seats[0]!).add(buildCouch(seats));

@@ -60,6 +60,8 @@ export interface OutsideScene {
   ceiling: THREE.Object3D;
   /** The shops you can walk into, with their workers. */
   shops: ShopModel[];
+  /** The houses in town: the camera stays out of them. */
+  houses: THREE.Object3D[];
   /** Animate: chasing marquee bulbs, the doors, and the sky following the camera. */
   update(
     time: number,
@@ -106,6 +108,7 @@ export function buildOutside(
   const street = buildStreet(front, door.x, layout);
   root.add(street);
   const shops = street.userData.shops as ShopModel[];
+  const houses = street.userData.houses as THREE.Object3D[];
   for (const shop of shops) fadeables.push(...shop.fadeables);
   const sky = buildSky();
   root.add(sky);
@@ -115,6 +118,7 @@ export function buildOutside(
     roof,
     ceiling: roof.userData.ceilingMesh as THREE.Object3D,
     shops,
+    houses,
     update(time, dt, camera, people) {
       for (const shop of shops) shop.update(time);
       for (const b of bulbs) b.update(time);
@@ -600,7 +604,7 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
   const LONG = TOWN_EDGE * 2 + 20;
 
   // Grass under everything, then sidewalks and the road on top.
-  flat(260, 260, noOutline(toon('#22382c')), 0, 20, -0.03);
+  flat(260, 320, noOutline(toon('#22382c')), 0, 40, -0.03);
   const tiles = (repeat: [number, number]) =>
     canvasTexture(
       64,
@@ -694,12 +698,11 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
   flat(3.2, carpetLen, noOutline(toon(PALETTE.goldDeep)), doorX, front + carpetLen / 2, 0.008);
   flat(2.8, carpetLen, noOutline(toon(PALETTE.velvet)), doorX, front + carpetLen / 2, 0.01);
 
-  for (const lamp of STREET_LAMPS) {
-    if (lamp.z > ROAD.maxZ + 2) addLampPost(g, lamp.x, lamp.z, Math.sign(MAPLE_LANE.x - lamp.x), 0);
-    else addLampPost(g, lamp.x, lamp.z, 0, lamp.z < (ROAD.minZ + ROAD.maxZ) / 2 ? 1 : -1);
-  }
+  for (const lamp of STREET_LAMPS) addLampPost(g, lamp.x, lamp.z, lamp.ax, lamp.az);
   g.userData.shops = addShops(g, STOREFRONT_Z);
-  g.add(buildTown(layout));
+  const town = buildTown(layout);
+  g.add(town.root);
+  g.userData.houses = town.blockers;
   addRoadblocks(g);
   addHedgesAndTrees(g, front, layout);
   addSkyline(g);
@@ -1005,13 +1008,13 @@ function addSkyline(g: THREE.Group): void {
   const material = noOutline(toon('#2a1a40'));
   for (let i = 0; i < 40; i++) {
     const angle = (i / 40) * Math.PI * 2;
-    const r = 140 + ((i * 53) % 20);
+    const r = 165 + ((i * 53) % 20);
     const h = 18 + ((i * 29) % 30);
     const w = 8 + ((i * 17) % 8);
     const tower = addMesh(g, new THREE.BoxGeometry(w, h, w), material, {
       x: Math.sin(angle) * r,
       y: h / 2,
-      z: 30 + Math.cos(angle) * r,
+      z: 45 + Math.cos(angle) * r,
     });
     tower.castShadow = tower.receiveShadow = false;
   }
