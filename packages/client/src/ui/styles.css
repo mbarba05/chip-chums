@@ -1957,10 +1957,88 @@ body {
 
 /* ---------------------------------------------------------------- salon & clothing store */
 
+.shop {
+  width: min(500px, 94vw);
+}
+
+.shop-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.shop-tab {
+  padding: 5px 10px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.shop-tab.picked {
+  background: var(--gold);
+  color: var(--ink);
+}
+
+/* A shelf with something from it in your basket. */
+.shop-tab.changed::after {
+  content: ' •';
+  color: #ff5fb0;
+}
+
 .shop-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
+  max-height: 42vh;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.shop-grid .shop-item {
+  min-width: 0;
+  padding: 6px 2px;
+}
+
+.shop-grid .shop-name {
+  font-size: 11px;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.shop-grid .cash {
+  font-size: 12px;
+  padding: 1px 8px;
+  border-width: 2px;
+}
+
+.shop-icon {
+  font-size: 26px;
+  line-height: 34px;
+  height: 34px;
+  font-weight: 900;
+}
+
+.shop-item.picked {
+  border-color: #ff5fb0;
+  background: rgba(255, 95, 176, 0.35);
+}
+
+.shop-checkout {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.shop-total {
+  flex: 1;
+  font-weight: 900;
 }
 
 .shop-item {

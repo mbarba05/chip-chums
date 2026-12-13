@@ -77,3 +77,68 @@ describe('the salon and clothing store', () => {
     expect(a.session.avatar!.fur).not.toBe(dye.color);
   });
 });
+
+describe('the wardrobe', () => {
+  it('sells a basket of clothes and accessories at the clothing store, all at once', () => {
+    const server = newServer();
+    const a = joined(server);
+    const b = joined(server, 'Bo');
+    inside(a, 'tailor');
+    a.send({
+      type: 'buyLook',
+      changes: {
+        top: 'hoodie',
+        fit: 'baggy',
+        hat: 'cap',
+        hatColor: '#d9344a',
+        eyewear: 'sunglasses',
+      },
+    });
+    const price = 80 + 25 + 50 + 20 + 90;
+    expect(a.last('wallet')).toMatchObject({ cash: ECONOMY.startingCash - price });
+    expect(b.last('restyled')!.avatar).toMatchObject({
+      top: 'hoodie',
+      fit: 'baggy',
+      hat: 'cap',
+      hatColor: '#d9344a',
+      eyewear: 'sunglasses',
+    });
+    expect(a.session.account.avatar).toMatchObject({ hat: 'cap' });
+  });
+
+  it('does hair and facial hair at the salon, not at the clothing store', () => {
+    const server = newServer();
+    const a = joined(server);
+    a.send({ type: 'buyLook', changes: { hair: 'mohawk' } });
+    expect(a.last('error')).toMatchObject({ code: 'too_far', message: /salon/ });
+    inside(a, 'tailor');
+    a.send({ type: 'buyLook', changes: { hair: 'mohawk' } });
+    expect(a.last('error')?.message).toMatch(/don’t do that here/);
+    inside(a, 'salon');
+    // A mixed basket: the salon doesn't sell hats.
+    a.send({ type: 'buyLook', changes: { hair: 'mohawk', hat: 'cap' } });
+    expect(a.last('error')?.message).toMatch(/don’t do that here/);
+    a.send({ type: 'buyLook', changes: { hair: 'mohawk', hairColor: '#4b8bff', facial: 'beard' } });
+    expect(a.session.avatar).toMatchObject({
+      hair: 'mohawk',
+      hairColor: '#4b8bff',
+      facial: 'beard',
+    });
+    expect(a.session.account.cash).toBe(ECONOMY.startingCash - (80 + 80 + 120));
+  });
+
+  it('charges nothing for what you already have, refuses what you can’t afford, and takes things off for free', () => {
+    const server = newServer();
+    const a = joined(server);
+    inside(a, 'tailor');
+    a.send({ type: 'buyLook', changes: { top: 'tee', fit: 'regular' } });
+    expect(a.last('error')?.message).toMatch(/already/);
+    a.session.account.cash = 100;
+    a.send({ type: 'buyLook', changes: { hat: 'crown' } });
+    expect(a.last('error')?.code).toBe('insufficient_chips');
+    a.send({ type: 'buyLook', changes: { hat: 'beanie' } });
+    a.send({ type: 'buyLook', changes: { hat: 'none' } });
+    expect(a.session.avatar!.hat).toBe('none');
+    expect(a.session.account.cash).toBe(50);
+  });
+});

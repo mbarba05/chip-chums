@@ -9,6 +9,7 @@
 import { z } from 'zod';
 import { DRINK_IDS, type DrinkId, type DrinkStatus } from '../core/bar';
 import type { ExchangeDirection } from '../core/economy';
+import { EYEWEAR, FACIAL_HAIR, FITS, HAIRSTYLES, HATS, TOPS } from '../core/wardrobe';
 import type { TableView } from './views';
 import { CAR_MODEL_IDS, type CarModelId, type Garage, type TheftStage } from '../world/cars';
 
@@ -24,11 +25,23 @@ const hexColor = z.string().regex(/^#[0-9a-f]{6}$/i, 'Expected a #rrggbb color')
 export const SPECIES = ['cat', 'bunny', 'raccoon', 'bear', 'fox'] as const;
 export type Species = (typeof SPECIES)[number];
 
-/** How a player's character looks. Grows into the full customization system later. */
+/**
+ * How a player's character looks: species, fur and outfit color, and the
+ * wardrobe from the shops in town (all optional: unset is the plain default).
+ */
 export const avatarSchema = z.object({
   species: z.enum(SPECIES),
   fur: hexColor,
   outfit: hexColor,
+  top: z.enum(TOPS).optional(),
+  fit: z.enum(FITS).optional(),
+  hat: z.enum(HATS).optional(),
+  hatColor: hexColor.optional(),
+  eyewear: z.enum(EYEWEAR).optional(),
+  eyewearColor: hexColor.optional(),
+  hair: z.enum(HAIRSTYLES).optional(),
+  hairColor: hexColor.optional(),
+  facial: z.enum(FACIAL_HAIR).optional(),
 });
 export type Avatar = z.infer<typeof avatarSchema>;
 
@@ -210,6 +223,11 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('useCar'), carId: z.string().max(32) }),
   /** Buy a new fur color at the salon, or an outfit at the clothing store. */
   z.object({ type: z.literal('restyle'), part: z.enum(['fur', 'outfit']), color: hexColor }),
+  /** Buy a basket of look changes at the shop you're standing in (one shop's things only). */
+  z.object({
+    type: z.literal('buyLook'),
+    changes: avatarSchema.omit({ species: true }).partial(),
+  }),
 ]);
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
 
