@@ -415,10 +415,9 @@ export class Game {
     conn.on('playerJoined', (m) => {
       this.remotes.add(m.player, performance.now());
       this.drinks.set(m.player.id, m.player.drink, this.timer.getElapsed());
-      if (m.player.perch) {
-        this.perches.set(m.player.id, m.player.perch);
-        this.applySeats();
-      }
+      if (m.player.perch) this.perches.set(m.player.id, m.player.perch);
+      // Already sitting somewhere (e.g. an NPC that was here before you)? Put them there.
+      if (m.player.perch || m.player.tableId) this.applySeats();
       this.updatePlayerCount();
       if (!m.player.npc) this.chat.add('', `${m.player.name} joined the casino`, true);
     });
