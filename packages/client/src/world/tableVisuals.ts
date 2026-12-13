@@ -1,7 +1,7 @@
 /**
  * What each table shows in 3D, so anyone walking past can watch: Hold'em and
  * blackjack cards on the felt, the roulette wheel spinning to the real result,
- * and a slot machine's last pay line on its screen.
+ * a slot machine's last pay line on its screen, and the craps dice and puck.
  */
 import type { BlackjackView, SlotsView, TableView } from '@chip-chums/shared';
 import * as THREE from 'three';
@@ -29,6 +29,29 @@ export function createVisual(model: TableModel): TableVisual {
       return new RouletteVisual(model);
     case 'slots':
       return new SlotsVisual(model);
+    case 'craps':
+      return new CrapsVisual(model);
+  }
+}
+
+class CrapsVisual implements TableVisual {
+  private seen: string | null = null;
+
+  constructor(private readonly model: TableModel) {}
+
+  update(t: TableView): void {
+    if (t.game !== 'craps') return;
+    const r = t.state.lastRoll;
+    if (r && r.commitment !== this.seen) {
+      // Rolls we saw happen are thrown; one from before we arrived just lies there.
+      this.model.rollDice?.(r.dice, this.seen !== null);
+      this.seen = r.commitment;
+    }
+    this.model.setPoint?.(t.state.point);
+  }
+
+  reset(): void {
+    this.seen = null;
   }
 }
 

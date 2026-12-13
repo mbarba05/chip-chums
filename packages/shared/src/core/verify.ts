@@ -8,6 +8,7 @@
  * code the server uses.
  */
 import * as blackjack from '../blackjack/blackjack';
+import { rollDice } from '../craps/craps';
 import { POCKETS } from '../roulette/roulette';
 import { spinReels } from '../slots/slots';
 import { cardToString, createDeck, parseCard } from './cards';
@@ -96,6 +97,19 @@ export function replayRoulette(input: { seed: string; number: number }): ReplayR
       ? []
       : [`The ball landed on ${input.number}, the seed says ${expected}`],
     `The seed lands the ball on ${expected}`,
+  );
+}
+
+/** Craps: the seed's first two draws are the dice. */
+export function replayCraps(input: {
+  seed: string;
+  dice: readonly [number, number];
+}): ReplayResult {
+  const [a, b] = rollDice(createRng(input.seed));
+  const same = a === input.dice[0] && b === input.dice[1];
+  return result(
+    same ? [] : [`The dice showed ${input.dice.join(' and ')}, the seed says ${a} and ${b}`],
+    `The seed rolls ${a} and ${b}`,
   );
 }
 

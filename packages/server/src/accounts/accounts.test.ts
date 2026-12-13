@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { GameServer } from '../gameServer';
 import { FakeClient } from '../testUtils';
 import { hashToken } from './service';
+import { PlayerAccount } from './account';
 import { MIGRATIONS } from './sqlStore';
 import { SqliteAccountStore } from './sqliteStore';
 
@@ -104,7 +105,7 @@ describe('SqliteAccountStore', () => {
         cash: 6,
         stats: {
           roundsPlayed: 0,
-          roundsByGame: { holdem: 0, blackjack: 0, roulette: 0, slots: 0 },
+          roundsByGame: { holdem: 0, blackjack: 0, roulette: 0, slots: 0, craps: 0 },
           biggestWin: 0,
           netWinnings: 0,
         },
@@ -358,5 +359,18 @@ describe('profile and leaderboard', () => {
     expect(stats.roundsByGame.slots).toBe(20);
     expect(stats.netWinnings).toBe(a.session.chips - 1000);
     expect(stats.biggestWin).toBeGreaterThanOrEqual(0);
+  });
+
+  it('counts a round of a new game for a save made before that game existed', () => {
+    const old = {
+      roundsPlayed: 3,
+      roundsByGame: { holdem: 3, blackjack: 0, roulette: 0, slots: 0 },
+      biggestWin: 0,
+      netWinnings: 0,
+    };
+    const account = new PlayerAccount('old', 100, 0, 'Old', null, old as never);
+    account.recordRound('craps', 10, 20);
+    expect(account.stats.roundsByGame.craps).toBe(1);
+    expect(account.stats.roundsPlayed).toBe(4);
   });
 });

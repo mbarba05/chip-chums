@@ -349,6 +349,7 @@ const LABEL_COLORS: Record<TableLayout['game'], string> = {
   blackjack: PALETTE.feltBlue,
   roulette: PALETTE.red,
   slots: '#7b4bd1',
+  craps: '#ff8a3d',
 };
 
 export function formatStakes(t: TableLayout): string {
