@@ -192,7 +192,8 @@ The street outside the casino opens onto a small town. Requested by the user on 
   then a new device makes its character (name, critter, fur, outfit). The account keeps it:
   the main menu only shows it, and signing in elsewhere brings it along. Shift to sprint
   shipped just before (PR #29).
-- **10b: a balcony.** The second floor gets a balcony over the street.
+- **10b: a balcony (done).** The Games Floor has a balcony over the street, through two
+  doorways either side of the big sign, with couches looking out.
 - **10c: the neighborhood.** Two or three blocks of houses and a park past the casino, one
   shared space with NPCs out walking. A salon and a clothing store change your look for cash.
 - **10d: your house.** Each player's front door on the street leads to a private interior
