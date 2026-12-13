@@ -7,6 +7,7 @@
  * same rules.
  */
 import {
+  SPRINT_SPEED,
   WALK_SPEED,
   floorHeight,
   heightAt,
@@ -117,7 +118,7 @@ export class PlayerController {
         .add(right.multiplyScalar(axes.x))
         .normalize()
         .rotateAround(new THREE.Vector2(), this.wander);
-      const step = WALK_SPEED * this.speedScale * dt;
+      const step = this.pace(input) * dt;
       const before = { x: this.x, z: this.z };
       ({
         x: this.x,
@@ -131,7 +132,7 @@ export class PlayerController {
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
       this.rotY += diff * Math.min(1, dt * 12);
     }
-    const target = moving ? WALK_SPEED * this.speedScale : 0;
+    const target = moving ? this.pace(input) : 0;
     this.speed = THREE.MathUtils.lerp(this.speed, target, Math.min(1, dt * 10));
     if (this.glide) {
       this.glide.t += dt / GLIDE_SECONDS;
@@ -139,6 +140,11 @@ export class PlayerController {
     }
     this.sync();
     this.rig.animate(time, this.speed);
+  }
+
+  /** How fast we move now: walking, or running with Shift held (drinks slow both). */
+  private pace(input: Input): number {
+    return (input.sprinting ? SPRINT_SPEED : WALK_SPEED) * this.speedScale;
   }
 
   private sync(): void {

@@ -20,6 +20,9 @@ import {
 /** Walking speed in world units per second. Below the server's limit, with headroom for jitter. */
 export const WALK_SPEED = 6;
 
+/** Holding Shift: running speed. The server's speed limit allows for it. */
+export const SPRINT_SPEED = 9.5;
+
 /** Where someone stands: a point on the floor plan, and which floor. */
 export interface Placement {
   x: number;

@@ -62,7 +62,7 @@ const SEND_RATE = 15;
 /** How much higher than a table chair a seat cushion puts you (table chairs are 0.75 high). */
 const sitLift = (height: number) => height - 0.53;
 const HINT =
-  'WASD walk · Space jump · drag to look · scroll to zoom · E interact · Enter chat · 1–6 emotes';
+  'WASD walk · Shift sprint · Space jump · drag to look · scroll to zoom · E interact · Enter chat · 1–6 emotes';
 const PERCHED_HINT = 'Esc or WASD to stand up · drag to look · Enter chat · 1–6 emotes';
 /** How often to re-sync the server clock while in a lobby. */
 const PING_INTERVAL_MS = 10_000;

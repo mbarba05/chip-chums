@@ -333,12 +333,17 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
         return;
       }
       const walk = Math.min(speed / 6, 1);
-      const s = Math.sin(time * 11 + phase);
-      legs[0]!.rotation.x = s * 0.7 * walk;
-      legs[1]!.rotation.x = -s * 0.7 * walk;
-      arms[0]!.rotation.x = -s * 0.6 * walk;
-      arms[1]!.rotation.x = s * 0.6 * walk;
-      body.position.y = Math.abs(s) * 0.09 * walk + Math.sin(time * 2 + phase) * 0.025 * (1 - walk);
+      // Past walking speed: a run, with faster, bigger strides and a lean forward.
+      const run = Math.min(Math.max((speed - 6) / 3.5, 0), 1);
+      const s = Math.sin(time * (11 + run * 5) + phase);
+      const stride = 0.7 + run * 0.35;
+      legs[0]!.rotation.x = s * stride * walk;
+      legs[1]!.rotation.x = -s * stride * walk;
+      arms[0]!.rotation.x = -s * (0.6 + run * 0.4) * walk;
+      arms[1]!.rotation.x = s * (0.6 + run * 0.4) * walk;
+      body.position.y =
+        Math.abs(s) * (0.09 + run * 0.05) * walk + Math.sin(time * 2 + phase) * 0.025 * (1 - walk);
+      pose.rotation.x = run * 0.18;
 
       // Emotes play on top of the walk/idle pose, then everything resets.
       pose.position.y = 0;
