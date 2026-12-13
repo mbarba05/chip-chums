@@ -76,7 +76,12 @@ export class WallFader {
   update(camera: THREE.Vector3, target: THREE.Vector3, dt: number): void {
     const k = 1 - Math.exp(-dt * FADE_RATE);
     for (const item of this.items) {
-      item.box ??= new THREE.Box3().setFromObject(item.object);
+      if (!item.box) {
+        // Bring the world matrices up to date first: a wall on an upper floor
+        // would otherwise be measured as if it stood on the ground.
+        item.object.updateWorldMatrix(true, true);
+        item.box = new THREE.Box3().setFromObject(item.object);
+      }
       const inWay =
         shown(item.object) &&
         (segmentHitsBox(target, camera, item.box) ||

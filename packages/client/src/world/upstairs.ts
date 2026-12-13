@@ -8,6 +8,7 @@ import {
   WALL_GAP,
   floorHeight,
   type AreaLayout,
+  type Balcony,
   type FloorLayout,
   type Rect,
   type Stairs,
@@ -143,8 +144,17 @@ export function addUpperFloor(
   addMesh(g, new THREE.BoxGeometry(0.1, 0.1, D), neon, { x: left + 0.35, y: H - 0.5, z: cz });
   addMesh(g, new THREE.BoxGeometry(0.1, 0.1, D), neon, { x: right - 0.35, y: H - 0.5, z: cz });
 
-  // Railings: along the open front, and around each opening (except the stairs' top end).
-  railing(g, { x: left + 0.3, z: maxZ + 0.35 }, { x: right - 0.3, z: maxZ + 0.35 });
+  // Railings: along the open front (with gaps for the balcony doors), and around
+  // each opening (except the stairs' top end).
+  const doors = floor.balcony?.doors ?? [];
+  const gaps = doors.map((d) => [d.x - d.width / 2, d.x + d.width / 2] as const);
+  let from = left + 0.3;
+  for (const [a, b] of [...gaps].sort((p, q) => p[0] - q[0])) {
+    railing(g, { x: from, z: maxZ + 0.35 }, { x: a, z: maxZ + 0.35 });
+    from = b;
+  }
+  railing(g, { x: from, z: maxZ + 0.35 }, { x: right - 0.3, z: maxZ + 0.35 });
+  if (floor.balcony) addBalcony(g, floor.balcony, front);
   for (const h of floor.holes) {
     const stairs = layout.stairs.find(
       (s) => s.minX === h.minX && s.maxX === h.maxX && s.minZ === h.minZ && s.maxZ === h.maxZ,
@@ -191,6 +201,80 @@ export function addUpperFloor(
     { x: 12, y: H - 1.8, z: back + 0.3 },
   ).castShadow = false;
   return [...walls, ...slabs];
+}
+
+/**
+ * The balcony out front: a tiled deck from the slab's edge, through the door
+ * gaps in the front wall, out over the sidewalk; a railing round its three open
+ * sides, and potted palms at the ends.
+ */
+function addBalcony(g: THREE.Group, b: Balcony, slabFront: number): void {
+  const x0 = b.minX - 0.6;
+  const x1 = b.maxX + 0.6;
+  const z0 = slabFront;
+  const z1 = b.maxZ + 0.5;
+  const w = x1 - x0;
+  const d = z1 - z0;
+  const tiles = canvasTexture(
+    128,
+    128,
+    (c, tw, th) => {
+      c.fillStyle = '#c9b48a';
+      c.fillRect(0, 0, tw, th);
+      c.strokeStyle = '#9c845c';
+      c.lineWidth = 4;
+      c.strokeRect(2, 2, tw - 4, th - 4);
+      c.fillStyle = '#b39c70';
+      c.fillRect(tw / 2 - 6, th / 2 - 6, 12, 12);
+    },
+    [w / 1.6, d / 1.6],
+  );
+  const deck = addMesh(
+    g,
+    new THREE.BoxGeometry(w, SLAB, d),
+    [
+      toon(PALETTE.woodDark),
+      toon(PALETTE.woodDark),
+      noOutline(toon('#ffffff', { map: tiles })),
+      toon('#3a2456'),
+      toon(PALETTE.woodDark),
+      toon(PALETTE.woodDark),
+    ],
+    { x: (x0 + x1) / 2, y: -SLAB / 2 + 0.01, z: (z0 + z1) / 2 },
+  );
+  deck.receiveShadow = true;
+  // A gold band along the deck's edge, seen from the street.
+  addMesh(g, new THREE.BoxGeometry(w + 0.1, 0.18, 0.12), toon(PALETTE.gold), {
+    x: (x0 + x1) / 2,
+    y: -SLAB + 0.05,
+    z: z1 + 0.02,
+  });
+  const rz = z1 - 0.15;
+  railing(g, { x: x0 + 0.15, z: rz }, { x: x1 - 0.15, z: rz });
+  railing(g, { x: x0 + 0.15, z: z0 + 0.6 }, { x: x0 + 0.15, z: rz });
+  railing(g, { x: x1 - 0.15, z: z0 + 0.6 }, { x: x1 - 0.15, z: rz });
+  for (const x of [b.minX + 0.1, b.maxX - 0.1]) {
+    const z = (b.minZ + b.maxZ) / 2;
+    addMesh(g, new THREE.CylinderGeometry(0.45, 0.35, 0.8, 12), toon(PALETTE.gold), {
+      x,
+      y: 0.4,
+      z,
+    });
+    addMesh(g, new THREE.CylinderGeometry(0.07, 0.09, 1.6, 6), toon(PALETTE.woodDark), {
+      x,
+      y: 1.5,
+      z,
+    });
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const leaf = addMesh(g, new THREE.ConeGeometry(0.22, 1.3, 5), toon('#3fbf6e'), {
+        x: x + Math.cos(a) * 0.45,
+        y: 2.25,
+        z: z + Math.sin(a) * 0.45,
+      });
+      leaf.rotation.set(Math.sin(a) * 1.2, 0, -Math.cos(a) * 1.2);
+    }
+  }
 }
 
 /** Which edge of the stairwell is the stairs' top end (left open to walk off). */

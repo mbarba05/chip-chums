@@ -57,7 +57,7 @@ describe('NPC patrons', () => {
     for (const { player: p } of npcs) {
       // Somewhere in the casino already, nowhere near the player out front.
       expect(Math.hypot(p.x - spawn.x, p.z - spawn.z), p.name).toBeGreaterThan(5);
-      expect(roomOf(CASINO_FLOOR, p.x, p.z), p.name).not.toBeNull();
+      expect(roomOf(CASINO_FLOOR, p.x, p.z, p.level), p.name).not.toBeNull();
     }
     // A good few are mid-game or sitting down the moment they appear.
     const busy = npcs.filter(({ player: p }) => p.tableId || p.perch);

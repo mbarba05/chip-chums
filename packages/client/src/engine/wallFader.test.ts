@@ -51,4 +51,19 @@ describe('WallFader', () => {
     for (let i = 0; i < 30; i++) fader.update(v(0, 2, 10), v(0, 2, -5), 1 / 30);
     expect(material.opacity).toBe(1);
   });
+
+  it('measures a wall where it really is, even inside a raised floor', () => {
+    // An upper floor: the wall sits in a group lifted 10 up, matrices not yet updated.
+    const floor = new THREE.Group();
+    floor.position.y = 10;
+    const material = new THREE.MeshBasicMaterial();
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(10, 5, 0.5), material);
+    wall.position.set(0, 2.5, 0);
+    floor.add(wall);
+    const fader = new WallFader();
+    fader.add(wall);
+    // Camera and player up on that floor, either side of the wall.
+    for (let i = 0; i < 60; i++) fader.update(v(0, 13, 10), v(0, 12, -5), 1 / 30);
+    expect(material.opacity).toBeCloseTo(FADED_OPACITY, 2);
+  });
 });
