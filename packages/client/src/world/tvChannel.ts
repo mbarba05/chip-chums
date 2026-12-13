@@ -11,6 +11,7 @@
  * second, and shared by every TV showing it. Channels nobody is watching
  * aren't drawn.
  */
+import type { TvAudio } from '../audio/soundLogic';
 import type { TvLayout } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { FONT, canvasTexture, noOutline } from '../style/toon';
@@ -31,6 +32,8 @@ export interface Show {
   subtitle?(episode: number): string;
   /** Ad breaks go straight to the picture: no static or title card. */
   ad?: boolean;
+  /** What it sounds like from across the room. */
+  audio?: TvAudio;
   /** Draw the picture `t` seconds into airing number `episode`. */
   draw(c: CanvasRenderingContext2D, w: number, h: number, t: number, episode: number): void;
 }
@@ -176,6 +179,14 @@ export class TvNetwork {
   channelOf(tvId: string): Channel | undefined {
     const t = this.tvs.get(tvId);
     return t && this.channels[t.channel];
+  }
+
+  /** What a TV sounds like right now (the show on its channel, on the real clock). */
+  audioOf(tvId: string, now = Date.now() / 1000): TvAudio | null {
+    const channel = this.channelOf(tvId);
+    if (!channel) return null;
+    const show = channel.shows[scheduleAt(now, channel.shows).index];
+    return show?.audio ?? 'talk';
   }
 
   /** Change a TV to its next channel. Returns the new channel, or null if there's no such TV. */

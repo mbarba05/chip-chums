@@ -3,12 +3,13 @@ import { sound } from '../audio/sound';
 import type { SoundSettings } from '../audio/soundLogic';
 import { h } from './dom';
 
-type Level = 'master' | 'effects' | 'ambience';
+type Level = 'master' | 'effects' | 'music' | 'ambience';
 
 const LEVELS: [Level, string, string][] = [
   ['master', 'Master volume', 'Everything at once'],
   ['effects', 'Game sounds', 'Chips, cards, dice, the wheel, slots, wins'],
-  ['ambience', 'Casino ambience', 'The crowd murmur and far-off jackpots'],
+  ['music', 'Music', 'The lounge band in the casino'],
+  ['ambience', 'Ambience', 'The crowd, the street outside, and the TVs'],
 ];
 
 export class SettingsPanel {

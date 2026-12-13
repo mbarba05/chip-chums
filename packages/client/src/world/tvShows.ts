@@ -205,6 +205,7 @@ function factCaption(
 
 const CRITTER_CHEF: Show = {
   title: 'Critter Chef',
+  audio: 'cartoon',
   color: '#ff9f3a',
   seconds: 240,
   subtitle: (episode) => `Today: ${dishOf(episode).name}`,
@@ -262,6 +263,7 @@ const CRITTER_CHEF: Show = {
 
 const SPACE_BUNNIES: Show = {
   title: 'Space Bunnies',
+  audio: 'cartoon',
   color: '#7b4bd1',
   seconds: 240,
   subtitle: (episode) => `Mission to ${planetOf(episode).name}`,
@@ -319,6 +321,7 @@ const SPACE_BUNNIES: Show = {
 
 const FISH_TANK: Show = {
   title: 'Fish Tank',
+  audio: 'nature',
   color: '#3f8fd6',
   seconds: 300,
   draw(c, w, h, t, episode) {
@@ -387,6 +390,7 @@ const FISH_TANK: Show = {
 
 const SUNSET_HILLS: Show = {
   title: 'Sunset Hills',
+  audio: 'nature',
   color: '#ff7a5a',
   seconds: 240,
   draw(c, w, h, t, episode) {
@@ -431,6 +435,7 @@ const SUNSET_HILLS: Show = {
 
 const DISCO_DICE: Show = {
   title: 'Disco Dice',
+  audio: 'music',
   color: '#ff7aa8',
   seconds: 180,
   draw(c, w, h, t) {
