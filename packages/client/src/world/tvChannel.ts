@@ -1,8 +1,8 @@
 /**
  * The casino's TVs. There are several channels (see tvShows.ts); each one runs
  * its shows in a loop, each show opening with a title card after a burst of
- * static. Each TV is tuned to its own channel, and you can flip the one you're
- * near (only on your screen).
+ * static. Each TV starts on its own channel; walk up to one and press E to
+ * change it (only on your screen).
  *
  * Every channel is drawn once on its own small canvas, about 12 times a
  * second, and shared by every TV showing it. Channels nobody is watching
@@ -19,8 +19,6 @@ const STATIC_SECONDS = 0.5;
 const FPS = 12;
 /** How long the "CH 2 · Chip News 24" banner stays up after a flip. */
 const BANNER_SECONDS = 2.5;
-/** How close you need to be to a TV to change its channel. */
-export const REMOTE_RANGE = 10;
 
 export interface Show {
   title: string;
@@ -44,30 +42,6 @@ export function scheduleAt(time: number, shows: number): { index: number; t: num
 /** The channel a TV starts on: TVs in a row start on different channels. */
 export function startingChannel(index: number, channels = CHANNELS.length): number {
   return index % channels;
-}
-
-/**
- * The TV you'd flip from (x, z): the nearest one on your floor that you're in
- * front of, within REMOTE_RANGE. Null if there's none.
- */
-export function tvInReach(
-  tvs: readonly TvLayout[],
-  x: number,
-  z: number,
-  level: number,
-): TvLayout | null {
-  let best: TvLayout | null = null;
-  let bestD = REMOTE_RANGE;
-  for (const tv of tvs) {
-    if ((tv.level ?? 0) !== level) continue;
-    const dx = x - tv.x;
-    const dz = z - tv.z;
-    // The screen faces +z in its own frame, turned by rotY.
-    if (dx * Math.sin(tv.rotY) + dz * Math.cos(tv.rotY) <= 0) continue;
-    const d = Math.hypot(dx, dz);
-    if (d < bestD) [best, bestD] = [tv, d];
-  }
-  return best;
 }
 
 /** One channel's picture: a canvas redrawn as the shows play. */
@@ -171,16 +145,10 @@ export class TvNetwork {
     return t && this.channels[t.channel];
   }
 
-  /** Change the TV at a spot (see tvInReach) to the next channel. Returns it, or null. */
-  flipNear(x: number, z: number, level: number): Channel | null {
-    const tv = tvInReach(
-      [...this.tvs.values()].map((t) => t.tv),
-      x,
-      z,
-      level,
-    );
-    if (!tv) return null;
-    const tuned = this.tvs.get(tv.id)!;
+  /** Change a TV to its next channel. Returns the new channel, or null if there's no such TV. */
+  flip(tvId: string): Channel | null {
+    const tuned = this.tvs.get(tvId);
+    if (!tuned) return null;
     tuned.channel = (tuned.channel + 1) % this.channels.length;
     const channel = this.channels[tuned.channel]!;
     tuned.screen.map = this.feed(tuned.channel).texture;

@@ -62,9 +62,8 @@ const SEND_RATE = 15;
 /** How much higher than a table chair a seat cushion puts you (table chairs are 0.75 high). */
 const sitLift = (height: number) => height - 0.53;
 const HINT =
-  'WASD walk · Space jump · drag to look · scroll to zoom · E interact · C change TV channel · Enter chat · 1–6 emotes';
-const PERCHED_HINT =
-  'Esc or WASD to stand up · drag to look · C change TV channel · Enter chat · 1–6 emotes';
+  'WASD walk · Space jump · drag to look · scroll to zoom · E interact · Enter chat · 1–6 emotes';
+const PERCHED_HINT = 'Esc or WASD to stand up · drag to look · Enter chat · 1–6 emotes';
 /** How often to re-sync the server clock while in a lobby. */
 const PING_INTERVAL_MS = 10_000;
 
@@ -742,7 +741,6 @@ export class Game {
       return;
     }
     this.prompt.show(onStool ? order : undefined);
-    this.tvRemote();
     if (onStool && this.input.wasPressed('KeyE')) return this.openBar();
     const move = this.input.moveAxes();
     const now = performance.now();
@@ -750,14 +748,6 @@ export class Game {
       this.lastStandAt = now;
       conn.send({ type: 'stand' });
     }
-  }
-
-  /** C flips the TV you're near to its next channel (only on your screen). */
-  private tvRemote(): void {
-    if (!this.input.wasPressed('KeyC')) return;
-    const { x, z, level } = this.player;
-    if (!this.casino.tvs.flipNear(x, z, level))
-      toast(this.ui, 'Get closer to a TV to change the channel');
   }
 
   /** F to sip (hold it to keep sipping), X to put the drink down. */
@@ -793,7 +783,6 @@ export class Game {
     );
     const near = findNearest(free, this.player.x, this.player.z, this.player.level);
     if (this.input.wasPressed('Space') && this.player.jump()) conn.send({ type: 'jump' });
-    this.tvRemote();
     const cashier = this.casino.cashier;
     const atCashier = near?.kind === 'cashier';
     if (atCashier && !this.atCashier && cashier) {
@@ -819,6 +808,8 @@ export class Game {
           if (cashier) showBubble(cashier.attendant.root, { text: 'Hi there!' });
         } else if (near.kind === 'bar') {
           this.openBar();
+        } else if (near.kind === 'tv') {
+          this.casino.tvs.flip(near.id); // just on your screen
         } else if (near.kind === 'seat') {
           conn.send({ type: 'perch', seatId: near.id });
         } else {

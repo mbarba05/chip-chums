@@ -1,8 +1,8 @@
 import { CASINO_FLOOR } from '@chip-chums/shared';
 import { describe, expect, it } from 'vitest';
-import { areaInteractions, findNearest } from './interactions';
+import { areaInteractions, findNearest, tvInteractions } from './interactions';
 import { couchGroups } from './lounge';
-import { SHOW_SECONDS, scheduleAt, startingChannel, tvInReach } from './tvChannel';
+import { SHOW_SECONDS, scheduleAt, startingChannel } from './tvChannel';
 import { CHANNELS } from './tvShows';
 
 describe('the lounge', () => {
@@ -31,15 +31,23 @@ describe('the lounge', () => {
     expect(new Set(starts).size).toBe(CASINO_FLOOR.tvs.length);
   });
 
-  it('lets you flip the TV in front of you, on your floor, within reach', () => {
-    const tv = CASINO_FLOOR.tvs.find((t) => t.id === 'tv-lounge')!; // on the back wall, facing +z
-    expect(tvInReach(CASINO_FLOOR.tvs, tv.x, tv.z + 5, 0)?.id).toBe('tv-lounge');
-    expect(tvInReach(CASINO_FLOOR.tvs, tv.x, tv.z + 5, 1)).toBeNull(); // upstairs, above it
-    expect(tvInReach(CASINO_FLOOR.tvs, tv.x, tv.z + 30, 0)).toBeNull(); // too far
-    expect(tvInReach(CASINO_FLOOR.tvs, tv.x, tv.z - 2, 0)).toBeNull(); // behind the wall
-    // From a couch on the Games Floor, its TV
-    const vip = CASINO_FLOOR.tvs.find((t) => t.id === 'tv-vip')!;
-    expect(tvInReach(CASINO_FLOOR.tvs, vip.x + 5, vip.z, 1)?.id).toBe('tv-vip');
+  it('lets you walk up to every TV and change its channel there', () => {
+    const points = tvInteractions(CASINO_FLOOR);
+    expect(points.map((p) => p.id).sort()).toEqual(CASINO_FLOOR.tvs.map((t) => t.id).sort());
+    const all = areaInteractions(CASINO_FLOOR);
+    for (const p of points) {
+      const tv = CASINO_FLOOR.tvs.find((t) => t.id === p.id)!;
+      // In front of the screen, on its floor, a few steps from the wall
+      const out = (p.x - tv.x) * Math.sin(tv.rotY) + (p.z - tv.z) * Math.cos(tv.rotY);
+      expect(out, p.id).toBeGreaterThan(1.5);
+      expect(out, p.id).toBeLessThan(7.5);
+      expect(p.level).toBe(tv.level ?? 0);
+      // Standing right there offers it
+      expect(findNearest(all, p.x, p.z, p.level)?.id, p.id).toBe(p.id);
+    }
+    // Not from across the room
+    const lounge = points.find((p) => p.id === 'tv-lounge')!;
+    expect(findNearest(points, lounge.x, lounge.z + 6, 0)).toBeUndefined();
   });
 
   it('offers "sit" right behind a stool, but "order a drink" at the counter between stools', () => {
