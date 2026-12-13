@@ -50,14 +50,20 @@ export function targetPopulation(humans: number): number {
 export const NPC_SPAWN_GAP_MS = 2500;
 
 export interface DirectorHost extends PatronHost {
-  /** Create an NPC session inside the lobby (through the normal join path). */
+  /**
+   * Create an NPC session inside the lobby (through the normal join path).
+   * Quiet: nobody is told until `announce`, so it can be placed first.
+   */
   addNpc(
     lobby: Lobby,
     name: string,
     avatar: Avatar,
     chips: number,
     deliver: Patron['deliver'],
+    quiet?: boolean,
   ): Session | null;
+  /** Tell the lobby about a quietly added NPC, wherever it is now. */
+  announce(session: Session): void;
   removeNpc(session: Session): void;
 }
 
@@ -76,7 +82,13 @@ export class NpcDirector {
   tick(now: number): void {
     if (this.disposed) return;
     const target = targetPopulation(this.lobby.humanCount);
-    if (this.patrons.length < target && now >= this.nextSpawnAt) {
+    if (this.patrons.length === 0 && target > 0) {
+      // The casino just opened up (the first player arrived): it should already
+      // be busy, with everyone at a table, on a couch or strolling around.
+      for (let i = 0; i < target; i++) this.spawn(true);
+      this.nextSpawnAt = now + NPC_SPAWN_GAP_MS;
+    } else if (this.patrons.length < target && now >= this.nextSpawnAt) {
+      // Later arrivals come in from the street, like players do.
       this.spawn();
       this.nextSpawnAt = now + NPC_SPAWN_GAP_MS;
     } else if (this.patrons.length > target) {
@@ -110,7 +122,7 @@ export class NpcDirector {
     }
   }
 
-  private spawn(): void {
+  private spawn(settled = false): void {
     const used = new Set(this.patrons.map((p) => p.session.name));
     const free = NPC_NAMES.filter((n) => !used.has(n));
     const name = free[Math.floor(this.random() * free.length)] ?? 'Patron';
@@ -118,13 +130,22 @@ export class NpcDirector {
     const avatar: Avatar = { species: pick(SPECIES), fur: pick(FURS), outfit: pick(OUTFITS) };
     // The session is created before its Patron exists, so deliver through a holder.
     const ref: { patron?: Patron } = {};
-    const session = this.host.addNpc(this.lobby, name, avatar, NPC_BANKROLL, (m) =>
-      ref.patron?.deliver(m),
+    const session = this.host.addNpc(
+      this.lobby,
+      name,
+      avatar,
+      NPC_BANKROLL,
+      (m) => ref.patron?.deliver(m),
+      settled,
     );
     if (!session) return;
     session.account.cash = NPC_CASH; // pocket money for the bar
     ref.patron = new Patron(session, this.lobby, this.host, this.random, this.crowd);
     this.patrons.push(ref.patron);
+    if (settled) {
+      ref.patron.settle();
+      this.host.announce(session);
+    }
   }
 
   private remove(patron: Patron): void {

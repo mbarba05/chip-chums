@@ -1,4 +1,4 @@
-import { CASINO_FLOOR, createRng } from '@chip-chums/shared';
+import { CASINO_FLOOR, createRng, roomOf } from '@chip-chums/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { GameServer } from '../gameServer';
 import { LobbyManager } from '../lobbyManager';
@@ -47,14 +47,35 @@ describe('targetPopulation', () => {
 });
 
 describe('NPC patrons', () => {
-  it('spawn gradually once a real player arrives and show up as NPCs', () => {
+  it('are already there, busy, when the first player arrives (not piling in on top of them)', () => {
     const a = human('Ann');
     run(100);
-    expect(a.received('playerJoined').filter((m) => m.player.npc)).toHaveLength(1);
-    run(NPC_SPAWN_GAP_MS * 14);
     const npcs = a.received('playerJoined').filter((m) => m.player.npc);
     expect(npcs).toHaveLength(targetPopulation(1));
     expect(new Set(npcs.map((m) => m.player.name)).size).toBe(npcs.length); // unique names
+    const { spawn } = CASINO_FLOOR;
+    for (const { player: p } of npcs) {
+      // Somewhere in the casino already, nowhere near the player out front.
+      expect(Math.hypot(p.x - spawn.x, p.z - spawn.z), p.name).toBeGreaterThan(5);
+      expect(roomOf(CASINO_FLOOR, p.x, p.z), p.name).not.toBeNull();
+    }
+    // A good few are mid-game or sitting down the moment they appear.
+    const busy = npcs.filter(({ player: p }) => p.tableId || p.perch);
+    expect(busy.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('come in from the street one at a time when more are wanted later', () => {
+    const a = human('Ann');
+    run(100);
+    const b = human('Ben');
+    run(100);
+    // Ben makes the lobby want fewer, so nobody new; Ann leaving makes room for one more.
+    a.disconnect();
+    run(NPC_SPAWN_GAP_MS + 500);
+    const late = b.received('playerJoined').filter((m) => m.player.npc);
+    expect(late.length).toBeGreaterThanOrEqual(1);
+    const { spawn } = CASINO_FLOOR;
+    expect(Math.hypot(late[0]!.player.x - spawn.x, late[0]!.player.z - spawn.z)).toBeLessThan(0.01);
   });
 
   it('never count toward lobby capacity or matchmaking', () => {
@@ -190,7 +211,7 @@ describe('NPC patrons', () => {
     // Use the NPC already at the machine, or seat an idle one there (white-box: skip the walk).
     let patron = patrons.find((p) => p.seatedAt === slot.id);
     if (!patron) {
-      patron = patrons.find((p) => !p.seatedAt)!;
+      patron = patrons.find((p) => !p.seatedAt && !p.session.perchId)!;
       patron.session.x = slot.x - 1.5;
       patron.session.z = slot.z;
       server.receive(patron.session, JSON.stringify({ type: 'sit', tableId: slot.id }));

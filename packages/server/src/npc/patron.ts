@@ -167,6 +167,24 @@ export class Patron {
     this.walk(s, now, dt);
   }
 
+  /**
+   * Start out already busy, as if it had been here a while: pick something to
+   * do and be there already (seated at a table, on a couch, watching TV...)
+   * instead of walking in. Used when a lobby opens up.
+   */
+  settle(): void {
+    this.decideWhereToGo();
+    const s = this.state;
+    if (s.kind !== 'walking') return;
+    const { session } = this;
+    session.x = s.x;
+    session.z = s.z;
+    session.level = s.level;
+    this.arrive(s.goal, this.host.now());
+    // Wanderers: stand around a little before strolling on.
+    if (this.state.kind === 'idle') this.state.until = this.host.now() + this.between(0, 6000);
+  }
+
   /** Free any spot this patron claimed (it's leaving, or changed its mind). */
   releaseClaim(): void {
     if (this.claim) this.crowd.claims.delete(this.claim);

@@ -5,7 +5,7 @@
  * shop counters and doors to other areas later (see docs/FUTURE.md). The
  * system only knows positions, radii and labels, never what the action does.
  */
-import { levelOf, type AreaLayout } from '@chip-chums/shared';
+import { isWalkable, levelOf, type AreaLayout } from '@chip-chums/shared';
 import { formatStakes } from './casino';
 
 export interface InteractionPoint {
@@ -18,7 +18,7 @@ export interface InteractionPoint {
   /** Optional smaller line, e.g. the stakes. */
   detail?: string;
   /** What kind of thing this is, for routing the action. */
-  kind: 'table' | 'cashier' | 'bar' | 'seat';
+  kind: 'table' | 'cashier' | 'bar' | 'seat' | 'tv';
   /** Which floor it's on. */
   level: number;
 }
@@ -88,7 +88,54 @@ export function seatInteractions(area: AreaLayout): InteractionPoint[] {
   }));
 }
 
+/**
+ * The TVs: walk up to one and press E to change its channel. The spot is the
+ * first open stretch of floor straight out in front of the screen (past any
+ * counter or couch right under it), so it's easy to reach.
+ */
+export function tvInteractions(area: AreaLayout): InteractionPoint[] {
+  return area.tvs.flatMap((tv) => {
+    const level = levelOf(tv);
+    const at = (d: number) => ({
+      x: tv.x + Math.sin(tv.rotY) * d,
+      z: tv.z + Math.cos(tv.rotY) * d,
+    });
+    const open = (d: number) => {
+      const p = at(d);
+      return isWalkable(area, p.x, p.z, level);
+    };
+    // Not where you'd order a drink, talk to the cashier or sit on a stool.
+    const busy = (d: number) => {
+      const p = at(d);
+      return (
+        area.stations.some(
+          (st) =>
+            levelOf(st) === level && Math.hypot(st.x - p.x, st.z - p.z) < st.interactRadius + 1.5,
+        ) ||
+        area.seats.some(
+          (st) =>
+            st.kind === 'stool' && levelOf(st) === level && Math.hypot(st.x - p.x, st.z - p.z) < 3,
+        )
+      );
+    };
+    for (let d = 1.6; d <= 7; d += 0.2) {
+      // Open here and for a good stride further out: not a squeeze behind furniture.
+      if (busy(d) || ![0, 0.5, 1, 1.5].every((extra) => open(d + extra))) continue;
+      const { x, z } = at(d);
+      return [
+        { id: tv.id, x, z, radius: 1.8, label: 'change the channel', kind: 'tv' as const, level },
+      ];
+    }
+    return [];
+  });
+}
+
 /** Everything you can walk up to in an area. */
 export function areaInteractions(area: AreaLayout): InteractionPoint[] {
-  return [...tableInteractions(area), ...stationInteractions(area), ...seatInteractions(area)];
+  return [
+    ...tableInteractions(area),
+    ...stationInteractions(area),
+    ...seatInteractions(area),
+    ...tvInteractions(area),
+  ];
 }

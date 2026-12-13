@@ -7,6 +7,7 @@
  * 3. Chip Sports: a snail race, and bears shooting hoops
  * 4. Nature Nook: a fish tank, and a sunset over the hills
  * 5. CC Tunes: a radio equalizer, and a disco
+ * 6. Fun Zone: a stand-up frog, and the lucky lotto draw
  */
 import { FONT } from '../style/toon';
 import type { Channel, Show } from './tvChannel';
@@ -627,10 +628,129 @@ const DISCO_DICE: Show = {
   },
 };
 
+const STAND_UP_FROG: Show = {
+  title: 'Stand-Up Frog',
+  color: '#5fd38d',
+  draw(c, w, h, t) {
+    // A dark club with a spotlight and a brick wall
+    c.fillStyle = '#3a1f2e';
+    c.fillRect(0, 0, w, h);
+    c.fillStyle = '#5a2f3e';
+    for (let y = 0; y < h * 0.75; y += 18)
+      for (let x = (y / 18) % 2 ? -20 : 0; x < w; x += 40) c.fillRect(x + 2, y + 2, 36, 14);
+    c.fillStyle = 'rgba(255, 240, 180, 0.25)';
+    c.beginPath();
+    c.moveTo(w / 2 - 20, 0);
+    c.lineTo(w / 2 + 20, 0);
+    c.lineTo(w / 2 + 90, h * 0.85);
+    c.lineTo(w / 2 - 90, h * 0.85);
+    c.fill();
+    c.fillStyle = '#2a1838';
+    c.fillRect(0, h * 0.85, w, h * 0.15);
+    // The mic stand
+    c.strokeStyle = '#9aa0b5';
+    c.lineWidth = 4;
+    c.beginPath();
+    c.moveTo(w / 2 + 30, h * 0.85);
+    c.lineTo(w / 2 + 30, h * 0.42);
+    c.stroke();
+    circle(c, w / 2 + 30, h * 0.4, 7, '#5b5b6e');
+    // The frog, bouncing on the punchline
+    const joke = Math.floor(t / 5);
+    const p = (t % 5) / 5;
+    const bounce = p > 0.7 ? Math.abs(Math.sin(t * 12)) * 6 : 0;
+    const fx = w / 2 - 10;
+    const fy = h * 0.6 - bounce;
+    c.fillStyle = '#3fa86b';
+    c.beginPath();
+    c.ellipse(fx, fy + 30, 34, 26, 0, 0, Math.PI * 2);
+    c.fill();
+    c.lineWidth = 3;
+    c.strokeStyle = INK;
+    c.stroke();
+    circle(c, fx, fy, 30, '#5fd38d');
+    for (const side of [-1, 1]) {
+      circle(c, fx + side * 16, fy - 24, 11, '#5fd38d');
+      circle(c, fx + side * 16, fy - 24, 5, INK);
+    }
+    c.beginPath();
+    c.arc(fx, fy + 4, 14, 0.15 * Math.PI, 0.85 * Math.PI);
+    c.stroke();
+    const jokes = [
+      'Why did the chip cross the road? To get to the other STACK.',
+      'I bet on a frog race. It was un-BELIEVE-a-bull... ribbit.',
+      'My roulette strategy? Red. Black. Snacks.',
+      'The slot machine and I? We just CLICK.',
+    ];
+    if (p < 0.7)
+      caption(
+        c,
+        w,
+        jokes[joke % jokes.length]!.split('?')[0]! +
+          (jokes[joke % jokes.length]!.includes('?') ? '?' : ''),
+      );
+    else {
+      caption(c, w, 'BA-DUM-TSS!');
+      label(c, 'HA HA HA', w * 0.2, h * 0.75 + Math.sin(t * 9) * 4, 18);
+      label(c, 'LOL', w * 0.82, h * 0.7 + Math.cos(t * 9) * 4, 18);
+    }
+  },
+};
+
+const LUCKY_LOTTO: Show = {
+  title: 'Lucky Lotto',
+  color: '#ffd84d',
+  draw(c, w, h, t) {
+    c.fillStyle = '#2b7fd6';
+    c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 12; i++) {
+      c.fillStyle = i % 2 ? '#3f8fe6' : '#2b7fd6';
+      c.beginPath();
+      c.moveTo(w * 0.3, h * 0.45);
+      const a0 = (i / 12) * Math.PI * 2 + t * 0.2;
+      c.lineTo(w * 0.3 + Math.cos(a0) * 500, h * 0.45 + Math.sin(a0) * 500);
+      c.lineTo(w * 0.3 + Math.cos(a0 + 0.52) * 500, h * 0.45 + Math.sin(a0 + 0.52) * 500);
+      c.fill();
+    }
+    // The tumbling globe of balls
+    const gx = w * 0.3;
+    const gy = h * 0.45;
+    c.fillStyle = 'rgba(255,255,255,0.25)';
+    c.beginPath();
+    c.arc(gx, gy, 60, 0, Math.PI * 2);
+    c.fill();
+    c.lineWidth = 3;
+    c.strokeStyle = '#ffffff';
+    c.stroke();
+    const colors = ['#e8414b', '#ffd84d', '#5fd38d', '#ff7aa8', '#9f7bff', '#ff9f3a'];
+    for (let i = 0; i < 14; i++) {
+      const a = t * (2 + hash(i) * 3) + i;
+      const r = 20 + hash(i + 7) * 30;
+      circle(c, gx + Math.cos(a) * r, gy + Math.sin(a * 1.3) * r, 8, colors[i % colors.length]!);
+    }
+    // A ball drawn every 3 seconds, lined up on the right
+    const drawn = Math.min(6, Math.floor(t / 3));
+    const draw = Math.floor(t / 24);
+    for (let i = 0; i < drawn; i++) {
+      const x = w * 0.58 + (i % 3) * 52;
+      const y = h * 0.3 + Math.floor(i / 3) * 56;
+      circle(c, x, y, 22, colors[i % colors.length]!);
+      circle(c, x, y, 13, '#ffffff');
+      c.fillStyle = INK;
+      c.font = `900 14px ${FONT}`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(String(1 + Math.floor(hash(draw * 10 + i) * 49)), x, y + 1);
+    }
+    label(c, "TONIGHT'S LUCKY NUMBERS", w / 2, 18, 16);
+  },
+};
+
 export const CHANNELS: Channel[] = [
   { name: 'CC Toons', logo: 'CC TOONS', shows: [CRITTER_CHEF, SPACE_BUNNIES] },
   { name: 'Chip News 24', logo: 'NEWS 24', shows: [CHIP_NEWS, WEATHER] },
   { name: 'Chip Sports', logo: 'SPORTS', shows: [SNAIL_SPRINT, HOOP_BEARS] },
   { name: 'Nature Nook', logo: 'NATURE', shows: [FISH_TANK, SUNSET_HILLS] },
   { name: 'CC Tunes', logo: 'TUNES', shows: [CHILL_RADIO, DISCO_DICE] },
+  { name: 'Fun Zone', logo: 'FUN ZONE', shows: [STAND_UP_FROG, LUCKY_LOTTO] },
 ];

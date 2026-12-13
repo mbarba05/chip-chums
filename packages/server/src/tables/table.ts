@@ -1,4 +1,4 @@
-import { sha256HexSync } from '@chip-chums/shared';
+import { nearestFreeSeat, sha256HexSync } from '@chip-chums/shared';
 import { randomHex } from '../random';
 import type {
   ErrorCode,
@@ -70,8 +70,9 @@ export abstract class Table {
     };
   }
 
+  /** Sit in the free chair nearest where the player is standing. */
   sit(session: Session): TableError | null {
-    const free = this.seats.indexOf(null);
+    const free = nearestFreeSeat(this.layout, (i) => this.seats[i] === null, session);
     if (free === -1) return { code: 'table_full', message: 'This table is full' };
     this.seats[free] = session;
     this.onSeatsChanged();

@@ -349,7 +349,7 @@ const TABLES: TableLayout[] = [
     x: -11,
     z: -2,
     rotY: 0,
-    seats: 5,
+    seats: 4,
     interactRadius: 4.2,
   },
   {
@@ -360,7 +360,7 @@ const TABLES: TableLayout[] = [
     x: -12,
     z: 8,
     rotY: 0,
-    seats: 5,
+    seats: 4,
     interactRadius: 4.2,
   },
   {
@@ -371,7 +371,7 @@ const TABLES: TableLayout[] = [
     x: 11,
     z: -2,
     rotY: 0,
-    seats: 6,
+    seats: 4,
     interactRadius: 4.2,
   },
   ...[4.5, 6.5, 8.5, 10.5].map((z, i): TableLayout => ({
@@ -405,7 +405,7 @@ const TABLES: TableLayout[] = [
     x: 35,
     z: -8.5,
     rotY: 0,
-    seats: 5,
+    seats: 4,
     interactRadius: 4.2,
   },
   {
@@ -416,7 +416,7 @@ const TABLES: TableLayout[] = [
     x: 28,
     z: 1.5,
     rotY: 0,
-    seats: 6,
+    seats: 4,
     interactRadius: 4.2,
   },
   ...JACKPOT_SLOT_Z.map((z, i): TableLayout => ({
@@ -455,7 +455,8 @@ export const CASINO_FLOOR: AreaLayout = {
   id: 'casino-floor',
   name: 'Casino Floor',
   bounds: BUILDING,
-  spawn: { x: 0, z: 9, rotY: Math.PI },
+  // Out on the street, facing the front doors: you walk in.
+  spawn: { x: 0, z: 19.5, rotY: Math.PI },
   tables: TABLES,
   stations: [
     // Against the back wall, between the poker table and roulette.
@@ -522,6 +523,10 @@ export const CASINO_FLOOR: AreaLayout = {
     { id: 'tv-bar', x: -18.6, y: 6.1, z: -8, rotY: Math.PI / 2, width: 4 },
     { id: 'tv-right', x: 18.6, y: 4.6, z: -8, rotY: -Math.PI / 2, width: 4.6 },
     { id: 'tv-vip', x: -18.6, y: 3.6, z: 6.1, rotY: Math.PI / 2, width: 4.6, ...UP },
+    // Between the VIP tables, on the High Roller Room's back wall
+    { id: 'tv-wing', x: 31, y: 4.6, z: -14.62, rotY: 0, width: 4.6 },
+    // On the Games Floor's back wall, past the top of the stairs
+    { id: 'tv-games', x: 12.5, y: 3.6, z: -14.62, rotY: 0, width: 4.6, ...UP },
   ],
   watchSpots: [
     // Behind the lounge couches

@@ -180,7 +180,12 @@ export class GameServer {
           now: () => this.now(),
           // NPCs act through the same entry point (and validation) as real players.
           receive: (session, message) => this.receive(session, JSON.stringify(message)),
-          addNpc: (l, name, avatar, chips, deliver) => this.addNpc(l, name, avatar, chips, deliver),
+          addNpc: (l, name, avatar, chips, deliver, quiet) =>
+            this.addNpc(l, name, avatar, chips, deliver, quiet),
+          announce: (session) => {
+            const lobby = this.lobbyOf(session);
+            lobby?.broadcast({ type: 'playerJoined', player: Lobby.snapshot(session) }, session.id);
+          },
           removeNpc: (session) => this.disconnect(session),
         },
         this.random,
@@ -190,13 +195,18 @@ export class GameServer {
     return director;
   }
 
-  /** Create a socket-less NPC session and walk it into a lobby through the normal join path. */
+  /**
+   * Create a socket-less NPC session and walk it into a lobby through the
+   * normal join path. `quiet`: don't tell anyone yet (it's about to be placed
+   * somewhere; announce it afterwards).
+   */
   private addNpc(
     lobby: Lobby,
     name: string,
     avatar: Avatar,
     chips: number,
     deliver: (message: Parameters<Session['send']>[0]) => void,
+    quiet = false,
   ): Session | null {
     const session = new Session(
       this.newId(),
@@ -208,7 +218,7 @@ export class GameServer {
     session.name = name;
     session.avatar = avatar;
     this.sessions.set(session.id, session);
-    this.joinLobby(session, lobby);
+    this.joinLobby(session, lobby, !quiet);
     if (session.lobbyId !== lobby.id) {
       this.sessions.delete(session.id);
       return null;
@@ -520,7 +530,7 @@ export class GameServer {
     lobby.broadcast({ type: 'tableUpdate', table: table.info() });
   }
 
-  private joinLobby(session: Session, lobby: Lobby): void {
+  private joinLobby(session: Session, lobby: Lobby, announce = true): void {
     if (session.lobbyId === lobby.id)
       return this.fail(session, 'bad_message', 'You are already in this lobby');
     if (lobby.isFull) return this.fail(session, 'lobby_full', 'That lobby is full');
@@ -534,7 +544,7 @@ export class GameServer {
     session.rotY = spawn.rotY;
     session.lastMoveAt = this.now();
 
-    lobby.broadcast({ type: 'playerJoined', player: Lobby.snapshot(session) });
+    if (announce) lobby.broadcast({ type: 'playerJoined', player: Lobby.snapshot(session) });
     lobby.members.set(session.id, session);
     session.send({
       type: 'lobbyJoined',

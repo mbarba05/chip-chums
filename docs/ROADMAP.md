@@ -159,9 +159,12 @@ Shipped in five PRs:
   getting stuck in the pockets between them.
 - **9b: ceilings and TV channels (done).** Every floor is always there: the main floor has a
   ceiling (the Games Floor's slab), so walking up the stairs you see the Games Floor come into
-  view instead of it appearing. The camera slides along ceilings instead of zooming in. Five
-  TV channels (CC Toons, Chip News 24, Chip Sports, Nature Nook, CC Tunes), each TV starting
-  on its own, and **C** flips the TV you're near (on your screen only).
+  view instead of it appearing. The camera slides along ceilings instead of zooming in. Six
+  TV channels (CC Toons, Chip News 24, Chip Sports, Nature Nook, CC Tunes, Fun Zone) on six
+  TVs, each on its own; walk up to one and press **E** to change it (on your screen only).
+  Also: you sit in the free chair nearest you; blackjack and roulette tables have 4 chairs,
+  spread out so nobody overlaps; you start out on the street and walk in; and NPCs are already
+  busy (at tables, on couches, watching TV) when you arrive instead of piling in on top of you.
 - **9c: craps.** A shared table with pass/don't pass, come, field and odds bets, a shooter who
   passes around the table, and 3D dice that land on the server's roll.
 - **9d: horse racing.** A betting counter with win, place and show bets on cartoon horses.
@@ -277,3 +280,8 @@ Decisions about how the game should feel. Follow these when building features.
 | 2026-12-12 | Every floor always shows; ceilings stop the camera                        | Requested by the user: cutting away the floor above looked like magic when walking upstairs                                |
 | 2026-12-12 | TV channels are flipped locally, not synced                               | A remote fight between players isn't fun, and it needs no server messages; each TV starts on a different channel           |
 | 2026-12-12 | Craps and horse racing come before the prize wheel                        | The user asked for them first                                                                                              |
+| 2026-12-12 | Chair positions live in shared code; the server seats you nearest         | Requested by the user: you sat in the first free chair even when standing at the other end of the table                    |
+| 2026-12-12 | 4 chairs at blackjack and roulette (was 5 and 6)                          | Requested by the user: chairs under 1 unit apart made people overlap; every table's chairs are now 1.5+ apart              |
+| 2026-12-12 | Players start on the street                                               | Requested by the user: you walk in through the front doors                                                                 |
+| 2026-12-12 | A lobby's first NPCs start out already busy, later ones walk in           | Requested by the user: a dozen NPCs appearing on top of you looked like players joining; placed, then announced            |
+| 2026-12-12 | TV channels change with E at the TV, not C from anywhere                  | Requested by the user: more TVs with their own channels, changed by walking up to one                                      |
