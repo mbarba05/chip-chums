@@ -42,6 +42,7 @@ import { RemotePlayers } from './net/remotePlayers';
 import { PlayerController } from './player/playerController';
 import { createOutlineEffect } from './style/toon';
 import { BarPanel } from './ui/barPanel';
+import { ShopPanel } from './ui/shopPanel';
 import { CashierPanel } from './ui/cashierPanel';
 import { ChatBox } from './ui/chat';
 import { BlackjackPanel } from './ui/blackjackPanel';
@@ -116,6 +117,7 @@ export class Game {
   private readonly settingsPanel: SettingsPanel;
   private readonly profilePanel: ProfilePanel;
   private readonly barPanel: BarPanel;
+  private readonly shopPanel: ShopPanel;
   private readonly drinks: Drinks;
   private readonly drinkHud: DrinkHud;
   private readonly drunkPass: DrunkPass;
@@ -154,6 +156,8 @@ export class Game {
   private cash = 0;
   /** The name we signed in with. */
   private myName = '';
+  /** How you look (as the server has it), to put back after trying things on in a shop. */
+  private myAvatar: Avatar | null = null;
   private readonly timer = new THREE.Timer();
 
   private conn: Connection | undefined;
@@ -207,6 +211,16 @@ export class Game {
     this.barPanel = new BarPanel(
       uiEl,
       (drink) => this.conn?.send({ type: 'buyDrink', drink }),
+      () => this.orbit.setShot(null),
+    );
+    this.shopPanel = new ShopPanel(
+      uiEl,
+      (part, swatch) => this.conn?.send({ type: 'restyle', part, color: swatch.color }),
+      (look) => {
+        // A drink in your paw lives on your critter: no trying things on while holding one.
+        const wear = look ?? this.myAvatar;
+        if (wear && !this.holding) this.setLook(wear);
+      },
       () => this.orbit.setShot(null),
     );
     this.drinks = new Drinks(
@@ -347,6 +361,7 @@ export class Game {
       this.menu.setProfile(me);
       if (JSON.stringify(me.avatar) !== JSON.stringify(profile.avatar)) this.setLook(me.avatar);
       this.myName = me.name;
+      this.myAvatar = me.avatar;
       saveToken(welcome.token, offline);
       this.wallet = welcome.chips;
       this.cash = welcome.cash;
@@ -409,6 +424,7 @@ export class Game {
     this.verifyDialog.close();
     this.cashierPanel.close();
     this.barPanel.close();
+    this.shopPanel.close();
     this.profilePanel.close();
     this.drinks.clear();
     this.perches.clear();
@@ -498,6 +514,7 @@ export class Game {
       this.refreshChips();
       this.cashierPanel.setWallet({ chips: m.chips, cash: m.cash });
       this.barPanel.update(m.cash, this.holding);
+      if (this.myAvatar) this.shopPanel.update(this.myAvatar, m.cash);
       const view = this.myTable && this.tableViews.get(this.myTable.id);
       if (view) this.renderScreen(view); // re-enable chips the player can now afford
     });
@@ -543,6 +560,20 @@ export class Game {
       this.barPanel.close();
       sound.play('pour');
       toast(this.ui, 'Hold F to sip your drink');
+    });
+    conn.on('restyled', (m) => {
+      if (m.playerId === this.me) {
+        this.myAvatar = m.avatar;
+        this.setLook(m.avatar);
+        saveProfile({ name: this.myName, avatar: m.avatar });
+        this.menu.setProfile({ name: this.myName, avatar: m.avatar });
+        this.shopPanel.update(m.avatar, this.cash);
+        sound.play('register');
+        showBubble(this.player.rig.root, { text: 'Looking good! ✨' });
+      } else {
+        this.remotes.restyle(m.playerId, m.avatar);
+        this.applySeats();
+      }
     });
     conn.on('transferCode', (m) =>
       this.profilePanel.showTransferCode(m.code, m.expiresAt, this.clock.now()),
@@ -885,6 +916,10 @@ export class Game {
     } else if (this.barPanel.open) {
       this.prompt.show(undefined);
       if (!atBar || this.input.wasPressed('Escape')) this.barPanel.close();
+    } else if (this.shopPanel.open) {
+      this.prompt.show(undefined);
+      const at = this.shopPanel.which === 'fur' ? 'salon' : 'tailor';
+      if (near?.kind !== at || this.input.wasPressed('Escape')) this.shopPanel.close();
     } else {
       this.prompt.show(near);
       if (near && this.input.wasPressed('KeyE')) {
@@ -894,6 +929,9 @@ export class Game {
           if (cashier) showBubble(cashier.attendant.root, { text: 'Hi there!' });
         } else if (near.kind === 'bar') {
           this.openBar();
+        } else if (near.kind === 'salon' || near.kind === 'tailor') {
+          if (this.myAvatar)
+            this.shopPanel.show(near.kind === 'salon' ? 'fur' : 'outfit', this.myAvatar, this.cash);
         } else if (near.kind === 'tv') {
           this.casino.tvs.flip(near.id); // just on your screen
           sound.play('tv');

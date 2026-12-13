@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   CASINO_FLOOR,
+  FOUNTAIN,
+  HOUSES,
+  MAPLE_LANE,
+  PARK,
+  POND,
   ROAD,
+  TOWN_EDGE,
+  extentOfLevel,
   SEAT_REACH,
   clampToBounds,
   dealerSpot,
@@ -122,7 +129,7 @@ describe('CASINO_FLOOR layout', () => {
 
 describe('clampToBounds', () => {
   it('keeps points inside the walls', () => {
-    expect(clampToBounds(CASINO_FLOOR, -100, -100)).toEqual({ x: -18, z: -14 });
+    expect(clampToBounds(CASINO_FLOOR, -30, -100)).toEqual({ x: -18, z: -14 });
     // Past the right-hand wall is the High Roller Room.
     expect(clampToBounds(CASINO_FLOOR, 100, -100)).toEqual({ x: 40, z: -14 });
     expect(clampToBounds(CASINO_FLOOR, 1, 2)).toEqual({ x: 1, z: 2 });
@@ -291,5 +298,51 @@ describe('the High Roller Room', () => {
   it('is indoors', () => {
     expect(isIndoors(area, 30, -5)).toBe(true);
     expect(isIndoors(area, 30, 12)).toBe(false); // the lawn in front of it
+  });
+});
+
+describe('the town', () => {
+  const area = CASINO_FLOOR;
+  it('lets you walk down Main Street, up Maple Lane and into Chip Park', () => {
+    for (const [x, z] of [
+      [-90, 26], // Main Street, west
+      [90, 26], // and east
+      [MAPLE_LANE.x, 90], // up Maple Lane
+      [76, 40], // through the park gate
+      [70, 60], // on the lawn
+    ] as const)
+      expect(isWalkable(area, x, z), `${x},${z}`).toBe(true);
+  });
+
+  it('keeps you out of houses, the fountain, the pond and past the road closures', () => {
+    for (const house of HOUSES) expect(isWalkable(area, house.x, house.z)).toBe(false);
+    expect(isWalkable(area, FOUNTAIN.x, FOUNTAIN.z)).toBe(false);
+    expect(isWalkable(area, POND.x, POND.z)).toBe(false);
+    expect(isWalkable(area, TOWN_EDGE + 2, 26)).toBe(false);
+    // The park's hedge: only the gate leads in from the sidewalk.
+    expect(isWalkable(area, 60, PARK.minZ - 1)).toBe(false);
+  });
+
+  it('leaves the town out of what NPCs path over, so their grid stays small', () => {
+    const venue = extentOfLevel(area, 0);
+    expect(venue.maxX - venue.minX).toBeLessThan(90);
+    expect(extentOfLevel(area, 0, true).maxX).toBe(TOWN_EDGE);
+  });
+
+  it('puts the salon and clothing store doors on the far sidewalk, within reach', () => {
+    for (const kind of ['salon', 'tailor'] as const) {
+      const s = area.stations.find((st) => st.kind === kind)!;
+      expect(isWalkable(area, s.x, s.z)).toBe(true);
+    }
+  });
+
+  it('has benches round the fountain you can walk up to', () => {
+    const benches = area.seats.filter((s) => s.kind === 'bench');
+    expect(benches).toHaveLength(8);
+    for (const b of benches) {
+      // A step in front of the seat, toward the fountain, is open ground.
+      const front = { x: b.x + Math.sin(b.rotY) * 1.2, z: b.z + Math.cos(b.rotY) * 1.2 };
+      expect(isWalkable(area, front.x, front.z), b.id).toBe(true);
+    }
   });
 });

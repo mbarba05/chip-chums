@@ -9,7 +9,7 @@ import {
   floorHeight,
   levelOf,
   openingsIn,
-  regionsOn,
+  venueRegionsOn,
   type AreaLayout,
   type OnLevel,
   type Rect,
@@ -201,7 +201,7 @@ function addLights(root: THREE.Group, layout: AreaLayout): void {
   sun.position.set(8, 20, 12);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  const ground = regionsOn(layout, 0);
+  const ground = venueRegionsOn(layout, 0);
   const minX = Math.min(...ground.map((r) => r.minX));
   const maxX = Math.max(...ground.map((r) => r.maxX));
   const minZ = Math.min(...ground.map((r) => r.minZ));

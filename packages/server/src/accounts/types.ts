@@ -16,7 +16,7 @@ export interface AccountRow {
   lastDailyDay: number;
 }
 
-export type LedgerKind = 'signup' | 'daily' | 'buyChips' | 'cashOut' | 'drink';
+export type LedgerKind = 'signup' | 'daily' | 'buyChips' | 'cashOut' | 'drink' | 'restyle';
 
 export interface LedgerEntry {
   kind: LedgerKind;

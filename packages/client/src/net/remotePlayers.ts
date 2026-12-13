@@ -2,7 +2,13 @@
  * Everyone else in the lobby: builds their avatar, gives them a name tag and
  * moves them smoothly using snapshot interpolation.
  */
-import { floorHeight, heightAt, type AreaLayout, type PlayerSnapshot } from '@chip-chums/shared';
+import {
+  floorHeight,
+  heightAt,
+  type AreaLayout,
+  type Avatar,
+  type PlayerSnapshot,
+} from '@chip-chums/shared';
 import * as THREE from 'three';
 import { buildCharacter, type CharacterRig } from '../characters/character';
 import { jumpOffset } from '../player/jump';
@@ -97,6 +103,21 @@ export class RemotePlayers {
     buffer.reset({ t: now, x: p.x, z: p.z, rotY: p.rotY });
     this.players.set(p.id, { rig, buffer, seat: null, npc: p.npc, level: p.level, jumpedAt: -1e9 });
     this.scene.add(rig.root);
+  }
+
+  /** Someone changed their look (at the salon or clothing store): swap their critter in place. */
+  restyle(id: string, avatar: Avatar): void {
+    const r = this.players.get(id);
+    if (!r) return;
+    const rig = buildCharacter(avatar);
+    rig.root.position.copy(r.rig.root.position);
+    rig.root.rotation.copy(r.rig.root.rotation);
+    rig.root.visible = r.rig.root.visible;
+    const tag = r.rig.root.getObjectByName('nametag');
+    if (tag) rig.root.add(tag);
+    this.scene.remove(r.rig.root);
+    this.scene.add(rig.root);
+    r.rig = rig;
   }
 
   remove(id: string): void {

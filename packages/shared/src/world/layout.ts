@@ -41,6 +41,12 @@ export interface FloorLayout {
    * the gaps between them are walls.
    */
   regions?: Rect[];
+  /**
+   * More walkable ground out in town. It's walked like the regions, but NPC
+   * patrons keep to the casino and its street, so their path-finding grid
+   * (and the sun's shadows) can stay small.
+   */
+  town?: Rect[];
   /** A balcony out over the street, through doorways in the front wall. */
   balcony?: Balcony;
 }
@@ -106,7 +112,7 @@ export interface TableLayout extends OnLevel {
 /** Something to walk up to that isn't a game table: the cashier now, job stations and shops later. */
 export interface StationLayout extends OnLevel {
   id: string;
-  kind: 'cashier' | 'bar';
+  kind: 'cashier' | 'bar' | 'salon' | 'tailor';
   name: string;
   x: number;
   z: number;
@@ -119,7 +125,7 @@ export interface StationLayout extends OnLevel {
 /** A seat that isn't at a game table: a bar stool or a lounge couch. Anyone can sit. */
 export interface LoungeSeat extends OnLevel {
   id: string;
-  kind: 'stool' | 'couch';
+  kind: 'stool' | 'couch' | 'bench';
   /** Where a seated critter sits, and which way it faces. */
   x: number;
   z: number;
@@ -269,7 +275,7 @@ const FRONT_DOOR: Doorway = { x: 0, width: 5 };
  * the far sidewalk). The street is one wide region so later areas, like a
  * town, can join it at either end.
  */
-export const STREET: Rect = { minX: -34, maxX: 34, minZ: BUILDING.maxZ + 2, maxZ: 33 };
+export const STREET: Rect = { minX: -34, maxX: 34, minZ: BUILDING.maxZ + 2, maxZ: 35.2 };
 const DOORWAY: Rect = {
   minX: FRONT_DOOR.x - FRONT_DOOR.width / 2 + 0.6,
   maxX: FRONT_DOOR.x + FRONT_DOOR.width / 2 - 0.6,
@@ -351,11 +357,131 @@ export const VELVET_ROPE_POSTS: Circle[] = [-1, 1].map((side) => ({
 /** Where the road runs (between the curbs), and the sidewalks either side of it. */
 export const ROAD = { minZ: 23, maxZ: 29.5 };
 
-/** Lamp posts along both sidewalks: solid, like the rest of the street furniture. */
-export const STREET_LAMPS: Circle[] = [-28, -14, 14, 28].flatMap((x) => [
-  { x, z: ROAD.minZ - 0.8, r: 0.35 },
-  { x, z: ROAD.maxZ + 0.8, r: 0.35 },
-]);
+// ------------------------------------------------------------------ the town
+
+/** Main Street runs on past the casino this far each way; then the road is closed. */
+export const TOWN_EDGE = 100;
+
+/** The shops facing the casino across Main Street, left to right (seen from the casino). */
+export const STOREFRONTS = [
+  { name: 'DONUT DEN', color: '#ff9fc6', awning: '#ff5fb0' },
+  { name: 'PIXEL ARCADE', color: '#7b4bd1', awning: '#3cc6c0' },
+  { name: 'CRITTER CUTS', color: '#3cc6c0', awning: '#ffffff', station: 'salon' },
+  { name: 'MOON DINER', color: '#4b8bff', awning: '#ffd84d' },
+  { name: 'ACORN BANK', color: '#d9a33a', awning: '#2fae64' },
+  { name: 'BOOK NOOK', color: '#2fae64', awning: '#e8414b' },
+  { name: 'PET PALACE', color: '#e8414b', awning: '#ffffff' },
+  { name: 'THREADS', color: '#ffc83d', awning: '#4b8bff', station: 'tailor' },
+  { name: 'NOODLE HUT', color: '#9a5530', awning: '#ffd84d' },
+] as const;
+export const STOREFRONT_WIDTH = 11;
+/** Where the shop fronts stand (the far sidewalk's back edge). */
+export const STOREFRONT_Z = ROAD.maxZ + 6;
+/** A storefront's center along the street, and its door. */
+export function storefrontAt(i: number): { x: number; doorX: number } {
+  const x = (i - (STOREFRONTS.length - 1) / 2) * STOREFRONT_WIDTH;
+  return { x, doorX: x + 3.2 };
+}
+
+/** The rest of Main Street, either side of the casino's stretch. */
+const MAIN_STREET_WEST: Rect = { ...STREET, minX: -TOWN_EDGE, maxX: STREET.minX + 1 };
+const MAIN_STREET_EAST: Rect = { ...STREET, minX: STREET.maxX - 1, maxX: TOWN_EDGE };
+
+/** Maple Lane: a street of houses off the west end of Main Street. Its road runs along z. */
+export const MAPLE_LANE = { x: -60, roadWidth: 6, sidewalk: 3, minZ: ROAD.maxZ, maxZ: 100 };
+const LANE: Rect = {
+  minX: MAPLE_LANE.x - MAPLE_LANE.roadWidth / 2 - MAPLE_LANE.sidewalk,
+  maxX: MAPLE_LANE.x + MAPLE_LANE.roadWidth / 2 + MAPLE_LANE.sidewalk,
+  minZ: STREET.maxZ - 1,
+  maxZ: MAPLE_LANE.maxZ,
+};
+
+/** A house on Maple Lane: where it stands, which way its front door faces (+1: +x), and its paint. */
+export interface House {
+  id: string;
+  x: number;
+  z: number;
+  facing: 1 | -1;
+  color: string;
+  roof: string;
+}
+const HOUSE_COLORS = [
+  ['#ffd1dc', '#c0395b'],
+  ['#c9f0d6', '#2f7a50'],
+  ['#ffe9a8', '#b5651d'],
+  ['#cfe0ff', '#3a4f9a'],
+  ['#f3d1ff', '#7b3fa0'],
+  ['#ffd8b0', '#8a3b2a'],
+  ['#d7f4f4', '#2b6f7a'],
+] as const;
+/** Houses face the lane: on its west side, from Main Street up; on the east, past the shops. */
+export const HOUSES: House[] = [
+  ...[44, 58, 72, 86].map((z) => ({ z, x: LANE.minX - 7, facing: 1 as const })),
+  ...[58, 72, 86].map((z) => ({ z, x: LANE.maxX + 7, facing: -1 as const })),
+].map((h, i) => ({
+  id: `house-${i + 1}`,
+  ...h,
+  color: HOUSE_COLORS[i % HOUSE_COLORS.length]![0],
+  roof: HOUSE_COLORS[i % HOUSE_COLORS.length]![1],
+}));
+
+/** Chip Park, off the east end of Main Street: lawns, a fountain, a pond and benches. */
+export const PARK: Rect = { minX: 56, maxX: 96, minZ: STOREFRONT_Z + 2, maxZ: 78 };
+/** The park's gate from Main Street's sidewalk; hedges line the rest of its front. */
+export const PARK_GATE: Rect = { minX: 72, maxX: 80, minZ: STREET.maxZ - 1, maxZ: PARK.minZ + 1 };
+export const FOUNTAIN: Circle = { x: 76, z: 52, r: 2.8 };
+export const POND: Circle = { x: 63, z: 68, r: 4.5 };
+export const PARK_TREES: Circle[] = [
+  [60, 42],
+  [68, 44],
+  [88, 42],
+  [92, 50],
+  [86, 60],
+  [92, 70],
+  [72, 72],
+  [82, 74],
+  [60, 56],
+].map(([x, z]) => ({ x: x!, z: z!, r: 0.7 }));
+
+/** A two-seat park bench: like a couch, but outdoors. */
+function bench(n: number, origin: { x: number; z: number; rotY: number }) {
+  const c = couch(n, origin);
+  return {
+    seats: c.seats.map((s) => ({
+      ...s,
+      id: `bench-${n}-${s.id.split('-').pop()}`,
+      kind: 'bench' as const,
+      height: 0.55,
+    })),
+    obstacles: c.obstacles.map((o) => ({ ...o, r: 0.6 })),
+  };
+}
+/** Benches round the fountain, facing it. */
+const BENCHES = [0, 1, 2, 3].map((i) => {
+  const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+  const d = 6;
+  // Facing the fountain: rotY points the seat's front at its center.
+  return bench(i + 1, {
+    x: FOUNTAIN.x + Math.sin(a) * d,
+    z: FOUNTAIN.z + Math.cos(a) * d,
+    rotY: a + Math.PI,
+  });
+});
+
+/** Lamp posts along both sidewalks of Main Street, and along Maple Lane. */
+export const STREET_LAMPS: Circle[] = [
+  ...[-98, -84, -70, -42, -28, -14, 14, 28, 42, 56, 70, 84, 98].flatMap((x) => [
+    { x, z: ROAD.minZ - 0.8, r: 0.35 },
+    { x, z: ROAD.maxZ + 0.8, r: 0.35 },
+  ]),
+  ...[40, 54, 68, 82, 96].flatMap((z) =>
+    [-1, 1].map((side) => ({
+      x: MAPLE_LANE.x + side * (MAPLE_LANE.roadWidth / 2 + 0.8),
+      z,
+      r: 0.35,
+    })),
+  ),
+];
 
 /** Cars parked along the near curb: center, length along the road, and paint. */
 export const PARKED_CARS = [
@@ -527,6 +653,21 @@ export const CASINO_FLOOR: AreaLayout = {
   spawn: { x: 0, z: 19.5, rotY: Math.PI },
   tables: TABLES,
   stations: [
+    ...STOREFRONTS.flatMap((shop, i): StationLayout[] =>
+      'station' in shop
+        ? [
+            {
+              id: shop.station,
+              kind: shop.station,
+              name: shop.station === 'salon' ? 'stylist' : 'tailor',
+              x: storefrontAt(i).doorX,
+              z: STOREFRONT_Z - 1,
+              rotY: Math.PI,
+              interactRadius: 2.6,
+            },
+          ]
+        : [],
+    ),
     // Against the back wall, between the poker table and roulette.
     {
       id: 'cashier',
@@ -584,6 +725,10 @@ export const CASINO_FLOOR: AreaLayout = {
     // Upstairs: the TV couches
     ...VIP_COUCHES.flatMap((c) => c.obstacles),
     ...BALCONY_COUCHES.flatMap((c) => c.obstacles),
+    ...BENCHES.flatMap((c) => c.obstacles),
+    FOUNTAIN,
+    POND,
+    ...PARK_TREES,
     // Potted palms at the balcony's ends
     ...[-1, 1].map((side) => ({
       x: side * (BALCONY.maxX - 0.7),
@@ -599,7 +744,7 @@ export const CASINO_FLOOR: AreaLayout = {
   ],
   seats: [
     ...barStools(BAR),
-    ...[...COUCHES, ...VIP_COUCHES, ...BALCONY_COUCHES].flatMap((c) => c.seats),
+    ...[...COUCHES, ...VIP_COUCHES, ...BALCONY_COUCHES, ...BENCHES].flatMap((c) => c.seats),
   ],
   tvs: [
     { id: 'tv-lounge', x: -8.5, y: 4.6, z: -14.62, rotY: 0, width: 5.2 },
@@ -627,6 +772,7 @@ export const CASINO_FLOOR: AreaLayout = {
       y: 0,
       holes: [],
       regions: [DOORWAY, STREET, HIGH_ROLLER.bounds, wingDoorway(BUILDING, HIGH_ROLLER)],
+      town: [MAIN_STREET_WEST, MAIN_STREET_EAST, LANE, PARK, PARK_GATE],
     },
     {
       level: 1,
@@ -647,6 +793,12 @@ export const CASINO_FLOOR: AreaLayout = {
 
 /** Everywhere walkable on a floor: the bounds, then the floor's own regions. */
 export function regionsOn(area: AreaLayout, level = 0): Rect[] {
+  const floor = area.floors.find((f) => f.level === level);
+  return [area.bounds, ...(floor?.regions ?? []), ...(floor?.town ?? [])];
+}
+
+/** A floor's ground without the town: where NPC patrons go, and where the sun casts shadows. */
+export function venueRegionsOn(area: AreaLayout, level = 0): Rect[] {
   const floor = area.floors.find((f) => f.level === level);
   return [area.bounds, ...(floor?.regions ?? [])];
 }
@@ -674,9 +826,9 @@ export function roomOf(area: AreaLayout, x: number, z: number, level = 0): strin
   return inRectWithin(area.bounds, x, z, 0) ? 'main' : null;
 }
 
-/** The smallest rectangle holding all of a floor's walkable ground. */
-export function extentOfLevel(area: AreaLayout, level = 0): Rect {
-  const all = regionsOn(area, level);
+/** The smallest rectangle holding a floor's walkable ground (the town left out unless asked for). */
+export function extentOfLevel(area: AreaLayout, level = 0, withTown = false): Rect {
+  const all = withTown ? regionsOn(area, level) : venueRegionsOn(area, level);
   return {
     minX: Math.min(...all.map((r) => r.minX)),
     maxX: Math.max(...all.map((r) => r.maxX)),

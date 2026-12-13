@@ -5,7 +5,7 @@
  * shop counters and doors to other areas later (see docs/FUTURE.md). The
  * system only knows positions, radii and labels, never what the action does.
  */
-import { isWalkable, levelOf, type AreaLayout } from '@chip-chums/shared';
+import { isWalkable, levelOf, type AreaLayout, type StationLayout } from '@chip-chums/shared';
 import { formatStakes } from './casino';
 
 export interface InteractionPoint {
@@ -18,7 +18,7 @@ export interface InteractionPoint {
   /** Optional smaller line, e.g. the stakes. */
   detail?: string;
   /** What kind of thing this is, for routing the action. */
-  kind: 'table' | 'cashier' | 'bar' | 'seat' | 'tv';
+  kind: 'table' | 'cashier' | 'bar' | 'salon' | 'tailor' | 'seat' | 'tv';
   /** Which floor it's on. */
   level: number;
 }
@@ -58,6 +58,16 @@ export function tableInteractions(area: AreaLayout): InteractionPoint[] {
   }));
 }
 
+const STATION_TEXT: Record<
+  StationLayout['kind'],
+  { label: (name: string) => string; detail: string }
+> = {
+  cashier: { label: (name) => `talk to the ${name}`, detail: 'Trade cash ⇄ chips' },
+  bar: { label: () => 'order a drink', detail: 'Drinks are paid in cash' },
+  salon: { label: () => 'get a new fur color', detail: 'Critter Cuts salon · paid in cash' },
+  tailor: { label: () => 'try on new outfits', detail: 'Threads clothing store · paid in cash' },
+};
+
 /** Interaction points for stations (the cashier, and later job stations and shops). */
 export function stationInteractions(area: AreaLayout): InteractionPoint[] {
   return area.stations.map((s) => ({
@@ -65,8 +75,8 @@ export function stationInteractions(area: AreaLayout): InteractionPoint[] {
     x: s.x,
     z: s.z,
     radius: s.interactRadius - 0.3,
-    label: s.kind === 'bar' ? 'order a drink' : `talk to the ${s.name}`,
-    detail: s.kind === 'bar' ? 'Drinks are paid in cash' : 'Trade cash ⇄ chips',
+    label: STATION_TEXT[s.kind].label(s.name),
+    detail: STATION_TEXT[s.kind].detail,
     kind: s.kind,
     level: levelOf(s),
   }));
@@ -82,7 +92,7 @@ export function seatInteractions(area: AreaLayout): InteractionPoint[] {
     x: s.x,
     z: s.z,
     radius: s.kind === 'stool' ? 1.3 : 1.8,
-    label: s.kind === 'stool' ? 'sit on the bar stool' : 'sit on the couch',
+    label: `sit on the ${s.kind === 'stool' ? 'bar stool' : s.kind}`,
     kind: 'seat',
     level: levelOf(s),
   }));

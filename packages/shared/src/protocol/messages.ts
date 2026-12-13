@@ -185,6 +185,8 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('putDown') }),
   /** Get a one-time code to sign in to this account on another device. */
   z.object({ type: z.literal('getTransferCode') }),
+  /** Buy a new fur color at the salon, or an outfit at the clothing store. */
+  z.object({ type: z.literal('restyle'), part: z.enum(['fur', 'outfit']), color: hexColor }),
 ]);
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
 
@@ -348,6 +350,7 @@ export type ServerMessage =
   | { type: 'perched'; playerId: string; seatId: string | null }
   /** Someone jumped (everyone but the jumper sees this; they already did). */
   | { type: 'jumped'; playerId: string }
+  | { type: 'restyled'; playerId: string; avatar: Avatar }
   /** A player's drink or drunkenness changed (sent to everyone in the lobby). */
   | { type: 'drinkStatus'; playerId: string; status: DrinkStatus }
   | { type: 'transferCode'; code: string; expiresAt: number }
