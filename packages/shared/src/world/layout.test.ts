@@ -129,8 +129,9 @@ describe('CASINO_FLOOR layout', () => {
 
 describe('clampToBounds', () => {
   it('keeps points inside the walls', () => {
-    expect(clampToBounds(CASINO_FLOOR, -30, -100)).toEqual({ x: -18, z: -14 });
-    // Past the right-hand wall is the High Roller Room.
+    // Past the left-hand wall is the Food Court; past the right-hand one, the High Roller Room.
+    expect(clampToBounds(CASINO_FLOOR, -30, -100)).toEqual({ x: -30, z: -14 });
+    expect(clampToBounds(CASINO_FLOOR, -100, -100)).toEqual({ x: -46, z: -14 });
     expect(clampToBounds(CASINO_FLOOR, 100, -100)).toEqual({ x: 40, z: -14 });
     expect(clampToBounds(CASINO_FLOOR, 1, 2)).toEqual({ x: 1, z: 2 });
   });

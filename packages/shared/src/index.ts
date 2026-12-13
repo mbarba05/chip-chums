@@ -21,6 +21,7 @@ export * from './core/sha256';
 export * from './core/bar';
 export * from './core/shops';
 export * from './core/wardrobe';
+export * from './core/food';
 
 export * from './poker/handEvaluator';
 export * from './poker/pots';

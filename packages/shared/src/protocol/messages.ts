@@ -223,6 +223,12 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('useCar'), carId: z.string().max(32) }),
   /** Buy a new fur color at the salon, or an outfit at the clothing store. */
   z.object({ type: z.literal('restyle'), part: z.enum(['fur', 'outfit']), color: hexColor }),
+  /** Order something at a food court stall (eaten on the spot, paid in cash). */
+  z.object({
+    type: z.literal('buyFood'),
+    stall: z.string().min(1).max(32),
+    item: z.string().min(1).max(32),
+  }),
   /** Buy a basket of look changes at the shop you're standing in (one shop's things only). */
   z.object({
     type: z.literal('buyLook'),
@@ -412,6 +418,8 @@ export type ServerMessage =
   /** Someone jumped (everyone but the jumper sees this; they already did). */
   | { type: 'jumped'; playerId: string }
   | { type: 'restyled'; playerId: string; avatar: Avatar }
+  /** Someone bought food: show them eating it. */
+  | { type: 'ate'; playerId: string; stall: string; item: string }
   | { type: 'cars'; cars: CarSnapshot[] }
   | { type: 'carUpdate'; car: CarSnapshot }
   | { type: 'carGone'; carId: string }

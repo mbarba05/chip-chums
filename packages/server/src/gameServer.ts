@@ -4,6 +4,8 @@ import {
   DRINKS,
   ECONOMY,
   afterSip,
+  findFood,
+  levelAt,
   priceLook,
   shopFor,
   type LookChanges,
@@ -74,6 +76,7 @@ const IN_CAR_BLOCKED = new Set<ClientMessage['type']>([
   'buyDrink',
   'restyle',
   'buyLook',
+  'buyFood',
   'exchange',
 ]);
 
@@ -378,6 +381,8 @@ export class GameServer {
         return this.broadcastDrink(session);
       case 'restyle':
         return this.onRestyle(session, message.part, message.color);
+      case 'buyFood':
+        return this.onBuyFood(session, message.stall, message.item);
       case 'buyLook':
         return this.onBuyLook(session, message.changes as LookChanges);
       case 'getTransferCode': {
@@ -587,6 +592,34 @@ export class GameServer {
     account.dirty = true;
     if (account.id) this.accounts.store.log(account.id, 'restyle', 0, -priced.price, this.now());
     lobby.broadcast({ type: 'restyled', playerId: session.id, avatar: look });
+  }
+
+  /** Order at a food court stall: pay cash, eat it, and sober up a little. */
+  private onBuyFood(session: Session, stallId: string, itemId: string): void {
+    const lobby = this.lobbyOf(session);
+    if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
+    const now = this.now();
+    if (session.asleep(now)) return this.fail(session, 'illegal_action', 'You’re napping');
+    if (session.tableId) return this.fail(session, 'illegal_action', 'Stand up first');
+    const found = findFood(stallId, itemId);
+    if (!found?.item) return this.fail(session, 'illegal_action', 'They don’t sell that here');
+    const stall = lobby.layout.stations.find((s) => s.id === `food-${stallId}`);
+    if (!stall || !this.within(session, stall, stall.interactRadius))
+      return this.fail(session, 'too_far', `Walk up to ${found.stall.name} first`);
+    const { item } = found;
+    const { account } = session;
+    if (account.cash < item.price)
+      return this.fail(session, 'insufficient_chips', `${item.name} costs ${item.price} cash`);
+    account.cash -= item.price;
+    account.dirty = true;
+    if (account.id) this.accounts.store.log(account.id, 'food', 0, -item.price, now);
+    // Food takes the edge off: a few too many drinks wear off faster.
+    session.intoxication = {
+      level: Math.max(0, levelAt(session.intoxication, now) - item.sober),
+      at: now,
+    };
+    lobby.broadcast({ type: 'ate', playerId: session.id, stall: stallId, item: itemId });
+    this.broadcastDrink(session);
   }
 
   private onSip(session: Session): void {

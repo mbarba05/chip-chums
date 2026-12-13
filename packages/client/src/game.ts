@@ -6,6 +6,8 @@
  */
 import {
   BAR,
+  FOOD_STALLS,
+  findFood,
   CASINO_FLOOR,
   floorHeight,
   levelOf,
@@ -43,6 +45,7 @@ import { RemotePlayers } from './net/remotePlayers';
 import { PlayerController } from './player/playerController';
 import { createOutlineEffect } from './style/toon';
 import { BarPanel } from './ui/barPanel';
+import { FoodPanel } from './ui/foodPanel';
 import { ShopPanel } from './ui/shopPanel';
 import { CashierPanel } from './ui/cashierPanel';
 import { ChatBox } from './ui/chat';
@@ -119,6 +122,7 @@ export class Game {
   private readonly settingsPanel: SettingsPanel;
   private readonly profilePanel: ProfilePanel;
   private readonly barPanel: BarPanel;
+  private readonly foodPanel: FoodPanel;
   private readonly shopPanel: ShopPanel;
   private readonly cars: CarController;
   private readonly drinks: Drinks;
@@ -215,6 +219,11 @@ export class Game {
       uiEl,
       (drink) => this.conn?.send({ type: 'buyDrink', drink }),
       () => this.orbit.setShot(null),
+    );
+    this.foodPanel = new FoodPanel(
+      uiEl,
+      (stall, item) => this.conn?.send({ type: 'buyFood', stall, item }),
+      () => {},
     );
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const game = this;
@@ -610,6 +619,19 @@ export class Game {
       sound.play('pour');
       toast(this.ui, 'Hold F to sip your drink');
     });
+    conn.on('ate', (m) => {
+      const food = findFood(m.stall, m.item)?.item;
+      const rig = this.rigOf(m.playerId);
+      if (rig && food) {
+        rig.playEmote('cheer', this.timer.getElapsed());
+        showBubble(rig.root, { text: `${food.icon} Yum!` });
+      }
+      if (m.playerId === this.me) {
+        this.foodPanel.close();
+        this.casino.food?.thank(m.stall, this.timer.getElapsed());
+        sound.play('chomp');
+      }
+    });
     conn.on('restyled', (m) => {
       if (m.playerId === this.me) {
         this.myAvatar = m.avatar;
@@ -1003,6 +1025,10 @@ export class Game {
     } else if (this.barPanel.open) {
       this.prompt.show(undefined);
       if (!atBar || this.input.wasPressed('Escape')) this.barPanel.close();
+    } else if (this.foodPanel.open) {
+      this.prompt.show(undefined);
+      if (near?.id !== `food-${this.foodPanel.which}` || this.input.wasPressed('Escape'))
+        this.foodPanel.close();
     } else if (this.cars.dealer.open) {
       this.prompt.show(undefined);
       if (near?.kind !== 'dealership' || this.input.wasPressed('Escape')) this.cars.dealer.close();
@@ -1027,6 +1053,15 @@ export class Game {
             showBubble(shop.worker.root, {
               text: near.kind === 'salon' ? 'Hi hon! Take a look!' : 'Welcome to Threads!',
             });
+          }
+        } else if (near.kind === 'food') {
+          const stall = near.id.slice('food-'.length);
+          this.foodPanel.show(stall, this.cash);
+          const cook = this.casino.food?.cooks.get(stall);
+          if (cook) {
+            this.casino.food?.greet(stall, this.timer.getElapsed());
+            const line = FOOD_STALLS.find((s) => s.id === stall)?.greeting;
+            if (line) showBubble(cook.root, { text: line });
           }
         } else if (near.kind === 'dealership') {
           this.cars.dealer.show(this.cash, this.cars.garage);

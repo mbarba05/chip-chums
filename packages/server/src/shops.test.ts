@@ -142,3 +142,39 @@ describe('the wardrobe', () => {
     expect(a.session.account.cash).toBe(50);
   });
 });
+
+describe('the food court', () => {
+  const stallAt = (id: string) => CASINO_FLOOR.stations.find((s) => s.id === `food-${id}`)!;
+
+  it('sells food at its stall for cash, shows everyone, and sobers you up a little', () => {
+    const server = newServer();
+    const a = joined(server);
+    const b = joined(server, 'Bo');
+    a.session.intoxication = { level: 50, at: time };
+    const s = stallAt('burger');
+    Object.assign(a.session, { x: s.x, z: s.z });
+    a.send({ type: 'buyFood', stall: 'burger', item: 'burger' });
+    expect(b.last('ate')).toEqual({
+      type: 'ate',
+      playerId: a.session.id,
+      stall: 'burger',
+      item: 'burger',
+    });
+    expect(a.session.account.cash).toBe(ECONOMY.startingCash - 18);
+    expect(a.session.intoxication.level).toBe(25);
+  });
+
+  it('only sells what a stall has, where it is, to those who can pay', () => {
+    const server = newServer();
+    const a = joined(server);
+    const s = stallAt('pizza');
+    a.send({ type: 'buyFood', stall: 'pizza', item: 'slice' });
+    expect(a.last('error')?.code).toBe('too_far');
+    Object.assign(a.session, { x: s.x, z: s.z });
+    a.send({ type: 'buyFood', stall: 'pizza', item: 'taco' });
+    expect(a.last('error')?.message).toMatch(/don’t sell/);
+    a.session.account.cash = 5;
+    a.send({ type: 'buyFood', stall: 'pizza', item: 'slice' });
+    expect(a.last('error')?.code).toBe('insufficient_chips');
+  });
+});

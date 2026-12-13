@@ -1,9 +1,9 @@
 /**
  * Wings: rooms off the main room on the ground floor, like the High Roller
- * Room. Each is a carpeted room with its own wallpaper, joined to the main
- * room through a doorway in the main room's right-hand wall (which this module
- * builds too, since the doorways cut through it). From the street, a wing
- * shows the building's stucco and a roof of its own.
+ * Room (on the right) and the Food Court (on the left). Each has its own floor
+ * and wallpaper, and joins the main room through a doorway in the main room's
+ * side wall (which this module builds too, since the doorways cut through
+ * it). From the street, a wing shows the building's stucco and its own roof.
  */
 import { WALL_GAP, type AreaLayout, type Wing } from '@chip-chums/shared';
 import * as THREE from 'three';
@@ -18,22 +18,25 @@ const DOOR_HEIGHT = 5.4;
 const stucco = (length: number) =>
   noOutline(toon('#ffffff', { map: facadeTexture([length / 6, 1]) }));
 
+const sideOf = (w: Wing) => w.side ?? 1;
+
 /**
- * The main room's right-hand wall: wallpaper on the room side; on the other
- * side, each wing's wallpaper where it borders a wing and stucco elsewhere,
- * with a doorway through to every wing. Returns the wall's pieces, which block
- * the camera.
+ * One of the main room's side walls (side +1 the right, -1 the left):
+ * wallpaper on the room side; on the other side, each wing's wallpaper where
+ * it borders a wing and stucco elsewhere, with a doorway through to every
+ * wing on that side. Returns the wall's pieces, which block the camera.
  */
-export function addRightWall(
+export function addSideWall(
   root: THREE.Object3D,
   layout: AreaLayout,
   inside: THREE.Material,
+  side: 1 | -1,
 ): THREE.Object3D[] {
-  const { maxX, minZ, maxZ } = layout.bounds;
-  const x = maxX + WALL_GAP;
+  const { minX, maxX, minZ, maxZ } = layout.bounds;
+  const x = side === 1 ? maxX + WALL_GAP : minX - WALL_GAP;
   const z0 = minZ - WALL_GAP;
   const z1 = maxZ + WALL_GAP;
-  const wings = layout.wings ?? [];
+  const wings = (layout.wings ?? []).filter((w) => sideOf(w) === side);
   const gaps = wings.map((w) => [w.door.z - w.door.width / 2, w.door.z + w.door.width / 2]);
   const cuts = [
     z0,
@@ -60,14 +63,14 @@ export function addRightWall(
       addMesh(
         root,
         new THREE.BoxGeometry(THICKNESS, WALL_HEIGHT - y0, b - a),
-        wallMaterials(outside, inside, '-x'),
+        wallMaterials(outside, inside, side === 1 ? '-x' : '+x'),
         { x, y: (y0 + WALL_HEIGHT) / 2, z: mid },
       ),
     );
     if (!isGap)
       // Clear of the wall's outer face and the doorway edges, or they flicker.
       addMesh(root, new THREE.BoxGeometry(0.3, 1.6, b - a - 0.04), trim, {
-        x: x - 0.2,
+        x: x - side * 0.2,
         y: 0.8,
         z: mid,
       });
@@ -76,8 +79,11 @@ export function addRightWall(
   return pieces;
 }
 
-/** A gold frame, a sign, and velvet ropes on brass posts either side of a wing's doorway. */
+/** A gold frame, a sign, and (to the High Roller Room) velvet ropes either side of a wing's doorway. */
 function addDoorway(root: THREE.Object3D, wallX: number, wing: Wing): void {
+  // Toward the main room from the wall.
+  const inward = -sideOf(wing);
+  const food = wing.theme === 'foodCourt';
   const gold = toon(PALETTE.gold);
   const { z, width } = wing.door;
   for (const side of [-1, 1])
@@ -95,33 +101,34 @@ function addDoorway(root: THREE.Object3D, wallX: number, wing: Wing): void {
   const sign = canvasTexture(768, 160, (c, w, h) => {
     c.beginPath();
     c.roundRect(8, 8, w - 16, h - 16, 40);
-    c.fillStyle = '#2a0f1c';
+    c.fillStyle = food ? '#1f3a2c' : '#2a0f1c';
     c.fill();
     c.lineWidth = 10;
-    c.strokeStyle = PALETTE.gold;
-    c.shadowColor = PALETTE.neonGold;
+    c.strokeStyle = food ? '#7be08a' : PALETTE.gold;
+    c.shadowColor = food ? '#7be08a' : PALETTE.neonGold;
     c.shadowBlur = 24;
     c.stroke();
     c.font = `900 70px ${FONT}`;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    c.fillStyle = PALETTE.neonGold;
+    c.fillStyle = food ? '#ffe066' : PALETTE.neonGold;
     c.fillText(`★ ${wing.name.toUpperCase()} ★`, w / 2, h / 2 + 4, w - 60);
   });
   const plaque = addMesh(
     root,
     new THREE.PlaneGeometry(5.6, 1.17),
     noOutline(new THREE.MeshBasicMaterial({ map: sign, transparent: true })),
-    { x: wallX - THICKNESS / 2 - 0.05, y: DOOR_HEIGHT + 1.3, z },
+    { x: wallX + inward * (THICKNESS / 2 + 0.05), y: DOOR_HEIGHT + 1.3, z },
   );
-  plaque.rotation.y = -Math.PI / 2;
+  plaque.rotation.y = (inward * Math.PI) / 2;
   plaque.castShadow = false;
+  if (food) return; // no velvet ropes: everyone's welcome
 
   // Brass posts on the main room side, with a red rope from each to the door frame.
   const brass = toon(PALETTE.goldDeep);
   const rope = toon(PALETTE.velvet);
   for (const side of [-1, 1]) {
-    const post = new THREE.Vector3(wallX - 1.7, 0, z + side * (width / 2 + 0.6));
+    const post = new THREE.Vector3(wallX + inward * 1.7, 0, z + side * (width / 2 + 0.6));
     addMesh(root, new THREE.CylinderGeometry(0.28, 0.32, 0.12, 14), brass, {
       x: post.x,
       y: 0.06,
@@ -134,7 +141,7 @@ function addDoorway(root: THREE.Object3D, wallX: number, wing: Wing): void {
     });
     addMesh(root, new THREE.SphereGeometry(0.12, 12, 8), brass, { x: post.x, y: 1.1, z: post.z });
     // The rope sags in a gentle curve to the frame.
-    const end = new THREE.Vector3(wallX - THICKNESS / 2, 0.95, z + (side * width) / 2);
+    const end = new THREE.Vector3(wallX + inward * (THICKNESS / 2), 0.95, z + (side * width) / 2);
     const start = post.clone().setY(0.95);
     const sag = start.clone().lerp(end, 0.5).setY(0.65);
     const curve = new THREE.QuadraticBezierCurve3(start, sag, end);
@@ -145,7 +152,28 @@ function addDoorway(root: THREE.Object3D, wallX: number, wing: Wing): void {
 /** The inside of a wing's walls. */
 function wingWallpaper(wing: Wing): THREE.Material {
   const { minX, maxX } = wing.bounds;
-  return noOutline(toon('#ffffff', { map: highRollerWallpaper([(maxX - minX) / 2.4, 3]) }));
+  const repeat: [number, number] = [(maxX - minX) / 2.4, 3];
+  if (wing.theme === 'foodCourt') {
+    // Cheerful candy stripes over cream.
+    const paper = canvasTexture(
+      128,
+      128,
+      (c, w, h) => {
+        c.fillStyle = '#fff3dc';
+        c.fillRect(0, 0, w, h);
+        const colors = ['#ff8fb1', '#ffd66b', '#7be08a', '#6fd3ff'];
+        c.globalAlpha = 0.55;
+        colors.forEach((color, i) => {
+          c.fillStyle = color;
+          c.fillRect(i * 32 + 10, 0, 12, h);
+        });
+        c.globalAlpha = 1;
+      },
+      repeat,
+    );
+    return noOutline(toon('#ffffff', { map: paper }));
+  }
+  return noOutline(toon('#ffffff', { map: highRollerWallpaper(repeat) }));
 }
 
 /**
@@ -160,6 +188,8 @@ export function buildWing(
 ): { walls: THREE.Object3D[]; roof: THREE.Object3D } {
   // (walls includes the ceiling: both keep the camera in the room.)
   const { minX, maxX, minZ, maxZ } = wing.bounds;
+  const side = sideOf(wing);
+  const food = wing.theme === 'foodCourt';
   const left = minX - WALL_GAP;
   const right = maxX + WALL_GAP;
   const back = minZ - WALL_GAP;
@@ -169,11 +199,21 @@ export function buildWing(
   const cx = (left + right) / 2;
   const cz = (back + front) / 2;
 
-  // Black carpet with gold diamonds.
+  // The far wall: the one opposite the main room.
+  const far = side === 1 ? right : left;
+  // Black carpet with gold diamonds, or the food court's sunny tiles.
   const carpet = canvasTexture(
     128,
     128,
     (c, w, h) => {
+      if (food) {
+        for (let i = 0; i < 2; i++)
+          for (let j = 0; j < 2; j++) {
+            c.fillStyle = (i + j) % 2 ? '#ffe7b0' : '#f5a65b';
+            c.fillRect((i * w) / 2, (j * h) / 2, w / 2, h / 2);
+          }
+        return;
+      }
       c.fillStyle = '#1c1024';
       c.fillRect(0, 0, w, h);
       c.strokeStyle = PALETTE.goldDeep;
@@ -219,14 +259,14 @@ export function buildWing(
     addMesh(
       ground,
       new THREE.BoxGeometry(THICKNESS, WALL_HEIGHT, D),
-      wallMaterials(stucco(D), inside, '-x'),
-      { x: right, y, z: cz },
+      wallMaterials(stucco(D), inside, side === 1 ? '-x' : '+x'),
+      { x: far, y, z: cz },
     ),
   ];
 
   // The baseboard sits on the wall's inner face. It must not reach the outer
   // face (or the wall's ends): two faces in the same plane flicker in and out.
-  const trim = toon('#24163a');
+  const trim = toon(food ? '#d9704a' : '#24163a');
   addMesh(ground, new THREE.BoxGeometry(W - 0.04, 1.6, 0.3), trim, {
     x: cx,
     y: 0.8,
@@ -238,7 +278,7 @@ export function buildWing(
     z: front - 0.2,
   });
   addMesh(ground, new THREE.BoxGeometry(0.3, 1.6, D - 0.04), trim, {
-    x: right - 0.2,
+    x: far - side * 0.2,
     y: 0.8,
     z: cz,
   });
@@ -246,7 +286,7 @@ export function buildWing(
   for (const [w, d, x, z] of [
     [W, 0.12, cx, back + 0.35],
     [W, 0.12, cx, front - 0.35],
-    [0.12, D, right - 0.35, cz],
+    [0.12, D, far - side * 0.35, cz],
   ] as const)
     addMesh(ground, new THREE.BoxGeometry(w, 0.12, d), neon, { x, y: 9, z }).castShadow = false;
 
@@ -256,7 +296,16 @@ export function buildWing(
   const ceiling = addMesh(
     roof,
     new THREE.BoxGeometry(W + THICKNESS, 0.3, D + THICKNESS),
-    [top, top, top, ceilingMaterial(W, D, '#4a1028', '#2a0f1c'), top, top],
+    [
+      top,
+      top,
+      top,
+      food
+        ? ceilingMaterial(W, D, '#fff1d6', '#ffd9a0')
+        : ceilingMaterial(W, D, '#4a1028', '#2a0f1c'),
+      top,
+      top,
+    ],
     { x: cx, y: WALL_HEIGHT + 0.15, z: cz },
   );
   ceiling.castShadow = false;
@@ -265,7 +314,7 @@ export function buildWing(
   for (const [w, d, x, z] of [
     [W + THICKNESS, THICKNESS, cx, back],
     [W + THICKNESS, THICKNESS, cx, front],
-    [THICKNESS, D, right, cz],
+    [THICKNESS, D, far, cz],
   ] as const)
     addMesh(roof, new THREE.BoxGeometry(w, 0.8, d), lip, { x, y: WALL_HEIGHT + 0.4, z });
   root.add(roof);
