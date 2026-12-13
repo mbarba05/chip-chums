@@ -27,14 +27,14 @@ interface Remote {
   jumpedAt: number;
 }
 
-/** A floating name tag. NPC patrons get a teal tag so players can tell them apart. */
-export function nameTag(name: string, npc = false): THREE.Sprite {
+/** A floating name tag over a real player. */
+export function nameTag(name: string): THREE.Sprite {
   const tex = canvasTexture(256, 64, (g, w, h) => {
     g.font = `900 34px ${FONT}`;
     const width = Math.min(w - 8, g.measureText(name).width + 32);
     g.beginPath();
     g.roundRect((w - width) / 2, 6, width, h - 12, 26);
-    g.fillStyle = npc ? 'rgba(20, 110, 105, 0.85)' : 'rgba(26, 16, 38, 0.8)';
+    g.fillStyle = 'rgba(26, 16, 38, 0.8)';
     g.fill();
     g.textAlign = 'center';
     g.textBaseline = 'middle';
@@ -95,9 +95,12 @@ export class RemotePlayers {
   add(p: PlayerSnapshot, now: number): void {
     this.remove(p.id);
     const rig = buildCharacter(p.avatar);
-    const tag = nameTag(p.name, p.npc);
-    tag.name = 'nametag';
-    rig.root.add(tag);
+    // Real players get a name tag; NPC patrons are just part of the crowd.
+    if (!p.npc) {
+      const tag = nameTag(p.name);
+      tag.name = 'nametag';
+      rig.root.add(tag);
+    }
     const buffer = new SnapshotBuffer();
     buffer.reset({ t: now, x: p.x, z: p.z, rotY: p.rotY });
     this.players.set(p.id, { rig, buffer, seat: null, npc: p.npc, level: p.level, jumpedAt: -1e9 });
