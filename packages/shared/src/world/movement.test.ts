@@ -9,6 +9,7 @@ import {
   stepMovement,
   tryMove,
   type Placement,
+  BODY_RADIUS,
 } from './movement';
 
 const room: AreaLayout = {
@@ -112,11 +113,11 @@ describe('stairs', () => {
 
   it('has railings: no stepping on or off through the sides', () => {
     const mid = (s.minX + s.maxX) / 2;
-    expect(tryMove(area, { x: mid, z: s.maxZ + 0.3, level: 0 }, mid, s.maxZ - 0.1)).toBeNull();
-    expect(tryMove(area, { x: mid, z: s.maxZ - 0.1, level: 0 }, mid, s.maxZ + 0.3)).toBeNull();
+    expect(tryMove(area, { x: mid, z: s.maxZ + 0.5, level: 0 }, mid, s.maxZ - 0.5)).toBeNull();
+    expect(tryMove(area, { x: mid, z: s.maxZ - 0.5, level: 0 }, mid, s.maxZ + 0.5)).toBeNull();
     // Walking at the side slides along the railing instead.
-    const slid = stepMovement(area, mid, s.maxZ + 0.3, 0.1, -0.4, 0);
-    expect(slid).toEqual({ x: mid + 0.1, z: s.maxZ + 0.3, level: 0 });
+    const slid = stepMovement(area, mid, s.maxZ + 0.5, 0.1, -0.4, 0);
+    expect(slid).toEqual({ x: mid + 0.1, z: s.maxZ + 0.5, level: 0 });
   });
 
   it('lets you step on at a slight angle, as long as you cross the open end', () => {
@@ -134,8 +135,25 @@ describe('stairs', () => {
     // Under the top end, on the ground floor: a wall, not stairs.
     expect(tryMove(area, { x: s.maxX + 0.3, z, level: 0 }, s.maxX - 0.1, z)).toBeNull();
     // Over the bottom end, upstairs: that's the stairwell.
-    expect(isWalkable(area, s.minX - 0.3, z, 1)).toBe(true);
-    expect(tryMove(area, { x: s.minX - 0.3, z, level: 1 }, s.minX + 0.1, z)).toBeNull();
+    expect(isWalkable(area, s.minX - 0.5, z, 1)).toBe(true);
+    expect(tryMove(area, { x: s.minX - 0.5, z, level: 1 }, s.minX + 0.1, z)).toBeNull();
+  });
+
+  it('keeps a body’s width from railings, but not across the stairs’ open ends', () => {
+    const mid = (s.minX + s.maxX) / 2;
+    const z = (s.minZ + s.maxZ) / 2;
+    // Beside the stairs downstairs, and at the stairwell's rail upstairs.
+    expect(isWalkable(area, mid, s.maxZ + BODY_RADIUS - 0.05, 0)).toBe(false);
+    expect(isWalkable(area, mid, s.maxZ + BODY_RADIUS + 0.05, 0)).toBe(true);
+    expect(isWalkable(area, mid, s.maxZ + BODY_RADIUS - 0.05, 1)).toBe(false);
+    // On the stairs, not right against their side railings.
+    expect(tryMove(area, { x: mid, z, level: 0 }, mid + 0.2, s.maxZ - 0.1)).toBeNull();
+    // Stepping on at the bottom and off at the top still work.
+    const on = tryMove(area, { x: s.minX - 0.3, z, level: 0 }, s.minX + 0.2, z);
+    expect(on).toMatchObject({ level: 0 });
+    const off = tryMove(area, { x: s.maxX - 0.2, z, level: 1 }, s.maxX + 0.2, z);
+    expect(off).toMatchObject({ level: 1 });
+    expect(stepMovement(area, s.maxX + 0.2, z, 0.3, 0, 1)).toMatchObject({ x: s.maxX + 0.5 });
   });
 
   it('keeps upstairs players out of the stairwell', () => {

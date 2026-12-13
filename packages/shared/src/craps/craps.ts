@@ -29,6 +29,11 @@
  *   craps and half on 11; a hop bet picks the exact dice (a pair pays 30:1,
  *   two different dice 15:1).
  *
+ * Like a casino, a winning place, buy, lay, big 6/8 or hardway bet is paid
+ * its winnings and stays up for the next roll (the stake isn't handed back
+ * until you take the bet down or it loses). One-roll bets (field, any craps,
+ * horn, hops…) are settled every roll either way.
+ *
  * Like a casino, place, buy and hardway bets (and odds on come bets) are
  * "off" on come-out rolls unless the player says they're working. Bets can
  * be taken down, except a pass or come bet once it has a point.
@@ -270,8 +275,13 @@ export type BetResult = 'win' | 'lose' | 'push' | 'stay';
 export interface BetOutcome {
   bet: TableBet;
   result: BetResult;
-  /** Chips handed back: stake plus winnings, the stake on a push, else 0. */
+  /**
+   * Chips handed back: stake plus winnings, the stake on a push, else 0. For
+   * a bet that won and stays up, just the winnings.
+   */
   returned: number;
+  /** Won, and stays on the table (place, buy, lay, big 6/8, hardways). */
+  stays?: boolean;
 }
 
 export interface RollResult {
@@ -297,6 +307,13 @@ function settle(bet: TableBet, point: Point | null, dice: Dice, working: boolean
     returned: bet.amount + profit,
   });
   const lose: BetOutcome = { bet, result: 'lose', returned: 0 };
+  // Paid the winnings; the bet itself stays up for the next roll.
+  const winUp = (profit: number): BetOutcome => ({
+    bet,
+    result: 'win',
+    returned: profit,
+    stays: true,
+  });
   const push: BetOutcome = { bet, result: 'push', returned: bet.amount };
   const stay = (moved: TableBet = bet): BetOutcome => ({ bet: moved, result: 'stay', returned: 0 });
   const off = point === null && !working;
@@ -334,23 +351,23 @@ function settle(bet: TableBet, point: Point | null, dice: Dice, working: boolean
     case 'buy':
       if (off) return stay();
       if (total === bet.number)
-        return win(
+        return winUp(
           bet.type === 'place'
             ? placeProfit(bet.number, bet.amount)
             : buyProfit(bet.number, bet.amount),
         );
       return total === 7 ? lose : stay();
     case 'lay':
-      if (total === 7) return win(layProfit(bet.number, bet.amount));
+      if (total === 7) return winUp(layProfit(bet.number, bet.amount));
       return total === bet.number ? lose : stay();
     case 'big':
-      if (total === bet.number) return win(bet.amount);
+      if (total === bet.number) return winUp(bet.amount);
       return total === 7 ? lose : stay();
     case 'hard': {
       if (off) return stay();
       if (total === 7) return lose;
       if (total !== bet.number) return stay();
-      return dice[0] === dice[1] ? win(bet.amount * hardMultiple(bet.number)) : lose;
+      return dice[0] === dice[1] ? winUp(bet.amount * hardMultiple(bet.number)) : lose;
     }
     case 'prop': {
       const back = propReturn(bet.prop, bet.amount, total);
@@ -390,7 +407,7 @@ export function resolveRoll(
   else if (total === point || total === 7) next = null;
   return {
     outcomes,
-    remaining: outcomes.filter((o) => o.result === 'stay').map((o) => o.bet),
+    remaining: outcomes.filter((o) => o.result === 'stay' || o.stays).map((o) => o.bet),
     point: next,
     sevenOut: point !== null && total === 7,
   };

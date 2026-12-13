@@ -9,6 +9,8 @@ import {
   midiHz,
   musicBar,
   nearestTv,
+  tvGain,
+  TV_RANGE,
 } from './soundLogic';
 
 describe('sound settings', () => {
@@ -80,5 +82,16 @@ describe('nearestTv', () => {
     expect(nearestTv(tvs, { x: 4, z: 0 })).toBe(1);
     expect(nearestTv(tvs, { x: 1, z: 0, level: 1 })).toBe(2);
     expect(nearestTv(tvs, { x: 40, z: 0 })).toBe(-1);
+  });
+});
+
+describe('tvGain', () => {
+  const tv = { x: 0, z: 0, level: 0 };
+  it('is loud up close, gone a few steps away, and silent from another floor', () => {
+    expect(tvGain(tv, { x: 1, z: 1, level: 0 })).toBe(1);
+    expect(tvGain(tv, { x: 5, z: 0, level: 0 })).toBeGreaterThan(0);
+    expect(tvGain(tv, { x: 5, z: 0, level: 0 })).toBeLessThan(0.5);
+    expect(tvGain(tv, { x: TV_RANGE, z: 0, level: 0 })).toBe(0);
+    expect(tvGain(tv, { x: 1, z: 0, level: 1 })).toBe(0);
   });
 });

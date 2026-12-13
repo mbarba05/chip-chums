@@ -30,20 +30,25 @@ export class CharacterCreator {
   readonly el: HTMLElement;
   private readonly profile: MenuProfile = { name: '', avatar: defaultAvatar() };
   private readonly status = h('p', { className: 'status error' });
+  private readonly nameInput: HTMLInputElement;
+  private readonly refresh: () => void;
+  private readonly back: HTMLButtonElement;
 
   constructor(
     parent: HTMLElement,
     private readonly onLook: (avatar: Avatar) => void,
     private readonly onDone: (profile: MenuProfile) => void,
+    /** Back to the menu without changing anything (only when remaking). */
+    private readonly onCancel: () => void = () => {},
   ) {
-    const nameInput = h('input', {
+    const nameInput = (this.nameInput = h('input', {
       className: 'field',
       placeholder: 'Your name',
       maxLength: MAX_NAME_LENGTH,
       oninput: () => {
         this.profile.name = nameInput.value;
       },
-    });
+    }));
     const speciesRow = h('div', { className: 'row' });
     const furRow = h('div', { className: 'row' });
     const outfitRow = h('div', { className: 'row' });
@@ -59,6 +64,7 @@ export class CharacterCreator {
       }
       this.onLook(this.profile.avatar);
     };
+    this.refresh = refresh;
     for (const s of SPECIES) {
       speciesRow.append(
         h(
@@ -94,7 +100,7 @@ export class CharacterCreator {
         onclick: () => {
           const name = this.profile.name.trim();
           if (!name) return ((this.status.textContent = 'Pick a name first!'), nameInput.focus());
-          this.onDone({ name, avatar: { ...this.profile.avatar } });
+          this.onDone({ name, avatar: { ...this.profile.avatar }, remade: true });
         },
       },
       'That’s me!',
@@ -106,7 +112,7 @@ export class CharacterCreator {
       h(
         'p',
         { className: 'tagline' },
-        'Choose carefully: once you’re in, new looks come from the salon and clothing store in town.',
+        'New colors and outfits come from the salon and clothing store in town. You can remake your critter from the menu.',
       ),
       h('label', {}, 'Name'),
       nameInput,
@@ -117,10 +123,25 @@ export class CharacterCreator {
       h('label', {}, 'Outfit'),
       outfitRow,
       done,
+      (this.back = h(
+        'button',
+        { className: 'btn secondary', hidden: true, onclick: () => this.onCancel() },
+        'Back',
+      )),
       this.status,
     );
     parent.append(this.el);
     refresh();
+  }
+
+  /** Start from an existing character (to change it). */
+  edit(profile: MenuProfile): void {
+    this.profile.name = profile.name;
+    this.profile.avatar = { ...profile.avatar };
+    this.nameInput.value = profile.name;
+    this.status.textContent = '';
+    this.back.hidden = false;
+    this.refresh();
   }
 
   show(visible: boolean): void {

@@ -62,6 +62,7 @@ import { VerifyDialog } from './ui/verifyDialog';
 import { SettingsPanel } from './ui/settingsPanel';
 import { sound } from './audio/sound';
 import { nearestTv } from './audio/soundLogic';
+import { tableCues } from './audio/tableCues';
 import { buildCasino, type CasinoScene } from './world/casino';
 import { areaInteractions, findNearest } from './world/interactions';
 import { createVisual, type TableVisual } from './world/tableVisuals';
@@ -308,6 +309,11 @@ export class Game {
       uiEl,
       saved ?? { name: '', avatar: defaultAvatar() },
       (choice, profile) => void this.play(choice, profile),
+      () => {
+        this.creator.edit(loadProfile() ?? { name: '', avatar: defaultAvatar() });
+        this.menu.show(false);
+        this.creator.show(true);
+      },
     );
     // A new device makes its character first; after that it's straight to the menu.
     this.creator = new CharacterCreator(
@@ -317,6 +323,11 @@ export class Game {
         saveProfile(profile);
         this.menu.setProfile(profile);
         this.creator.show(false);
+        this.showMenu();
+      },
+      () => {
+        this.creator.show(false);
+        this.setLook(loadProfile()?.avatar ?? defaultAvatar());
         this.showMenu();
       },
     );
@@ -366,6 +377,7 @@ export class Game {
         protocol: PROTOCOL_VERSION,
         name: profile.name,
         avatar: profile.avatar,
+        ...(profile.remade ? { remade: true } : {}),
         ...(transferCode
           ? { transferCode }
           : loadToken(offline)
@@ -377,6 +389,8 @@ export class Game {
       const me: MenuProfile = {
         name: welcome.name ?? profile.name,
         avatar: welcome.avatar ?? profile.avatar,
+        // Offline play has its own account: keep the new look for the online one too.
+        ...(offline && profile.remade ? { remade: true } : {}),
       };
       saveProfile(me);
       this.menu.setProfile(me);
@@ -438,6 +452,7 @@ export class Game {
     }
     this.me = null;
     this.lobby = null;
+    sound.setSeated(false);
     this.myTable = null;
     this.tables.clear();
     clearInterval(this.pingTimer);
@@ -546,6 +561,7 @@ export class Game {
     conn.on('pong', (m) => this.clock.addSample(m.t, m.serverTime, Date.now()));
     conn.on('tableState', (m) => {
       const { type: _type, tableId, ...view } = m;
+      this.tableSounds(tableId, this.tableViews.get(tableId) ?? null, view);
       this.tableViews.set(tableId, view);
       this.visuals.get(tableId)?.update(view);
       this.casino.dealers.get(tableId)?.react(view, this.timer.getElapsed());
@@ -646,6 +662,22 @@ export class Game {
     this.hud.setWallet(this.wallet + (me ? me.stack + me.committed : 0), this.cash);
   }
 
+  /** The sounds of a table changing: yours in full, others only from close by. */
+  private tableSounds(tableId: string, prev: TableView | null, next: TableView): void {
+    if (!this.me) return;
+    const table = CASINO_FLOOR.tables.find((t) => t.id === tableId);
+    if (!table) return;
+    const mine = this.myTable?.id === tableId;
+    const at = { x: table.x, z: table.z, level: table.level ?? 0 };
+    const near =
+      at.level === this.player.level && Math.hypot(at.x - this.player.x, at.z - this.player.z) < 8;
+    if (!mine && !near) return;
+    for (const cue of tableCues(prev, next, this.me)) {
+      if (cue === 'yourTurn' && !mine) continue;
+      sound.play(cue, { at: mine ? undefined : at });
+    }
+  }
+
   private act(
     action: Extract<Parameters<Connection['send']>[0], { type: 'tableAction' }>['action'],
   ): void {
@@ -717,6 +749,7 @@ export class Game {
     this.hint.textContent = myPerch ? PERCHED_HINT : HINT;
     const wasAt = this.myTable?.id;
     this.myTable = mine?.table ?? null;
+    sound.setSeated(this.myTable !== null);
     if (this.myTable?.id !== wasAt) {
       for (const [game, screen] of Object.entries(this.screens)) {
         screen.show(game === this.myTable?.game);
@@ -835,7 +868,8 @@ export class Game {
     if (time - this.lastTvCheck > 0.3) {
       this.lastTvCheck = time;
       const ear = { x: focus.x, z: focus.z, level: this.player.level };
-      const i = inLobby ? nearestTv(CASINO_FLOOR.tvs, ear) : -1;
+      const indoors = focus.z <= CASINO_FLOOR_EDGE;
+      const i = inLobby && indoors ? nearestTv(CASINO_FLOOR.tvs, ear) : -1;
       const tv = CASINO_FLOOR.tvs[i];
       const kind = tv ? this.casino.tvs.audioOf(tv.id) : null;
       sound.setTv(tv && kind ? { at: { x: tv.x, z: tv.z, level: tv.level ?? 0 }, kind } : null);

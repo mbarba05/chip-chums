@@ -143,6 +143,11 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
     token: z.string().min(16).max(128).optional(),
     /** A transfer code from another device: signs in to that account instead. */
     transferCode: z.string().trim().min(8).max(16).optional(),
+    /**
+     * The player just made (or remade) this character in the creator: it
+     * replaces the account's name and look instead of the account's winning.
+     */
+    remade: z.boolean().optional(),
   }),
   z.object({ type: z.literal('joinPublic') }),
   z.object({ type: z.literal('createPrivate') }),

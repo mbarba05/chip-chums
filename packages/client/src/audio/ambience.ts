@@ -120,6 +120,8 @@ export class LoungeMusic implements Layer {
 interface Talker {
   pitch: number;
   next: number;
+  /** Where they are in the room: off to one side and a little muffled by distance. */
+  out: AudioNode;
 }
 
 export class Crowd implements Layer {
@@ -132,11 +134,55 @@ export class Crowd implements Layer {
     private readonly out: AudioNode,
     voices = 7,
   ) {
-    // Low and high voices, everyone starting at a different moment.
-    this.talkers = Array.from({ length: voices }, (_, i) => ({
-      pitch: i % 2 ? between(170, 250) : between(95, 150),
-      next: ctx.currentTime + between(0, 2),
-    }));
+    // Low and high voices around the room, everyone starting at a different moment.
+    this.talkers = Array.from({ length: voices }, (_, i) => {
+      const pan = ctx.createStereoPanner();
+      pan.pan.value = between(-0.8, 0.8);
+      const far = ctx.createBiquadFilter();
+      far.type = 'lowpass';
+      far.frequency.value = between(1600, 3200);
+      far.connect(pan).connect(out);
+      return {
+        pitch: i % 2 ? between(180, 240) : between(100, 140),
+        next: ctx.currentTime + between(0, 2),
+        out: far,
+      };
+    });
+    this.murmur();
+  }
+
+  /**
+   * The blur of everyone else in the room talking: noise shaped like voices
+   * (the band speech sits in), swelling and dipping at the pace of syllables.
+   */
+  private murmur(): void {
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    const level = ctx.createGain();
+    level.gain.value = 0.012 * Math.min(1, this.talkers.length / 5);
+    for (const [freq, q, rate] of [
+      [450, 1.2, 3.1],
+      [1100, 1.4, 4.3],
+      [2300, 1.8, 3.7],
+    ] as const) {
+      const band = ctx.createBiquadFilter();
+      band.type = 'bandpass';
+      band.frequency.value = freq;
+      band.Q.value = q;
+      const g = ctx.createGain();
+      g.gain.value = 0.6;
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = rate;
+      const depth = ctx.createGain();
+      depth.gain.value = 0.4;
+      lfo.connect(depth).connect(g.gain);
+      lfo.start();
+      src.connect(band).connect(g).connect(level);
+    }
+    level.connect(this.out);
+    src.start();
   }
 
   schedule(until: number): void {
@@ -144,8 +190,9 @@ export class Crowd implements Layer {
     for (const v of this.talkers) {
       v.next = Math.max(v.next, now + 0.05);
       while (v.next < until) {
-        const end = phrase(this.ctx, this.out, v.next, { pitch: v.pitch, peak: 0.075 });
-        v.next = end + between(0.3, 2.2);
+        // A sentence or two, then they listen for a while.
+        const end = phrase(this.ctx, v.out, v.next, { pitch: v.pitch, peak: 0.06 });
+        v.next = end + between(0.6, 3.5);
       }
     }
     // Every so often: someone laughs, or chips clatter onto a table.
@@ -159,12 +206,16 @@ export class Crowd implements Layer {
 
   private laugh(t: number): void {
     const pitch = between(180, 300);
-    for (let i = 0; i < 4; i++)
-      syllable(this.ctx, this.out, t + i * 0.16, {
+    // "Ha-ha-ha-ha", breathy and falling.
+    const n = Math.floor(between(3, 6));
+    for (let i = 0; i < n; i++)
+      syllable(this.ctx, this.out, t + i * between(0.14, 0.18), {
         f0: pitch * (1 - i * 0.05),
         vowel: 'a',
+        vowelEnd: 'uh',
         dur: 0.08,
-        peak: 0.045,
+        peak: 0.04,
+        consonant: true,
       });
   }
 

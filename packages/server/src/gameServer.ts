@@ -689,7 +689,13 @@ export class GameServer {
       const redeemed = this.transferCodes.redeem(message.transferCode, this.now());
       login =
         'accountId' in redeemed
-          ? this.accounts.loginById(redeemed.accountId, message.name, message.avatar, this.now())
+          ? this.accounts.loginById(
+              redeemed.accountId,
+              message.name,
+              message.avatar,
+              this.now(),
+              message.remade,
+            )
           : null;
       if (!login) {
         const why = 'error' in redeemed ? redeemed.error : 'That account no longer exists';
@@ -697,7 +703,13 @@ export class GameServer {
         return session.close(4001, 'bad transfer code');
       }
     } else {
-      login = this.accounts.login(message.token, message.name, message.avatar, this.now());
+      login = this.accounts.login(
+        message.token,
+        message.name,
+        message.avatar,
+        this.now(),
+        message.remade,
+      );
     }
     const { account } = login;
 
