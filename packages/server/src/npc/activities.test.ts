@@ -1,6 +1,21 @@
-import { CASINO_FLOOR, SEAT_REACH, isWalkable, levelOf } from '@chip-chums/shared';
+import {
+  CASINO_FLOOR,
+  SEAT_REACH,
+  isWalkable,
+  levelOf,
+  roomOf,
+  stepMovement,
+  type Placement,
+} from '@chip-chums/shared';
 import { describe, expect, it } from 'vitest';
-import { ACTIVITY_WEIGHTS, npcMayTakeSeat, pickActivity, seatApproach } from './activities';
+import {
+  ACTIVITY_WEIGHTS,
+  newRoute,
+  nextWaypoint,
+  npcMayTakeSeat,
+  pickActivity,
+  seatApproach,
+} from './activities';
 
 describe('NPC activities', () => {
   it('picks every activity, roughly by weight', () => {
@@ -33,5 +48,43 @@ describe('NPC activities', () => {
       expect(isWalkable(CASINO_FLOOR, spot!.x, spot!.z, levelOf(seat))).toBe(true);
       expect(Math.hypot(spot!.x - seat.x, spot!.z - seat.z)).toBeLessThan(SEAT_REACH);
     }
+  });
+});
+
+describe('nextWaypoint', () => {
+  /** Walk like an NPC does: toward each waypoint in small steps, sliding around obstacles. */
+  function walkTo(from: Placement, target: Placement, maxSteps = 2000): Placement {
+    let at = from;
+    const route = newRoute();
+    for (let i = 0; i < maxSteps; i++) {
+      const w = nextWaypoint(CASINO_FLOOR, at, target, route)!;
+      const d = Math.hypot(w.x - at.x, w.z - at.z);
+      if (w === target && d < 0.3) break;
+      const step = Math.min(d, 0.1);
+      if (step < 1e-6) continue;
+      at = stepMovement(
+        CASINO_FLOOR,
+        at.x,
+        at.z,
+        ((w.x - at.x) / d) * step,
+        ((w.z - at.z) / d) * step,
+        at.level,
+      );
+    }
+    return at;
+  }
+
+  it('finds its way through the doorway into the High Roller Room, and back out', () => {
+    const inWing: Placement = { x: 32, z: -2, level: 0 };
+    const there = walkTo({ ...CASINO_FLOOR.spawn, level: 0 }, inWing);
+    expect(Math.hypot(there.x - inWing.x, there.z - inWing.z)).toBeLessThan(0.3);
+    expect(roomOf(CASINO_FLOOR, there.x, there.z)).toBe('high-roller');
+    const back = walkTo(there, { x: 0, z: 4, level: 0 });
+    expect(roomOf(CASINO_FLOOR, back.x, back.z)).toBe('main');
+  });
+
+  it('goes from the High Roller Room up the stairs', () => {
+    const up = walkTo({ x: 32, z: -2, level: 0 }, { x: 10, z: 0, level: 1 });
+    expect(up.level).toBe(1);
   });
 });
