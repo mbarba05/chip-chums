@@ -126,6 +126,7 @@ table and players only watch and act:
 | Roulette  | First bet starts a 15s timer; one spin settles everyone's bets                                                        |
 | Hold'em   | Hands deal automatically when 2+ players are seated; a 30s turn timer stops stalls                                    |
 | Slots     | Single-seat machines spin on demand                                                                                   |
+| Craps     | First bet starts a 20s timer (the shooter can throw after 5s); bets ride from roll to roll until they're decided      |
 
 Each table has its own **stakes** in the layout (friendly vs high-limit), so limits are data,
 not code.

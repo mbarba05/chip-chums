@@ -13,6 +13,8 @@ import {
   parseCard,
   type BlackjackView,
   type Card,
+  type CrapsView,
+  type craps,
   type HoldemHandView,
   type Limits,
   type holdem,
@@ -160,6 +162,66 @@ export function rouletteBets(
   // Never stake more than the NPC owns.
   let total = 0;
   return bets.filter((b) => (total += b.amount) <= chips);
+}
+
+/**
+ * Craps, played like most people do: a pass line bet on the come-out (now and
+ * then don't pass), odds behind it once there's a point, and the odd field
+ * bet for fun. Null when there's nothing to add right now.
+ */
+export function crapsBets(
+  view: CrapsView,
+  me: string,
+  chips: number,
+  random: Random,
+): craps.CrapsBet[] | null {
+  if (view.phase !== 'betting' || chips < view.limits.min) return null;
+  const mine = view.bets[me] ?? [];
+  const has = (type: craps.TableBet['type']) => mine.some((b) => b.type === type);
+  const line = mine.find((b) => b.type === 'pass' || b.type === 'dontPass');
+  const bets: craps.CrapsBet[] = [];
+  if (view.point === null && !line) {
+    const amount = roundBet(view.limits.min * (1 + Math.floor(random() * 3)), view.limits, chips);
+    bets.push({ type: random() < 0.85 ? 'pass' : 'dontPass', amount });
+  } else if (view.point !== null && line && !has('odds') && random() < 0.6) {
+    // Odds in multiples of 5 get paid in whole chips at every point.
+    const amount = Math.floor((line.amount * (1 + Math.floor(random() * 2))) / 5) * 5;
+    const on = line.type === 'pass' ? 'pass' : 'dontPass';
+    if (amount > 0) bets.push({ type: 'odds', on, amount });
+  }
+  if (!has('field') && random() < 0.12) bets.push({ type: 'field', amount: view.limits.min });
+  // Once there's a point: now and then place the 6 or 8 (in 6s, so it pays 7:6 exactly),
+  // a hardway, or a one-roll long shot.
+  if (view.point !== null) {
+    // Odds behind a come bet once it has moved to a number
+    const come = mine.find(
+      (b) =>
+        (b.type === 'come' || b.type === 'dontCome') &&
+        b.point &&
+        !mine.some((o) => o.type === 'odds' && o.on === b.type && o.point === b.point),
+    );
+    if (come?.point && (come.type === 'come' || come.type === 'dontCome') && random() < 0.4)
+      bets.push({ type: 'odds', on: come.type, point: come.point, amount: come.amount });
+    else if (!mine.some((b) => b.type === 'come') && random() < 0.1)
+      bets.push({ type: 'come', amount: view.limits.min });
+    const unit = Math.ceil(view.limits.min / 6) * 6;
+    const num = random() < 0.5 ? 6 : 8;
+    if (!mine.some((b) => b.type === 'place') && random() < 0.15)
+      bets.push({ type: 'place', number: num, amount: unit });
+    if (!has('hard') && random() < 0.05)
+      bets.push({ type: 'hard', number: num, amount: view.limits.min });
+  }
+  if (!has('prop') && random() < 0.04) {
+    const unit = Math.ceil(view.limits.min / 4) * 4;
+    bets.push(
+      random() < 0.5
+        ? { type: 'prop', prop: 'horn', amount: unit }
+        : { type: 'prop', prop: 'any7', amount: view.limits.min },
+    );
+  }
+  let total = 0;
+  const affordable = bets.filter((b) => (total += b.amount) <= chips);
+  return affordable.length ? affordable : null;
 }
 
 /** Slots bet: the machine minimum, occasionally double. */

@@ -42,7 +42,8 @@ same shuffle code the server used, and checks it against what players saw:
   `deck[2n + 1, 2, 3, 5, 7]`. Hidden opponent cards are skipped.
 - **Blackjack:** the order of hits depends on players' choices, so the check is that all the
   cards dealt are exactly the top of the six-deck shoe.
-- **Roulette and slots:** the seed's first draws reproduce the pocket and the three reel stops.
+- **Roulette, slots and craps:** the seed's first draws reproduce the pocket, the three reel
+  stops, or the two dice. Craps uses a new seed for every roll.
 
 Tests play real hands with the engines, then catch a swapped card or a wrong seed. The server's
 fairness tests replay the actual revealed seeds for all four games, and the **🔍 Verify** button
@@ -87,13 +88,25 @@ Ties split a pot. Odd chips go to the winner closest to the dealer's left.
   already acted (`raiseLocked`). A fuzz test caught a bug here (see the git history).
 - **Run-outs:** when nobody can bet any more, the engine deals the remaining board automatically.
 
-## Casino math: roulette and slots
+## Casino math: roulette, slots and craps
 
 - **Roulette:** summing every bet type's return over all 37 pockets gives exactly 36 chips
   back per 37 staked. That's a 2.7% house edge on every bet, verified by a test.
 - **Slots:** the reels are plain data (a 21-symbol strip per reel), so `theoreticalRtp()`
   enumerates all 9,261 outcomes and computes the exact return to player: **94.8%**. A test
   pins it, and a 300k-spin simulation confirms real play converges on it.
+- **Craps** (`craps/craps.ts`): pass line and come bets win on 7 or 11 and lose on 2, 3 or 12;
+  any other total becomes the point, which has to come again before a 7. Don't pass and don't
+  come are the reverse, except a 12 is a push. The field is one roll (2 pays double, 12 triple)
+  and odds pay true odds, up to 3× the line bet. A test plays every bet over all 36 rolls (and
+  every roll after that, until the bet is decided) and gets the exact house edges: pass 1.41%,
+  don't pass 1.36%, field 2.78%, odds 0%. Place bets (6/8 1.52%, 5/9 4%, 4/10 6.67%),
+  hardways (6/8 9.09%, 4/10 11.11%) and one-roll bets (any 7 16.67%, any craps 11.11%, 2/12
+  13.89%, 3/11 11.11%, horn 12.5%, C&E 11.11%) are pinned the same way. Place bets and hardways
+  are off on the come-out unless working; horn and C&E are split into equal parts, so they're bet
+  in 4s and 2s. Buy and lay bets pay true odds less a 5% commission taken on wins (4/10 1.67%,
+  5/9 2%, 6/8 2.27%), Big 6/8 9.09%, hop bets 11.11% (two different dice) and 13.89% (a pair).
+  Odds follow the common 3-4-5× limit.
 
 ## Blackjack (`blackjack/blackjack.ts`)
 
