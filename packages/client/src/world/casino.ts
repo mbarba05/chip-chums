@@ -20,6 +20,7 @@ import { Dealer } from './dealers';
 import { buildCouch, buildTv, couchGroups } from './lounge';
 import { buildOutside, type OutsideScene } from './outside';
 import { TvChannel } from './tvChannel';
+import { addRightWall, buildWing } from './wing';
 import { casinoWallpaper, facadeTexture, wallMaterials } from './wallpaper';
 import { buildTable, type TableModel } from './tables';
 import { addStairs, addUpperFloor, UPPER_WALL_HEIGHT } from './upstairs';
@@ -124,6 +125,12 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
   }
 
   addPlants(ground, layout);
+  const wingRoofs: THREE.Object3D[] = [];
+  for (const wing of layout.wings ?? []) {
+    const built = buildWing(ground, root, wing);
+    cameraBlockers.push(...built.walls);
+    wingRoofs.push(built.roof);
+  }
   const outside = layout.frontDoor
     ? buildOutside(root, ground, floors.get(1) ?? null, layout)
     : null;
@@ -157,6 +164,7 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
       for (const [l, g] of floors) g.visible = outdoors || l <= level;
       for (const [l, lights] of lamps) for (const light of lights) light.visible = l === level;
       if (outside) outside.roof.visible = outdoors;
+      for (const roof of wingRoofs) roof.visible = outdoors;
     },
     update(time, dt) {
       for (const model of tables.values()) model.update?.(time, dt);
@@ -261,18 +269,13 @@ function addRoom(root: THREE.Group, layout: AreaLayout): THREE.Object3D[] {
       wallMaterials(outside(D), wallMat, '+x'),
       { x: left, y, z: cz },
     ),
-    addMesh(
-      root,
-      new THREE.BoxGeometry(0.5, WALL_HEIGHT, D),
-      wallMaterials(outside(D), wallMat, '-x'),
-      { x: right, y, z: cz },
-    ),
+    // The right-hand wall has doorways into the wings.
+    ...addRightWall(root, layout, wallMat),
   ];
 
   const trim = toon('#24163a');
   addMesh(root, new THREE.BoxGeometry(W, 1.6, 0.6), trim, { x: cx, y: 0.8, z: back + 0.05 });
   addMesh(root, new THREE.BoxGeometry(0.6, 1.6, D), trim, { x: left + 0.05, y: 0.8, z: cz });
-  addMesh(root, new THREE.BoxGeometry(0.6, 1.6, D), trim, { x: right - 0.05, y: 0.8, z: cz });
 
   const neonPink = noOutline(new THREE.MeshBasicMaterial({ color: PALETTE.neonPink }));
   const neonGold = noOutline(new THREE.MeshBasicMaterial({ color: PALETTE.neonGold }));

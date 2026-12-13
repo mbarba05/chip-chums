@@ -72,8 +72,8 @@ describe('movement sync', () => {
 
   it('keeps players inside the walls', () => {
     time += 5000;
-    move(a, 30, 0); // a clear stretch of the east wall
-    expect(a.session).toMatchObject({ x: 18, z: 0 });
+    move(a, -30, 0); // a clear stretch of the west wall
+    expect(a.session).toMatchObject({ x: -18, z: 0 });
   });
 
   it('stops broadcasting a player who left', () => {
@@ -131,23 +131,16 @@ describe('upstairs', () => {
     expect(a.last('correction')).toMatchObject({ x: 0, z: -11, level: 0 });
   });
 
-  it('only lets you use tables on your own floor', () => {
-    // Right under the VIP roulette table, on the ground floor
-    walk(a, [
-      [0, 1],
-      [-7, 1],
-      [-7, -6.8],
-    ]);
-    a.send({ type: 'sit', tableId: 'roulette-2' });
-    expect(a.session.tableId).toBeNull();
-    // From upstairs, the ground floor's cashier is out of reach even standing above it.
-    walk(a, [[-5, -6.8], ...upstairs.slice(2), [11, -10.2]]);
+  it('only lets you use tables and counters on your own floor', () => {
+    // Upstairs, right above Friendly Hold'em: it's out of reach.
+    walk(a, [...upstairs, [0, -3.5]]);
     expect(a.session.level).toBe(1);
+    a.send({ type: 'sit', tableId: 'poker-1' });
+    expect(a.session.tableId).toBeNull();
+    // So is the cashier, even standing right above it.
+    walk(a, [[11, -10.2]]);
     a.send({ type: 'exchange', direction: 'buyChips', amount: 10 });
     expect(a.last('error')).toMatchObject({ code: 'too_far' });
-    walk(a, [[-8, -1.8]]);
-    a.send({ type: 'sit', tableId: 'roulette-2' });
-    expect(a.session.tableId).toBe('roulette-2');
   });
 
   it('starts a returning player on the ground floor', () => {

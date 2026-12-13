@@ -84,3 +84,26 @@ export function wallMaterials(
   const order = ['+x', '-x', '+y', '-y', '+z', '-z'];
   return order.map((face) => (face === insideFace ? inside : outside));
 }
+
+/** The High Roller Room's wallpaper: deep burgundy with gold diamonds, repeated `[across, up]` times. */
+export function highRollerWallpaper(repeat: [number, number]): THREE.CanvasTexture {
+  return canvasTexture(
+    128,
+    128,
+    (c, w, h) => {
+      c.fillStyle = '#5a1530';
+      c.fillRect(0, 0, w, h);
+      c.fillStyle = '#6b1d3a';
+      c.fillRect(0, 0, w / 2, h);
+      c.fillStyle = PALETTE.goldDeep;
+      c.beginPath();
+      c.moveTo(w * 0.75, h / 2 - 12);
+      c.lineTo(w * 0.75 + 8, h / 2);
+      c.lineTo(w * 0.75, h / 2 + 12);
+      c.lineTo(w * 0.75 - 8, h / 2);
+      c.closePath();
+      c.fill();
+    },
+    repeat,
+  );
+}

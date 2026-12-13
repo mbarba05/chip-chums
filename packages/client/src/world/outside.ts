@@ -16,6 +16,7 @@ import {
   STREET,
   STREET_LAMPS,
   WALL_GAP,
+  isIndoors,
   type AreaLayout,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
@@ -78,7 +79,7 @@ export function buildOutside(
   const roof = buildRoof(left, right, minZ - WALL_GAP - WALL_THICKNESS / 2, front, top);
   root.add(roof);
 
-  const street = buildStreet(front, door.x);
+  const street = buildStreet(front, door.x, layout);
   root.add(street);
   const sky = buildSky();
   root.add(sky);
@@ -511,7 +512,7 @@ function buildRoof(
 
 // ------------------------------------------------------------------ the street
 
-function buildStreet(front: number, doorX: number): THREE.Group {
+function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Group {
   const g = new THREE.Group();
   g.name = 'street';
   const flat = (
@@ -615,7 +616,7 @@ function buildStreet(front: number, doorX: number): THREE.Group {
   for (const car of PARKED_CARS) addCar(g, car.x, car.z, car.length, car.color);
   addShops(g, ROAD.maxZ + farDepth);
   addRoadblocks(g);
-  addHedgesAndTrees(g, front);
+  addHedgesAndTrees(g, front, layout);
   addSkyline(g);
   return g;
 }
@@ -912,8 +913,8 @@ function addRoadblocks(g: THREE.Group): void {
   }
 }
 
-/** Hedges along the lawns beside the casino, and round trees behind them. */
-function addHedgesAndTrees(g: THREE.Group, front: number): void {
+/** Hedges along the lawns beside the casino, and round trees behind them (clear of the wings). */
+function addHedgesAndTrees(g: THREE.Group, front: number, layout: AreaLayout): void {
   const leaf = toon('#3fbf6e');
   const dark = toon('#2f9a57');
   for (const side of [-1, 1]) {
@@ -930,7 +931,19 @@ function addHedgesAndTrees(g: THREE.Group, front: number): void {
       [27, -6],
       [36, 10],
       [40, -2],
+      [23, 11],
+      [30, 11.5],
+      [45, 3],
     ] as const) {
+      // A tree's crown reaches about 2.5 out: keep it clear of the building and its wings.
+      const crown = [
+        [0, 0],
+        [2.5, 0],
+        [-2.5, 0],
+        [0, 2.5],
+        [0, -2.5],
+      ] as const;
+      if (crown.some(([dx, dz]) => isIndoors(layout, side * tx + dx, tz + dz))) continue;
       addMesh(g, new THREE.CylinderGeometry(0.3, 0.4, 2.6, 8), toon(PALETTE.woodDark), {
         x: side * tx,
         y: 1.3,

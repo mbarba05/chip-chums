@@ -164,9 +164,14 @@ describe('NPC patrons', () => {
     expect(maxStoolsByNpcs).toBeLessThanOrEqual(stools - 1);
     expect(maxCouchByNpcs).toBeLessThanOrEqual(couches - 1);
     expect(watching).toBeGreaterThan(0);
-    // They take the stairs: the upstairs fills up, and its VIP tables get played.
+    // They take the stairs up to the TV lounge, and find their way through the doorway to
+    // the High Roller Room's tables.
     expect(upstairs).toBeGreaterThanOrEqual(3);
-    const vip = layout.tables.filter((t) => t.level === 1).map((t) => t.id);
+    const wing = layout.wings![0]!.bounds;
+    const vip = layout.tables
+      .filter((t) => t.x >= wing.minX && t.x <= wing.maxX && t.z >= wing.minZ && t.z <= wing.maxZ)
+      .map((t) => t.id);
+    expect(vip.length).toBeGreaterThan(0);
     expect(vip.some((id) => tablesUsed.has(id))).toBe(true);
     const patrons = server.npcDirectors.get(lobby.id)!.patrons;
     // They paid for drinks with their own cash, and none of them passed out.

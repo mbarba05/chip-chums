@@ -29,10 +29,12 @@ import {
   NPC_DRINK_LIMIT,
   NPC_DRINKS,
   NPC_MAX_DRINKS,
+  newRoute,
   nextWaypoint,
   npcMayTakeSeat,
   pickActivity,
   seatApproach,
+  type Route,
 } from './activities';
 import {
   blackjackBet,
@@ -78,6 +80,8 @@ type State =
       level: number;
       goal: Goal;
       stuckSince: number | null;
+      /** The path being walked, planned on the first step. */
+      route: Route;
     }
   | { kind: 'seated'; tableId: string; roundsLeft: number; leaveAt: number }
   /** On a bar stool (drinking) or a couch (watching TV). */
@@ -264,7 +268,15 @@ export class Patron {
   }
 
   private walkTo(at: { x: number; z: number }, goal: Goal, level: number): void {
-    this.state = { kind: 'walking', x: at.x, z: at.z, level, goal, stuckSince: null };
+    this.state = {
+      kind: 'walking',
+      x: at.x,
+      z: at.z,
+      level,
+      goal,
+      stuckSince: null,
+      route: newRoute(),
+    };
   }
 
   /** Head for a free stool or couch seat. False if there isn't one. */
@@ -433,7 +445,7 @@ export class Patron {
   private walk(s: Extract<State, { kind: 'walking' }>, now: number, dt: number): void {
     const { session } = this;
     const layout = this.lobby.layout;
-    const waypoint = nextWaypoint(layout, session, s);
+    const waypoint = nextWaypoint(layout, session, s, s.route);
     if (!waypoint) return this.idle(); // no stairs to that floor
     const dx = waypoint.x - session.x;
     const dz = waypoint.z - session.z;

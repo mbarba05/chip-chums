@@ -5,7 +5,9 @@ import {
   clampToBounds,
   dealerSpot,
   localPoint,
+  isIndoors,
   levelOf,
+  roomOf,
   type TableLayout,
 } from './layout';
 import { isWalkable } from './movement';
@@ -16,14 +18,10 @@ describe('CASINO_FLOOR layout', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('places every table and the spawn point inside the bounds', () => {
-    const { minX, maxX, minZ, maxZ } = CASINO_FLOOR.bounds;
-    for (const p of [...CASINO_FLOOR.tables, CASINO_FLOOR.spawn]) {
-      expect(p.x).toBeGreaterThanOrEqual(minX);
-      expect(p.x).toBeLessThanOrEqual(maxX);
-      expect(p.z).toBeGreaterThanOrEqual(minZ);
-      expect(p.z).toBeLessThanOrEqual(maxZ);
-    }
+  it('places every table and the spawn point inside a room (the main room or a wing)', () => {
+    for (const t of CASINO_FLOOR.tables)
+      expect(roomOf(CASINO_FLOOR, t.x, t.z), t.id).not.toBeNull();
+    expect(roomOf(CASINO_FLOOR, CASINO_FLOOR.spawn.x, CASINO_FLOOR.spawn.z)).toBe('main');
   });
 
   it('spawns players in open space', () => {
@@ -69,7 +67,9 @@ describe('CASINO_FLOOR layout', () => {
 
 describe('clampToBounds', () => {
   it('keeps points inside the walls', () => {
-    expect(clampToBounds(CASINO_FLOOR, 100, -100)).toEqual({ x: 18, z: -14 });
+    expect(clampToBounds(CASINO_FLOOR, -100, -100)).toEqual({ x: -18, z: -14 });
+    // Past the right-hand wall is the High Roller Room.
+    expect(clampToBounds(CASINO_FLOOR, 100, -100)).toEqual({ x: 40, z: -14 });
     expect(clampToBounds(CASINO_FLOOR, 1, 2)).toEqual({ x: 1, z: 2 });
   });
 });
@@ -213,5 +213,28 @@ describe('table tops', () => {
         const p = localPoint(t, lx, lz);
         expect(isWalkable(CASINO_FLOOR, p.x, p.z, levelOf(t)), `${t.id} ${lx},${lz}`).toBe(false);
       }
+  });
+});
+
+describe('the High Roller Room', () => {
+  const area = CASINO_FLOOR;
+  const wing = area.wings![0]!;
+
+  it('puts the VIP tables and jackpot slots in the wing, on the ground floor', () => {
+    const inWing = area.tables.filter((t) => roomOf(area, t.x, t.z) === wing.id);
+    expect(inWing.map((t) => t.id).sort()).toEqual(
+      ['blackjack-3', 'poker-3', 'roulette-2', 'slots-5', 'slots-6', 'slots-7', 'slots-8'].sort(),
+    );
+    for (const t of inWing) expect(levelOf(t)).toBe(0);
+  });
+
+  it('leaves the doorway open on both sides', () => {
+    for (let x = area.bounds.maxX - 1; x <= wing.bounds.minX + 1; x += 0.25)
+      expect(isWalkable(area, x, wing.door.z), `x=${x}`).toBe(true);
+  });
+
+  it('is indoors', () => {
+    expect(isIndoors(area, 30, -5)).toBe(true);
+    expect(isIndoors(area, 30, 12)).toBe(false); // the lawn in front of it
   });
 });
