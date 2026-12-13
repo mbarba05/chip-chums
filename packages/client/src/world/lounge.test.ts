@@ -2,7 +2,7 @@ import { CASINO_FLOOR } from '@chip-chums/shared';
 import { describe, expect, it } from 'vitest';
 import { areaInteractions, findNearest, tvInteractions } from './interactions';
 import { couchGroups } from './lounge';
-import { SHOW_SECONDS, scheduleAt, startingChannel } from './tvChannel';
+import { scheduleAt, startingChannel } from './tvChannel';
 import { CHANNELS } from './tvShows';
 
 describe('the lounge', () => {
@@ -12,16 +12,18 @@ describe('the lounge', () => {
     for (const g of groups) expect(g).toHaveLength(2);
   });
 
-  it('rotates through every show, in order, forever', () => {
-    expect(scheduleAt(0, 2)).toEqual({ index: 0, t: 0 });
-    expect(scheduleAt(SHOW_SECONDS + 1, 2)).toEqual({ index: 1, t: 1 });
-    expect(scheduleAt(SHOW_SECONDS * 2, 2).index).toBe(0);
+  it('rotates through every show, in order, a new episode each time round', () => {
+    const lineup = [{ seconds: 100 }, { seconds: 30 }, { seconds: 200 }];
+    expect(scheduleAt(0, lineup)).toEqual({ index: 0, t: 0, episode: 0 });
+    expect(scheduleAt(101, lineup)).toEqual({ index: 1, t: 1, episode: 0 });
+    expect(scheduleAt(140, lineup)).toEqual({ index: 2, t: 10, episode: 0 });
+    expect(scheduleAt(330 + 5, lineup)).toEqual({ index: 0, t: 5, episode: 1 });
   });
 
   it('has several channels, each with its own shows', () => {
     expect(CHANNELS.length).toBeGreaterThanOrEqual(5);
     expect(new Set(CHANNELS.map((c) => c.name)).size).toBe(CHANNELS.length);
-    const titles = CHANNELS.flatMap((c) => c.shows.map((s) => s.title));
+    const titles = CHANNELS.flatMap((c) => c.shows.filter((s) => !s.ad).map((s) => s.title));
     expect(new Set(titles).size).toBe(titles.length);
     for (const channel of CHANNELS) expect(channel.shows.length).toBeGreaterThan(0);
   });
