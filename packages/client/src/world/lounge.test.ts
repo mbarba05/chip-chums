@@ -2,7 +2,8 @@ import { CASINO_FLOOR } from '@chip-chums/shared';
 import { describe, expect, it } from 'vitest';
 import { areaInteractions, findNearest } from './interactions';
 import { couchGroups } from './lounge';
-import { SHOWS, SHOW_SECONDS, scheduleAt } from './tvChannel';
+import { SHOW_SECONDS, scheduleAt, startingChannel, tvInReach } from './tvChannel';
+import { CHANNELS } from './tvShows';
 
 describe('the lounge', () => {
   it('groups couch seats into couches', () => {
@@ -12,10 +13,33 @@ describe('the lounge', () => {
   });
 
   it('rotates through every show, in order, forever', () => {
-    expect(scheduleAt(0, SHOWS.length)).toEqual({ index: 0, t: 0 });
-    expect(scheduleAt(SHOW_SECONDS + 1, SHOWS.length)).toEqual({ index: 1, t: 1 });
-    expect(scheduleAt(SHOW_SECONDS * SHOWS.length, SHOWS.length).index).toBe(0);
-    expect(new Set(SHOWS.map((s) => s.title)).size).toBe(SHOWS.length);
+    expect(scheduleAt(0, 2)).toEqual({ index: 0, t: 0 });
+    expect(scheduleAt(SHOW_SECONDS + 1, 2)).toEqual({ index: 1, t: 1 });
+    expect(scheduleAt(SHOW_SECONDS * 2, 2).index).toBe(0);
+  });
+
+  it('has several channels, each with its own shows', () => {
+    expect(CHANNELS.length).toBeGreaterThanOrEqual(5);
+    expect(new Set(CHANNELS.map((c) => c.name)).size).toBe(CHANNELS.length);
+    const titles = CHANNELS.flatMap((c) => c.shows.map((s) => s.title));
+    expect(new Set(titles).size).toBe(titles.length);
+    for (const channel of CHANNELS) expect(channel.shows.length).toBeGreaterThan(0);
+  });
+
+  it('starts every TV in the casino on a different channel', () => {
+    const starts = CASINO_FLOOR.tvs.map((_, i) => startingChannel(i));
+    expect(new Set(starts).size).toBe(CASINO_FLOOR.tvs.length);
+  });
+
+  it('lets you flip the TV in front of you, on your floor, within reach', () => {
+    const tv = CASINO_FLOOR.tvs.find((t) => t.id === 'tv-lounge')!; // on the back wall, facing +z
+    expect(tvInReach(CASINO_FLOOR.tvs, tv.x, tv.z + 5, 0)?.id).toBe('tv-lounge');
+    expect(tvInReach(CASINO_FLOOR.tvs, tv.x, tv.z + 5, 1)).toBeNull(); // upstairs, above it
+    expect(tvInReach(CASINO_FLOOR.tvs, tv.x, tv.z + 30, 0)).toBeNull(); // too far
+    expect(tvInReach(CASINO_FLOOR.tvs, tv.x, tv.z - 2, 0)).toBeNull(); // behind the wall
+    // From a couch on the Games Floor, its TV
+    const vip = CASINO_FLOOR.tvs.find((t) => t.id === 'tv-vip')!;
+    expect(tvInReach(CASINO_FLOOR.tvs, vip.x + 5, vip.z, 1)?.id).toBe('tv-vip');
   });
 
   it('offers "sit" right behind a stool, but "order a drink" at the counter between stools', () => {

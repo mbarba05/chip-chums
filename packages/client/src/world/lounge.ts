@@ -1,12 +1,12 @@
 /**
  * The lounge furniture: couches (built from the layout's couch seats) and
- * wall-mounted TVs that all show the CC TV channel.
+ * wall-mounted TVs, each tuned to its own channel (see tvChannel.ts).
  */
 import type { LoungeSeat, TvLayout } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PALETTE, addMesh, noOutline, toon } from '../style/toon';
-import type { TvChannel } from './tvChannel';
+import type { TvScreen } from './tvChannel';
 
 const box = (w: number, h: number, d: number, r = 0.1) => new RoundedBoxGeometry(w, h, d, 3, r);
 
@@ -42,7 +42,7 @@ export function buildCouch(seats: readonly LoungeSeat[]): THREE.Group {
   return g;
 }
 
-export function buildTv(tv: TvLayout, channel: TvChannel): THREE.Group {
+export function buildTv(tv: TvLayout, { screen: picture, banner }: TvScreen): THREE.Group {
   const g = new THREE.Group();
   g.name = tv.id;
   g.position.set(tv.x, tv.y, tv.z);
@@ -50,13 +50,12 @@ export function buildTv(tv: TvLayout, channel: TvChannel): THREE.Group {
   const w = tv.width;
   const h = (w * 9) / 16;
   addMesh(g, box(w + 0.3, h + 0.3, 0.16, 0.06), toon(PALETTE.ink), { z: 0.02 });
-  const screen = addMesh(
-    g,
-    new THREE.PlaneGeometry(w, h),
-    noOutline(new THREE.MeshBasicMaterial({ map: channel.texture, toneMapped: false })),
-    { z: 0.11 },
-  );
+  const screen = addMesh(g, new THREE.PlaneGeometry(w, h), picture, { z: 0.11 });
   screen.castShadow = false;
+  // The channel banner, across the bottom of the screen when you flip
+  banner.scale.set(w * 0.7, w * 0.7, 1);
+  banner.position.set(0, -h / 2 + w * 0.7 * 0.125 + 0.15, 0.12);
+  g.add(banner);
   // A little power light
   addMesh(
     g,
