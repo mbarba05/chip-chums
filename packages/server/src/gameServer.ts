@@ -343,6 +343,7 @@ export class GameServer {
       case 'exitCar':
       case 'drive':
       case 'honk':
+      case 'carCrash':
       case 'stealCar':
       case 'theftResult':
       case 'buyCar':

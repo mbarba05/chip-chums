@@ -36,6 +36,7 @@ export type SoundName =
   | 'pour'
   | 'sip'
   | 'chomp'
+  | 'crash'
   | 'tv'
   // Around a table
   | 'knock'
@@ -52,6 +53,7 @@ export type SoundName =
   | 'spark'
   | 'carStart'
   | 'door'
+  | 'engineStart'
   // Emotes
   | 'wave'
   | 'cheer'
@@ -257,6 +259,23 @@ class SoundEngine {
         this.tone(out, t, 0.02, 'square', 900, 900, 0.1);
         this.hiss(out, t + 0.02, 0.18, 'highpass', 1500, 0.5, 0.18);
         break;
+      case 'crash': {
+        // A cartoon crunch: a thump, a burst of noise, then tinkling bits.
+        this.tone(out, t, 0.25, 'sine', 140, 45, 0.6);
+        this.hiss(out, t, 0.35, 'lowpass', 1400, 0.8, 0.7);
+        this.hiss(out, t + 0.02, 0.18, 'bandpass', 3200, 3, 0.35);
+        for (let i = 0; i < 5; i++)
+          this.tone(
+            out,
+            t + 0.12 + i * 0.06,
+            0.08,
+            'triangle',
+            2400 + i * 330,
+            2000 + i * 300,
+            0.06,
+          );
+        break;
+      }
       case 'honk': // a friendly two-note "meep-meep"
         for (const [dt, f] of [
           [0, 415],
@@ -287,6 +306,12 @@ class SoundEngine {
         for (const dt of [0, 0.18]) this.tone(out, t + dt, 0.12, 'sawtooth', 90, 70, 0.12);
         this.tone(out, t + 0.4, 0.7, 'sawtooth', 60, 160, 0.14);
         this.hiss(out, t + 0.4, 0.6, 'lowpass', 500, 0.7, 0.4);
+        break;
+      case 'engineStart': // a cough, a sputter, then the engine catches: vroom
+        this.tone(out, t, 0.12, 'sawtooth', 60, 50, 0.12);
+        this.tone(out, t + 0.2, 0.12, 'sawtooth', 65, 55, 0.12);
+        this.tone(out, t + 0.42, 0.7, 'sawtooth', 55, 140, 0.16);
+        this.hiss(out, t + 0.42, 0.6, 'lowpass', 400, 0.7, 0.25);
         break;
       case 'door': // a car door shutting
         this.tone(out, t, 0.12, 'sine', 140, 60, 0.3);

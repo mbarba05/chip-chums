@@ -123,8 +123,13 @@ describe('cars', () => {
     a.send({ type: 'drive', seq: 2, x: street.x + 60, z: street.z, rotY: street.rotY, speed: 12 });
     expect(a.last('carCorrection')).toMatchObject({ seq: 2, x: street.x + 6 });
     time += 500;
-    a.send({ type: 'drive', seq: 3, x: street.x + 8, z: 18, rotY: street.rotY, speed: 12 });
-    expect(a.last('carCorrection')).toMatchObject({ seq: 3 }); // up on the sidewalk
+    // Up on the sidewalk is fine…
+    a.send({ type: 'drive', seq: 3, x: street.x + 6, z: 19, rotY: street.rotY, speed: 12 });
+    expect(a.last('carCorrection')?.seq).toBe(2);
+    // …but not through a lamp post.
+    time += 500;
+    a.send({ type: 'drive', seq: 4, x: -14, z: 22.6, rotY: street.rotY, speed: 12 });
+    expect(a.last('carCorrection')).toMatchObject({ seq: 4 });
   });
 
   it('keeps you in the car: no walking, drinks or haircuts from behind the wheel', () => {
@@ -205,5 +210,56 @@ describe('cars', () => {
     expect(store.findById(a.session.account.id!)!.garage).toEqual(garage);
     a.send({ type: 'joinPublic' });
     expect(a.last('cars')!.cars.some((c) => c.id === car.id)).toBe(true);
+  });
+
+  it('puts you behind the wheel to hot-wire it, where it won’t drive until it’s running', () => {
+    const server = newServer();
+    const a = joined(server);
+    const b = joined(server, 'Bo');
+    byCar(a);
+    a.send({ type: 'stealCar', carId: street.id });
+    time += THEFT_MIN_MS.pick + 500;
+    a.send({ type: 'theftResult', carId: street.id, ok: true });
+    expect(a.last('theftStage')).toMatchObject({ stage: 'wire' });
+    expect(b.last('carUpdate')!.car).toMatchObject({ driver: a.session.id, breakIn: true });
+    time += 300;
+    a.send({ type: 'drive', seq: 1, x: street.x + 2, z: street.z, rotY: street.rotY, speed: 5 });
+    time += THEFT_MIN_MS.wire + 500;
+    a.send({ type: 'theftResult', carId: street.id, ok: true });
+    // It hadn't moved while being wired.
+    expect(b.last('carUpdate')!.car).toMatchObject({
+      driver: a.session.id,
+      breakIn: false,
+      x: street.x,
+    });
+    time += 300;
+    a.send({ type: 'drive', seq: 2, x: street.x + 2, z: street.z, rotY: street.rotY, speed: 5 });
+    expect(a.last('carCorrection')?.seq).not.toBe(2);
+  });
+
+  it('throws you out when the alarm goes off mid hot-wire', () => {
+    const server = newServer();
+    const a = joined(server);
+    byCar(a);
+    a.send({ type: 'stealCar', carId: street.id });
+    time += THEFT_MIN_MS.pick + 500;
+    a.send({ type: 'theftResult', carId: street.id, ok: true });
+    expect(a.session.carId).toBe(street.id);
+    a.send({ type: 'theftResult', carId: street.id, ok: false });
+    expect(a.session.carId).toBeNull();
+    expect(a.last('carAlarm')).toBeDefined();
+    expect(isWalkable(CASINO_FLOOR, a.session.x, a.session.z, 0)).toBe(true);
+  });
+
+  it('lets everyone hear a crash, but not a hundred of them', () => {
+    const server = newServer();
+    const a = joined(server);
+    const b = joined(server, 'Bo');
+    byCar(a);
+    steal(a);
+    b.clear();
+    a.send({ type: 'carCrash' });
+    a.send({ type: 'carCrash' });
+    expect(b.received('carCrashed')).toEqual([{ type: 'carCrashed', carId: street.id }]);
   });
 });
