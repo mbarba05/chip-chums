@@ -263,7 +263,7 @@ export class GameServer {
     // Drunk critters walk slower; the client slows down by the same rule.
     const speed = SERVER_CONFIG.maxWalkSpeed * walkSpeedFactor(session.drunkLevel(now));
     const maxDistance = speed * elapsed + SERVER_CONFIG.moveTolerance;
-    const target = clampToBounds(lobby.layout, message.x, message.z);
+    const target = clampToBounds(lobby.layout, message.x, message.z, session.level);
     const distance = Math.hypot(target.x - session.x, target.z - session.z);
     // The same rule the client walks by: walls, obstacles on this floor, stair railings.
     const next = tryMove(lobby.layout, session, target.x, target.z);

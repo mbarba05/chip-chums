@@ -8,7 +8,14 @@
  * Positions are 2D (x, z) plus a floor `level`. Height is never sent: it
  * follows from where you stand (a floor's height, or partway up the stairs).
  */
-import { clampToBounds, levelOf, type AreaLayout, type Rect, type Stairs } from './layout';
+import {
+  clampToBounds,
+  levelOf,
+  regionsOn,
+  type AreaLayout,
+  type Rect,
+  type Stairs,
+} from './layout';
 
 /** Walking speed in world units per second. Below the server's limit, with headroom for jitter. */
 export const WALK_SPEED = 6;
@@ -55,15 +62,21 @@ export function heightAt(area: AreaLayout, x: number, z: number, level: number):
   return bottom + (floorHeight(area, on.stairs.to) - bottom) * on.progress;
 }
 
+/** Inside one of a floor's regions (the bounds included), or within `slack` of one. */
+function onGround(area: AreaLayout, x: number, z: number, level: number, slack = 0): boolean {
+  return regionsOn(area, level).some(
+    (r) => x >= r.minX - slack && x <= r.maxX + slack && z >= r.minZ - slack && z <= r.maxZ + slack,
+  );
+}
+
 /**
- * A point is walkable on a floor if it is inside the bounds, outside that
- * floor's obstacles and holes. The stairs themselves are always walkable
- * (`tryMove` decides who may step onto them).
+ * A point is walkable on a floor if it is inside the bounds or one of the
+ * floor's regions, and outside that floor's obstacles and holes. The stairs
+ * themselves are always walkable (`tryMove` decides who may step onto them).
  */
 export function isWalkable(area: AreaLayout, x: number, z: number, level = 0): boolean {
-  const { minX, maxX, minZ, maxZ } = area.bounds;
-  if (x < minX || x > maxX || z < minZ || z > maxZ) return false;
   if (stairsAt(area, x, z)) return true;
+  if (!onGround(area, x, z, level)) return false;
   const floor = area.floors.find((f) => f.level === level);
   if (floor?.holes.some((h) => inRect(h, x, z))) return false;
   return area.obstacles.every((o) => levelOf(o) !== level || Math.hypot(x - o.x, z - o.z) >= o.r);
@@ -102,8 +115,6 @@ function crossedEnd(
  * obstacle, through a stair railing, or onto stairs from the wrong floor.
  */
 export function tryMove(area: AreaLayout, from: Placement, x: number, z: number): Placement | null {
-  const { minX, maxX, minZ, maxZ } = area.bounds;
-  if (x < minX || x > maxX || z < minZ || z > maxZ) return null;
   const was = stairsAt(area, from.x, from.z);
   const now = stairsAt(area, x, z);
   if (now) {
@@ -124,7 +135,32 @@ export function tryMove(area: AreaLayout, from: Placement, x: number, z: number)
     const level = end === 'top' ? was.stairs.to : was.stairs.from;
     return isWalkable(area, x, z, level) ? { x, z, level } : null;
   }
-  return isWalkable(area, x, z, from.level) ? { x, z, level: from.level } : null;
+  if (!isWalkable(area, x, z, from.level) || throughWall(area, from, x, z)) return null;
+  return { x, z, level: from.level };
+}
+
+/** How far apart `throughWall` checks points along a step. */
+const WALL_SAMPLE = 0.25;
+/** Leeway for a step that clips a corner between two regions (a wall is thicker than this). */
+const CORNER_SLACK = 0.5;
+
+/**
+ * True if a step leaves the floor's walkable ground on the way, like hopping
+ * through the wall between the casino and the street. The server only sees a
+ * player every few frames, so a long step is checked along its whole length,
+ * not just where it lands. A floor that's a single rectangle can't have this.
+ */
+function throughWall(area: AreaLayout, from: Placement, x: number, z: number): boolean {
+  if (regionsOn(area, from.level).length < 2) return false;
+  const length = Math.hypot(x - from.x, z - from.z);
+  const samples = Math.floor(length / WALL_SAMPLE);
+  for (let i = 1; i <= samples; i++) {
+    const t = (i * WALL_SAMPLE) / length;
+    const px = from.x + (x - from.x) * t;
+    const pz = from.z + (z - from.z) * t;
+    if (!onGround(area, px, pz, from.level, CORNER_SLACK)) return true;
+  }
+  return false;
 }
 
 /**
@@ -140,7 +176,7 @@ export function stepMovement(
   level = 0,
 ): Placement {
   const from = { x, z, level };
-  let next = clampToBounds(area, x + dx, z + dz);
+  let next = clampToBounds(area, x + dx, z + dz, level);
   // Push out of any obstacle on this floor (a few passes handle overlapping circles).
   for (let pass = 0; pass < 3; pass++) {
     let pushed = false;
@@ -152,7 +188,7 @@ export function stepMovement(
       if (d < o.r) {
         const nx = d > 1e-6 ? ox / d : 1;
         const nz = d > 1e-6 ? oz / d : 0;
-        next = clampToBounds(area, o.x + nx * (o.r + 1e-3), o.z + nz * (o.r + 1e-3));
+        next = clampToBounds(area, o.x + nx * (o.r + 1e-3), o.z + nz * (o.r + 1e-3), level);
         pushed = true;
       }
     }
