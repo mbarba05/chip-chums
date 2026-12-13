@@ -1,0 +1,300 @@
+/**
+ * Cars: the models on sale, where cars may drive, and how they drive.
+ *
+ * The client drives its own car with `stepCar` every frame (so it feels
+ * instant) and sends the pose; the server checks the pose is on the road and
+ * no further than the car could have gone, like it does for walking.
+ *
+ * A car points along (sin rotY, cos rotY), like a critter does.
+ */
+import { MAPLE_LANE, ROAD, TOWN_EDGE, type Circle, type Rect } from './layout';
+
+export const CAR_MODEL_IDS = ['bubble', 'sedan', 'pickup', 'roadster'] as const;
+export type CarModelId = (typeof CAR_MODEL_IDS)[number];
+
+export interface CarModel {
+  id: CarModelId;
+  name: string;
+  /** Price at the dealership, in cash. */
+  price: number;
+  /** Top speed forward (units a second) and how fast it gets there. */
+  maxSpeed: number;
+  accel: number;
+  /** Turning rate (radians a second) at speed. */
+  turn: number;
+  /** Bumper to bumper. */
+  length: number;
+  /** Roof height, for drawing. */
+  height: number;
+  /** Paint colors on offer. */
+  colors: string[];
+  blurb: string;
+}
+
+export const CAR_MODELS: Record<CarModelId, CarModel> = {
+  bubble: {
+    id: 'bubble',
+    name: 'Bubble',
+    price: 800,
+    maxSpeed: 15,
+    accel: 9,
+    turn: 2.6,
+    length: 3.6,
+    height: 1.9,
+    colors: ['#ff9fc6', '#6fd3ff', '#ffe066', '#7be08a'],
+    blurb: 'Tiny, zippy, parks anywhere',
+  },
+  sedan: {
+    id: 'sedan',
+    name: 'Cruiser',
+    price: 1500,
+    maxSpeed: 18,
+    accel: 10,
+    turn: 2.2,
+    length: 4.4,
+    height: 2.1,
+    colors: ['#4b8bff', '#ffc83d', '#3cc6c0', '#e8414b'],
+    blurb: 'Comfy seats, honest speed',
+  },
+  pickup: {
+    id: 'pickup',
+    name: 'Hauler',
+    price: 2200,
+    maxSpeed: 16,
+    accel: 8,
+    turn: 1.9,
+    length: 4.9,
+    height: 2.3,
+    colors: ['#9a5530', '#2fae64', '#d8d4e6', '#2a1838'],
+    blurb: 'A pickup with a big bed',
+  },
+  roadster: {
+    id: 'roadster',
+    name: 'Roadster',
+    price: 4500,
+    maxSpeed: 24,
+    accel: 14,
+    turn: 2.4,
+    length: 4.2,
+    height: 1.6,
+    colors: ['#e8414b', '#ffb000', '#1d1d2b', '#b58cff'],
+    blurb: 'Low, loud and very fast',
+  },
+};
+
+/** Half a car's width: how close its middle may come to a curb. */
+export const CAR_HALF_WIDTH = 1.05;
+/** Shift gives a little more top speed. */
+export const BOOST = 1.3;
+/** Reverse is slower than forward. */
+export const REVERSE = 0.4;
+/** How close you must stand to a car to get in (or start breaking into it). */
+export const CAR_REACH = 3.2;
+
+/** Where cars may drive: Main Street's road, Maple Lane's, and the dealership's forecourt. */
+export const DRIVE_AREAS: Rect[] = [
+  { minX: -TOWN_EDGE, maxX: TOWN_EDGE, minZ: ROAD.minZ, maxZ: ROAD.maxZ },
+  {
+    minX: MAPLE_LANE.x - MAPLE_LANE.roadWidth / 2,
+    maxX: MAPLE_LANE.x + MAPLE_LANE.roadWidth / 2,
+    minZ: ROAD.minZ,
+    maxZ: MAPLE_LANE.maxZ,
+  },
+];
+
+export interface CarPose {
+  x: number;
+  z: number;
+  rotY: number;
+  /** Forward speed (negative in reverse). */
+  speed: number;
+}
+
+export interface DriveInput {
+  /** -1 (brake / reverse) to 1 (gas). */
+  throttle: number;
+  /** -1 (right) to 1 (left). */
+  steer: number;
+  boost: boolean;
+}
+
+/** Two circles that cover a car's body: one over the front wheels, one over the back. */
+export function carHull(pose: { x: number; z: number; rotY: number }, length: number): Circle[] {
+  const fx = Math.sin(pose.rotY);
+  const fz = Math.cos(pose.rotY);
+  const off = length / 2 - CAR_HALF_WIDTH;
+  return [-1, 1].map((s) => ({
+    x: pose.x + fx * off * s,
+    z: pose.z + fz * off * s,
+    r: CAR_HALF_WIDTH,
+  }));
+}
+
+const inside = (r: Rect, x: number, z: number, inset: number) =>
+  x >= r.minX + inset && x <= r.maxX - inset && z >= r.minZ + inset && z <= r.maxZ - inset;
+
+/** On the road: every part of the car is over somewhere cars may drive. */
+export function onRoad(pose: { x: number; z: number; rotY: number }, length: number): boolean {
+  return carHull(pose, length).every((c) =>
+    // A hull circle may straddle two areas (at the corner of Maple Lane).
+    DRIVE_AREAS.some((r) => inside(r, c.x, c.z, c.r * 0.9)),
+  );
+}
+
+const overlaps = (a: Circle[], b: Circle[]) =>
+  a.some((p) => b.some((q) => Math.hypot(p.x - q.x, p.z - q.z) < p.r + q.r));
+
+/**
+ * One step of driving. Gas speeds up, the brake (throttle against the way
+ * you're going) stops quickly then reverses, and the car coasts to a stop
+ * with no input. Steering turns more as the car goes faster (none standing
+ * still), and turns the other way in reverse, like a real car.
+ *
+ * Hitting a curb or another car stops it dead; it can still slide along a
+ * curb on one axis, so brushing it doesn't trap you.
+ */
+export function stepCar(
+  pose: CarPose,
+  input: DriveInput,
+  model: CarModel,
+  dt: number,
+  others: Circle[][] = [],
+): CarPose {
+  const top = model.maxSpeed * (input.boost ? BOOST : 1);
+  let speed = pose.speed;
+  const throttle = Math.max(-1, Math.min(1, input.throttle));
+  if (throttle !== 0 && Math.sign(throttle) !== Math.sign(speed) && Math.abs(speed) > 0.1) {
+    speed += throttle * model.accel * 2.2 * dt; // braking is stronger than the engine
+  } else if (throttle !== 0) {
+    speed += throttle * model.accel * dt;
+  } else {
+    speed -= Math.sign(speed) * Math.min(Math.abs(speed), 5 * dt);
+  }
+  // Past top speed (boost let go): ease back down instead of snapping.
+  if (speed > top) speed = Math.max(top, speed - model.accel * 1.5 * dt);
+  speed = Math.max(-model.maxSpeed * REVERSE, speed);
+
+  const grip = Math.max(-1, Math.min(1, speed / 6));
+  const rotY = pose.rotY + Math.max(-1, Math.min(1, input.steer)) * model.turn * grip * dt;
+  const dx = Math.sin(rotY) * speed * dt;
+  const dz = Math.cos(rotY) * speed * dt;
+  const ok = (p: { x: number; z: number; rotY: number }) =>
+    onRoad(p, model.length) && !others.some((o) => overlaps(carHull(p, model.length), o));
+  const tries = [
+    { x: pose.x + dx, z: pose.z + dz, rotY },
+    { x: pose.x + dx, z: pose.z, rotY },
+    { x: pose.x, z: pose.z + dz, rotY },
+  ];
+  for (const [i, next] of tries.entries()) {
+    // Sliding along a curb scrubs off speed.
+    if (ok(next)) return { ...next, speed: i === 0 ? speed : speed * 0.9 };
+  }
+  // Can't turn here either: stay put, stopped.
+  return ok({ ...pose, rotY }) ? { ...pose, rotY, speed: 0 } : { ...pose, speed: 0 };
+}
+
+/** Where a driver steps out: beside the driver's door if there's ground, else the other side. */
+export function exitSpots(pose: {
+  x: number;
+  z: number;
+  rotY: number;
+}): { x: number; z: number }[] {
+  const fx = Math.sin(pose.rotY);
+  const fz = Math.cos(pose.rotY);
+  // Left of the car (the driver's side) is (fz, -fx) when it points along (fx, fz).
+  const spots: { x: number; z: number }[] = [];
+  for (const side of [1, -1])
+    for (const d of [CAR_HALF_WIDTH + 0.9, CAR_HALF_WIDTH + 2])
+      spots.push({ x: pose.x + fz * side * d, z: pose.z - fx * side * d });
+  return spots;
+}
+
+// ------------------------------------------------------------------ stealing
+
+/** The two mini-games for stealing a car, in order. */
+export const THEFT_STAGES = ['pick', 'wire'] as const;
+export type TheftStage = (typeof THEFT_STAGES)[number];
+/** Nobody really finishes a stage faster than this (ms): quicker "wins" are refused. */
+export const THEFT_MIN_MS: Record<TheftStage, number> = { pick: 2500, wire: 2000 };
+/** A stage not finished by then has failed (ms). */
+export const THEFT_MAX_MS: Record<TheftStage, number> = { pick: 30_000, wire: 25_000 };
+/** A stolen car left alone this long goes back to its spot and locks (ms). */
+export const STOLEN_CAR_RETURN_MS = 120_000;
+/** After setting off an alarm, wait this long before trying that car again (ms). */
+export const ALARM_COOLDOWN_MS = 6_000;
+
+/** Cars parked along the street that anyone can try to steal. */
+export const STREET_CARS: Array<{
+  id: string;
+  model: CarModelId;
+  color: string;
+  x: number;
+  z: number;
+  rotY: number;
+}> = [
+  {
+    id: 'street-1',
+    model: 'sedan',
+    color: '#4b8bff',
+    x: -22,
+    z: ROAD.minZ + 1.3,
+    rotY: Math.PI / 2,
+  },
+  {
+    id: 'street-2',
+    model: 'bubble',
+    color: '#ffc83d',
+    x: 9,
+    z: ROAD.minZ + 1.3,
+    rotY: Math.PI / 2,
+  },
+  {
+    id: 'street-3',
+    model: 'sedan',
+    color: '#3cc6c0',
+    x: 24,
+    z: ROAD.minZ + 1.3,
+    rotY: Math.PI / 2,
+  },
+  {
+    id: 'street-4',
+    model: 'pickup',
+    color: '#9a5530',
+    x: -78,
+    z: ROAD.maxZ - 1.3,
+    rotY: -Math.PI / 2,
+  },
+  {
+    id: 'street-5',
+    model: 'roadster',
+    color: '#e8414b',
+    x: 44,
+    z: ROAD.maxZ - 1.3,
+    rotY: -Math.PI / 2,
+  },
+  { id: 'street-6', model: 'bubble', color: '#7be08a', x: MAPLE_LANE.x + 1.6, z: 64, rotY: 0 },
+];
+
+/** Where your own car is parked when you arrive: along the near curb, outside the dealership. */
+export const PARKING_SPOTS: Array<{ x: number; z: number; rotY: number }> = [
+  50, 56, 68, 74, 80, 86, 92, 38,
+].map((x) => ({ x, z: ROAD.minZ + 1.3, rotY: Math.PI / 2 }));
+
+// ------------------------------------------------------------------ owning cars
+
+/** A car you bought: it's saved to your account. */
+export interface OwnedCar {
+  id: string;
+  model: CarModelId;
+  color: string;
+}
+
+/** Your cars, and which one is parked outside when you arrive. */
+export interface Garage {
+  cars: OwnedCar[];
+  active: string | null;
+}
+
+export const emptyGarage = (): Garage => ({ cars: [], active: null });
+/** The most cars one account can own. */
+export const MAX_GARAGE = 6;

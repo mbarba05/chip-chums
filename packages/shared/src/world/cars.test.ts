@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BOOST,
+  CAR_MODELS,
+  CAR_MODEL_IDS,
+  PARKING_SPOTS,
+  REVERSE,
+  carHull,
+  exitSpots,
+  onRoad,
+  stepCar,
+  type CarPose,
+} from './cars';
+import { CASINO_FLOOR, ROAD } from './layout';
+import { isWalkable } from './movement';
+
+const sedan = CAR_MODELS.sedan;
+const east: CarPose = { x: 0, z: (ROAD.minZ + ROAD.maxZ) / 2, rotY: Math.PI / 2, speed: 0 };
+const gas = { throttle: 1, steer: 0, boost: false };
+const idle = { throttle: 0, steer: 0, boost: false };
+function drive(
+  pose: CarPose,
+  input: typeof gas,
+  seconds: number,
+  others: Parameters<typeof stepCar>[4] = [],
+) {
+  for (let t = 0; t < seconds; t += 1 / 60) pose = stepCar(pose, input, sedan, 1 / 60, others);
+  return pose;
+}
+
+describe('driving', () => {
+  it('speeds up to the top speed (a bit more with boost) and coasts to a stop', () => {
+    const fast = drive(east, gas, 5);
+    expect(fast.speed).toBeCloseTo(sedan.maxSpeed, 5);
+    expect(fast.x).toBeGreaterThan(40);
+    expect(drive(east, { ...gas, boost: true }, 5).speed).toBeCloseTo(sedan.maxSpeed * BOOST, 5);
+    expect(drive(fast, idle, 6).speed).toBe(0);
+  });
+
+  it('brakes hard, then reverses slowly', () => {
+    const fast = drive(east, gas, 3);
+    const braking = drive(fast, { ...gas, throttle: -1 }, 0.5);
+    expect(braking.speed).toBeLessThan(fast.speed - sedan.accel);
+    const back = drive(east, { ...gas, throttle: -1 }, 5);
+    expect(back.speed).toBeCloseTo(-sedan.maxSpeed * REVERSE, 5);
+    expect(back.x).toBeLessThan(0);
+  });
+
+  it('steers only while moving, and the other way in reverse', () => {
+    const left = { ...gas, steer: 1 };
+    expect(drive(east, { ...idle, steer: 1 }, 1).rotY).toBe(east.rotY);
+    expect(drive(east, left, 1).rotY).toBeGreaterThan(east.rotY);
+    expect(drive(east, { ...left, throttle: -1 }, 1).rotY).toBeLessThan(east.rotY);
+  });
+
+  it('stays on the road: driving at the curb stops the car', () => {
+    const north: CarPose = { ...east, rotY: Math.PI };
+    const stopped = drive(north, gas, 3);
+    expect(onRoad(stopped, sedan.length)).toBe(true);
+    expect(stopped.z).toBeGreaterThan(ROAD.minZ);
+  });
+
+  it('bumps into other cars instead of driving through them', () => {
+    const parked = carHull({ x: 10, z: east.z, rotY: east.rotY }, sedan.length);
+    const after = drive(east, gas, 3, [parked]);
+    expect(after.x).toBeLessThan(10 - sedan.length + 0.1);
+  });
+
+  it('parks every model on the road in every parking spot', () => {
+    for (const id of CAR_MODEL_IDS)
+      for (const spot of PARKING_SPOTS) expect(onRoad(spot, CAR_MODELS[id].length)).toBe(true);
+  });
+
+  it('lets the driver out onto the sidewalk from a parked car', () => {
+    const spot = PARKING_SPOTS[0]!;
+    expect(exitSpots(spot).some((p) => isWalkable(CASINO_FLOOR, p.x, p.z))).toBe(true);
+  });
+});

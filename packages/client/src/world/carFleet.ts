@@ -1,0 +1,317 @@
+/**
+ * The cars in the lobby, drawn from the server's snapshots: parked along the
+ * street, driven by other players (smoothed between updates like people
+ * are), or driven by you (placed wherever your own driving puts it).
+ *
+ * Each model is a round cartoon car built from boxes and cylinders. A car
+ * being broken into has its door swung open; one whose alarm is going off
+ * flashes its lights.
+ */
+import {
+  CAR_MODELS,
+  carHull,
+  type CarModelId,
+  type CarSnapshot,
+  type Circle,
+} from '@chip-chums/shared';
+import * as THREE from 'three';
+import { SnapshotBuffer } from '../net/interpolation';
+import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
+
+interface Parts {
+  root: THREE.Group;
+  door: THREE.Group;
+  wheels: THREE.Object3D[];
+  lights: THREE.MeshBasicMaterial[];
+  tag: THREE.Sprite | null;
+}
+
+interface Entry {
+  snap: CarSnapshot;
+  parts: Parts;
+  buffer: SnapshotBuffer;
+  /** Seconds (game clock) the alarm flashes until. */
+  alarmUntil: number;
+  /** Distance rolled, for spinning the wheels. */
+  rolled: number;
+  last: { x: number; z: number };
+}
+
+/** Build one car, pointing along +z (rotY 0), its wheels on the ground. */
+export function buildCarMesh(modelId: CarModelId, color: string): Parts {
+  const model = CAR_MODELS[modelId];
+  const L = model.length;
+  const W = 2;
+  const root = new THREE.Group();
+  root.name = `car-${modelId}`;
+  const paint = toon(color);
+  const trim = toon('#2a1838');
+  const glass = noOutline(toon('#9fe3ff'));
+  const low = modelId === 'roadster';
+  const bodyH = low ? 0.6 : 0.8;
+  // The body, and the cabin on top (a pickup's cabin sits forward, leaving a bed).
+  addMesh(root, new THREE.BoxGeometry(W, bodyH, L), paint, { y: 0.35 + bodyH / 2 });
+  const cabinL = modelId === 'pickup' ? L * 0.38 : modelId === 'bubble' ? L * 0.62 : L * 0.5;
+  const cabinZ = modelId === 'pickup' ? L * 0.12 : -L * 0.04;
+  const cabinH = model.height - 0.35 - bodyH;
+  if (low) {
+    // A roadster has no roof: a windshield and two seats.
+    addMesh(root, new THREE.BoxGeometry(W * 0.9, 0.45, 0.08), glass, {
+      y: 0.35 + bodyH + 0.22,
+      z: L * 0.08,
+    }).rotation.x = -0.4;
+    addMesh(root, new THREE.BoxGeometry(W * 0.8, 0.35, 0.9), trim, {
+      y: 0.35 + bodyH + 0.1,
+      z: -L * 0.12,
+    });
+  } else {
+    addMesh(root, new THREE.BoxGeometry(W * 0.9, cabinH, cabinL), paint, {
+      y: 0.35 + bodyH + cabinH / 2,
+      z: cabinZ,
+    });
+    addMesh(root, new THREE.BoxGeometry(W * 0.92, cabinH * 0.6, cabinL * 0.92), glass, {
+      y: 0.35 + bodyH + cabinH * 0.5,
+      z: cabinZ,
+    });
+  }
+  if (modelId === 'pickup') {
+    // The open bed at the back.
+    addMesh(root, new THREE.BoxGeometry(W * 0.84, 0.1, L * 0.4), trim, {
+      y: 0.35 + bodyH + 0.01,
+      z: -L * 0.27,
+    });
+  }
+  // Bumpers.
+  for (const s of [-1, 1])
+    addMesh(root, new THREE.BoxGeometry(W * 1.02, 0.25, 0.2), trim, { y: 0.45, z: s * (L / 2) });
+
+  // The driver's door (left side, +x when pointing +z), on a hinge at its front edge.
+  const door = new THREE.Group();
+  door.position.set(W / 2 + 0.01, 0.35, cabinZ + cabinL * 0.35);
+  const panel = addMesh(door, new THREE.BoxGeometry(0.06, bodyH, cabinL * 0.6), paint, {
+    y: bodyH / 2,
+    z: -cabinL * 0.3,
+  });
+  panel.castShadow = false;
+  addMesh(door, new THREE.BoxGeometry(0.08, 0.06, 0.25), trim, {
+    x: 0.03,
+    y: bodyH * 0.7,
+    z: -cabinL * 0.5,
+  });
+  root.add(door);
+
+  // Wheels.
+  const wheels: THREE.Object3D[] = [];
+  const tire = toon('#1e1628');
+  const hub = toon('#d8d4e6');
+  for (const wz of [-L * 0.32, L * 0.32])
+    for (const wx of [-1, 1]) {
+      const wheel = new THREE.Group();
+      wheel.position.set(wx * (W / 2 - 0.05), 0.42, wz);
+      addMesh(wheel, new THREE.CylinderGeometry(0.42, 0.42, 0.3, 16), tire, {}).rotation.z =
+        Math.PI / 2;
+      addMesh(wheel, new THREE.BoxGeometry(0.32, 0.5, 0.12), hub, {});
+      root.add(wheel);
+      wheels.push(wheel);
+    }
+
+  // Head and tail lights (their materials flash with the alarm).
+  const head = noOutline(new THREE.MeshBasicMaterial({ color: '#fff3c2' }));
+  const tail = noOutline(new THREE.MeshBasicMaterial({ color: '#ff5050' }));
+  for (const wx of [-0.65, 0.65]) {
+    addMesh(root, new THREE.BoxGeometry(0.4, 0.22, 0.06), head, {
+      x: wx,
+      y: 0.35 + bodyH * 0.6,
+      z: L / 2 + 0.01,
+    }).castShadow = false;
+    addMesh(root, new THREE.BoxGeometry(0.4, 0.22, 0.06), tail, {
+      x: wx,
+      y: 0.35 + bodyH * 0.6,
+      z: -L / 2 - 0.01,
+    }).castShadow = false;
+  }
+  return { root, door, wheels, lights: [head, tail], tag: null };
+}
+
+/** A floating "Ann's Roadster" label over someone's own car. */
+function ownerTag(text: string): THREE.Sprite {
+  const tex = canvasTexture(512, 96, (c, w, h) => {
+    c.font = `900 44px ${FONT}`;
+    const tw = Math.min(w - 16, c.measureText(text).width + 40);
+    c.beginPath();
+    c.roundRect((w - tw) / 2, 8, tw, h - 16, 30);
+    c.fillStyle = 'rgba(42, 24, 56, 0.85)';
+    c.fill();
+    c.lineWidth = 5;
+    c.strokeStyle = PALETTE.gold;
+    c.stroke();
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = PALETTE.cream;
+    c.fillText(text, w / 2, h / 2 + 2, w - 40);
+  });
+  const sprite = new THREE.Sprite(
+    noOutline(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false })),
+  );
+  sprite.scale.set(3.6, 0.68, 1);
+  return sprite;
+}
+
+export class CarFleet {
+  private readonly cars = new Map<string, Entry>();
+  private readonly group = new THREE.Group();
+  /** The car you're driving: drawn where your own driving puts it. */
+  private mine: { id: string; x: number; z: number; rotY: number } | null = null;
+
+  constructor(scene: THREE.Scene) {
+    this.group.name = 'cars';
+    scene.add(this.group);
+  }
+
+  /** Replace every car (on joining a lobby). */
+  setAll(cars: CarSnapshot[], now: number): void {
+    this.clear();
+    for (const c of cars) this.upsert(c, now);
+  }
+
+  clear(): void {
+    for (const id of [...this.cars.keys()]) this.remove(id);
+    this.mine = null;
+  }
+
+  upsert(snap: CarSnapshot, now: number): void {
+    let e = this.cars.get(snap.id);
+    if (!e || e.snap.model !== snap.model || e.snap.color !== snap.color) {
+      if (e) this.remove(snap.id);
+      const parts = buildCarMesh(snap.model, snap.color);
+      const buffer = new SnapshotBuffer();
+      buffer.reset({ t: now, x: snap.x, z: snap.z, rotY: snap.rotY });
+      e = { snap, parts, buffer, alarmUntil: 0, rolled: 0, last: { x: snap.x, z: snap.z } };
+      this.cars.set(snap.id, e);
+      this.group.add(parts.root);
+      parts.root.position.set(snap.x, 0, snap.z);
+      parts.root.rotation.y = snap.rotY;
+    } else if (snap.x !== e.snap.x || snap.z !== e.snap.z || snap.rotY !== e.snap.rotY) {
+      // Moved without driving (sent home, or parked): jump there.
+      if (!snap.driver) e.buffer.reset({ t: now, x: snap.x, z: snap.z, rotY: snap.rotY });
+    }
+    e.snap = snap;
+    // Owned cars wear their owner's name.
+    const label =
+      snap.kind === 'owned' && snap.ownerName
+        ? `${snap.ownerName}’s ${CAR_MODELS[snap.model].name}`
+        : null;
+    if (label && !e.parts.tag) {
+      e.parts.tag = ownerTag(label);
+      e.parts.tag.position.y = CAR_MODELS[snap.model].height + 0.9;
+      e.parts.root.add(e.parts.tag);
+    }
+  }
+
+  remove(id: string): void {
+    const e = this.cars.get(id);
+    if (!e) return;
+    this.group.remove(e.parts.root);
+    this.cars.delete(id);
+    if (this.mine?.id === id) this.mine = null;
+  }
+
+  /** Positions from a server tick (other people's driving). */
+  moved(list: Array<{ id: string; x: number; z: number; rotY: number }>, now: number): void {
+    for (const m of list) {
+      const e = this.cars.get(m.id);
+      if (!e || m.id === this.mine?.id) continue;
+      e.buffer.push({ t: now, x: m.x, z: m.z, rotY: m.rotY });
+      Object.assign(e.snap, { x: m.x, z: m.z, rotY: m.rotY });
+    }
+  }
+
+  /** Draw a car at your own driving's pose (null: back to the server's). */
+  drive(id: string | null, pose?: { x: number; z: number; rotY: number }): void {
+    this.mine = id && pose ? { id, ...pose } : null;
+  }
+
+  alarm(id: string, time: number): void {
+    const e = this.cars.get(id);
+    if (e) e.alarmUntil = time + 3;
+  }
+
+  ids(): string[] {
+    return [...this.cars.keys()];
+  }
+
+  get(id: string): CarSnapshot | undefined {
+    return this.cars.get(id)?.snap;
+  }
+
+  /** Where a car is drawn right now. */
+  poseOf(id: string): { x: number; z: number; rotY: number } | undefined {
+    const root = this.cars.get(id)?.parts.root;
+    return root && { x: root.position.x, z: root.position.z, rotY: root.rotation.y };
+  }
+
+  /** The body outline of every car except one (for bumping into them). */
+  hulls(except?: string): Circle[][] {
+    const out: Circle[][] = [];
+    for (const [id, e] of this.cars) {
+      if (id === except) continue;
+      const p = e.parts.root.position;
+      out.push(
+        carHull({ x: p.x, z: p.z, rotY: e.parts.root.rotation.y }, CAR_MODELS[e.snap.model].length),
+      );
+    }
+    return out;
+  }
+
+  /** The nearest car within reach of a point, and how far its body is. */
+  nearest(x: number, z: number, reach: number): CarSnapshot | undefined {
+    let best: CarSnapshot | undefined;
+    let bestD = reach;
+    for (const e of this.cars.values()) {
+      const p = e.parts.root.position;
+      for (const c of carHull(
+        { x: p.x, z: p.z, rotY: e.parts.root.rotation.y },
+        CAR_MODELS[e.snap.model].length,
+      )) {
+        const d = Math.hypot(x - c.x, z - c.z);
+        if (d < bestD) [best, bestD] = [e.snap, d];
+      }
+    }
+    return best;
+  }
+
+  update(nowMs: number, time: number, dt: number): void {
+    for (const [id, e] of this.cars) {
+      const root = e.parts.root;
+      if (this.mine?.id === id) {
+        root.position.set(this.mine.x, 0, this.mine.z);
+        root.rotation.y = this.mine.rotY;
+      } else {
+        const s = e.buffer.sample(nowMs);
+        if (s) {
+          root.position.set(s.x, 0, s.z);
+          root.rotation.y = s.rotY;
+        }
+      }
+      // Spin the wheels by how far it rolled (backwards in reverse).
+      const p = root.position;
+      const dx = p.x - e.last.x;
+      const dz = p.z - e.last.z;
+      const forward = dx * Math.sin(root.rotation.y) + dz * Math.cos(root.rotation.y);
+      e.rolled += forward / 0.42;
+      e.last = { x: p.x, z: p.z };
+      for (const w of e.parts.wheels) w.rotation.x = e.rolled;
+      // The door swings open during a break-in.
+      const want = e.snap.breakIn ? -1.1 : 0;
+      e.parts.door.rotation.y += (want - e.parts.door.rotation.y) * Math.min(1, dt * 6);
+      // Alarm: the lights flash.
+      const flashing = time < e.alarmUntil && Math.floor(time * 6) % 2 === 0;
+      e.parts.lights[0]!.color.set(
+        flashing ? '#ffffff' : time < e.alarmUntil ? '#5a4a20' : '#fff3c2',
+      );
+      e.parts.lights[1]!.color.set(
+        flashing ? '#ff2020' : time < e.alarmUntil ? '#401010' : '#ff5050',
+      );
+    }
+  }
+}

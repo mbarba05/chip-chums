@@ -34,4 +34,5 @@ export * from './protocol/messages';
 export * from './protocol/views';
 export * from './world/layout';
 export * from './world/movement';
+export * from './world/cars';
 export * from './world/seats';

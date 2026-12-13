@@ -98,6 +98,7 @@ export class AccountService {
         row.stats,
         row.lastDailyDay,
       );
+      if (row.garage) account.garage = row.garage;
       this.live.set(row.id, account);
     }
     // The character is made once: a returning account keeps its name and look
@@ -175,5 +176,6 @@ function toRow(a: PlayerAccount): AccountRow {
     cash: a.cash,
     stats: a.stats,
     lastDailyDay: a.lastDailyDay,
+    garage: a.garage,
   };
 }

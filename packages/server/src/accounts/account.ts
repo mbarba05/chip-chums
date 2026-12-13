@@ -1,4 +1,11 @@
-import type { Avatar, GameKind, PlayerStats, ServerMessage } from '@chip-chums/shared';
+import {
+  emptyGarage,
+  type Avatar,
+  type GameKind,
+  type Garage,
+  type PlayerStats,
+  type ServerMessage,
+} from '@chip-chums/shared';
 
 export function emptyStats(): PlayerStats {
   return {
@@ -26,6 +33,8 @@ export class PlayerAccount {
   owner: { send(message: ServerMessage): void } | null = null;
   /** Changed since it was last saved. */
   dirty = false;
+  /** Cars bought at the dealership. */
+  garage: Garage = emptyGarage();
   private _chips: number;
   private _cash: number;
 

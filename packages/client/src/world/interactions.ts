@@ -18,7 +18,7 @@ export interface InteractionPoint {
   /** Optional smaller line, e.g. the stakes. */
   detail?: string;
   /** What kind of thing this is, for routing the action. */
-  kind: 'table' | 'cashier' | 'bar' | 'salon' | 'tailor' | 'seat' | 'tv';
+  kind: 'table' | 'cashier' | 'bar' | 'salon' | 'tailor' | 'dealership' | 'car' | 'seat' | 'tv';
   /** Which floor it's on. */
   level: number;
 }
@@ -66,6 +66,7 @@ const STATION_TEXT: Record<
   bar: { label: () => 'order a drink', detail: 'Drinks are paid in cash' },
   salon: { label: () => 'get a new fur color', detail: 'Critter Cuts salon · paid in cash' },
   tailor: { label: () => 'try on new outfits', detail: 'Threads clothing store · paid in cash' },
+  dealership: { label: () => 'shop for a car', detail: 'Chip Motors · paid in cash' },
 };
 
 /** Interaction points for stations (the cashier, and later job stations and shops). */

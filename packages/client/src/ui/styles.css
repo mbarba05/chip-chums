@@ -1982,3 +1982,231 @@ body {
   border-radius: 50%;
   border: 3px solid var(--ink);
 }
+
+/* ---------------------------------------------------------------- stealing cars */
+
+.heist {
+  width: min(440px, 92vw);
+}
+
+.heist.shake {
+  animation: heist-shake 0.35s;
+}
+
+@keyframes heist-shake {
+  20%,
+  60% {
+    translate: -8px 0;
+  }
+  40%,
+  80% {
+    translate: 8px 0;
+  }
+}
+
+.heist-timer {
+  height: 10px;
+  border: 3px solid var(--ink);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.heist-timer-fill {
+  height: 100%;
+  width: 100%;
+  background: var(--gold);
+}
+
+.heist-strikes {
+  text-align: center;
+  font-size: 20px;
+  letter-spacing: 4px;
+}
+
+.heist-board {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 8px 0;
+}
+
+.lock-pins {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+}
+
+.lock-pin {
+  width: 22px;
+  height: 46px;
+  border: 3px solid var(--ink);
+  border-radius: 8px 8px 4px 4px;
+  background: #9aa0b5;
+  translate: 0 14px;
+  transition: translate 0.15s;
+}
+
+.lock-pin.next {
+  background: #d8d4e6;
+}
+
+.lock-pin.set {
+  background: var(--gold);
+  translate: 0 0;
+}
+
+.lock {
+  position: relative;
+  height: 46px;
+  border: 3px solid var(--ink);
+  border-radius: 23px;
+  background: linear-gradient(#5b5b6e, #3a3650);
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.lock-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(255, 200, 61, 0.75);
+}
+
+.lock-pick {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 6px;
+  margin-left: -3px;
+  background: #f3f0ff;
+  box-shadow: 0 0 6px #fff;
+}
+
+.dash {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  background: #2a1838;
+}
+
+.dash-gap {
+  font-size: 30px;
+}
+
+.wires {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wire {
+  width: 90px;
+  height: 22px;
+  border: 3px solid var(--ink);
+  border-radius: 11px;
+  background: var(--wire);
+  cursor: pointer;
+}
+
+.wire.terminal {
+  width: 46px;
+  border-radius: 6px;
+}
+
+.wire.held {
+  outline: 3px solid #fff;
+  translate: 8px 0;
+}
+
+.wire.joined {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* ---------------------------------------------------------------- the car dealership */
+
+.carshop {
+  width: min(470px, 94vw);
+}
+
+.carshop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.carshop-car {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.carshop-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.carshop-info small {
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.carshop-speed {
+  height: 6px;
+  margin-top: 4px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.carshop-speed span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--pink);
+}
+
+.carshop-paints {
+  display: flex;
+  gap: 4px;
+}
+
+.carshop-paints .shop-swatch {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.shop-swatch.picked {
+  outline: 3px solid #fff;
+}
+
+.carshop-garage h3 {
+  margin: 6px 0 4px;
+  font-size: 14px;
+}
+
+.carshop-owned {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.carshop-owned .shop-swatch {
+  width: 22px;
+  height: 22px;
+}
+
+.carshop-owned span:nth-child(2) {
+  flex: 1;
+}

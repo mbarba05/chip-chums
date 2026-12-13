@@ -40,6 +40,8 @@ export class Session {
   strikes = 0;
   /** AI patron run by the server rather than a connected player. */
   isNpc = false;
+  /** The car this player is driving, if any. */
+  carId: string | null = null;
   /** The bar stool or couch this player is sitting on, if any. */
   perchId: string | null = null;
   /** The drink in hand, if any. */

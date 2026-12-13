@@ -1,0 +1,490 @@
+/**
+ * The cars in one lobby: the ones parked along the street (anyone can try to
+ * steal them), and players' own cars from the dealership, parked outside while
+ * their owner is here.
+ *
+ * The client drives its own car and sends the pose; this checks it the way
+ * walking is checked (on the road, no faster than that car can go). Stealing
+ * is two mini-games played on the client: the server times each one, so a
+ * "win" faster than anyone could manage (or after the time ran out) sets the
+ * alarm off instead.
+ */
+import {
+  ALARM_COOLDOWN_MS,
+  BOOST,
+  CAR_MODELS,
+  CAR_REACH,
+  MAX_GARAGE,
+  PARKING_SPOTS,
+  STOLEN_CAR_RETURN_MS,
+  STREET_CARS,
+  THEFT_MAX_MS,
+  THEFT_MIN_MS,
+  carHull,
+  exitSpots,
+  isWalkable,
+  onRoad,
+  type CarModelId,
+  type CarSnapshot,
+  type ClientMessage,
+  type ErrorCode,
+  type OwnedCar,
+  type TheftStage,
+} from '@chip-chums/shared';
+import type { LedgerKind } from '../accounts/types';
+import { SERVER_CONFIG } from '../config';
+import type { Lobby } from '../lobby';
+import { randomHex } from '../random';
+import type { Session } from '../session';
+
+interface Pose {
+  x: number;
+  z: number;
+  rotY: number;
+}
+
+interface Car extends Pose {
+  id: string;
+  model: CarModelId;
+  color: string;
+  kind: 'street' | 'owned';
+  /** Where a street car lives, and goes back to after being stolen. */
+  home: Pose;
+  ownerAccountId: string | null;
+  ownerName: string | null;
+  ownerId: string | null;
+  driver: string | null;
+  hotwiredBy: string | null;
+  theft: { sessionId: string; stage: TheftStage; startedAt: number } | null;
+  /** Server time it was last driven or left (for sending stolen cars home). */
+  idleSince: number;
+  lastDriveAt: number;
+  lastHonkAt: number;
+}
+
+export interface CarLotHost {
+  now(): number;
+  fail(session: Session, code: ErrorCode, message: string): void;
+  /** Write a cash change to the account's ledger. */
+  log(session: Session, kind: LedgerKind, cashDelta: number): void;
+}
+
+type CarMessage = Extract<
+  ClientMessage,
+  {
+    type:
+      'enterCar' | 'exitCar' | 'drive' | 'honk' | 'stealCar' | 'theftResult' | 'buyCar' | 'useCar';
+  }
+>;
+
+export class CarLot {
+  readonly cars = new Map<string, Car>();
+  private readonly moved = new Set<string>();
+  /** "session:car" → when that player may try that car again after an alarm. */
+  private readonly cooldowns = new Map<string, number>();
+
+  constructor(
+    private readonly lobby: Lobby,
+    private readonly host: CarLotHost,
+  ) {
+    const now = host.now();
+    for (const c of STREET_CARS) {
+      const home = { x: c.x, z: c.z, rotY: c.rotY };
+      this.cars.set(c.id, {
+        ...home,
+        id: c.id,
+        model: c.model,
+        color: c.color,
+        kind: 'street',
+        home,
+        ownerAccountId: null,
+        ownerName: null,
+        ownerId: null,
+        driver: null,
+        hotwiredBy: null,
+        theft: null,
+        idleSince: now,
+        lastDriveAt: now,
+        lastHonkAt: 0,
+      });
+    }
+  }
+
+  static snapshot(car: Car): CarSnapshot {
+    const round = (n: number) => Math.round(n * 100) / 100;
+    return {
+      id: car.id,
+      model: car.model,
+      color: car.color,
+      x: round(car.x),
+      z: round(car.z),
+      rotY: round(car.rotY),
+      kind: car.kind,
+      ownerName: car.ownerName,
+      ownerId: car.ownerId,
+      driver: car.driver,
+      hotwiredBy: car.hotwiredBy,
+      breakIn: car.theft !== null,
+    };
+  }
+
+  private update(car: Car): void {
+    this.lobby.broadcast({ type: 'carUpdate', car: CarLot.snapshot(car) });
+  }
+
+  /** The car this player is driving, if any. */
+  drivenBy(session: Session): Car | undefined {
+    return session.carId ? this.cars.get(session.carId) : undefined;
+  }
+
+  // ---------------------------------------------------------------- arriving and leaving
+
+  /** A player arrived: show them the cars, and park their own car outside. */
+  join(session: Session): void {
+    if (session.isNpc) return;
+    const { garage } = session.account;
+    const active = garage.cars.find((c) => c.id === garage.active);
+    if (active) this.parkOwned(session, active);
+    session.send({ type: 'cars', cars: [...this.cars.values()].map((c) => CarLot.snapshot(c)) });
+    if (session.account.id) session.send({ type: 'garage', garage });
+  }
+
+  /** A player left: get them out of any car, and take their own car home with them. */
+  leave(session: Session): void {
+    const driving = this.drivenBy(session);
+    if (driving) {
+      driving.driver = null;
+      driving.idleSince = this.host.now();
+      this.update(driving);
+    }
+    session.carId = null;
+    for (const car of [...this.cars.values()]) {
+      if (car.theft?.sessionId === session.id) {
+        car.theft = null;
+        this.update(car);
+      }
+      if (car.hotwiredBy === session.id) car.hotwiredBy = null;
+      if (car.kind === 'owned' && car.ownerId === session.id) this.remove(car);
+    }
+  }
+
+  private remove(car: Car): void {
+    this.cars.delete(car.id);
+    this.moved.delete(car.id);
+    this.lobby.broadcast({ type: 'carGone', carId: car.id });
+  }
+
+  /** Park one of your cars outside (replacing the one you had out). */
+  private parkOwned(session: Session, owned: OwnedCar): boolean {
+    for (const car of [...this.cars.values()])
+      if (car.kind === 'owned' && car.ownerId === session.id) this.remove(car);
+    const model = CAR_MODELS[owned.model];
+    const spot = PARKING_SPOTS.find((p) => this.clear(p, model.length));
+    if (!spot) return false;
+    const now = this.host.now();
+    const car: Car = {
+      ...spot,
+      id: `own-${owned.id}`,
+      model: owned.model,
+      color: owned.color,
+      kind: 'owned',
+      home: spot,
+      ownerAccountId: session.account.id,
+      ownerName: session.name,
+      ownerId: session.id,
+      driver: null,
+      hotwiredBy: null,
+      theft: null,
+      idleSince: now,
+      lastDriveAt: now,
+      lastHonkAt: 0,
+    };
+    this.cars.set(car.id, car);
+    this.update(car);
+    return true;
+  }
+
+  /** No other car is in the way of a car this long here. */
+  private clear(pose: Pose, length: number, except?: string): boolean {
+    const hull = carHull(pose, length);
+    for (const other of this.cars.values()) {
+      if (other.id === except) continue;
+      const theirs = carHull(other, CAR_MODELS[other.model].length);
+      if (hull.some((p) => theirs.some((q) => Math.hypot(p.x - q.x, p.z - q.z) < p.r + q.r)))
+        return false;
+    }
+    return true;
+  }
+
+  // ---------------------------------------------------------------- every tick
+
+  tick(now: number): void {
+    for (const car of this.cars.values()) {
+      // A break-in that ran out of time sets the alarm off.
+      if (car.theft && now - car.theft.startedAt > THEFT_MAX_MS[car.theft.stage] + 2000) {
+        const thief = this.lobby.members.get(car.theft.sessionId);
+        this.alarm(car, thief);
+      }
+      // A stolen car left alone long enough goes back to its spot and locks.
+      if (
+        car.kind === 'street' &&
+        !car.driver &&
+        !car.theft &&
+        (car.hotwiredBy || car.x !== car.home.x || car.z !== car.home.z) &&
+        now - car.idleSince > STOLEN_CAR_RETURN_MS &&
+        this.clear(car.home, CAR_MODELS[car.model].length, car.id)
+      ) {
+        Object.assign(car, car.home);
+        car.hotwiredBy = null;
+        this.update(car);
+      }
+    }
+    if (this.moved.size) {
+      const round = (n: number) => Math.round(n * 100) / 100;
+      const cars = [...this.moved]
+        .map((id) => this.cars.get(id))
+        .filter((c): c is Car => c !== undefined)
+        .map((c) => ({ id: c.id, x: round(c.x), z: round(c.z), rotY: round(c.rotY) }));
+      this.moved.clear();
+      this.lobby.broadcast({ type: 'carMoves', cars });
+    }
+  }
+
+  // ---------------------------------------------------------------- messages
+
+  handle(session: Session, message: CarMessage): void {
+    switch (message.type) {
+      case 'enterCar':
+        return this.onEnter(session, message.carId);
+      case 'exitCar':
+        return this.onExit(session);
+      case 'drive':
+        return this.onDrive(session, message);
+      case 'honk':
+        return this.onHonk(session);
+      case 'stealCar':
+        return this.onSteal(session, message.carId);
+      case 'theftResult':
+        return this.onTheftResult(session, message.carId, message.ok);
+      case 'buyCar':
+        return this.onBuy(session, message.model, message.color);
+      case 'useCar':
+        return this.onUse(session, message.carId);
+    }
+  }
+
+  /** Close enough to a car to touch it: within reach of its body, on the ground floor. */
+  private near(session: Session, car: Car): boolean {
+    if (session.level !== 0) return false;
+    return carHull(car, CAR_MODELS[car.model].length).some(
+      (c) =>
+        Math.hypot(session.x - c.x, session.z - c.z) <= CAR_REACH + SERVER_CONFIG.moveTolerance,
+    );
+  }
+
+  /** Busy with something that keeps you out of a car. */
+  private busy(session: Session): string | null {
+    if (session.carId) return 'You’re already in a car';
+    if (session.tableId || session.perchId) return 'Stand up first';
+    if (session.asleep(this.host.now())) return 'You’re napping';
+    return null;
+  }
+
+  private onEnter(session: Session, carId: string): void {
+    const car = this.cars.get(carId);
+    if (!car) return this.host.fail(session, 'illegal_action', 'That car’s gone');
+    const busy = this.busy(session);
+    if (busy) return this.host.fail(session, 'illegal_action', busy);
+    if (!this.near(session, car)) return this.host.fail(session, 'too_far', 'Walk up to the car');
+    if (car.driver) return this.host.fail(session, 'illegal_action', 'Someone’s driving it');
+    const yours =
+      (car.kind === 'owned' &&
+        car.ownerAccountId !== null &&
+        car.ownerAccountId === session.account.id) ||
+      car.hotwiredBy === session.id;
+    if (!yours) {
+      return this.host.fail(
+        session,
+        'illegal_action',
+        car.kind === 'owned' ? `That’s ${car.ownerName ?? 'someone'}’s car` : 'It’s locked',
+      );
+    }
+    this.seat(session, car);
+  }
+
+  private seat(session: Session, car: Car): void {
+    car.driver = session.id;
+    car.lastDriveAt = this.host.now();
+    session.carId = car.id;
+    session.x = car.x;
+    session.z = car.z;
+    session.rotY = car.rotY;
+    this.lobby.moved.add(session.id);
+    this.update(car);
+  }
+
+  private onExit(session: Session): void {
+    const car = this.drivenBy(session);
+    if (!car) return this.host.fail(session, 'illegal_action', 'You’re not in a car');
+    const hulls = [...this.cars.values()].flatMap((c) => carHull(c, CAR_MODELS[c.model].length));
+    const spot = exitSpots(car).find(
+      (p) =>
+        isWalkable(this.lobby.layout, p.x, p.z, 0) &&
+        !hulls.some((c) => Math.hypot(p.x - c.x, p.z - c.z) < c.r + 0.3),
+    );
+    if (!spot) return this.host.fail(session, 'illegal_action', 'No room to open the door here');
+    car.driver = null;
+    car.idleSince = this.host.now();
+    session.carId = null;
+    session.x = spot.x;
+    session.z = spot.z;
+    session.level = 0;
+    session.lastMoveAt = this.host.now();
+    this.lobby.moved.add(session.id);
+    session.send({ type: 'correction', seq: 0, x: spot.x, z: spot.z, level: 0 });
+    this.update(car);
+  }
+
+  private onDrive(session: Session, m: Extract<CarMessage, { type: 'drive' }>): void {
+    const car = this.drivenBy(session);
+    if (!car) return;
+    const model = CAR_MODELS[car.model];
+    const now = this.host.now();
+    const elapsed = Math.max(now - car.lastDriveAt, 1000 / SERVER_CONFIG.tickRate) / 1000;
+    const reach = model.maxSpeed * BOOST * 1.15 * elapsed + 1;
+    const pose = { x: m.x, z: m.z, rotY: m.rotY };
+    if (Math.hypot(m.x - car.x, m.z - car.z) > reach || !onRoad(pose, model.length)) {
+      return session.send({
+        type: 'carCorrection',
+        seq: m.seq,
+        carId: car.id,
+        x: car.x,
+        z: car.z,
+        rotY: car.rotY,
+      });
+    }
+    Object.assign(car, pose);
+    car.lastDriveAt = now;
+    car.idleSince = now;
+    session.x = car.x;
+    session.z = car.z;
+    session.rotY = car.rotY;
+    this.moved.add(car.id);
+    this.lobby.moved.add(session.id);
+  }
+
+  private onHonk(session: Session): void {
+    const car = this.drivenBy(session);
+    const now = this.host.now();
+    if (!car || now - car.lastHonkAt < 800) return;
+    car.lastHonkAt = now;
+    this.lobby.broadcast({ type: 'honk', carId: car.id });
+  }
+
+  // ---------------------------------------------------------------- stealing
+
+  private onSteal(session: Session, carId: string): void {
+    const car = this.cars.get(carId);
+    const now = this.host.now();
+    if (!car) return this.host.fail(session, 'illegal_action', 'That car’s gone');
+    const busy = this.busy(session);
+    if (busy) return this.host.fail(session, 'illegal_action', busy);
+    if (session.isNpc) return;
+    if (car.kind === 'owned')
+      return this.host.fail(session, 'illegal_action', 'That car has a fancy alarm. Better not!');
+    if (!this.near(session, car)) return this.host.fail(session, 'too_far', 'Walk up to the car');
+    if (car.driver) return this.host.fail(session, 'illegal_action', 'Someone’s driving it');
+    if (car.hotwiredBy === session.id)
+      return this.host.fail(session, 'illegal_action', 'It’s already running: hop in');
+    if (car.theft) return this.host.fail(session, 'illegal_action', 'Someone’s already at it');
+    if ((this.cooldowns.get(`${session.id}:${car.id}`) ?? 0) > now)
+      return this.host.fail(session, 'illegal_action', 'Lie low a moment, the alarm just went off');
+    car.theft = { sessionId: session.id, stage: 'pick', startedAt: now };
+    session.send({ type: 'theftStage', carId, stage: 'pick', timeLimitMs: THEFT_MAX_MS.pick });
+    this.update(car);
+  }
+
+  private onTheftResult(session: Session, carId: string, ok: boolean): void {
+    const car = this.cars.get(carId);
+    const theft = car?.theft;
+    if (!car || !theft || theft.sessionId !== session.id) return;
+    const now = this.host.now();
+    const took = now - theft.startedAt;
+    // Too quick to be real, or too late: the alarm goes off all the same.
+    const fair = took >= THEFT_MIN_MS[theft.stage] && took <= THEFT_MAX_MS[theft.stage] + 2000;
+    if (!ok || !fair) return this.alarm(car, session);
+    if (theft.stage === 'pick') {
+      theft.stage = 'wire';
+      theft.startedAt = now;
+      return session.send({
+        type: 'theftStage',
+        carId,
+        stage: 'wire',
+        timeLimitMs: THEFT_MAX_MS.wire,
+      });
+    }
+    // Hot-wired: it's yours to drive until you leave it long enough.
+    car.theft = null;
+    car.hotwiredBy = session.id;
+    if (this.busy(session) || session.lobbyId !== this.lobby.id) return this.update(car);
+    this.seat(session, car);
+  }
+
+  private alarm(car: Car, thief: Session | undefined): void {
+    car.theft = null;
+    if (thief) this.cooldowns.set(`${thief.id}:${car.id}`, this.host.now() + ALARM_COOLDOWN_MS);
+    this.lobby.broadcast({ type: 'carAlarm', carId: car.id });
+    this.update(car);
+  }
+
+  // ---------------------------------------------------------------- the dealership
+
+  private atDealership(session: Session): boolean {
+    const desk = this.lobby.layout.stations.find((s) => s.kind === 'dealership');
+    return (
+      !!desk &&
+      session.level === 0 &&
+      Math.hypot(session.x - desk.x, session.z - desk.z) <=
+        desk.interactRadius + SERVER_CONFIG.moveTolerance
+    );
+  }
+
+  private onBuy(session: Session, modelId: CarModelId, color: string): void {
+    const { account } = session;
+    if (!account.id) return this.host.fail(session, 'illegal_action', 'Sign in to buy a car');
+    if (!this.atDealership(session))
+      return this.host.fail(session, 'too_far', 'Walk up to the car dealership first');
+    if (session.carId) return this.host.fail(session, 'illegal_action', 'Park your car first');
+    const model = CAR_MODELS[modelId];
+    const paint = model.colors.find((c) => c.toLowerCase() === color.toLowerCase());
+    if (!paint) return this.host.fail(session, 'illegal_action', 'That color isn’t on offer');
+    if (account.garage.cars.length >= MAX_GARAGE)
+      return this.host.fail(session, 'illegal_action', `Your garage is full (${MAX_GARAGE} cars)`);
+    if (account.cash < model.price)
+      return this.host.fail(
+        session,
+        'insufficient_chips',
+        `The ${model.name} costs ${model.price} cash`,
+      );
+    account.cash -= model.price;
+    this.host.log(session, 'buyCar', -model.price);
+    const owned: OwnedCar = { id: randomHex(4), model: modelId, color: paint };
+    account.garage = { cars: [...account.garage.cars, owned], active: owned.id };
+    account.markDirty();
+    session.send({ type: 'garage', garage: account.garage });
+    this.parkOwned(session, owned);
+  }
+
+  /** Swap which of your cars is parked outside. */
+  private onUse(session: Session, carId: string): void {
+    const { account } = session;
+    const owned = account.garage.cars.find((c) => c.id === carId);
+    if (!owned) return this.host.fail(session, 'illegal_action', 'That’s not one of your cars');
+    if (session.carId) return this.host.fail(session, 'illegal_action', 'Park your car first');
+    account.garage = { ...account.garage, active: owned.id };
+    account.markDirty();
+    session.send({ type: 'garage', garage: account.garage });
+    if (!this.parkOwned(session, owned))
+      this.host.fail(session, 'illegal_action', 'No free parking spot right now');
+  }
+}

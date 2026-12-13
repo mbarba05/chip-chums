@@ -112,7 +112,7 @@ export interface TableLayout extends OnLevel {
 /** Something to walk up to that isn't a game table: the cashier now, job stations and shops later. */
 export interface StationLayout extends OnLevel {
   id: string;
-  kind: 'cashier' | 'bar' | 'salon' | 'tailor';
+  kind: 'cashier' | 'bar' | 'salon' | 'tailor' | 'dealership';
   name: string;
   x: number;
   z: number;
@@ -483,12 +483,11 @@ export const STREET_LAMPS: Circle[] = [
   ),
 ];
 
-/** Cars parked along the near curb: center, length along the road, and paint. */
-export const PARKED_CARS = [
-  { x: -22, z: ROAD.minZ + 1.3, length: 4.4, color: '#4b8bff' },
-  { x: 9, z: ROAD.minZ + 1.3, length: 4.4, color: '#ffc83d' },
-  { x: 24, z: ROAD.minZ + 1.3, length: 4.4, color: '#3cc6c0' },
-];
+/**
+ * The car dealership, on the casino's side of Main Street to the east: a
+ * showroom behind the hedge, with its door onto the near sidewalk.
+ */
+export const DEALERSHIP = { x: 62, width: 24, minZ: -4, maxZ: STREET.minZ - 1.25 };
 
 /** The jackpot slot machines line the High Roller Room's far wall. */
 const JACKPOT_SLOT_Z = [-1.5, 0.5, 2.5, 4.5];
@@ -653,6 +652,15 @@ export const CASINO_FLOOR: AreaLayout = {
   spawn: { x: 0, z: 19.5, rotY: Math.PI },
   tables: TABLES,
   stations: [
+    {
+      id: 'dealership',
+      kind: 'dealership',
+      name: 'car dealer',
+      x: DEALERSHIP.x,
+      z: STREET.minZ + 0.6,
+      rotY: 0,
+      interactRadius: 2.8,
+    },
     ...STOREFRONTS.flatMap((shop, i): StationLayout[] =>
       'station' in shop
         ? [
@@ -738,9 +746,6 @@ export const CASINO_FLOOR: AreaLayout = {
     })),
     // Outside: lamp posts, and parked cars (two circles each)
     ...STREET_LAMPS,
-    ...PARKED_CARS.flatMap((car) =>
-      [-1, 1].map((side) => ({ x: car.x + side * car.length * 0.22, z: car.z, r: 1.15 })),
-    ),
   ],
   seats: [
     ...barStools(BAR),

@@ -35,6 +35,14 @@ export type SoundName =
   | 'pour'
   | 'sip'
   | 'tv'
+  // Cars
+  | 'honk'
+  | 'alarm'
+  | 'pinSet'
+  | 'pinMiss'
+  | 'spark'
+  | 'carStart'
+  | 'door'
   // Emotes
   | 'wave'
   | 'cheer'
@@ -194,7 +202,88 @@ class SoundEngine {
         this.tone(out, t, 0.02, 'square', 900, 900, 0.1);
         this.hiss(out, t + 0.02, 0.18, 'highpass', 1500, 0.5, 0.18);
         break;
+      case 'honk': // a friendly two-note "meep-meep"
+        for (const [dt, f] of [
+          [0, 415],
+          [0.22, 415],
+        ] as const) {
+          this.tone(out, t + dt, 0.18, 'square', f, f, 0.08);
+          this.tone(out, t + dt, 0.18, 'square', f * 1.26, f * 1.26, 0.06);
+        }
+        break;
+      case 'alarm': // a whooping car alarm, about three seconds
+        for (let i = 0; i < 6; i++) {
+          this.tone(out, t + i * 0.5, 0.25, 'sawtooth', 700, 1300, 0.06);
+          this.tone(out, t + i * 0.5 + 0.25, 0.25, 'sawtooth', 1300, 700, 0.06);
+        }
+        break;
+      case 'pinSet': // a pin clicks up into place
+        this.clack(out, t, 1.4, 2600);
+        this.tone(out, t + 0.03, 0.05, 'triangle', 1900, 2400, 0.06);
+        break;
+      case 'pinMiss': // the pick slips
+        this.tone(out, t, 0.18, 'sawtooth', 300, 140, 0.07);
+        break;
+      case 'spark': // a zap from crossed wires
+        this.hiss(out, t, 0.12, 'highpass', 3000, 0.7, 0.5);
+        this.tone(out, t, 0.08, 'square', 2200, 600, 0.05);
+        break;
+      case 'carStart': // crank, crank... vroom!
+        for (const dt of [0, 0.18]) this.tone(out, t + dt, 0.12, 'sawtooth', 90, 70, 0.12);
+        this.tone(out, t + 0.4, 0.7, 'sawtooth', 60, 160, 0.14);
+        this.hiss(out, t + 0.4, 0.6, 'lowpass', 500, 0.7, 0.4);
+        break;
+      case 'door': // a car door shutting
+        this.tone(out, t, 0.12, 'sine', 140, 60, 0.3);
+        this.hiss(out, t, 0.06, 'lowpass', 900, 0.7, 0.35);
+        break;
     }
+  }
+
+  private engine: { osc: OscillatorNode; sub: OscillatorNode; gain: GainNode } | null = null;
+
+  /**
+   * Your car's engine while you drive: a low buzz that rises with speed.
+   * Null turns it off.
+   */
+  setEngine(speed: number | null, top = 18): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (speed === null || this.settings.muted) {
+      if (this.engine) {
+        const e = this.engine;
+        e.gain.gain.setTargetAtTime(0, now, 0.15);
+        setTimeout(() => {
+          e.osc.stop();
+          e.sub.stop();
+        }, 800);
+        this.engine = null;
+      }
+      return;
+    }
+    if (!this.engine) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      const sub = ctx.createOscillator();
+      sub.type = 'square';
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 420;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      osc.connect(filter);
+      sub.connect(filter);
+      filter.connect(gain).connect(this.effects);
+      osc.start();
+      sub.start();
+      this.engine = { osc, sub, gain };
+    }
+    const rev = Math.min(1.2, Math.abs(speed) / top);
+    const hz = 38 + rev * 70;
+    this.engine.osc.frequency.setTargetAtTime(hz, now, 0.08);
+    this.engine.sub.frequency.setTargetAtTime(hz / 2, now, 0.08);
+    this.engine.gain.gain.setTargetAtTime(0.05 + rev * 0.05, now, 0.1);
   }
 
   // ------------------------------------------------------------ setup
