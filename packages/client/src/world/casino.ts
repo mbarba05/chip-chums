@@ -291,9 +291,11 @@ function addRoom(root: THREE.Group, layout: AreaLayout): THREE.Object3D[] {
     ...addRightWall(root, layout, wallMat),
   ];
 
+  // The baseboard sits on the wall's inner face. It must not reach the outer
+  // face (or the wall's ends): two faces in the same plane flicker in and out.
   const trim = toon('#24163a');
-  addMesh(root, new THREE.BoxGeometry(W, 1.6, 0.6), trim, { x: cx, y: 0.8, z: back + 0.05 });
-  addMesh(root, new THREE.BoxGeometry(0.6, 1.6, D), trim, { x: left + 0.05, y: 0.8, z: cz });
+  addMesh(root, new THREE.BoxGeometry(W - 0.04, 1.6, 0.3), trim, { x: cx, y: 0.8, z: back + 0.2 });
+  addMesh(root, new THREE.BoxGeometry(0.3, 1.6, D - 0.04), trim, { x: left + 0.2, y: 0.8, z: cz });
 
   const neonPink = noOutline(new THREE.MeshBasicMaterial({ color: PALETTE.neonPink }));
   const neonGold = noOutline(new THREE.MeshBasicMaterial({ color: PALETTE.neonGold }));

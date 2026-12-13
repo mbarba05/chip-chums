@@ -200,14 +200,15 @@ function buildLowerFacade(
 
   // Inside: the same baseboard and neon as the other walls.
   const trim = toon('#24163a');
-  const inner = wallZ - 0.05;
+  // Clear of the wall's outer face and the doorway edges, or they flicker.
+  const inner = wallZ - 0.2;
   for (const [x0, x1] of door.width > 0
     ? [
         [left, d0],
         [d1, right],
       ]
     : [[left, right]]) {
-    addMesh(wall, new THREE.BoxGeometry(x1! - x0!, 1.6, 0.6), trim, {
+    addMesh(wall, new THREE.BoxGeometry(x1! - x0! - 0.04, 1.6, 0.3), trim, {
       x: (x0! + x1!) / 2,
       y: 0.8,
       z: inner,
