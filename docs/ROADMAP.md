@@ -29,7 +29,7 @@ How you play:
 | 6   | Persistence and progression                   | ✅ Done (PR #10)    |
 | 7   | Desktop app, offline play and deployment      | ✅ Done (PR #11–13) |
 | 8   | A livelier casino: crowds, bar, TVs, upstairs | ✅ Done (PR #16–20) |
-| 9   | New games: craps and horse racing             | Planned             |
+| 9   | Games floor: wheel, craps and horse racing    | 🚧 In progress      |
 | 10  | Polish and launch                             | Planned             |
 
 ### Phase 3: 3D client
@@ -144,11 +144,27 @@ characters (done); **8e** a front door and the outside (done).
 Decided by the user: the drinks are alcoholic, and being drunk shows on screen. Simulated
 gambling already sets the game's age rating, so this doesn't change it much.
 
-### Phase 9: New games: craps and horse racing
+### Phase 9: A games floor upstairs: the prize wheel, craps and horse racing
 
-- **Craps:** a shared table with pass/don't pass, come, field and odds bets, and 3D dice
-- **Horse racing:** a betting lounge. Each race is decided by a committed seed like every other
-  game, then shown as an animated race on the big screen and on the casino's TVs.
+Decided by the user: upstairs stops being the High Roller Lounge and becomes the **Games
+Floor**, home to the new games. The high-stakes tables get a room of their own downstairs.
+Shipped in four PRs:
+
+- **9a: the High Roller Room (done).** A new wing off the right-hand wall of the main floor,
+  through a doorway with brass posts, velvet ropes and a sign, with burgundy-and-gold walls and
+  a black-and-gold carpet. VIP Hold'em, VIP Blackjack, VIP Roulette and the jackpot slots
+  move in (same table ids, so stats carry over). Upstairs is renamed the Games Floor and keeps
+  its TV lounge. Wings are data (`AreaLayout.wings`). NPCs now plan their walks with A*
+  pathfinding on a grid, so they find their way through doorways and around tables instead of
+  getting stuck in the pockets between them.
+- **9b: the prize wheel.** Pay to spin a big wheel; it lands on a payout multiplier. 24 slices:
+  6 × 0.1x, 5 × 0.2x, 5 × 0.5x, 3 × 1x, 2 × 2x, 1 × 3x, 1 × 4x, 1 × 5x, for about 96% payback
+  over time. Verifiable like every other game.
+- **9c: craps.** A shared table with pass/don't pass, come, field and odds bets, a shooter who
+  passes around the table, and 3D dice that land on the server's roll.
+- **9d: horse racing.** A betting counter with win, place and show bets on cartoon horses.
+  Each race is decided by a committed seed like every other game, then shown as an animated
+  race on the big screen and on every TV in the casino.
 
 ### Phase 10: Polish and launch
 
@@ -249,3 +265,7 @@ Decisions about how the game should feel. Follow these when building features.
 | 2026-12-12 | Long steps are checked along their length                                 | The server sees a player every few frames; checking only where a step lands would let a long step hop through a wall       |
 | 2026-12-12 | The front wall fades instead of pushing the camera in                     | The camera usually sits on the street side of it; pulling in would glue the camera to your back whenever you're inside     |
 | 2026-12-12 | NPC patrons stay indoors for now                                          | Their walking is straight lines plus stairs; going out needs a route through the doors, which can come with the town       |
+| 2026-12-12 | Upstairs becomes the Games Floor; high stakes get a downstairs wing       | Requested by the user: the new games go upstairs, and the VIP tables keep a room of their own                              |
+| 2026-12-12 | Rooms off the main room are `wings` with a doorway, not new areas         | Same lobby, same layout: walking between rooms needs no loading or new messages, and the server checks it like any wall    |
+| 2026-12-12 | The prize wheel pays about 96% over time                                  | The user's slices (0.1x to 5x); close to the other games' house edge, with a real chance at 2x to 5x                       |
+| 2026-12-12 | NPCs plan walks with A* on a 0.5-unit grid, per floor                     | Straight lines with sliding got stuck ~100 times per simulated 20 minutes (mostly by roulette tables); now about once      |
