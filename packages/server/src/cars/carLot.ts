@@ -22,6 +22,7 @@ import {
   THEFT_MIN_MS,
   carHull,
   exitSpots,
+  hitsObstacle,
   isWalkable,
   onRoad,
   type CarModelId,
@@ -60,6 +61,7 @@ interface Car extends Pose {
   idleSince: number;
   lastDriveAt: number;
   lastHonkAt: number;
+  lastCrashAt?: number;
 }
 
 export interface CarLotHost {
@@ -73,7 +75,15 @@ type CarMessage = Extract<
   ClientMessage,
   {
     type:
-      'enterCar' | 'exitCar' | 'drive' | 'honk' | 'stealCar' | 'theftResult' | 'buyCar' | 'useCar';
+      | 'enterCar'
+      | 'exitCar'
+      | 'drive'
+      | 'honk'
+      | 'carCrash'
+      | 'stealCar'
+      | 'theftResult'
+      | 'buyCar'
+      | 'useCar';
   }
 >;
 
@@ -262,6 +272,8 @@ export class CarLot {
         return this.onDrive(session, message);
       case 'honk':
         return this.onHonk(session);
+      case 'carCrash':
+        return this.onCrash(session);
       case 'stealCar':
         return this.onSteal(session, message.carId);
       case 'theftResult':
@@ -326,13 +338,20 @@ export class CarLot {
   private onExit(session: Session): void {
     const car = this.drivenBy(session);
     if (!car) return this.host.fail(session, 'illegal_action', 'You’re not in a car');
+    const failed = this.unseat(session, car);
+    if (failed) this.host.fail(session, 'illegal_action', failed);
+  }
+
+  /** Get out of the car beside it; or why you can't. Giving up a hot-wire job is fine. */
+  private unseat(session: Session, car: Car): string | null {
     const hulls = [...this.cars.values()].flatMap((c) => carHull(c, CAR_MODELS[c.model].length));
     const spot = exitSpots(car).find(
       (p) =>
         isWalkable(this.lobby.layout, p.x, p.z, 0) &&
         !hulls.some((c) => Math.hypot(p.x - c.x, p.z - c.z) < c.r + 0.3),
     );
-    if (!spot) return this.host.fail(session, 'illegal_action', 'No room to open the door here');
+    if (!spot) return 'No room to open the door here';
+    if (car.theft?.sessionId === session.id) car.theft = null;
     car.driver = null;
     car.idleSince = this.host.now();
     session.carId = null;
@@ -343,17 +362,23 @@ export class CarLot {
     this.lobby.moved.add(session.id);
     session.send({ type: 'correction', seq: 0, x: spot.x, z: spot.z, level: 0 });
     this.update(car);
+    return null;
   }
 
   private onDrive(session: Session, m: Extract<CarMessage, { type: 'drive' }>): void {
     const car = this.drivenBy(session);
-    if (!car) return;
+    // Still hot-wiring it: it won't go anywhere yet.
+    if (!car || car.theft) return;
     const model = CAR_MODELS[car.model];
     const now = this.host.now();
     const elapsed = Math.max(now - car.lastDriveAt, 1000 / SERVER_CONFIG.tickRate) / 1000;
     const reach = model.maxSpeed * BOOST * 1.15 * elapsed + 1;
     const pose = { x: m.x, z: m.z, rotY: m.rotY };
-    if (Math.hypot(m.x - car.x, m.z - car.z) > reach || !onRoad(pose, model.length)) {
+    if (
+      Math.hypot(m.x - car.x, m.z - car.z) > reach ||
+      !onRoad(pose, model.length) ||
+      hitsObstacle(pose, model.length, 0.1)
+    ) {
       return session.send({
         type: 'carCorrection',
         seq: m.seq,
@@ -373,10 +398,19 @@ export class CarLot {
     this.lobby.moved.add(session.id);
   }
 
+  /** A crash: everyone hears it (at most a few times a second). */
+  private onCrash(session: Session): void {
+    const car = this.drivenBy(session);
+    const now = this.host.now();
+    if (!car || car.theft || now - (car.lastCrashAt ?? 0) < 700) return;
+    car.lastCrashAt = now;
+    this.lobby.broadcast({ type: 'carCrashed', carId: car.id });
+  }
+
   private onHonk(session: Session): void {
     const car = this.drivenBy(session);
     const now = this.host.now();
-    if (!car || now - car.lastHonkAt < 800) return;
+    if (!car || car.theft || now - car.lastHonkAt < 800) return;
     car.lastHonkAt = now;
     this.lobby.broadcast({ type: 'honk', carId: car.id });
   }
@@ -416,6 +450,8 @@ export class CarLot {
     if (theft.stage === 'pick') {
       theft.stage = 'wire';
       theft.startedAt = now;
+      // The door's open: get in behind the wheel to hot-wire it.
+      if (!this.busy(session) && session.lobbyId === this.lobby.id) this.seat(session, car);
       return session.send({
         type: 'theftStage',
         carId,
@@ -426,12 +462,15 @@ export class CarLot {
     // Hot-wired: it's yours to drive until you leave it long enough.
     car.theft = null;
     car.hotwiredBy = session.id;
+    if (car.driver === session.id) return this.update(car);
     if (this.busy(session) || session.lobbyId !== this.lobby.id) return this.update(car);
     this.seat(session, car);
   }
 
   private alarm(car: Car, thief: Session | undefined): void {
     car.theft = null;
+    // Caught behind the wheel: out you get (or stay put if there's nowhere to stand).
+    if (thief && car.driver === thief.id) this.unseat(thief, car);
     if (thief) this.cooldowns.set(`${thief.id}:${car.id}`, this.host.now() + ALARM_COOLDOWN_MS);
     this.lobby.broadcast({ type: 'carAlarm', carId: car.id });
     this.update(car);

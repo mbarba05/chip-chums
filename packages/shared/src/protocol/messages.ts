@@ -217,6 +217,8 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
     speed: finite,
   }),
   z.object({ type: z.literal('honk') }),
+  /** Your car just hit something: everyone hears the bang and sees the smoke. */
+  z.object({ type: z.literal('carCrash') }),
   z.object({ type: z.literal('stealCar'), carId: z.string().max(32) }),
   z.object({ type: z.literal('theftResult'), carId: z.string().max(32), ok: z.boolean() }),
   z.object({ type: z.literal('buyCar'), model: z.enum(CAR_MODEL_IDS), color: hexColor }),
@@ -428,6 +430,7 @@ export type ServerMessage =
   | { type: 'theftStage'; carId: string; stage: TheftStage; timeLimitMs: number }
   | { type: 'carAlarm'; carId: string }
   | { type: 'honk'; carId: string }
+  | { type: 'carCrashed'; carId: string }
   | { type: 'garage'; garage: Garage }
   /** A player's drink or drunkenness changed (sent to everyone in the lobby). */
   | { type: 'drinkStatus'; playerId: string; status: DrinkStatus }

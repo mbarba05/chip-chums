@@ -7,7 +7,16 @@
  *
  * A car points along (sin rotY, cos rotY), like a critter does.
  */
-import { MAPLE_LANE, ROAD, TOWN_EDGE, type Circle, type Rect } from './layout';
+import {
+  MAPLE_LANE,
+  MAPLE_LANE_AREA,
+  ROAD,
+  STREET,
+  STREET_LAMPS,
+  TOWN_EDGE,
+  type Circle,
+  type Rect,
+} from './layout';
 
 export const CAR_MODEL_IDS = ['bubble', 'sedan', 'pickup', 'roadster'] as const;
 export type CarModelId = (typeof CAR_MODEL_IDS)[number];
@@ -91,16 +100,20 @@ export const REVERSE = 0.4;
 /** How close you must stand to a car to get in (or start breaking into it). */
 export const CAR_REACH = 3.2;
 
-/** Where cars may drive: Main Street's road, Maple Lane's, and the dealership's forecourt. */
+/**
+ * Where cars may drive: Main Street and Maple Lane, sidewalks and all (it's
+ * a cartoon town). Lamp posts on the sidewalks are solid, though.
+ */
 export const DRIVE_AREAS: Rect[] = [
-  { minX: -TOWN_EDGE, maxX: TOWN_EDGE, minZ: ROAD.minZ, maxZ: ROAD.maxZ },
-  {
-    minX: MAPLE_LANE.x - MAPLE_LANE.roadWidth / 2,
-    maxX: MAPLE_LANE.x + MAPLE_LANE.roadWidth / 2,
-    minZ: ROAD.minZ,
-    maxZ: MAPLE_LANE.maxZ,
-  },
+  { minX: -TOWN_EDGE, maxX: TOWN_EDGE, minZ: STREET.minZ, maxZ: STREET.maxZ },
+  MAPLE_LANE_AREA,
 ];
+
+/** Things a car can't drive through: it crashes into them instead. */
+export const CAR_OBSTACLES: Circle[] = STREET_LAMPS;
+
+/** Hitting something at least this fast is a crash (a bang and a puff of smoke). */
+export const CRASH_SPEED = 4;
 
 export interface CarPose {
   x: number;
@@ -108,6 +121,11 @@ export interface CarPose {
   rotY: number;
   /** Forward speed (negative in reverse). */
   speed: number;
+}
+
+/** One step of driving: the new pose, and how hard it hit something (if it crashed). */
+export interface CarStep extends CarPose {
+  crash?: number;
 }
 
 export interface DriveInput {
@@ -144,14 +162,26 @@ export function onRoad(pose: { x: number; z: number; rotY: number }, length: num
 const overlaps = (a: Circle[], b: Circle[]) =>
   a.some((p) => b.some((q) => Math.hypot(p.x - q.x, p.z - q.z) < p.r + q.r));
 
+/** The car's body is into a lamp post (or anything else solid). `slack` forgives a little. */
+export function hitsObstacle(
+  pose: { x: number; z: number; rotY: number },
+  length: number,
+  slack = 0,
+): boolean {
+  return carHull(pose, length).some((c) =>
+    CAR_OBSTACLES.some((o) => Math.hypot(c.x - o.x, c.z - o.z) < c.r + o.r - slack),
+  );
+}
+
 /**
  * One step of driving. Gas speeds up, the brake (throttle against the way
  * you're going) stops quickly then reverses, and the car coasts to a stop
  * with no input. Steering turns more as the car goes faster (none standing
  * still), and turns the other way in reverse, like a real car.
  *
- * Hitting a curb or another car stops it dead; it can still slide along a
- * curb on one axis, so brushing it doesn't trap you.
+ * Hitting a lamp post or another car at speed is a crash: it stops dead,
+ * and the step says how hard it hit. Slower, or at the edge of the town, it
+ * can still slide along on one axis, so brushing something doesn't trap you.
  */
 export function stepCar(
   pose: CarPose,
@@ -159,7 +189,7 @@ export function stepCar(
   model: CarModel,
   dt: number,
   others: Circle[][] = [],
-): CarPose {
+): CarStep {
   const top = model.maxSpeed * (input.boost ? BOOST : 1);
   let speed = pose.speed;
   const throttle = Math.max(-1, Math.min(1, input.throttle));
@@ -178,8 +208,12 @@ export function stepCar(
   const rotY = pose.rotY + Math.max(-1, Math.min(1, input.steer)) * model.turn * grip * dt;
   const dx = Math.sin(rotY) * speed * dt;
   const dz = Math.cos(rotY) * speed * dt;
-  const ok = (p: { x: number; z: number; rotY: number }) =>
-    onRoad(p, model.length) && !others.some((o) => overlaps(carHull(p, model.length), o));
+  const solid = (p: { x: number; z: number; rotY: number }) =>
+    hitsObstacle(p, model.length) || others.some((o) => overlaps(carHull(p, model.length), o));
+  const ok = (p: { x: number; z: number; rotY: number }) => onRoad(p, model.length) && !solid(p);
+  const ahead = { x: pose.x + dx, z: pose.z + dz, rotY };
+  if (!ok(ahead) && solid(ahead) && Math.abs(speed) >= CRASH_SPEED)
+    return { ...pose, speed: 0, crash: Math.abs(speed) };
   const tries = [
     { x: pose.x + dx, z: pose.z + dz, rotY },
     { x: pose.x + dx, z: pose.z, rotY },

@@ -509,7 +509,7 @@ const MAIN_STREET_EAST: Rect = { ...STREET, minX: STREET.maxX - 1, maxX: TOWN_ED
 
 /** Maple Lane: a street of houses off the west end of Main Street. Its road runs along z. */
 export const MAPLE_LANE = { x: -60, roadWidth: 6, sidewalk: 3, minZ: ROAD.maxZ, maxZ: 100 };
-const LANE: Rect = {
+export const MAPLE_LANE_AREA: Rect = {
   minX: MAPLE_LANE.x - MAPLE_LANE.roadWidth / 2 - MAPLE_LANE.sidewalk,
   maxX: MAPLE_LANE.x + MAPLE_LANE.roadWidth / 2 + MAPLE_LANE.sidewalk,
   minZ: STREET.maxZ - 1,
@@ -536,8 +536,8 @@ const HOUSE_COLORS = [
 ] as const;
 /** Houses face the lane: on its west side, from Main Street up; on the east, past the shops. */
 export const HOUSES: House[] = [
-  ...[44, 58, 72, 86].map((z) => ({ z, x: LANE.minX - 7, facing: 1 as const })),
-  ...[58, 72, 86].map((z) => ({ z, x: LANE.maxX + 7, facing: -1 as const })),
+  ...[44, 58, 72, 86].map((z) => ({ z, x: MAPLE_LANE_AREA.minX - 7, facing: 1 as const })),
+  ...[58, 72, 86].map((z) => ({ z, x: MAPLE_LANE_AREA.maxX + 7, facing: -1 as const })),
 ].map((h, i) => ({
   id: `house-${i + 1}`,
   ...h,
@@ -921,7 +921,7 @@ export const CASINO_FLOOR: AreaLayout = {
       town: [
         MAIN_STREET_WEST,
         MAIN_STREET_EAST,
-        LANE,
+        MAPLE_LANE_AREA,
         PARK,
         PARK_GATE,
         ...SHOP_INTERIORS.flatMap((s) => [s.room, s.door]),

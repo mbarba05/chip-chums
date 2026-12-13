@@ -5,6 +5,10 @@
  *
  * Driving: W/S gas and brake (reverse when stopped), A/D steer, Shift for a
  * boost, H to honk, E to get out. The camera swings round behind the car.
+ *
+ * Stealing: pick the lock from outside, then you're in the driver's seat
+ * (the camera too) to hot-wire it. Crash into a lamp post or a car and
+ * everyone hears the bang and sees the smoke.
  */
 import {
   CAR_MODELS,
@@ -26,6 +30,7 @@ import type { PlayerController } from '../player/playerController';
 import { DealershipPanel } from '../ui/dealershipPanel';
 import { HeistPanel } from '../ui/heist';
 import { CarFleet } from '../world/carFleet';
+import { Smoke } from '../world/smoke';
 import type { InteractionPoint } from '../world/interactions';
 
 export interface CarHost {
@@ -55,7 +60,9 @@ export class CarController {
   readonly heist: HeistPanel;
   readonly dealer: DealershipPanel;
   garage: Garage = emptyGarage();
-  private driving: { carId: string; pose: CarPose } | null = null;
+  /** `wiring`: in the driver's seat, hot-wiring it (it won't go yet). */
+  private driving: { carId: string; pose: CarPose; wiring: boolean } | null = null;
+  private readonly smoke: Smoke;
   private seq = 0;
   private sendTimer = 0;
   private lastSent = { x: NaN, z: NaN, rotY: NaN };
@@ -67,6 +74,7 @@ export class CarController {
     private readonly host: CarHost,
   ) {
     this.fleet = new CarFleet(scene);
+    this.smoke = new Smoke(scene);
     this.heist = new HeistPanel(ui, (carId, ok) => host.send({ type: 'theftResult', carId, ok }));
     this.dealer = new DealershipPanel(
       ui,
@@ -92,6 +100,8 @@ export class CarController {
       const me = this.host.me;
       if (me && m.car.driver === me && this.driving?.carId !== m.car.id) this.startDriving(m.car);
       else if (this.driving?.carId === m.car.id && m.car.driver !== me) this.stopDriving();
+      else if (this.driving?.carId === m.car.id && this.driving.wiring && !m.car.breakIn)
+        this.wired();
       this.applyDrivers();
     });
     conn.on('carGone', (m) => {
@@ -112,6 +122,9 @@ export class CarController {
         this.heist.close();
         this.host.toast('🚨 The alarm went off! Better walk away…');
       }
+    });
+    conn.on('carCrashed', (m) => {
+      if (this.driving?.carId !== m.carId) this.crashed(m.carId, 1);
     });
     conn.on('honk', (m) => {
       const at = this.fleet.poseOf(m.carId);
@@ -144,8 +157,13 @@ export class CarController {
   // ---------------------------------------------------------------- in and out
 
   private startDriving(car: CarSnapshot): void {
-    this.driving = { carId: car.id, pose: { x: car.x, z: car.z, rotY: car.rotY, speed: 0 } };
-    this.heist.close();
+    const wiring = car.breakIn;
+    this.driving = {
+      carId: car.id,
+      pose: { x: car.x, z: car.z, rotY: car.rotY, speed: 0 },
+      wiring,
+    };
+    if (!wiring) this.heist.close();
     this.dealer.close();
     const { player, orbit } = this.host;
     player.frozen = true;
@@ -154,11 +172,43 @@ export class CarController {
     orbit.state.distance = Math.max(orbit.state.distance, DRIVE_DISTANCE);
     this.fleet.drive(car.id, car);
     sound.play('door');
+    if (wiring) {
+      // In the driver's seat, under the dash: the camera's in here with you.
+      orbit.setShot(this.fleet.inside(car.id));
+      this.host.toast('🔧 Hot-wire it! (E to give up and get out)');
+    } else this.host.toast(`🚗 ${DRIVE_HELP}`);
+  }
+
+  /** It's running: off we go. */
+  private wired(): void {
+    if (!this.driving) return;
+    this.driving.wiring = false;
+    this.fleet.inside(null);
+    this.host.orbit.setShot(null);
+    this.host.orbit.state.yaw = this.driving.pose.rotY + Math.PI;
+    sound.play('engineStart');
     this.host.toast(`🚗 ${DRIVE_HELP}`);
+  }
+
+  /** A crash: a bang where it happened, and a puff of smoke off the front of the car. */
+  private crashed(carId: string, strength: number): void {
+    const pose = this.fleet.poseOf(carId);
+    const car = this.fleet.get(carId);
+    if (!pose || !car) return;
+    const reach = CAR_MODELS[car.model].length / 2;
+    const x = pose.x + Math.sin(pose.rotY) * reach;
+    const z = pose.z + Math.cos(pose.rotY) * reach;
+    this.smoke.burst(x, 0.9, z, strength);
+    sound.play('crash', { at: { x, z, level: 0 } });
   }
 
   private stopDriving(): void {
     if (!this.driving) return;
+    if (this.driving.wiring) {
+      this.heist.close();
+      this.fleet.inside(null);
+      this.host.orbit.setShot(null);
+    }
     this.driving = null;
     this.fleet.drive(null);
     const { player, orbit } = this.host;
@@ -182,15 +232,27 @@ export class CarController {
     if (!car) return false;
     const { input, player, orbit } = this.host;
     const model = CAR_MODELS[car.model];
+    if (d.wiring) {
+      // Hands busy with wires: no driving yet, but you can give up and get out.
+      if (input.wasPressed('KeyE') || input.wasPressed('Escape'))
+        this.host.send({ type: 'exitCar' });
+      return true;
+    }
     const axes = input.moveAxes();
-    d.pose = stepCar(
+    const step = stepCar(
       d.pose,
       { throttle: axes.y, steer: -axes.x, boost: input.sprinting },
       model,
       dt,
       this.fleet.hulls(d.carId),
     );
+    d.pose = { x: step.x, z: step.z, rotY: step.rotY, speed: step.speed };
     this.fleet.drive(d.carId, d.pose);
+    if (step.crash) {
+      this.fleet.update(performance.now(), this.host.time(), 0); // draw it where it stopped first
+      this.crashed(d.carId, Math.min(1, step.crash / model.maxSpeed));
+      this.host.send({ type: 'carCrash' });
+    }
     player.teleport(d.pose.x, d.pose.z, d.pose.rotY, 0);
     sound.setEngine(d.pose.speed, model.maxSpeed);
     // The camera swings round behind the car as it moves (unless you're looking around).
@@ -279,5 +341,6 @@ export class CarController {
 
   update(nowMs: number, time: number, dt: number): void {
     this.fleet.update(nowMs, time, dt);
+    this.smoke.update(dt);
   }
 }

@@ -24,6 +24,11 @@ interface Parts {
   wheels: THREE.Object3D[];
   lights: THREE.MeshBasicMaterial[];
   tag: THREE.Sprite | null;
+  /** The roof and windows: hidden while you sit inside, so you can see the dashboard. */
+  cabin: THREE.Object3D[];
+  /** The driver's eyes, and the steering wheel they look over, in the car's own space. */
+  eye: THREE.Vector3;
+  wheel: THREE.Vector3;
 }
 
 interface Entry {
@@ -54,6 +59,41 @@ export function buildCarMesh(modelId: CarModelId, color: string): Parts {
   const cabinL = modelId === 'pickup' ? L * 0.38 : modelId === 'bubble' ? L * 0.62 : L * 0.5;
   const cabinZ = modelId === 'pickup' ? L * 0.12 : -L * 0.04;
   const cabinH = model.height - 0.35 - bodyH;
+  const cabin: THREE.Object3D[] = [];
+  const top = 0.35 + bodyH;
+  // The dashboard and steering wheel, at the front of the cabin (seen from the driver's seat).
+  const front = low ? L * 0.06 : cabinZ + cabinL / 2 - 0.12;
+  const dash = toon('#3a2850');
+  addMesh(root, new THREE.BoxGeometry(W * 0.86, 0.28, 0.4), dash, {
+    y: top + 0.14,
+    z: front - 0.2,
+  });
+  const driverX = W * 0.22;
+  const wheelAt = new THREE.Vector3(driverX, top + 0.42, front - 0.55);
+  const steering = addMesh(root, new THREE.TorusGeometry(0.24, 0.045, 8, 20), toon('#1e1628'), {
+    x: wheelAt.x,
+    y: wheelAt.y,
+    z: wheelAt.z,
+  });
+  steering.rotation.x = -0.45;
+  addMesh(root, new THREE.CylinderGeometry(0.04, 0.04, 0.4, 6), toon('#1e1628'), {
+    x: driverX,
+    y: top + 0.3,
+    z: front - 0.38,
+  }).rotation.x = Math.PI / 2 - 0.45;
+  // Little dials on the dash.
+  for (const dx of [-0.12, 0.12])
+    addMesh(
+      root,
+      new THREE.CylinderGeometry(0.07, 0.07, 0.02, 12),
+      noOutline(new THREE.MeshBasicMaterial({ color: '#fff3c2' })),
+      {
+        x: driverX + dx,
+        y: top + 0.29,
+        z: front - 0.3,
+      },
+    );
+  const eye = new THREE.Vector3(driverX, top + 0.95, front - 1.45);
   if (low) {
     // A roadster has no roof: a windshield and two seats.
     addMesh(root, new THREE.BoxGeometry(W * 0.9, 0.45, 0.08), glass, {
@@ -65,14 +105,16 @@ export function buildCarMesh(modelId: CarModelId, color: string): Parts {
       z: -L * 0.12,
     });
   } else {
-    addMesh(root, new THREE.BoxGeometry(W * 0.9, cabinH, cabinL), paint, {
-      y: 0.35 + bodyH + cabinH / 2,
-      z: cabinZ,
-    });
-    addMesh(root, new THREE.BoxGeometry(W * 0.92, cabinH * 0.6, cabinL * 0.92), glass, {
-      y: 0.35 + bodyH + cabinH * 0.5,
-      z: cabinZ,
-    });
+    cabin.push(
+      addMesh(root, new THREE.BoxGeometry(W * 0.9, cabinH, cabinL), paint, {
+        y: 0.35 + bodyH + cabinH / 2,
+        z: cabinZ,
+      }),
+      addMesh(root, new THREE.BoxGeometry(W * 0.92, cabinH * 0.6, cabinL * 0.92), glass, {
+        y: 0.35 + bodyH + cabinH * 0.5,
+        z: cabinZ,
+      }),
+    );
   }
   if (modelId === 'pickup') {
     // The open bed at the back.
@@ -130,7 +172,7 @@ export function buildCarMesh(modelId: CarModelId, color: string): Parts {
       z: -L / 2 - 0.01,
     }).castShadow = false;
   }
-  return { root, door, wheels, lights: [head, tail], tag: null };
+  return { root, door, wheels, lights: [head, tail], tag: null, cabin, eye, wheel: wheelAt };
 }
 
 /** A floating "Ann's Roadster" label over someone's own car. */
@@ -229,6 +271,25 @@ export class CarFleet {
   /** Draw a car at your own driving's pose (null: back to the server's). */
   drive(id: string | null, pose?: { x: number; z: number; rotY: number }): void {
     this.mine = id && pose ? { id, ...pose } : null;
+  }
+
+  /**
+   * Sit inside a car (on your screen only): its roof comes off, and you get a
+   * camera shot from the driver's seat over the steering wheel. Null: back out.
+   */
+  inside(id: string | null): { position: THREE.Vector3; lookAt: THREE.Vector3 } | null {
+    for (const [carId, e] of this.cars) for (const c of e.parts.cabin) c.visible = carId !== id;
+    const e = id ? this.cars.get(id) : undefined;
+    if (!e) return null;
+    e.parts.root.updateMatrixWorld(true);
+    const m = e.parts.root.matrixWorld;
+    return {
+      position: e.parts.eye.clone().applyMatrix4(m),
+      lookAt: e.parts.wheel
+        .clone()
+        .add(new THREE.Vector3(0, -0.1, 2.5))
+        .applyMatrix4(m),
+    };
   }
 
   alarm(id: string, time: number): void {

@@ -3,6 +3,7 @@ import {
   BOOST,
   CAR_MODELS,
   CAR_MODEL_IDS,
+  CRASH_SPEED,
   PARKING_SPOTS,
   REVERSE,
   carHull,
@@ -11,7 +12,7 @@ import {
   stepCar,
   type CarPose,
 } from './cars';
-import { CASINO_FLOOR, ROAD } from './layout';
+import { CASINO_FLOOR, ROAD, STREET, STREET_LAMPS } from './layout';
 import { isWalkable } from './movement';
 
 const sedan = CAR_MODELS.sedan;
@@ -53,11 +54,37 @@ describe('driving', () => {
     expect(drive(east, { ...left, throttle: -1 }, 1).rotY).toBeLessThan(east.rotY);
   });
 
-  it('stays on the road: driving at the curb stops the car', () => {
+  it('drives up onto the sidewalk, but stops at the edge of the street', () => {
     const north: CarPose = { ...east, rotY: Math.PI };
     const stopped = drive(north, gas, 3);
     expect(onRoad(stopped, sedan.length)).toBe(true);
-    expect(stopped.z).toBeGreaterThan(ROAD.minZ);
+    expect(stopped.z).toBeLessThan(ROAD.minZ - 2);
+    expect(stopped.z).toBeGreaterThan(STREET.minZ);
+  });
+
+  it('crashes into a lamp post: stops dead, and says how hard it hit', () => {
+    const lamp = STREET_LAMPS.find((l) => l.x === 14 && l.z < ROAD.minZ)!;
+    let pose: CarPose = { x: 2, z: lamp.z, rotY: Math.PI / 2, speed: 0 };
+    let crash: number | undefined;
+    for (let t = 0; t < 4 && !crash; t += 1 / 60) {
+      const step = stepCar(pose, gas, sedan, 1 / 60);
+      crash = step.crash;
+      pose = step;
+    }
+    expect(crash).toBeGreaterThanOrEqual(CRASH_SPEED);
+    expect(pose.speed).toBe(0);
+    expect(pose.x).toBeLessThan(lamp.x);
+  });
+
+  it('nudges past a lamp post at a crawl without a crash', () => {
+    const lamp = STREET_LAMPS.find((l) => l.x === 14 && l.z < ROAD.minZ)!;
+    const crawl = { throttle: 0.05, steer: 0, boost: false };
+    let pose: CarPose = { x: 10, z: lamp.z, rotY: Math.PI / 2, speed: 1 };
+    for (let t = 0; t < 2; t += 1 / 60) {
+      const step = stepCar(pose, crawl, sedan, 1 / 60);
+      expect(step.crash).toBeUndefined();
+      pose = { ...step, speed: Math.min(step.speed, 1) };
+    }
   });
 
   it('bumps into other cars instead of driving through them', () => {
