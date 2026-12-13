@@ -22,7 +22,13 @@ import {
 import * as THREE from 'three';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { UPPER_WALL_HEIGHT } from './upstairs';
-import { casinoWallpaper, facadeTexture, loungeWallpaper, wallMaterials } from './wallpaper';
+import {
+  casinoWallpaper,
+  ceilingMaterial,
+  facadeTexture,
+  loungeWallpaper,
+  wallMaterials,
+} from './wallpaper';
 
 /** How tall the doorway is. */
 const DOOR_HEIGHT = 4.6;
@@ -35,8 +41,10 @@ const DOOR_SENSOR = 3.4;
 export interface OutsideScene {
   /** Pieces that fade when they're between the camera and you. */
   fadeables: THREE.Object3D[];
-  /** The roof: shown from outside only, so you can see into the building from above. */
+  /** The roof over the building. */
   roof: THREE.Object3D;
+  /** The roof's underside: the top floor's ceiling, which the camera stays under. */
+  ceiling: THREE.Object3D;
   /** Animate: chasing marquee bulbs, the doors, and the sky following the camera. */
   update(
     time: number,
@@ -87,6 +95,7 @@ export function buildOutside(
   return {
     fadeables,
     roof,
+    ceiling: roof.userData.ceilingMesh as THREE.Object3D,
     update(time, dt, camera, people) {
       for (const b of bulbs) b.update(time);
       lower.doors.update(dt, people);
@@ -489,7 +498,17 @@ function buildRoof(
   const D = front - back;
   const cx = (left + right) / 2;
   const cz = (back + front) / 2;
-  addMesh(g, new THREE.BoxGeometry(W, 0.3, D), toon('#3a2850'), { x: cx, y: y + 0.15, z: cz });
+  // Its underside is the top floor's ceiling. No shadow: it would darken the whole building.
+  const top = toon('#3a2850');
+  const slab = addMesh(
+    g,
+    new THREE.BoxGeometry(W, 0.3, D),
+    [top, top, top, ceilingMaterial(W, D, '#1f4f5a', '#163a44'), top, top],
+    { x: cx, y: y + 0.15, z: cz },
+  );
+  slab.castShadow = false;
+  slab.userData.ceiling = true;
+  g.userData.ceilingMesh = slab;
   const lip = toon('#4a2a6e');
   addMesh(g, new THREE.BoxGeometry(W, 1, 0.5), lip, { x: cx, y: y + 0.5, z: back });
   addMesh(g, new THREE.BoxGeometry(0.5, 1, D), lip, { x: left, y: y + 0.5, z: cz });
