@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { CASINO_FLOOR, SEAT_REACH, clampToBounds, dealerSpot, localPoint, levelOf } from './layout';
+import {
+  CASINO_FLOOR,
+  SEAT_REACH,
+  clampToBounds,
+  dealerSpot,
+  localPoint,
+  levelOf,
+  type TableLayout,
+} from './layout';
 import { isWalkable } from './movement';
 
 describe('CASINO_FLOOR layout', () => {
@@ -178,5 +186,32 @@ describe('dealers', () => {
       const facing = { x: Math.sin(spot!.rotY), z: Math.cos(spot!.rotY) };
       expect(facing.x * (t.x - spot!.x) + facing.z * (t.z - spot!.z), t.id).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('table tops', () => {
+  /**
+   * Points on each table's surface, in its own space (matching the client's
+   * models): Hold'em's oval, blackjack's half-oval, roulette's long box.
+   */
+  function surface(t: TableLayout): Array<[number, number]> {
+    const points: Array<[number, number]> = [];
+    for (let i = -10; i <= 10; i++)
+      for (let j = -10; j <= 10; j++) {
+        const [u, v] = [i / 10, j / 10];
+        if (t.game === 'holdem' && u * u + v * v <= 1) points.push([u * 2.5, v * 1.55]);
+        if (t.game === 'blackjack' && u * u + v * v <= 1 && v >= 0)
+          points.push([u * 2.4, -0.6 + v * 1.92]);
+        if (t.game === 'roulette') points.push([u * 2.4, v * 1.3]);
+      }
+    return points;
+  }
+
+  it('leaves no spot on any table where a critter could stand', () => {
+    for (const t of CASINO_FLOOR.tables)
+      for (const [lx, lz] of surface(t)) {
+        const p = localPoint(t, lx, lz);
+        expect(isWalkable(CASINO_FLOOR, p.x, p.z, levelOf(t)), `${t.id} ${lx},${lz}`).toBe(false);
+      }
   });
 });

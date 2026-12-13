@@ -436,7 +436,10 @@ export const CASINO_FLOOR: AreaLayout = {
     { x: -3.6, z: 6, r: 2.2 },
     { x: -11, z: -2, r: 2.9 },
     { x: -12, z: 8, r: 2.9 },
+    // Roulette: one circle at each end and one in the middle, so there's no notch in the
+    // long sides to stand in.
     { x: 9.6, z: -2, r: 1.7 },
+    { x: 11, z: -2, r: 1.5 },
     { x: 12.4, z: -2, r: 1.7 },
     { x: 17.6, z: 4.5, r: 1 },
     { x: 17.6, z: 6.5, r: 1 },
@@ -458,6 +461,7 @@ export const CASINO_FLOOR: AreaLayout = {
     { x: -4.6, z: 4, r: 2.2, ...UP },
     { x: 6, z: 4, r: 2.9, ...UP },
     { x: -12.4, z: -5, r: 1.7, ...UP },
+    { x: -11, z: -5, r: 1.5, ...UP },
     { x: -9.6, z: -5, r: 1.7, ...UP },
     ...[-4.5, -2.5, -0.5, 1.5].map((z) => ({ x: 17.6, z, r: 1, ...UP })),
     ...VIP_COUCHES.flatMap((c) => c.obstacles),
