@@ -8,7 +8,9 @@ import {
   rollDice,
   type CrapsBet,
   type Dice,
+  spotOf,
   type Point,
+  type Prop,
   type TableBet,
 } from './craps';
 
@@ -169,5 +171,84 @@ describe('craps', () => {
     expect(callRoll([3, 4], 6)).toBe('Seven out!');
     expect(callRoll([3, 3], 6)).toMatch(/point is made/);
     expect(callRoll([4, 4], 6)).toBe('8 the hard way!');
+  });
+
+  /** Expected chips back per chip, over the rolls that decide a bet (the point held on). */
+  function decidedReturn(bet: TableBet, point: Point | null): number {
+    let back = 0;
+    let decided = 0;
+    for (const dice of ALL) {
+      const o = resolveRoll([bet], point, dice).outcomes[0]!;
+      if (o.result === 'stay') continue;
+      decided++;
+      back += o.returned;
+    }
+    return back / decided / bet.amount;
+  }
+
+  it('pays place bets, hardways and one-roll bets at casino odds, with their real edges', () => {
+    const edge = (bet: TableBet) => 1 - decidedReturn(bet, 6);
+    // Place: 6/8 1.52%, 5/9 4%, 4/10 6.67%
+    expect(edge({ type: 'place', number: 8, amount: 6 })).toBeCloseTo(1 / 66, 10);
+    expect(edge({ type: 'place', number: 5, amount: 5 })).toBeCloseTo(0.04, 10);
+    expect(edge({ type: 'place', number: 10, amount: 5 })).toBeCloseTo(1 / 15, 10);
+    // Hardways: 6/8 9.09%, 4/10 11.11%
+    expect(edge({ type: 'hard', number: 6, amount: 1 })).toBeCloseTo(1 / 11, 10);
+    expect(edge({ type: 'hard', number: 10, amount: 1 })).toBeCloseTo(1 / 9, 10);
+    // One roll: any 7 16.67%, any craps 11.11%, 2/12 13.89%, 3/11 11.11%, horn 12.5%, C&E 11.11%
+    const prop = (p: Prop, amount = 4) => edge({ type: 'prop', prop: p, amount });
+    expect(prop('any7')).toBeCloseTo(1 / 6, 10);
+    expect(prop('anyCraps')).toBeCloseTo(1 / 9, 10);
+    expect(prop('two')).toBeCloseTo(5 / 36, 10);
+    expect(prop('twelve')).toBeCloseTo(5 / 36, 10);
+    expect(prop('three')).toBeCloseTo(1 / 9, 10);
+    expect(prop('yo')).toBeCloseTo(1 / 9, 10);
+    expect(prop('horn')).toBeCloseTo(0.125, 10);
+    expect(prop('ce')).toBeCloseTo(1 / 9, 10);
+  });
+
+  it('keeps place bets and hardways off on the come-out, and settles them after', () => {
+    const place: TableBet = { type: 'place', number: 6, amount: 12 };
+    const hard: TableBet = { type: 'hard', number: 8, amount: 10 };
+    // Come-out 7: neither loses.
+    expect(resolveRoll([place, hard], null, [3, 4]).remaining).toEqual([place, hard]);
+    expect(resolveRoll([place], 5, [2, 4]).outcomes[0]).toMatchObject({
+      result: 'win',
+      returned: 26,
+    });
+    expect(resolveRoll([place], 5, [3, 4]).outcomes[0]!.result).toBe('lose');
+    expect(resolveRoll([hard], 5, [4, 4]).outcomes[0]).toMatchObject({
+      result: 'win',
+      returned: 100,
+    });
+    expect(resolveRoll([hard], 5, [2, 6]).outcomes[0]!.result).toBe('lose'); // easy 8
+    expect(resolveRoll([hard], 5, [2, 3]).outcomes[0]!.result).toBe('stay');
+  });
+
+  it('splits horn and C&E bets and only takes them in whole parts', () => {
+    expect(
+      resolveRoll([{ type: 'prop', prop: 'horn', amount: 8 }], null, [6, 6]).outcomes[0]!.returned,
+    ).toBe(62);
+    expect(
+      resolveRoll([{ type: 'prop', prop: 'ce', amount: 10 }], null, [5, 6]).outcomes[0]!.returned,
+    ).toBe(80);
+    expect(
+      resolveRoll([{ type: 'prop', prop: 'ce', amount: 10 }], null, [1, 2]).outcomes[0]!.returned,
+    ).toBe(40);
+    expect(resolveRoll([{ type: 'prop', prop: 'any7', amount: 10 }], 6, [2, 2]).remaining).toEqual(
+      [],
+    );
+    expect(placementError({ type: 'prop', prop: 'horn', amount: 10 }, null, [])).toMatch(
+      /multiple of 4/,
+    );
+    expect(placementError({ type: 'prop', prop: 'ce', amount: 5 }, null, [])).toMatch(/even/);
+    expect(placementError({ type: 'place', number: 6, amount: 6 }, null, [])).toBeNull();
+  });
+
+  it('names the spot each bet sits on', () => {
+    expect(spotOf({ type: 'place', number: 9, amount: 5 })).toBe('place9');
+    expect(spotOf({ type: 'come', amount: 5, point: 4 })).toBe('come4');
+    expect(spotOf({ type: 'odds', on: 'dontPass', amount: 5 })).toBe('odds-dontPass');
+    expect(spotOf({ type: 'prop', prop: 'horn', amount: 8 })).toBe('horn');
   });
 });

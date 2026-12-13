@@ -11,13 +11,13 @@ import { Table, illegal, newFairSeed, type FairSeed, type TableError } from './t
 
 export const CRAPS_TIMING = {
   /** The dice are thrown this long after betting opens (the shooter can throw sooner). */
-  bettingMs: 12_000,
+  bettingMs: 20_000,
   /** The shooter may throw once betting has been open this long. */
-  minBettingMs: 2000,
+  minBettingMs: 5000,
   /** How long a roll's result shows before the next round of betting. */
   showResultMs: 3500,
   /** Most bets one player can have on the table at once. */
-  maxBetsPerPlayer: 12,
+  maxBetsPerPlayer: 24,
 };
 
 interface Stake {
@@ -82,9 +82,12 @@ export class CrapsTable extends Table {
     for (const bet of placing) {
       const error = craps.placementError(bet, this.point, all);
       if (error) return illegal(error);
-      // Odds are limited by your line bet instead (they may go below the minimum).
-      if (bet.type !== 'odds' && (bet.amount < minBet || bet.amount > maxBet))
-        return illegal(`Each bet at this table must be ${minBet} to ${maxBet} chips`);
+      // Odds are limited by your line bet instead. Hardways and one-roll bets have no
+      // minimum (like the $1 props at a real table), so a horn can go down in 4s.
+      if (bet.type !== 'odds' && bet.amount > maxBet)
+        return illegal(`Each bet at this table can be at most ${maxBet} chips`);
+      if (bet.type !== 'odds' && bet.type !== 'hard' && bet.type !== 'prop' && bet.amount < minBet)
+        return illegal(`Line, field and place bets at this table start at ${minBet} chips`);
       all.push(bet);
     }
     const total = placing.reduce((s, b) => s + b.amount, 0);
@@ -181,10 +184,8 @@ export class CrapsTable extends Table {
 /** Combine bets on the same spot (two pass line chips are one bigger pass line bet). */
 function mergeBets(bets: craps.TableBet[]): craps.TableBet[] {
   const out: craps.TableBet[] = [];
-  const key = (b: craps.TableBet) =>
-    `${b.type}:${b.type === 'odds' ? b.on : ''}:${'point' in b ? (b.point ?? '') : ''}`;
   for (const b of bets) {
-    const same = out.find((o) => key(o) === key(b));
+    const same = out.find((o) => craps.spotOf(o) === craps.spotOf(b));
     if (same) same.amount += b.amount;
     else out.push({ ...b });
   }

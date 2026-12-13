@@ -67,6 +67,30 @@ const rouletteBet = z.discriminatedUnion('type', [
 const crapsBet = z.discriminatedUnion('type', [
   z.object({ type: z.enum(['pass', 'dontPass', 'come', 'dontCome', 'field']), amount: chips }),
   z.object({ type: z.literal('odds'), on: z.enum(['pass', 'dontPass']), amount: chips }),
+  z.object({
+    type: z.literal('place'),
+    number: z.union(
+      [4, 5, 6, 8, 9, 10].map((n) => z.literal(n)) as [
+        z.ZodLiteral<4>,
+        z.ZodLiteral<5>,
+        z.ZodLiteral<6>,
+        z.ZodLiteral<8>,
+        z.ZodLiteral<9>,
+        z.ZodLiteral<10>,
+      ],
+    ),
+    amount: chips,
+  }),
+  z.object({
+    type: z.literal('hard'),
+    number: z.union([z.literal(4), z.literal(6), z.literal(8), z.literal(10)]),
+    amount: chips,
+  }),
+  z.object({
+    type: z.literal('prop'),
+    prop: z.enum(['any7', 'anyCraps', 'two', 'three', 'yo', 'twelve', 'horn', 'ce']),
+    amount: chips,
+  }),
 ]);
 
 export const tableActionSchema = z.discriminatedUnion('game', [

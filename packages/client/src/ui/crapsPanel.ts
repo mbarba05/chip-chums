@@ -17,6 +17,7 @@ import {
   describeBet,
   resultBanner,
   spotClosed,
+  spotKeyOf,
   stakedOn,
   totalOf,
   type SpotKey,
@@ -77,7 +78,7 @@ export class CrapsPanel implements TableScreen<CrapsView> {
         'button',
         { className: `cr-cell cr-${spot.key}`, onclick: () => this.place(spot.key) },
         h('b', {}, spot.label),
-        h('small', {}, spot.pays),
+        h('small', {}, spot.short),
       );
       this.cells.set(spot.key, el);
       this.board.append(el);
@@ -131,7 +132,7 @@ export class CrapsPanel implements TableScreen<CrapsView> {
     this.wallet = wallet;
     this.title.textContent = `Craps · Bets ${fmt(view.limits.min)}–${fmt(view.limits.max)}`;
     this.help.textContent =
-      'Click a spot to bet · bets ride until they win or lose · Esc to stand up';
+      'Click a spot to bet (hover for what it pays) · bets ride until they win or lose · Esc to stand up';
     const r = view.lastRoll;
     if (r && r.commitment !== this.seenRoll) {
       this.seenRoll = r.commitment;
@@ -209,7 +210,7 @@ export class CrapsPanel implements TableScreen<CrapsView> {
     const others = new Set(
       Object.entries(this.bets())
         .filter(([id]) => id !== this.me)
-        .flatMap(([, bets]) => bets.map((b) => b.type)),
+        .flatMap(([, bets]) => bets.map(spotKeyOf)),
     );
     for (const [key, el] of this.cells) {
       const closed = spotClosed(key, view, mine);

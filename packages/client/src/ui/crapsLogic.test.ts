@@ -38,6 +38,21 @@ describe('craps screen', () => {
     expect(betFor('field', 5, [])).toEqual({ type: 'field', amount: 5 });
   });
 
+  it('rounds chips to amounts the split and 7:6 bets can pay exactly', () => {
+    expect(betFor('horn', 5, [])).toEqual({ type: 'prop', prop: 'horn', amount: 4 });
+    expect(betFor('horn', 25, [])).toEqual({ type: 'prop', prop: 'horn', amount: 24 });
+    expect(betFor('ce', 5, [])).toEqual({ type: 'prop', prop: 'ce', amount: 4 });
+    expect(betFor('place6', 5, [])).toEqual({ type: 'place', number: 6, amount: 6 });
+    expect(betFor('place8', 25, [])).toEqual({ type: 'place', number: 8, amount: 24 });
+    expect(betFor('place5', 25, [])).toEqual({ type: 'place', number: 5, amount: 25 });
+    expect(betFor('hard10', 5, [])).toEqual({ type: 'hard', number: 10, amount: 5 });
+  });
+
+  it('opens place bets, hardways and long shots on any roll', () => {
+    for (const key of ['place4', 'hard6', 'any7', 'horn', 'ce', 'twelve'])
+      expect(spotClosed(key, base, []), key).toBeNull();
+  });
+
   it('describes and totals bets on the table', () => {
     const mine = [
       { type: 'come' as const, amount: 10, point: 9 as const },

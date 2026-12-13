@@ -190,6 +190,24 @@ export function crapsBets(
     if (amount > 0) bets.push({ type: 'odds', on, amount });
   }
   if (!has('field') && random() < 0.12) bets.push({ type: 'field', amount: view.limits.min });
+  // Once there's a point: now and then place the 6 or 8 (in 6s, so it pays 7:6 exactly),
+  // a hardway, or a one-roll long shot.
+  if (view.point !== null) {
+    const unit = Math.ceil(view.limits.min / 6) * 6;
+    const num = random() < 0.5 ? 6 : 8;
+    if (!mine.some((b) => b.type === 'place') && random() < 0.15)
+      bets.push({ type: 'place', number: num, amount: unit });
+    if (!has('hard') && random() < 0.05)
+      bets.push({ type: 'hard', number: num, amount: view.limits.min });
+  }
+  if (!has('prop') && random() < 0.04) {
+    const unit = Math.ceil(view.limits.min / 4) * 4;
+    bets.push(
+      random() < 0.5
+        ? { type: 'prop', prop: 'horn', amount: unit }
+        : { type: 'prop', prop: 'any7', amount: view.limits.min },
+    );
+  }
   let total = 0;
   const affordable = bets.filter((b) => (total += b.amount) <= chips);
   return affordable.length ? affordable : null;

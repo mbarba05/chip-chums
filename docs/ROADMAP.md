@@ -165,13 +165,15 @@ Shipped in five PRs:
   Also: you sit in the free chair nearest you; blackjack and roulette tables have 4 chairs,
   spread out so nobody overlaps; you start out on the street and walk in; and NPCs are already
   busy (at tables, on couches, watching TV) when you arrive instead of piling in on top of you.
-- **9c: craps (done).** A 6-seat table on the Games Floor (5–500): pass line, don't pass, come,
-  don't come, field, and odds behind your line bet (up to 3×, at true odds). Bets ride from
-  roll to roll until they win or lose, even if you walk away. The seated shooter throws with a
-  button (or the dice go by themselves 12 seconds after the first bet) and the dice pass along
-  on a seven-out. Every roll has its own committed seed. In 3D: the printed felt layout, an
-  ON/OFF puck that moves to the point, and dice that tumble and land on the server's roll. NPCs
-  play the pass line (sometimes don't pass), take odds, and throw when they hold the dice.
+- **9c: craps (done).** A 6-seat table on the Games Floor (5–500) with the bets of a real
+  table: pass line, don't pass, come, don't come, field, odds (up to 3×, at true odds), place
+  bets on 4–10, hardways, and one-roll bets (any 7, any craps, 2, 3, 11, 12, horn, C&E). Place
+  bets and hardways are off on the come-out. Bets ride from roll to roll until they win or
+  lose, even if you walk away. 20 seconds to bet; the seated shooter can throw after 5 (NPC
+  shooters wait 14), and the dice pass along on a seven-out. Every roll has its own committed
+  seed. In 3D: the printed felt layout, an ON/OFF puck that moves to the point, and dice that
+  tumble and land on the server's roll. NPCs play the pass line, take odds, and sometimes place
+  the 6 or 8, a hardway or a long shot.
 - **9d: horse racing.** A betting counter with win, place and show bets on cartoon horses.
   Each race is decided by a committed seed like every other game, then shown as an animated
   race on the big screen and on its own TV channel.

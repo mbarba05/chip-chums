@@ -128,7 +128,7 @@ describe('craps table', () => {
     betAction(a, [{ type: 'odds', on: 'pass', amount: 10 }]);
     expect(a.last('error')?.message).toMatch(/point/);
     betAction(a, [{ type: 'pass', amount: 1 }]);
-    expect(a.last('error')?.message).toMatch(/5 to 500/);
+    expect(a.last('error')?.message).toMatch(/start at 5/);
     betAction(a, [{ type: 'pass', amount: 5000 }]);
     expect(a.last('error')).toBeDefined();
     expect(a.session.chips).toBe(1000);
@@ -156,6 +156,35 @@ describe('craps table', () => {
     ]);
     const t = server.lobbies.lobbies.values().next().value!.tables.get(TABLE)!;
     expect(t.inPlay(a.session.account)).toBe(15);
+  });
+
+  it('takes place bets, hardways and long shots, merging bets on the same spot', () => {
+    const a = seated('Ann');
+    betAction(a, [
+      { type: 'place', number: 6, amount: 12 },
+      { type: 'prop', prop: 'horn', amount: 4 },
+      { type: 'hard', number: 8, amount: 1 },
+    ]);
+    betAction(a, [{ type: 'place', number: 6, amount: 6 }]);
+    expect(view(a).bets[a.session.id]).toEqual([
+      { type: 'place', number: 6, amount: 18 },
+      { type: 'prop', prop: 'horn', amount: 4 },
+      { type: 'hard', number: 8, amount: 1 },
+    ]);
+    expect(a.session.chips).toBe(1000 - 23);
+    betAction(a, [{ type: 'prop', prop: 'horn', amount: 6 }]);
+    expect(a.last('error')?.message).toMatch(/multiple of 4/);
+    betAction(a, [{ type: 'place', number: 5, amount: 4 }]);
+    expect(a.last('error')?.message).toMatch(/start at 5/);
+  });
+
+  it('gives people time: 20 seconds to bet, and the shooter waits at least 5', () => {
+    expect(CRAPS_TIMING.bettingMs).toBeGreaterThanOrEqual(20_000);
+    const a = seated('Ann');
+    betAction(a, [{ type: 'pass', amount: 10 }]);
+    advance(4000);
+    roll(a);
+    expect(a.last('error')?.message).toMatch(/moment/);
   });
 
   it('ignores malformed actions', () => {

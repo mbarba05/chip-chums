@@ -1577,8 +1577,8 @@ body {
 
 .cr-board {
   display: grid;
-  grid-template-columns: repeat(3, 170px);
-  gap: 5px;
+  grid-template-columns: repeat(6, 96px);
+  gap: 4px;
   padding: 8px;
   border-radius: 14px;
   background: #1f7a45;
@@ -1588,8 +1588,8 @@ body {
 .cr-cell {
   position: relative;
   display: grid;
-  gap: 2px;
-  padding: 8px 6px;
+  gap: 1px;
+  padding: 5px 4px;
   font: inherit;
   color: #fff;
   background: rgba(0, 0, 0, 0.15);
@@ -1599,7 +1599,8 @@ body {
 }
 
 .cr-cell b {
-  font-size: 16px;
+  font-size: 13px;
+  white-space: nowrap;
 }
 
 .cr-cell small {
@@ -1610,6 +1611,22 @@ body {
 .cr-cell.cr-pass,
 .cr-cell.cr-field {
   background: rgba(255, 200, 61, 0.18);
+}
+
+.cr-cell[class*='cr-place'] {
+  background: rgba(43, 127, 214, 0.25);
+}
+
+.cr-cell[class*='cr-hard'],
+.cr-cell.cr-any7,
+.cr-cell.cr-anyCraps,
+.cr-cell.cr-two,
+.cr-cell.cr-three,
+.cr-cell.cr-yo,
+.cr-cell.cr-twelve,
+.cr-cell.cr-horn,
+.cr-cell.cr-ce {
+  background: rgba(232, 65, 75, 0.22);
 }
 
 .cr-cell:hover:not(.closed) {
@@ -1634,13 +1651,13 @@ body {
 }
 
 .cr-cell .rl-chips {
-  justify-content: flex-end;
-  padding-right: 6px;
+  inset: -8px -8px auto auto;
+  z-index: 1;
 }
 
 .cr-cell .chip {
-  width: 30px;
-  height: 30px;
+  width: 24px;
+  height: 24px;
   font-size: 10px;
   border-width: 3px;
 }

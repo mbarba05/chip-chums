@@ -593,9 +593,14 @@ export class Patron {
         const v = view.state;
         const bets = crapsBets(v, me, chips, this.random);
         if (bets) return { game: 'craps', action: { type: 'bets', bets } };
-        // The shooter throws after giving the table a few seconds to bet.
+        // An NPC shooter leaves people most of the betting time before throwing.
         const opened = v.rollAt === null ? null : v.rollAt - CRAPS_TIMING.bettingMs;
-        if (v.shooterId === me && v.phase === 'betting' && opened !== null && now >= opened + 4000)
+        if (
+          v.shooterId === me &&
+          v.phase === 'betting' &&
+          opened !== null &&
+          now >= opened + 14_000
+        )
           return { game: 'craps', action: { type: 'roll' } };
         return null;
       }

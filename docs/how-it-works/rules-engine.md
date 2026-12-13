@@ -100,7 +100,10 @@ Ties split a pot. Odd chips go to the winner closest to the dealer's left.
   come are the reverse, except a 12 is a push. The field is one roll (2 pays double, 12 triple)
   and odds pay true odds, up to 3× the line bet. A test plays every bet over all 36 rolls (and
   every roll after that, until the bet is decided) and gets the exact house edges: pass 1.41%,
-  don't pass 1.36%, field 2.78%, odds 0%.
+  don't pass 1.36%, field 2.78%, odds 0%. Place bets (6/8 1.52%, 5/9 4%, 4/10 6.67%),
+  hardways (6/8 9.09%, 4/10 11.11%) and one-roll bets (any 7 16.67%, any craps 11.11%, 2/12
+  13.89%, 3/11 11.11%, horn 12.5%, C&E 11.11%) are pinned the same way. Place bets and hardways
+  are off on the come-out; horn and C&E are split into equal parts, so they're bet in 4s and 2s.
 
 ## Blackjack (`blackjack/blackjack.ts`)
 
