@@ -11,7 +11,7 @@ import {
   roomOf,
   type TableLayout,
 } from './layout';
-import { isWalkable } from './movement';
+import { isWalkable, stepMovement } from './movement';
 
 describe('CASINO_FLOOR layout', () => {
   it('has unique table ids', () => {
@@ -22,6 +22,27 @@ describe('CASINO_FLOOR layout', () => {
   it('places every table inside a room (the main room or a wing)', () => {
     for (const t of CASINO_FLOOR.tables)
       expect(roomOf(CASINO_FLOOR, t.x, t.z), t.id).not.toBeNull();
+  });
+
+  it('has a balcony off the Games Floor, through doors in the front wall', () => {
+    const balcony = CASINO_FLOOR.floors[1]!.balcony!;
+    const door = balcony.doors[0]!;
+    const inside = { x: door.x, z: CASINO_FLOOR.bounds.maxZ - 0.5 };
+    const out = { x: door.x, z: balcony.minZ + 1 };
+    expect(isWalkable(CASINO_FLOOR, out.x, out.z, 1)).toBe(true);
+    expect(roomOf(CASINO_FLOOR, out.x, out.z, 1)).toBe('balcony');
+    // The same spot downstairs is the sidewalk, not a room.
+    expect(roomOf(CASINO_FLOOR, out.x, out.z)).toBeNull();
+    // Out through a door...
+    let at = { ...inside, level: 1 };
+    for (let i = 0; i < 40; i++) at = stepMovement(CASINO_FLOOR, at.x, at.z, 0, 0.1, 1);
+    expect(at.z).toBeGreaterThan(balcony.minZ);
+    // ...but not through the wall beside the sign.
+    let wall = { x: 0, z: inside.z, level: 1 };
+    for (let i = 0; i < 40; i++) wall = stepMovement(CASINO_FLOOR, wall.x, wall.z, 0, 0.1, 1);
+    expect(wall.z).toBeLessThanOrEqual(CASINO_FLOOR.bounds.maxZ);
+    // And no stepping off the far edge.
+    expect(isWalkable(CASINO_FLOOR, out.x, balcony.maxZ + 0.5, 1)).toBe(false);
   });
 
   it('spawns players out on the street, facing the front doors', () => {

@@ -18,6 +18,7 @@ import {
   WALL_GAP,
   isIndoors,
   type AreaLayout,
+  type Doorway,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
@@ -34,6 +35,8 @@ import {
 const DOOR_HEIGHT = 4.6;
 /** The front wall rises this far above the upper floor's walls, hiding the roof. */
 const PARAPET = 1.8;
+/** How tall the doorways out to the balcony are. */
+const BALCONY_DOOR_HEIGHT = 3.4;
 const WALL_THICKNESS = 0.5;
 /** People this close to the doors make them slide open. */
 const DOOR_SENSOR = 3.4;
@@ -80,7 +83,8 @@ export function buildOutside(
   ground.add(canopy);
   const fadeables = [lower.wall, canopy];
   if (upper) {
-    const wall = buildUpperFacade(wallZ, left, right, bulbs[2]);
+    const doors = layout.floors.find((f) => f.level === 1)?.balcony?.doors ?? [];
+    const wall = buildUpperFacade(wallZ, left, right, bulbs[2], doors);
     upper.add(wall);
     fadeables.push(wall);
   }
@@ -384,19 +388,48 @@ function buildUpperFacade(
   left: number,
   right: number,
   bulbs: MarqueeBulbs,
+  doors: readonly Doorway[] = [],
 ): THREE.Group {
   const wall = new THREE.Group();
   wall.name = 'front-wall-upper';
   const H = UPPER_WALL_HEIGHT + PARAPET;
   const W = right - left;
   const cx = (left + right) / 2;
-  const outside = noOutline(toon('#ffffff', { map: facadeTexture([W / 6, H / STOREY_HEIGHT]) }));
-  const inside = noOutline(toon('#ffffff', { map: loungeWallpaper([W / 2.4, 2]) }));
-  addMesh(wall, new THREE.BoxGeometry(W, H, WALL_THICKNESS), wallMaterials(outside, inside, '-z'), {
-    x: cx,
-    y: H / 2,
-    z: wallZ,
-  });
+  // A piece of wall from x0 to x1, y0 to y1, its stucco and wallpaper scaled to its size.
+  const piece = (x0: number, x1: number, y0: number, y1: number) => {
+    const w = x1 - x0;
+    const h = y1 - y0;
+    const outside = noOutline(toon('#ffffff', { map: facadeTexture([w / 6, h / STOREY_HEIGHT]) }));
+    const inside = noOutline(toon('#ffffff', { map: loungeWallpaper([w / 2.4, h / 3.9]) }));
+    addMesh(
+      wall,
+      new THREE.BoxGeometry(w, h, WALL_THICKNESS),
+      wallMaterials(outside, inside, '-z'),
+      { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: wallZ },
+    );
+  };
+  // Solid between the doors; above each door, a lintel up to the top.
+  let from = left;
+  for (const d of [...doors].sort((a, b) => a.x - b.x)) {
+    const [a, b] = [d.x - d.width / 2, d.x + d.width / 2];
+    piece(from, a, 0, H);
+    piece(a, b, BALCONY_DOOR_HEIGHT, H);
+    from = b;
+    // A gold frame round the opening.
+    const gold = toon(PALETTE.gold);
+    for (const x of [a, b])
+      addMesh(wall, new THREE.BoxGeometry(0.25, BALCONY_DOOR_HEIGHT, WALL_THICKNESS + 0.2), gold, {
+        x,
+        y: BALCONY_DOOR_HEIGHT / 2,
+        z: wallZ,
+      });
+    addMesh(wall, new THREE.BoxGeometry(d.width + 0.25, 0.25, WALL_THICKNESS + 0.2), gold, {
+      x: d.x,
+      y: BALCONY_DOOR_HEIGHT,
+      z: wallZ,
+    });
+  }
+  piece(from, right, 0, H);
   // A gold cornice along the top.
   addMesh(wall, new THREE.BoxGeometry(W + 0.4, 0.35, WALL_THICKNESS + 0.5), toon(PALETTE.gold), {
     x: cx,

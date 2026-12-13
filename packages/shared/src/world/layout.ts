@@ -41,6 +41,14 @@ export interface FloorLayout {
    * the gaps between them are walls.
    */
   regions?: Rect[];
+  /** A balcony out over the street, through doorways in the front wall. */
+  balcony?: Balcony;
+}
+
+/** A balcony on an upper floor, outside the building's front (maxZ) wall. */
+export interface Balcony extends Rect {
+  /** Doorways through the front wall to the balcony: center along x, and width. */
+  doors: Doorway[];
 }
 
 /**
@@ -268,6 +276,31 @@ const DOORWAY: Rect = {
   minZ: BUILDING.maxZ - 1,
   maxZ: STREET.minZ + 0.5,
 };
+
+/**
+ * The Games Floor's balcony: the length of the front wall, out over the
+ * sidewalk, with a door either side of the big CHIP CHUMS sign.
+ */
+export const BALCONY: Balcony = {
+  minX: BUILDING.minX + 0.6,
+  maxX: BUILDING.maxX - 0.6,
+  minZ: BUILDING.maxZ + WALL_GAP + 0.75,
+  maxZ: BUILDING.maxZ + 4.6,
+  doors: [-14.5, 14.5].map((x) => ({ x, width: 3 })),
+};
+
+/** The walk through the balcony doors, from inside onto the balcony. */
+export function balconyDoorways(area: { maxZ: number }, balcony: Balcony): Rect[] {
+  return balcony.doors.map((d) => ({
+    minX: d.x - d.width / 2 + 0.6,
+    maxX: d.x + d.width / 2 - 0.6,
+    minZ: area.maxZ - 1,
+    maxZ: balcony.minZ + 0.5,
+  }));
+}
+
+/** Two couches on the balcony, looking out over the street. */
+const BALCONY_COUCHES = [-6, 6].map((x, i) => couch(i + 5, { x, z: BALCONY.minZ + 1, rotY: 0 }, 1));
 
 /** The walk through a wing's doorway, from the main room into the wing. */
 export function wingDoorway(main: Rect, wing: Wing): Rect {
@@ -533,13 +566,24 @@ export const CASINO_FLOOR: AreaLayout = {
     ...VELVET_ROPE_POSTS,
     // Upstairs: the TV couches
     ...VIP_COUCHES.flatMap((c) => c.obstacles),
+    ...BALCONY_COUCHES.flatMap((c) => c.obstacles),
+    // Potted palms at the balcony's ends
+    ...[-1, 1].map((side) => ({
+      x: side * (BALCONY.maxX - 0.7),
+      z: (BALCONY.minZ + BALCONY.maxZ) / 2,
+      r: 0.6,
+      ...UP,
+    })),
     // Outside: lamp posts, and parked cars (two circles each)
     ...STREET_LAMPS,
     ...PARKED_CARS.flatMap((car) =>
       [-1, 1].map((side) => ({ x: car.x + side * car.length * 0.22, z: car.z, r: 1.15 })),
     ),
   ],
-  seats: [...barStools(BAR), ...[...COUCHES, ...VIP_COUCHES].flatMap((c) => c.seats)],
+  seats: [
+    ...barStools(BAR),
+    ...[...COUCHES, ...VIP_COUCHES, ...BALCONY_COUCHES].flatMap((c) => c.seats),
+  ],
   tvs: [
     { id: 'tv-lounge', x: -8.5, y: 4.6, z: -14.62, rotY: 0, width: 5.2 },
     { id: 'tv-bar', x: -18.6, y: 6.1, z: -8, rotY: Math.PI / 2, width: 4 },
@@ -572,6 +616,8 @@ export const CASINO_FLOOR: AreaLayout = {
       name: 'Games Floor',
       y: STOREY_HEIGHT,
       holes: [{ minX: STAIRS.minX, maxX: STAIRS.maxX, minZ: STAIRS.minZ, maxZ: STAIRS.maxZ }],
+      regions: [BALCONY, ...balconyDoorways(BUILDING, BALCONY)],
+      balcony: BALCONY,
     },
   ],
   stairs: [STAIRS],
@@ -596,10 +642,13 @@ export function isIndoors(area: AreaLayout, x: number, z: number): boolean {
 }
 
 /**
- * Which room a ground-floor point is in: a wing's id, 'main' for the main
- * room, or null (outside, or in a doorway between rooms).
+ * Which room a point is in: a wing's id, 'main' for the main room,
+ * 'balcony' on an upper floor's balcony, or null (outside, or in a doorway
+ * between rooms).
  */
-export function roomOf(area: AreaLayout, x: number, z: number): string | null {
+export function roomOf(area: AreaLayout, x: number, z: number, level = 0): string | null {
+  const balcony = area.floors.find((f) => f.level === level)?.balcony;
+  if (balcony && inRectWithin(balcony, x, z, 0)) return 'balcony';
   const wing = area.wings?.find((w) => inRectWithin(w.bounds, x, z, 0));
   if (wing) return wing.id;
   return inRectWithin(area.bounds, x, z, 0) ? 'main' : null;
