@@ -1,22 +1,43 @@
 name: Release
 
-# Push a tag like v0.7.0 to build the desktop app and publish a GitHub Release
-# with the Windows installer and a Linux AppImage attached.
+# Every change to main that touches the game builds the desktop app and
+# publishes it as a new GitHub Release (Windows installer and Linux AppImage).
+# Installed apps find the newest release and update themselves (see
+# packages/desktop/src/updater.ts), so players get every update.
+#
+# The version is MAJOR.MINOR from packages/desktop/package.json, with this
+# workflow's run number as the patch, so it always goes up. Bump MINOR there
+# for a new phase.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths-ignore: ['docs/**', '**/*.md']
   workflow_dispatch:
-    inputs:
-      tag:
-        description: Existing tag to (re)build, e.g. v0.7.0
-        required: true
 
 permissions:
   contents: write
 
+# One release at a time, in order: a newer one never finishes before an older one.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
+  version:
+    name: Pick the version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.pick.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: pick
+        run: |
+          BASE=$(node -p "require('./packages/desktop/package.json').version.split('.').slice(0, 2).join('.')")
+          echo "version=$BASE.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build (${{ matrix.os }})
+    needs: version
     runs-on: ${{ matrix.os }}
     strategy:
       # Build every platform even if one fails, so a release isn't all-or-nothing.
@@ -24,13 +45,11 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest]
     env:
-      TAG: ${{ inputs.tag || github.ref_name }}
+      VERSION: ${{ needs.version.outputs.version }}
       # The online server the app connects to. Unset = the app plays offline only.
       VITE_SERVER_URL: ${{ vars.SERVER_URL }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.TAG }}
 
       - uses: actions/setup-node@v4
         with:
@@ -43,24 +62,27 @@ jobs:
       - name: Build the installer
         shell: bash
         run: |
-          VERSION="${TAG#v}"
           npm version "$VERSION" -w @chip-chums/desktop --no-git-tag-version --allow-same-version
           npm run dist -w @chip-chums/desktop
 
+      # The installer, plus what the auto-updater reads: latest*.yml (version and
+      # SHA-512) and the blockmaps (so an update downloads only what changed).
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.os }}
           path: |
             packages/desktop/release/*.exe
             packages/desktop/release/*.AppImage
+            packages/desktop/release/*.yml
+            packages/desktop/release/*.blockmap
           if-no-files-found: error
 
   publish:
     name: Publish the release
-    needs: build
+    needs: [version, build]
     runs-on: ubuntu-latest
     env:
-      TAG: ${{ inputs.tag || github.ref_name }}
+      TAG: v${{ needs.version.outputs.version }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/download-artifact@v4
@@ -68,12 +90,10 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      - name: Create or update the GitHub Release
+      - name: Create the GitHub Release
         run: |
+          # electron-builder's own build config isn't needed by players.
+          rm -f artifacts/builder-debug.yml artifacts/builder-effective-config.yaml
           ls -la artifacts
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" artifacts/* --clobber --repo "$GITHUB_REPOSITORY"
-          else
-            gh release create "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY" \
-              --title "Chip Chums $TAG" --generate-notes
-          fi
+          gh release create "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Chip Chums $TAG" --generate-notes --latest
