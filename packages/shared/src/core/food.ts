@@ -4,6 +4,8 @@
  * the edge off a few too many drinks.
  */
 
+import { MART_STALL } from './mart';
+
 export interface FoodItem {
   id: string;
   name: string;
@@ -105,6 +107,6 @@ export const FOOD_STALLS: FoodStall[] = [
 ];
 
 export const findFood = (stall: string, item: string) => {
-  const s = FOOD_STALLS.find((x) => x.id === stall);
+  const s = [...FOOD_STALLS, MART_STALL].find((x) => x.id === stall);
   return s ? { stall: s, item: s.menu.find((i) => i.id === item) } : undefined;
 };

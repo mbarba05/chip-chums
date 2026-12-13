@@ -7,6 +7,7 @@
 import {
   BAR,
   FOOD_STALLS,
+  MART_STALL,
   findFood,
   CASINO_FLOOR,
   floorHeight,
@@ -17,6 +18,7 @@ import {
   type Avatar,
   type LobbyInfo,
   type TableInfo,
+  type ShopKind,
   type TableView,
   type TableViews,
 } from '@chip-chums/shared';
@@ -46,6 +48,8 @@ import { PlayerController } from './player/playerController';
 import { createOutlineEffect } from './style/toon';
 import { BarPanel } from './ui/barPanel';
 import { FoodPanel } from './ui/foodPanel';
+import { MartPanel } from './ui/martPanel';
+import { ScratchCard } from './ui/scratchCard';
 import { ShopPanel } from './ui/shopPanel';
 import { CashierPanel } from './ui/cashierPanel';
 import { ChatBox } from './ui/chat';
@@ -123,6 +127,8 @@ export class Game {
   private readonly profilePanel: ProfilePanel;
   private readonly barPanel: BarPanel;
   private readonly foodPanel: FoodPanel;
+  private readonly martPanel: MartPanel;
+  private readonly scratchCard: ScratchCard;
   private readonly shopPanel: ShopPanel;
   private readonly cars: CarController;
   private readonly drinks: Drinks;
@@ -224,6 +230,20 @@ export class Game {
       uiEl,
       (stall, item) => this.conn?.send({ type: 'buyFood', stall, item }),
       () => {},
+    );
+    this.martPanel = new MartPanel(uiEl, {
+      snacks: () => {
+        this.martPanel.close();
+        this.foodPanel.show(MART_STALL.id, this.cash);
+      },
+      wear: () => {
+        this.martPanel.close();
+        if (this.myAvatar) this.shopPanel.show('mart', this.myAvatar, this.cash);
+      },
+      ticket: (ticket) => this.conn?.send({ type: 'buyTicket', ticket }),
+    });
+    this.scratchCard = new ScratchCard(uiEl, (ticketId) =>
+      this.conn?.send({ type: 'claimTicket', ticketId }),
     );
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const game = this;
@@ -478,6 +498,9 @@ export class Game {
     this.cashierPanel.close();
     this.barPanel.close();
     this.shopPanel.close();
+    this.foodPanel.close();
+    this.martPanel.close();
+    this.scratchCard.reset();
     this.cars.reset();
     this.profilePanel.close();
     this.drinks.clear();
@@ -570,6 +593,8 @@ export class Game {
       this.refreshChips();
       this.cashierPanel.setWallet({ chips: m.chips, cash: m.cash });
       this.barPanel.update(m.cash, this.holding);
+      this.foodPanel.update(m.cash);
+      this.martPanel.update(m.cash);
       if (this.myAvatar) this.shopPanel.update(this.myAvatar, m.cash);
       this.cars.dealer.update(m.cash);
       const view = this.myTable && this.tableViews.get(this.myTable.id);
@@ -629,7 +654,20 @@ export class Game {
       if (m.playerId === this.me) {
         this.foodPanel.close();
         this.casino.food?.thank(m.stall, this.timer.getElapsed());
+        if (m.stall === MART_STALL.id) this.shopOf('mart')?.thank(this.timer.getElapsed());
         sound.play('chomp');
+      }
+    });
+    conn.on('scratchTicket', (m) => {
+      sound.play('register');
+      this.scratchCard.add(m);
+    });
+    conn.on('ticketPaid', (m) => {
+      this.scratchCard.paid(m.ticketId, m.prize);
+      if (m.prize > 0) {
+        sound.play(m.prize >= 100 ? 'bigWin' : 'win');
+        showBubble(this.player.rig.root, { text: `🎟️ +$${m.prize}!` });
+        this.shopOf('mart')?.thank(this.timer.getElapsed());
       }
     });
     conn.on('restyled', (m) => {
@@ -698,7 +736,7 @@ export class Game {
   }
 
   /** An open shop's model (with its worker), if this area has it. */
-  private shopOf(kind: 'salon' | 'tailor') {
+  private shopOf(kind: ShopKind) {
     return this.casino.outside?.shops.find((s) => s.kind === kind) ?? null;
   }
 
@@ -920,6 +958,7 @@ export class Game {
       inLobby && focus.z > CASINO_FLOOR_EDGE,
     );
     this.drunkPass.render(() => this.outline.render(this.scene, this.camera), time);
+    this.input.endFrame();
   }
 
   /**
@@ -1027,8 +1066,11 @@ export class Game {
       if (!atBar || this.input.wasPressed('Escape')) this.barPanel.close();
     } else if (this.foodPanel.open) {
       this.prompt.show(undefined);
-      if (near?.id !== `food-${this.foodPanel.which}` || this.input.wasPressed('Escape'))
+      if (near?.id !== this.foodPanel.station || this.input.wasPressed('Escape'))
         this.foodPanel.close();
+    } else if (this.martPanel.open) {
+      this.prompt.show(undefined);
+      if (near?.kind !== 'mart' || this.input.wasPressed('Escape')) this.martPanel.close();
     } else if (this.cars.dealer.open) {
       this.prompt.show(undefined);
       if (near?.kind !== 'dealership' || this.input.wasPressed('Escape')) this.cars.dealer.close();
@@ -1053,6 +1095,13 @@ export class Game {
             showBubble(shop.worker.root, {
               text: near.kind === 'salon' ? 'Hi hon! Take a look!' : 'Welcome to Threads!',
             });
+          }
+        } else if (near.kind === 'mart') {
+          this.martPanel.show(this.cash);
+          const shop = this.shopOf('mart');
+          if (shop) {
+            shop.greet(this.timer.getElapsed());
+            showBubble(shop.worker.root, { text: 'Welcome to the Corner Mart!' });
           }
         } else if (near.kind === 'food') {
           const stall = near.id.slice('food-'.length);

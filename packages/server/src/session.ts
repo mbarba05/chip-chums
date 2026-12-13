@@ -44,6 +44,8 @@ export class Session {
   carId: string | null = null;
   /** The bar stool or couch this player is sitting on, if any. */
   perchId: string | null = null;
+  /** Scratch-off tickets bought but not yet scratched: what each one won. */
+  tickets = new Map<string, { ticket: string; prize: number }>();
   /** The drink in hand, if any. */
   drink: { id: DrinkId; sipsLeft: number } | null = null;
   intoxication: Intoxication = SOBER;

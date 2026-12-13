@@ -5,6 +5,12 @@ import {
   ECONOMY,
   afterSip,
   findFood,
+  MART_STALL,
+  MAX_UNSCRATCHED,
+  SCRATCH_TICKETS,
+  drawPrize,
+  scratchGrid,
+  type ScratchTicketId,
   levelAt,
   priceLook,
   shopFor,
@@ -29,7 +35,7 @@ import {
 import type { PlayerAccount } from './accounts/account';
 import { AccountService } from './accounts/service';
 import { TransferCodes } from './accounts/transfer';
-import { randomUUID } from './random';
+import { randomHex, randomInt, randomUUID } from './random';
 import { MemoryAccountStore } from './accounts/memoryStore';
 import type { AccountStore } from './accounts/types';
 import { SERVER_CONFIG } from './config';
@@ -77,6 +83,7 @@ const IN_CAR_BLOCKED = new Set<ClientMessage['type']>([
   'restyle',
   'buyLook',
   'buyFood',
+  'buyTicket',
   'exchange',
 ]);
 
@@ -123,6 +130,7 @@ export class GameServer {
   }
 
   disconnect(session: Session): void {
+    this.payTickets(session);
     this.leaveLobby(session);
     this.sessions.delete(session.id);
     // The account stays in memory until it's saved and has nothing on a table.
@@ -382,6 +390,10 @@ export class GameServer {
         return this.broadcastDrink(session);
       case 'restyle':
         return this.onRestyle(session, message.part, message.color);
+      case 'buyTicket':
+        return this.onBuyTicket(session, message.ticket);
+      case 'claimTicket':
+        return this.onClaimTicket(session, message.ticketId);
       case 'buyFood':
         return this.onBuyFood(session, message.stall, message.item);
       case 'buyLook':
@@ -564,7 +576,7 @@ export class GameServer {
     // The shop you're standing in (the basket must be that shop's things).
     const shop = lobby.layout.stations.find(
       (s) =>
-        (s.kind === 'salon' || s.kind === 'tailor') &&
+        (s.kind === 'salon' || s.kind === 'tailor' || s.kind === 'mart') &&
         (!only || s.kind === only) &&
         this.within(session, s, s.interactRadius),
     );
@@ -595,6 +607,60 @@ export class GameServer {
     lobby.broadcast({ type: 'restyled', playerId: session.id, avatar: look });
   }
 
+  /** A scratch-off at the Corner Mart: pay cash; what it won is decided now, paid when scratched. */
+  private onBuyTicket(session: Session, ticketId: ScratchTicketId): void {
+    const lobby = this.lobbyOf(session);
+    if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
+    if (session.isNpc) return;
+    const ticket = SCRATCH_TICKETS[ticketId];
+    const till = lobby.layout.stations.find((s) => s.kind === 'mart');
+    if (!till || !this.within(session, till, till.interactRadius))
+      return this.fail(session, 'too_far', 'Walk up to the Corner Mart’s register first');
+    if (session.tickets.size >= MAX_UNSCRATCHED)
+      return this.fail(session, 'illegal_action', 'Scratch the tickets you’ve got first');
+    const { account } = session;
+    if (account.cash < ticket.price)
+      return this.fail(session, 'insufficient_chips', `${ticket.name} costs ${ticket.price} cash`);
+    const now = this.now();
+    account.cash -= ticket.price;
+    account.dirty = true;
+    if (account.id) this.accounts.store.log(account.id, 'lottery', 0, -ticket.price, now);
+    const random = () => randomInt(2 ** 30) / 2 ** 30;
+    const prize = drawPrize(ticket.price, random);
+    const id = randomHex(6);
+    session.tickets.set(id, { ticket: ticketId, prize });
+    session.send({
+      type: 'scratchTicket',
+      ticketId: id,
+      ticket: ticketId,
+      grid: scratchGrid(ticket.price, prize, random),
+    });
+  }
+
+  /** Scratched: pay what the ticket won. */
+  private onClaimTicket(session: Session, ticketId: string): void {
+    const pending = session.tickets.get(ticketId);
+    if (!pending) return;
+    session.tickets.delete(ticketId);
+    this.payTicket(session, ticketId, pending.prize);
+  }
+
+  private payTicket(session: Session, ticketId: string, prize: number): void {
+    if (prize > 0) {
+      const { account } = session;
+      account.cash += prize;
+      account.dirty = true;
+      if (account.id) this.accounts.store.log(account.id, 'lottery', 0, prize, this.now());
+    }
+    session.send({ type: 'ticketPaid', ticketId, prize });
+  }
+
+  /** Leaving with tickets still unscratched: they pay out all the same. */
+  private payTickets(session: Session): void {
+    for (const [id, t] of session.tickets) this.payTicket(session, id, t.prize);
+    session.tickets.clear();
+  }
+
   /** Order at a food court stall: pay cash, eat it, and sober up a little. */
   private onBuyFood(session: Session, stallId: string, itemId: string): void {
     const lobby = this.lobbyOf(session);
@@ -604,7 +670,10 @@ export class GameServer {
     if (session.tableId) return this.fail(session, 'illegal_action', 'Stand up first');
     const found = findFood(stallId, itemId);
     if (!found?.item) return this.fail(session, 'illegal_action', 'They don’t sell that here');
-    const stall = lobby.layout.stations.find((s) => s.id === `food-${stallId}`);
+    // The food court's stalls, or the Corner Mart's counter.
+    const stall = lobby.layout.stations.find((s) =>
+      stallId === MART_STALL.id ? s.kind === 'mart' : s.id === `food-${stallId}`,
+    );
     if (!stall || !this.within(session, stall, stall.interactRadius))
       return this.fail(session, 'too_far', `Walk up to ${found.stall.name} first`);
     const { item } = found;

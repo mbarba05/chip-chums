@@ -19,7 +19,7 @@ export interface AccountRow {
 }
 
 export type LedgerKind =
-  'signup' | 'daily' | 'buyChips' | 'cashOut' | 'drink' | 'restyle' | 'buyCar' | 'food';
+  'signup' | 'daily' | 'buyChips' | 'cashOut' | 'drink' | 'restyle' | 'buyCar' | 'food' | 'lottery';
 
 export interface LedgerEntry {
   kind: LedgerKind;

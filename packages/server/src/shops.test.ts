@@ -1,4 +1,11 @@
-import { CASINO_FLOOR, ECONOMY, SALON_DYES, TAILOR_OUTFITS } from '@chip-chums/shared';
+import {
+  CASINO_FLOOR,
+  ECONOMY,
+  SALON_DYES,
+  SCRATCH_TICKETS,
+  TAILOR_OUTFITS,
+  gridPrize,
+} from '@chip-chums/shared';
 import { describe, expect, it } from 'vitest';
 import { MemoryAccountStore } from './accounts/memoryStore';
 import { GameServer } from './gameServer';
@@ -6,7 +13,8 @@ import { FakeClient } from './testUtils';
 
 const time = 1_000_000;
 const newServer = (store = new MemoryAccountStore()) => new GameServer({ now: () => time, store });
-const station = (kind: 'salon' | 'tailor') => CASINO_FLOOR.stations.find((s) => s.kind === kind)!;
+const station = (kind: 'salon' | 'tailor' | 'mart') =>
+  CASINO_FLOOR.stations.find((s) => s.kind === kind)!;
 
 function joined(server: GameServer, name = 'Ann'): FakeClient {
   const c = new FakeClient(server).hello(name);
@@ -176,5 +184,64 @@ describe('the food court', () => {
     a.session.account.cash = 5;
     a.send({ type: 'buyFood', stall: 'pizza', item: 'slice' });
     expect(a.last('error')?.code).toBe('insufficient_chips');
+  });
+});
+
+describe('the corner mart', () => {
+  const at = (c: FakeClient) => {
+    const s = station('mart');
+    Object.assign(c.session, { x: s.x, z: s.z, level: 0 });
+  };
+
+  it('sells snacks that sober you up, and caps and shades off the rack', () => {
+    const server = newServer();
+    const a = joined(server);
+    at(a);
+    a.session.intoxication = { level: 30, at: time };
+    a.send({ type: 'buyFood', stall: 'mart', item: 'energy' });
+    expect(a.session.account.cash).toBe(ECONOMY.startingCash - 5);
+    expect(a.session.intoxication.level).toBe(10);
+    a.send({ type: 'buyLook', changes: { hat: 'cap', eyewear: 'sunglasses' } });
+    expect(a.session.avatar).toMatchObject({ hat: 'cap', eyewear: 'sunglasses' });
+    a.send({ type: 'buyLook', changes: { top: 'suit' } });
+    expect(a.last('error')?.message).toMatch(/don’t do that here/);
+  });
+
+  it('sells scratch-offs at the register and pays what the grid shows once scratched', () => {
+    const server = newServer();
+    const a = joined(server);
+    a.send({ type: 'buyTicket', ticket: 'gold' });
+    expect(a.last('error')?.code).toBe('too_far');
+    at(a);
+    let cash = ECONOMY.startingCash;
+    for (let i = 0; i < 5; i++) {
+      a.send({ type: 'buyTicket', ticket: 'gold' });
+      cash -= SCRATCH_TICKETS.gold.price;
+      expect(a.session.account.cash).toBe(cash);
+    }
+    // Five unscratched is the limit.
+    a.send({ type: 'buyTicket', ticket: 'gold' });
+    expect(a.last('error')?.message).toMatch(/Scratch the tickets/);
+    for (const t of a.received('scratchTicket')) {
+      a.send({ type: 'claimTicket', ticketId: t.ticketId });
+      const paid = a.last('ticketPaid')!;
+      expect(paid).toEqual({ type: 'ticketPaid', ticketId: t.ticketId, prize: gridPrize(t.grid) });
+      cash += paid.prize;
+      expect(a.session.account.cash).toBe(cash);
+      // Claiming twice pays nothing more.
+      a.send({ type: 'claimTicket', ticketId: t.ticketId });
+      expect(a.session.account.cash).toBe(cash);
+    }
+  });
+
+  it('pays out unscratched tickets when you leave', () => {
+    const server = newServer();
+    const a = joined(server);
+    at(a);
+    a.send({ type: 'buyTicket', ticket: 'paws' });
+    const t = a.last('scratchTicket')!;
+    const before = a.session.account.cash;
+    a.disconnect();
+    expect(a.session.account.cash).toBe(before + gridPrize(t.grid));
   });
 });

@@ -7,6 +7,7 @@
  * messages are plain TypeScript types: the client trusts its own server.
  */
 import { z } from 'zod';
+import { SCRATCH_TICKET_IDS, type ScratchTicketId } from '../core/lottery';
 import { DRINK_IDS, type DrinkId, type DrinkStatus } from '../core/bar';
 import type { ExchangeDirection } from '../core/economy';
 import { EYEWEAR, FACIAL_HAIR, FITS, HAIRSTYLES, HATS, TOPS } from '../core/wardrobe';
@@ -225,6 +226,10 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('useCar'), carId: z.string().max(32) }),
   /** Buy a new fur color at the salon, or an outfit at the clothing store. */
   z.object({ type: z.literal('restyle'), part: z.enum(['fur', 'outfit']), color: hexColor }),
+  /** Buy a scratch-off ticket at the Corner Mart's register (paid in cash). */
+  z.object({ type: z.literal('buyTicket'), ticket: z.enum(SCRATCH_TICKET_IDS) }),
+  /** Done scratching a ticket: collect whatever it won. */
+  z.object({ type: z.literal('claimTicket'), ticketId: z.string().min(1).max(32) }),
   /** Order something at a food court stall (eaten on the spot, paid in cash). */
   z.object({
     type: z.literal('buyFood'),
@@ -420,6 +425,10 @@ export type ServerMessage =
   /** Someone jumped (everyone but the jumper sees this; they already did). */
   | { type: 'jumped'; playerId: string }
   | { type: 'restyled'; playerId: string; avatar: Avatar }
+  /** A scratch-off you bought: the nine amounts under the silver. */
+  | { type: 'scratchTicket'; ticketId: string; ticket: ScratchTicketId; grid: number[] }
+  /** A ticket you scratched paid out (0: no luck). */
+  | { type: 'ticketPaid'; ticketId: string; prize: number }
   /** Someone bought food: show them eating it. */
   | { type: 'ate'; playerId: string; stall: string; item: string }
   | { type: 'cars'; cars: CarSnapshot[] }
