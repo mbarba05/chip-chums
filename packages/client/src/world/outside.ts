@@ -1,16 +1,22 @@
 /**
  * The front of the casino and the street outside it, built from the layout:
  * a front wall with sliding glass doors, a canopy and a big marquee sign, a
- * roof, then a sidewalk, a road with parked cars and lamp posts, a row of
- * shops across the street (closed for now: the town comes later), and a night
- * sky.
+ * roof, then Main Street (sidewalks, a road with parked cars and lamp posts,
+ * a row of shops across it, two of them open), the town beyond (town.ts), and
+ * a night sky.
  *
  * The front wall is two pieces, one per storey, so the upper one hides with
  * the floor above when you're downstairs. Both fade out when they're between
  * the camera and you (see WallFader).
  */
 import {
+  MAPLE_LANE,
   PARKED_CARS,
+  STOREFRONTS,
+  STOREFRONT_WIDTH,
+  STOREFRONT_Z,
+  TOWN_EDGE,
+  storefrontAt,
   ROAD,
   STOREY_HEIGHT,
   STREET,
@@ -22,6 +28,7 @@ import {
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
+import { buildTown } from './town';
 import { UPPER_WALL_HEIGHT } from './upstairs';
 import {
   casinoWallpaper,
@@ -580,7 +587,7 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
     m.castShadow = false;
     return m;
   };
-  const LONG = 180;
+  const LONG = TOWN_EDGE * 2 + 20;
 
   // Grass under everything, then sidewalks and the road on top.
   flat(260, 260, noOutline(toon('#22382c')), 0, 20, -0.03);
@@ -606,7 +613,7 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
     front + nearDepth / 2,
     0.004,
   );
-  const farDepth = 6;
+  const farDepth = STOREFRONT_Z - ROAD.maxZ;
   flat(
     LONG,
     farDepth,
@@ -654,19 +661,36 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
   );
   // Curbs.
   const curb = toon('#b9b4cc');
-  for (const z of [ROAD.minZ, ROAD.maxZ])
-    addMesh(g, new THREE.BoxGeometry(LONG, 0.08, 0.3), curb, { x: 0, y: 0.04, z }).castShadow =
-      false;
+  addMesh(g, new THREE.BoxGeometry(LONG, 0.08, 0.3), curb, {
+    x: 0,
+    y: 0.04,
+    z: ROAD.minZ,
+  }).castShadow = false;
+  // The far curb stops where Maple Lane turns off.
+  const laneLeft = MAPLE_LANE.x - MAPLE_LANE.roadWidth / 2;
+  const laneRight = MAPLE_LANE.x + MAPLE_LANE.roadWidth / 2;
+  for (const [a, b] of [
+    [-LONG / 2, laneLeft],
+    [laneRight, LONG / 2],
+  ] as const)
+    addMesh(g, new THREE.BoxGeometry(b - a, 0.08, 0.3), curb, {
+      x: (a + b) / 2,
+      y: 0.04,
+      z: ROAD.maxZ,
+    }).castShadow = false;
 
   // The red carpet out to the curb.
   const carpetLen = ROAD.minZ - 0.2 - front;
   flat(3.2, carpetLen, noOutline(toon(PALETTE.goldDeep)), doorX, front + carpetLen / 2, 0.008);
   flat(2.8, carpetLen, noOutline(toon(PALETTE.velvet)), doorX, front + carpetLen / 2, 0.01);
 
-  for (const lamp of STREET_LAMPS)
-    addLampPost(g, lamp.x, lamp.z, lamp.z < (ROAD.minZ + ROAD.maxZ) / 2 ? 1 : -1);
+  for (const lamp of STREET_LAMPS) {
+    if (lamp.z > ROAD.maxZ + 2) addLampPost(g, lamp.x, lamp.z, Math.sign(MAPLE_LANE.x - lamp.x), 0);
+    else addLampPost(g, lamp.x, lamp.z, 0, lamp.z < (ROAD.minZ + ROAD.maxZ) / 2 ? 1 : -1);
+  }
   for (const car of PARKED_CARS) addCar(g, car.x, car.z, car.length, car.color);
-  addShops(g, ROAD.maxZ + farDepth);
+  addShops(g, STOREFRONT_Z);
+  g.add(buildTown(layout));
   addRoadblocks(g);
   addHedgesAndTrees(g, front, layout);
   addSkyline(g);
@@ -687,20 +711,24 @@ const glowTexture = (() => {
     }));
 })();
 
-/** A curly street lamp, its arm reaching out over the road (`toward` is ±1 in z). */
-function addLampPost(g: THREE.Group, x: number, z: number, toward: number): void {
+/** A curly street lamp, its arm reaching out over the road toward (ax, az). */
+function addLampPost(g: THREE.Group, x: number, z: number, ax: number, az: number): void {
   const iron = toon('#2a1838');
   addMesh(g, new THREE.CylinderGeometry(0.3, 0.38, 0.5, 12), iron, { x, y: 0.25, z });
   addMesh(g, new THREE.CylinderGeometry(0.1, 0.13, 5.4, 10), iron, { x, y: 2.9, z });
-  addMesh(g, new THREE.BoxGeometry(0.12, 0.12, 1.4), iron, { x, y: 5.5, z: z + toward * 0.6 });
+  addMesh(g, new THREE.BoxGeometry(ax ? 1.4 : 0.12, 0.12, az ? 1.4 : 0.12), iron, {
+    x: x + ax * 0.6,
+    y: 5.5,
+    z: z + az * 0.6,
+  });
   const head = addMesh(
     g,
     new THREE.ConeGeometry(0.45, 0.45, 16, 1, true),
     toon(PALETTE.gold, { side: THREE.DoubleSide }),
     {
-      x,
+      x: x + ax * 1.2,
       y: 5.3,
-      z: z + toward * 1.2,
+      z: z + az * 1.2,
     },
   );
   head.castShadow = false;
@@ -709,9 +737,9 @@ function addLampPost(g: THREE.Group, x: number, z: number, toward: number): void
     new THREE.SphereGeometry(0.22, 12, 8),
     noOutline(new THREE.MeshBasicMaterial({ color: '#fff3c2' })),
     {
-      x,
+      x: x + ax * 1.2,
       y: 5.1,
-      z: z + toward * 1.2,
+      z: z + az * 1.2,
     },
   ).castShadow = false;
   const halo = new THREE.Sprite(
@@ -725,7 +753,7 @@ function addLampPost(g: THREE.Group, x: number, z: number, toward: number): void
     ),
   );
   halo.scale.set(2.6, 2.6, 1);
-  halo.position.set(x, 5.1, z + toward * 1.2);
+  halo.position.set(x + ax * 1.2, 5.1, z + az * 1.2);
   g.add(halo);
   const pool = new THREE.Mesh(
     new THREE.PlaneGeometry(6, 6),
@@ -740,7 +768,7 @@ function addLampPost(g: THREE.Group, x: number, z: number, toward: number): void
     ),
   );
   pool.rotation.x = -Math.PI / 2;
-  pool.position.set(x, 0.02, z + toward * 1.2);
+  pool.position.set(x + ax * 1.2, 0.02, z + az * 1.2);
   g.add(pool);
 }
 
@@ -793,24 +821,13 @@ function addCar(g: THREE.Group, x: number, z: number, length: number, color: str
   g.add(car);
 }
 
-/** Shops across the street. All closed for now: the town opens in a later update. */
-const SHOPS = [
-  { name: 'DONUT DEN', color: '#ff9fc6', awning: '#ff5fb0' },
-  { name: 'PIXEL ARCADE', color: '#7b4bd1', awning: '#3cc6c0' },
-  { name: 'CRITTER CUTS', color: '#3cc6c0', awning: '#ffffff' },
-  { name: 'MOON DINER', color: '#4b8bff', awning: '#ffd84d' },
-  { name: 'ACORN BANK', color: '#d9a33a', awning: '#2fae64' },
-  { name: 'BOOK NOOK', color: '#2fae64', awning: '#e8414b' },
-  { name: 'PET PALACE', color: '#e8414b', awning: '#ffffff' },
-  { name: 'TOY BOX', color: '#ffc83d', awning: '#4b8bff' },
-  { name: 'NOODLE HUT', color: '#9a5530', awning: '#ffd84d' },
-];
-
+/** Shops across the street. The salon and the clothing store are open; the rest come later. */
 function addShops(g: THREE.Group, frontZ: number): void {
-  const width = 11;
+  const width = STOREFRONT_WIDTH;
   const depth = 9;
-  SHOPS.forEach((shop, i) => {
-    const x = (i - (SHOPS.length - 1) / 2) * width;
+  STOREFRONTS.forEach((shop, i) => {
+    const { x, doorX } = storefrontAt(i);
+    const open = 'station' in shop;
     const height = 7 + ((i * 37) % 5);
     const z = frontZ + depth / 2;
     addMesh(g, new THREE.BoxGeometry(width - 0.3, height, depth), toon(shop.color), {
@@ -823,7 +840,7 @@ function addShops(g: THREE.Group, frontZ: number): void {
       y: height + 0.25,
       z,
     });
-    // A glowing shop window with a "coming soon" sign, and a door.
+    // A glowing shop window with a sign ("open", or "coming soon"), and a door.
     const window = canvasTexture(256, 160, (c, w, h) => {
       c.fillStyle = '#ffe7a0';
       c.fillRect(0, 0, w, h);
@@ -834,14 +851,15 @@ function addShops(g: THREE.Group, frontZ: number): void {
       c.rotate(-0.12);
       c.fillStyle = '#fff';
       c.fillRect(-92, -26, 184, 52);
-      c.strokeStyle = PALETTE.red;
+      const ink = open ? '#2fae64' : PALETTE.red;
+      c.strokeStyle = ink;
       c.lineWidth = 6;
       c.strokeRect(-92, -26, 184, 52);
-      c.font = `900 30px ${FONT}`;
+      c.font = `900 ${open ? 40 : 30}px ${FONT}`;
       c.textAlign = 'center';
       c.textBaseline = 'middle';
-      c.fillStyle = PALETTE.red;
-      c.fillText('COMING SOON', 0, 2);
+      c.fillStyle = ink;
+      c.fillText(open ? 'OPEN!' : 'COMING SOON', 0, 2);
       c.restore();
     });
     addMesh(
@@ -854,11 +872,16 @@ function addShops(g: THREE.Group, frontZ: number): void {
         z: frontZ - 0.02,
       },
     ).rotation.y = Math.PI;
-    addMesh(g, new THREE.PlaneGeometry(1.8, 3.2), noOutline(toon('#3a2850')), {
-      x: x + 3.2,
-      y: 1.6,
-      z: frontZ - 0.02,
-    }).rotation.y = Math.PI;
+    addMesh(
+      g,
+      new THREE.PlaneGeometry(1.8, 3.2),
+      noOutline(open ? new THREE.MeshBasicMaterial({ color: '#ffd98a' }) : toon('#3a2850')),
+      {
+        x: doorX,
+        y: 1.6,
+        z: frontZ - 0.02,
+      },
+    ).rotation.y = Math.PI;
     // A striped awning, tipped toward the street.
     const stripes = canvasTexture(128, 32, (c, w, h) => {
       for (let s = 0; s < 8; s++) {
@@ -905,7 +928,7 @@ function addShops(g: THREE.Group, frontZ: number): void {
   });
 }
 
-/** Striped barriers at both ends of the street: the rest of town isn't open yet. */
+/** Striped barriers at both ends of Main Street: more of the town opens later. */
 function addRoadblocks(g: THREE.Group): void {
   const stripes = canvasTexture(128, 32, (c, w, h) => {
     for (let s = 0; s < 6; s++) {
@@ -934,10 +957,10 @@ function addRoadblocks(g: THREE.Group): void {
     c.font = `900 62px ${FONT}`;
     c.fillText('ROAD CLOSED', w / 2, h * 0.38);
     c.font = `900 36px ${FONT}`;
-    c.fillText('town coming soon!', w / 2, h * 0.72);
+    c.fillText('more town coming soon!', w / 2, h * 0.72);
   });
   for (const side of [-1, 1]) {
-    const x = side * (STREET.maxX + 0.9);
+    const x = side * (TOWN_EDGE + 0.9);
     for (let z = STREET.minZ; z <= STREET.maxZ + 0.1; z += 3.4) {
       const b = new THREE.Group();
       b.position.set(x, 0, z + 1.7);
@@ -970,7 +993,7 @@ function addHedgesAndTrees(g: THREE.Group, front: number, layout: AreaLayout): v
   const leaf = toon('#3fbf6e');
   const dark = toon('#2f9a57');
   for (const side of [-1, 1]) {
-    for (let x = 20.2; x < 80; x += 1.3) {
+    for (let x = 20.2; x < TOWN_EDGE; x += 1.3) {
       addMesh(g, new THREE.IcosahedronGeometry(0.7, 0), x % 2.6 < 1.3 ? leaf : dark, {
         x: side * x,
         y: 0.5,
@@ -1016,13 +1039,13 @@ function addSkyline(g: THREE.Group): void {
   const material = noOutline(toon('#2a1a40'));
   for (let i = 0; i < 40; i++) {
     const angle = (i / 40) * Math.PI * 2;
-    const r = 95 + ((i * 53) % 25);
+    const r = 140 + ((i * 53) % 20);
     const h = 18 + ((i * 29) % 30);
     const w = 8 + ((i * 17) % 8);
     const tower = addMesh(g, new THREE.BoxGeometry(w, h, w), material, {
       x: Math.sin(angle) * r,
       y: h / 2,
-      z: 10 + Math.cos(angle) * r,
+      z: 30 + Math.cos(angle) * r,
     });
     tower.castShadow = tower.receiveShadow = false;
   }

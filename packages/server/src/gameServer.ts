@@ -4,6 +4,9 @@ import {
   DRINKS,
   ECONOMY,
   afterSip,
+  findSwatch,
+  SHOP_CATALOG,
+  type LookPart,
   walkSpeedFactor,
   type DrinkId,
   PROTOCOL_VERSION,
@@ -317,6 +320,8 @@ export class GameServer {
         if (!session.drink) return;
         session.drink = null;
         return this.broadcastDrink(session);
+      case 'restyle':
+        return this.onRestyle(session, message.part, message.color);
       case 'getTransferCode': {
         const id = session.account.id;
         if (!id) return this.fail(session, 'illegal_action', 'This account can’t be transferred');
@@ -472,6 +477,42 @@ export class GameServer {
     session.drink = { id, sipsLeft: drink.sips };
     session.send({ type: 'drinkBought', drink: id });
     this.broadcastDrink(session);
+  }
+
+  /** Pay the salon or clothing store for a new look; everyone in the lobby sees it. */
+  private onRestyle(session: Session, part: LookPart, color: string): void {
+    const lobby = this.lobbyOf(session);
+    if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
+    if (session.asleep(this.now())) return this.fail(session, 'illegal_action', 'You’re napping');
+    if (session.tableId || session.perchId)
+      return this.fail(session, 'illegal_action', 'Stand up first');
+    const { station: kind } = SHOP_CATALOG[part];
+    const shop = lobby.layout.stations.find((s) => s.kind === kind);
+    if (!shop || !this.within(session, shop, shop.interactRadius)) {
+      return this.fail(
+        session,
+        'too_far',
+        kind === 'salon' ? 'Walk up to the salon first' : 'Walk up to the clothing store first',
+      );
+    }
+    if (session.drink) return this.fail(session, 'illegal_action', 'Finish your drink first');
+    const swatch = findSwatch(part, color);
+    if (!swatch) return this.fail(session, 'illegal_action', 'They don’t sell that here');
+    const avatar = session.avatar!;
+    if (avatar[part].toLowerCase() === swatch.color.toLowerCase()) {
+      return this.fail(session, 'illegal_action', 'That’s what you’ve got on already');
+    }
+    const { account } = session;
+    if (account.cash < swatch.price) {
+      return this.fail(session, 'insufficient_chips', `${swatch.name} costs ${swatch.price} cash`);
+    }
+    account.cash -= swatch.price;
+    const look = { ...avatar, [part]: swatch.color };
+    session.avatar = look;
+    account.avatar = look;
+    account.dirty = true;
+    if (account.id) this.accounts.store.log(account.id, 'restyle', 0, -swatch.price, this.now());
+    lobby.broadcast({ type: 'restyled', playerId: session.id, avatar: look });
   }
 
   private onSip(session: Session): void {

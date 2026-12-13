@@ -3,12 +3,19 @@
  * an outfit. After that the character is yours for good; your look changes
  * later in town, at the salon and the clothing store.
  */
-import { MAX_NAME_LENGTH, SPECIES, type Avatar, type Species } from '@chip-chums/shared';
+import {
+  MAX_NAME_LENGTH,
+  SPECIES,
+  STARTER_FURS,
+  STARTER_OUTFITS,
+  type Avatar,
+  type Species,
+} from '@chip-chums/shared';
 import { h } from './dom';
 import type { MenuProfile } from './menu';
 
-export const FURS = ['#ff9f3a', '#f5f0e6', '#9aa0b5', '#a0703a', '#ff7aa8', '#5b5b6e'];
-export const OUTFITS = ['#3cc6c0', '#d9344a', '#4b8bff', '#ffc83d', '#7b4bd1', '#2fae64'];
+export const FURS = STARTER_FURS;
+export const OUTFITS = STARTER_OUTFITS;
 export const SPECIES_ICONS: Record<Species, string> = {
   cat: '🐱',
   bunny: '🐰',
