@@ -153,9 +153,11 @@ export function addUpperFloor(
     }),
   ];
   const trim = toon('#163a44');
-  addMesh(g, new THREE.BoxGeometry(W, 1, 0.6), trim, { x: cx, y: 0.5, z: back + 0.05 });
-  addMesh(g, new THREE.BoxGeometry(0.6, 1, D), trim, { x: left + 0.05, y: 0.5, z: cz });
-  addMesh(g, new THREE.BoxGeometry(0.6, 1, D), trim, { x: right - 0.05, y: 0.5, z: cz });
+  // The baseboard sits on the wall's inner face. It must not reach the outer
+  // face (or the wall's ends): two faces in the same plane flicker in and out.
+  addMesh(g, new THREE.BoxGeometry(W - 0.04, 1, 0.3), trim, { x: cx, y: 0.5, z: back + 0.2 });
+  addMesh(g, new THREE.BoxGeometry(0.3, 1, D - 0.04), trim, { x: left + 0.2, y: 0.5, z: cz });
+  addMesh(g, new THREE.BoxGeometry(0.3, 1, D - 0.04), trim, { x: right - 0.2, y: 0.5, z: cz });
   const neon = noOutline(new THREE.MeshBasicMaterial({ color: PALETTE.neonGold }));
   addMesh(g, new THREE.BoxGeometry(W, 0.1, 0.1), neon, { x: cx, y: H - 0.5, z: back + 0.35 });
   addMesh(g, new THREE.BoxGeometry(0.1, 0.1, D), neon, { x: left + 0.35, y: H - 0.5, z: cz });
