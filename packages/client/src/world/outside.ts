@@ -9,9 +9,12 @@
  * the floor above when you're downstairs. Both fade out when they're between
  * the camera and you (see WallFader).
  */
+import { buildShopInterior, type ShopModel } from './shopInterior';
 import {
   MAPLE_LANE,
   DEALERSHIP,
+  SHOP_DEPTH,
+  SHOP_INTERIORS,
   STOREFRONTS,
   STOREFRONT_WIDTH,
   STOREFRONT_Z,
@@ -55,6 +58,8 @@ export interface OutsideScene {
   roof: THREE.Object3D;
   /** The roof's underside: the top floor's ceiling, which the camera stays under. */
   ceiling: THREE.Object3D;
+  /** The shops you can walk into, with their workers. */
+  shops: ShopModel[];
   /** Animate: chasing marquee bulbs, the doors, and the sky following the camera. */
   update(
     time: number,
@@ -100,6 +105,8 @@ export function buildOutside(
 
   const street = buildStreet(front, door.x, layout);
   root.add(street);
+  const shops = street.userData.shops as ShopModel[];
+  for (const shop of shops) fadeables.push(...shop.fadeables);
   const sky = buildSky();
   root.add(sky);
 
@@ -107,7 +114,9 @@ export function buildOutside(
     fadeables,
     roof,
     ceiling: roof.userData.ceilingMesh as THREE.Object3D,
+    shops,
     update(time, dt, camera, people) {
+      for (const shop of shops) shop.update(time);
       for (const b of bulbs) b.update(time);
       lower.doors.update(dt, people);
       sky.position.copy(camera);
@@ -689,7 +698,7 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
     if (lamp.z > ROAD.maxZ + 2) addLampPost(g, lamp.x, lamp.z, Math.sign(MAPLE_LANE.x - lamp.x), 0);
     else addLampPost(g, lamp.x, lamp.z, 0, lamp.z < (ROAD.minZ + ROAD.maxZ) / 2 ? 1 : -1);
   }
-  addShops(g, STOREFRONT_Z);
+  g.userData.shops = addShops(g, STOREFRONT_Z);
   g.add(buildTown(layout));
   addRoadblocks(g);
   addHedgesAndTrees(g, front, layout);
@@ -772,67 +781,70 @@ function addLampPost(g: THREE.Group, x: number, z: number, ax: number, az: numbe
   g.add(pool);
 }
 
-/** Shops across the street. The salon and the clothing store are open; the rest come later. */
-function addShops(g: THREE.Group, frontZ: number): void {
+/**
+ * Shops across the street. The salon and the clothing store are open (you
+ * can walk in: see shopInterior.ts); the rest come later.
+ */
+function addShops(g: THREE.Group, frontZ: number): ShopModel[] {
   const width = STOREFRONT_WIDTH;
-  const depth = 9;
+  const depth = SHOP_DEPTH;
+  const open: ShopModel[] = [];
   STOREFRONTS.forEach((shop, i) => {
     const { x, doorX } = storefrontAt(i);
-    const open = 'station' in shop;
     const height = 7 + ((i * 37) % 5);
     const z = frontZ + depth / 2;
-    addMesh(g, new THREE.BoxGeometry(width - 0.3, height, depth), toon(shop.color), {
-      x,
-      y: height / 2,
-      z,
-    });
+    const inside = SHOP_INTERIORS.find((s) => 'station' in shop && s.kind === shop.station);
+    if (inside) open.push(buildShopInterior(g, inside, { color: shop.color, height }));
+    else
+      addMesh(g, new THREE.BoxGeometry(width - 0.3, height, depth), toon(shop.color), {
+        x,
+        y: height / 2,
+        z,
+      });
     addMesh(g, new THREE.BoxGeometry(width, 0.5, depth + 0.4), toon('#2a1838'), {
       x,
       y: height + 0.25,
       z,
     });
-    // A glowing shop window with a sign ("open", or "coming soon"), and a door.
-    const window = canvasTexture(256, 160, (c, w, h) => {
-      c.fillStyle = '#ffe7a0';
-      c.fillRect(0, 0, w, h);
-      c.fillStyle = 'rgba(90, 40, 110, 0.35)';
-      c.fillRect(w / 2 - 3, 0, 6, h);
-      c.save();
-      c.translate(w / 2, h / 2);
-      c.rotate(-0.12);
-      c.fillStyle = '#fff';
-      c.fillRect(-92, -26, 184, 52);
-      const ink = open ? '#2fae64' : PALETTE.red;
-      c.strokeStyle = ink;
-      c.lineWidth = 6;
-      c.strokeRect(-92, -26, 184, 52);
-      c.font = `900 ${open ? 40 : 30}px ${FONT}`;
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.fillStyle = ink;
-      c.fillText(open ? 'OPEN!' : 'COMING SOON', 0, 2);
-      c.restore();
-    });
-    addMesh(
-      g,
-      new THREE.PlaneGeometry(5.4, 3.2),
-      noOutline(new THREE.MeshBasicMaterial({ map: window })),
-      {
-        x: x - 1.8,
-        y: 2.4,
-        z: frontZ - 0.02,
-      },
-    ).rotation.y = Math.PI;
-    addMesh(
-      g,
-      new THREE.PlaneGeometry(1.8, 3.2),
-      noOutline(open ? new THREE.MeshBasicMaterial({ color: '#ffd98a' }) : toon('#3a2850')),
-      {
+    // A painted shop window saying "coming soon", and a shut door (open shops have real ones).
+    if (!inside) {
+      const window = canvasTexture(256, 160, (c, w, h) => {
+        c.fillStyle = '#ffe7a0';
+        c.fillRect(0, 0, w, h);
+        c.fillStyle = 'rgba(90, 40, 110, 0.35)';
+        c.fillRect(w / 2 - 3, 0, 6, h);
+        c.save();
+        c.translate(w / 2, h / 2);
+        c.rotate(-0.12);
+        c.fillStyle = '#fff';
+        c.fillRect(-92, -26, 184, 52);
+        const ink = PALETTE.red;
+        c.strokeStyle = ink;
+        c.lineWidth = 6;
+        c.strokeRect(-92, -26, 184, 52);
+        c.font = `900 30px ${FONT}`;
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillStyle = ink;
+        c.fillText('COMING SOON', 0, 2);
+        c.restore();
+      });
+      addMesh(
+        g,
+        new THREE.PlaneGeometry(5.4, 3.2),
+        noOutline(new THREE.MeshBasicMaterial({ map: window })),
+        {
+          x: x - 1.8,
+          y: 2.4,
+          z: frontZ - 0.02,
+        },
+      ).rotation.y = Math.PI;
+      addMesh(g, new THREE.PlaneGeometry(1.8, 3.2), noOutline(toon('#3a2850')), {
         x: doorX,
         y: 1.6,
         z: frontZ - 0.02,
-      },
-    ).rotation.y = Math.PI;
+      }).rotation.y = Math.PI;
+    }
     // A striped awning, tipped toward the street.
     const stripes = canvasTexture(128, 32, (c, w, h) => {
       for (let s = 0; s < 8; s++) {
@@ -877,6 +889,7 @@ function addShops(g: THREE.Group, frontZ: number): void {
       },
     ).rotation.y = Math.PI;
   });
+  return open;
 }
 
 /** Striped barriers at both ends of Main Street: more of the town opens later. */

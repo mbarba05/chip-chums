@@ -619,6 +619,11 @@ export class Game {
         this.shopPanel.update(m.avatar, this.cash);
         sound.play('register');
         showBubble(this.player.rig.root, { text: 'Looking good! ✨' });
+        const shop = this.shopOf(this.shopPanel.which);
+        if (shop && this.shopPanel.open) {
+          shop.thank(this.timer.getElapsed());
+          showBubble(shop.worker.root, { text: 'Gorgeous! Come back soon!' });
+        }
       } else {
         this.remotes.restyle(m.playerId, m.avatar);
         this.applySeats();
@@ -668,6 +673,11 @@ export class Game {
     const hand = view?.game === 'holdem' && view.state.phase === 'playing' ? view.state : null;
     const me = hand?.players.find((p) => p.id === this.me);
     this.hud.setWallet(this.wallet + (me ? me.stack + me.committed : 0), this.cash);
+  }
+
+  /** An open shop's model (with its worker), if this area has it. */
+  private shopOf(kind: 'salon' | 'tailor') {
+    return this.casino.outside?.shops.find((s) => s.kind === kind) ?? null;
   }
 
   /** The sounds of a table changing: yours in full, others only from close by. */
@@ -1011,6 +1021,13 @@ export class Game {
           this.openBar();
         } else if (near.kind === 'salon' || near.kind === 'tailor') {
           if (this.myAvatar) this.shopPanel.show(near.kind, this.myAvatar, this.cash);
+          const shop = this.shopOf(near.kind);
+          if (shop) {
+            shop.greet(this.timer.getElapsed());
+            showBubble(shop.worker.root, {
+              text: near.kind === 'salon' ? 'Hi hon! Take a look!' : 'Welcome to Threads!',
+            });
+          }
         } else if (near.kind === 'dealership') {
           this.cars.dealer.show(this.cash, this.cars.garage);
         } else if (near.kind === 'car') {

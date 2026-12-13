@@ -1,0 +1,502 @@
+/**
+ * The inside of an open shop on Main Street: a hollow building you can walk
+ * into, with a counter and a worker behind it who waves when you come up
+ * and cheers when you buy something.
+ *
+ * Critter Cuts has barber chairs facing mirrors, a waiting bench and a shelf
+ * of products; Threads has round clothes racks, a mannequin, a hat stand and
+ * a long mirror. The front wall fades while it's between the camera and
+ * you (like the casino's), and the other walls and ceiling keep the camera in.
+ */
+import { SHOP_DEPTH, STOREFRONT_WIDTH, STOREFRONT_Z, type ShopInterior } from '@chip-chums/shared';
+import * as THREE from 'three';
+import { buildCharacter, type CharacterLook, type CharacterRig } from '../characters/character';
+import { PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
+
+export interface ShopModel {
+  kind: ShopInterior['kind'];
+  worker: CharacterRig;
+  /** Walls the camera stays in front of, and the ceiling it slides under. */
+  blockers: THREE.Object3D[];
+  /** The front wall and window, which fade while they're in the camera's way. */
+  fadeables: THREE.Group[];
+  update(time: number): void;
+  greet(time: number): void;
+  thank(time: number): void;
+}
+
+/** The inside is a storey tall; the shop's front carries on up above it. */
+export const SHOP_CEILING = 4.4;
+const WALL = 0.3;
+
+const WORKERS: Record<ShopInterior['kind'], CharacterLook> = {
+  // A bunny stylist with a pink bob, in a smock.
+  salon: {
+    species: 'bunny',
+    fur: '#f5f0e6',
+    outfit: '#3cc6c0',
+    top: 'vest',
+    hair: 'bob',
+    hairColor: '#ff7aa8',
+    eyewear: 'round',
+    eyewearColor: '#2b2440',
+  },
+  // A dapper fox tailor in a blazer and monocle.
+  tailor: {
+    species: 'fox',
+    fur: '#ff9f3a',
+    outfit: '#7b4bd1',
+    top: 'blazer',
+    fit: 'slim',
+    eyewear: 'monocle',
+    facial: 'handlebar',
+    hairColor: '#6b3f22',
+  },
+};
+
+const THEMES: Record<
+  ShopInterior['kind'],
+  { wall: string; floor: [string, string]; trim: string }
+> = {
+  salon: { wall: '#dff6f2', floor: ['#ffffff', '#2b2440'], trim: '#3cc6c0' },
+  tailor: { wall: '#fff1d6', floor: ['#c98b52', '#b57a45'], trim: '#7b4bd1' },
+};
+
+export function buildShopInterior(
+  parent: THREE.Object3D,
+  shop: ShopInterior,
+  look: { color: string; height: number },
+): ShopModel {
+  const g = new THREE.Group();
+  g.name = `shop-${shop.kind}`;
+  parent.add(g);
+  const theme = THEMES[shop.kind];
+  const width = STOREFRONT_WIDTH - 0.3;
+  const front = STOREFRONT_Z;
+  const back = STOREFRONT_Z + SHOP_DEPTH;
+  const midZ = (front + back) / 2;
+  const { x } = shop;
+  const left = x - width / 2;
+  const right = x + width / 2;
+  const outside = toon(look.color);
+  const inside = toon(theme.wall);
+  const blockers: THREE.Object3D[] = [];
+
+  // Above the ceiling, the building's front carries on up as before.
+  const upper = addMesh(
+    g,
+    new THREE.BoxGeometry(width, look.height - SHOP_CEILING, SHOP_DEPTH),
+    [outside, outside, outside, inside, outside, outside],
+    { x, y: (SHOP_CEILING + look.height) / 2, z: midZ },
+  );
+  upper.userData.ceiling = true;
+  blockers.push(upper);
+  // Back and side walls.
+  blockers.push(
+    addMesh(g, new THREE.BoxGeometry(width, SHOP_CEILING, WALL), inside, {
+      x,
+      y: SHOP_CEILING / 2,
+      z: back - WALL / 2,
+    }),
+  );
+  for (const side of [-1, 1])
+    blockers.push(
+      addMesh(g, new THREE.BoxGeometry(WALL, SHOP_CEILING, SHOP_DEPTH), inside, {
+        x: x + side * (width / 2 - WALL / 2),
+        y: SHOP_CEILING / 2,
+        z: midZ,
+      }),
+    );
+  // A colored stripe around the room.
+  const trim = toon(theme.trim);
+  addMesh(g, new THREE.BoxGeometry(width - 2 * WALL, 0.25, 0.04), trim, {
+    x,
+    y: 1.1,
+    z: back - WALL - 0.02,
+  });
+  for (const side of [-1, 1])
+    addMesh(g, new THREE.BoxGeometry(0.04, 0.25, SHOP_DEPTH - WALL), trim, {
+      x: x + side * (width / 2 - WALL - 0.02),
+      y: 1.1,
+      z: midZ,
+    });
+
+  // The floor: checkerboard tiles in the salon, wooden boards in the clothing store.
+  const floorTex = canvasTexture(
+    128,
+    128,
+    (c, w, h) => {
+      const [a, b] = theme.floor;
+      if (shop.kind === 'salon') {
+        for (let i = 0; i < 2; i++)
+          for (let j = 0; j < 2; j++) {
+            c.fillStyle = (i + j) % 2 ? a : b;
+            c.fillRect((i * w) / 2, (j * h) / 2, w / 2, h / 2);
+          }
+      } else {
+        for (let i = 0; i < 4; i++) {
+          c.fillStyle = i % 2 ? a : b;
+          c.fillRect(0, (i * h) / 4, w, h / 4);
+          c.fillStyle = 'rgba(60, 30, 10, 0.35)';
+          c.fillRect(0, (i * h) / 4, w, 2);
+          c.fillRect(((i * 37) % 4) * 32 + 10, (i * h) / 4, 2, h / 4);
+        }
+      }
+    },
+    [width / 1.2, SHOP_DEPTH / 1.2],
+  );
+  const floor = addMesh(
+    g,
+    new THREE.PlaneGeometry(width - 2 * WALL, SHOP_DEPTH - WALL),
+    noOutline(toon('#ffffff', { map: floorTex })),
+    { x, y: 0.03, z: midZ + WALL / 2 },
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.castShadow = false;
+
+  const fadeables = [buildFront(g, shop, outside, left, right)];
+
+  // A warm ceiling lamp.
+  const lamp = new THREE.PointLight('#fff1d6', 14, 13, 1.6);
+  lamp.position.set(x, SHOP_CEILING - 0.6, midZ);
+  g.add(lamp);
+  for (const dz of [-2, 2])
+    addMesh(
+      g,
+      new THREE.CylinderGeometry(0.5, 0.5, 0.08, 16),
+      noOutline(new THREE.MeshBasicMaterial({ color: '#fff6d8' })),
+      {
+        x,
+        y: SHOP_CEILING - 0.05,
+        z: midZ + dz,
+      },
+    );
+
+  // The counter, and the worker behind it.
+  const { counter } = shop;
+  addMesh(
+    g,
+    new THREE.BoxGeometry(3.4, 1.05, 0.9),
+    toon(shop.kind === 'salon' ? '#ffffff' : '#8a5a3c'),
+    {
+      x: counter.x,
+      y: 0.525,
+      z: counter.z,
+    },
+  );
+  addMesh(g, new THREE.BoxGeometry(3.6, 0.1, 1.05), trim, { x: counter.x, y: 1.1, z: counter.z });
+  // A till.
+  addMesh(g, new THREE.BoxGeometry(0.5, 0.3, 0.4), toon(PALETTE.ink), {
+    x: counter.x + 1,
+    y: 1.3,
+    z: counter.z,
+  });
+  addMesh(
+    g,
+    new THREE.BoxGeometry(0.4, 0.2, 0.05),
+    noOutline(new THREE.MeshBasicMaterial({ color: '#7be08a' })),
+    {
+      x: counter.x + 1,
+      y: 1.5,
+      z: counter.z - 0.15,
+    },
+  ).rotation.x = -0.4;
+  const worker = buildCharacter(WORKERS[shop.kind]);
+  worker.root.position.set(counter.x - 0.4, 0, counter.z + 1.0);
+  worker.root.rotation.y = Math.PI;
+  g.add(worker.root);
+
+  if (shop.kind === 'salon') furnishSalon(g, shop, left, right, front, back);
+  else furnishTailor(g, shop, left, right, front, back);
+
+  return {
+    kind: shop.kind,
+    worker,
+    blockers,
+    fadeables,
+    update: (time) => worker.animate(time, 0),
+    greet: (time) => worker.playEmote('wave', time),
+    thank: (time) => worker.playEmote('cheer', time),
+  };
+}
+
+/** The shop front: a big window, an open doorway, and the wall around them. */
+function buildFront(
+  parent: THREE.Object3D,
+  shop: ShopInterior,
+  mat: THREE.Material,
+  left: number,
+  right: number,
+): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'shop-front';
+  parent.add(g);
+  const z = STOREFRONT_Z + WALL / 2;
+  const d0 = shop.doorX - 0.9;
+  const d1 = shop.doorX + 0.9;
+  const box = (x0: number, x1: number, y0: number, y1: number) =>
+    addMesh(g, new THREE.BoxGeometry(x1 - x0, y1 - y0, WALL), mat, {
+      x: (x0 + x1) / 2,
+      y: (y0 + y1) / 2,
+      z,
+    });
+  // The window runs from the left corner most of the way to the door.
+  const w0 = left + 0.6;
+  const w1 = d0 - 0.6;
+  box(left, w0, 0, SHOP_CEILING);
+  box(w1, d0, 0, SHOP_CEILING);
+  box(w0, w1, 0, 0.8);
+  box(w0, w1, 3.4, SHOP_CEILING);
+  box(d0, d1, 3.2, SHOP_CEILING);
+  box(d1, right, 0, SHOP_CEILING);
+  const glass = addMesh(
+    g,
+    new THREE.PlaneGeometry(w1 - w0, 2.6),
+    noOutline(
+      new THREE.MeshBasicMaterial({
+        color: '#bfe8ff',
+        transparent: true,
+        opacity: 0.22,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    ),
+    { x: (w0 + w1) / 2, y: 2.1, z: STOREFRONT_Z + 0.02 },
+  );
+  glass.castShadow = false;
+  // An "OPEN" sign hanging in the window, facing the street.
+  const sign = canvasTexture(256, 96, (c, w, h) => {
+    c.beginPath();
+    c.roundRect(4, 4, w - 8, h - 8, 18);
+    c.fillStyle = PALETTE.night;
+    c.fill();
+    c.font = `900 56px system-ui, sans-serif`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = '#7be08a';
+    c.fillText('OPEN', w / 2, h / 2 + 3);
+  });
+  addMesh(
+    g,
+    new THREE.PlaneGeometry(1.4, 0.52),
+    noOutline(new THREE.MeshBasicMaterial({ map: sign, side: THREE.DoubleSide })),
+    {
+      x: w1 - 1,
+      y: 2.9,
+      z: STOREFRONT_Z + 0.06,
+    },
+  ).rotation.y = Math.PI;
+  return g;
+}
+
+function furnishSalon(
+  g: THREE.Object3D,
+  shop: ShopInterior,
+  left: number,
+  right: number,
+  front: number,
+  back: number,
+): void {
+  const chrome = toon('#c9ccd8');
+  const leather = toon('#d9344a');
+  const mirrorMat = noOutline(new THREE.MeshBasicMaterial({ color: '#d6f1ff' }));
+  const frame = toon(PALETTE.gold);
+  for (const dz of [2.6, 4.9]) {
+    const z = front + dz;
+    const cx = left + 1.4;
+    // A barber chair facing the mirror on the left wall.
+    addMesh(g, new THREE.CylinderGeometry(0.3, 0.4, 0.1, 16), chrome, { x: cx, y: 0.05, z });
+    addMesh(g, new THREE.CylinderGeometry(0.07, 0.07, 0.5, 8), chrome, { x: cx, y: 0.3, z });
+    addMesh(g, new THREE.BoxGeometry(0.75, 0.2, 0.75), leather, { x: cx, y: 0.62, z });
+    addMesh(g, new THREE.BoxGeometry(0.16, 0.8, 0.75), leather, { x: cx + 0.33, y: 1.1, z });
+    for (const s of [-1, 1])
+      addMesh(g, new THREE.BoxGeometry(0.6, 0.08, 0.1), chrome, {
+        x: cx,
+        y: 0.92,
+        z: z + s * 0.36,
+      });
+    // The mirror, with lights round it.
+    addMesh(g, new THREE.BoxGeometry(0.06, 1.7, 1.3), frame, { x: left + 0.33, y: 2.1, z });
+    addMesh(g, new THREE.PlaneGeometry(1.1, 1.5), mirrorMat, {
+      x: left + 0.37,
+      y: 2.1,
+      z,
+    }).rotation.y = Math.PI / 2;
+    for (const dy of [-0.7, 0, 0.7])
+      for (const s of [-1, 1])
+        addMesh(
+          g,
+          new THREE.SphereGeometry(0.05, 8, 6),
+          noOutline(new THREE.MeshBasicMaterial({ color: '#fff6c8' })),
+          {
+            x: left + 0.38,
+            y: 2.1 + dy,
+            z: z + s * 0.62,
+          },
+        );
+  }
+  // A waiting bench along the right wall.
+  const wood = toon('#8a5a3c');
+  addMesh(g, new THREE.BoxGeometry(0.7, 0.12, 2.2), wood, {
+    x: right - 0.75,
+    y: 0.5,
+    z: back - 2.8,
+  });
+  addMesh(g, new THREE.BoxGeometry(0.1, 0.6, 2.2), wood, {
+    x: right - 0.45,
+    y: 0.85,
+    z: back - 2.8,
+  });
+  for (const s of [-1, 1])
+    addMesh(g, new THREE.BoxGeometry(0.6, 0.45, 0.1), wood, {
+      x: right - 0.75,
+      y: 0.22,
+      z: back - 2.8 + s,
+    });
+  // A shelf of shampoos and dyes on the back wall.
+  addMesh(g, new THREE.BoxGeometry(3, 0.08, 0.4), wood, { x: right - 2.2, y: 1.8, z: back - 0.5 });
+  ['#ff7aa8', '#4b8bff', '#ffd66b', '#3fc46e', '#9b5de5', '#e8742a', '#ffffff'].forEach((c, i) =>
+    addMesh(g, new THREE.CylinderGeometry(0.1, 0.12, 0.35, 10), toon(c), {
+      x: right - 3.4 + i * 0.4,
+      y: 2.02,
+      z: back - 0.5,
+    }),
+  );
+  addPlant(g, right - 0.6, front + 0.9);
+}
+
+function furnishTailor(
+  g: THREE.Object3D,
+  shop: ShopInterior,
+  left: number,
+  right: number,
+  front: number,
+  back: number,
+): void {
+  const chrome = toon('#c9ccd8');
+  const colors = [
+    '#d9344a',
+    '#4b8bff',
+    '#ffc83d',
+    '#2fae64',
+    '#7b4bd1',
+    '#ff8fb1',
+    '#f5f5f5',
+    '#1d1d2b',
+    '#3cc6c0',
+  ];
+  // Two round racks of shirts on hangers.
+  [shop.x - 3.4, shop.x - 0.6].forEach((rx, r) => {
+    const z = front + 2.8;
+    addMesh(g, new THREE.CylinderGeometry(0.06, 0.06, 1.5, 8), chrome, { x: rx, y: 0.75, z });
+    addMesh(g, new THREE.CylinderGeometry(0.35, 0.4, 0.06, 16), chrome, { x: rx, y: 0.03, z });
+    const ring = addMesh(g, new THREE.TorusGeometry(0.75, 0.03, 6, 24), chrome, {
+      x: rx,
+      y: 1.5,
+      z,
+    });
+    ring.rotation.x = Math.PI / 2;
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const shirt = addMesh(
+        g,
+        new THREE.BoxGeometry(0.5, 0.75, 0.06),
+        toon(colors[(i + r * 4) % colors.length]!),
+        {
+          x: rx + Math.cos(a) * 0.75,
+          y: 1.08,
+          z: z + Math.sin(a) * 0.75,
+        },
+      );
+      shirt.rotation.y = -a;
+    }
+  });
+  // A mannequin in a suit and fedora, on a stand.
+  const dummy = buildCharacter({
+    species: 'bear',
+    fur: '#e8dcc8',
+    outfit: '#1d1d2b',
+    top: 'suit',
+    hat: 'fedora',
+    eyewear: 'aviators',
+  });
+  dummy.root.position.set(right - 1.1, 0.12, back - 1.4);
+  dummy.root.rotation.y = -Math.PI * 0.85;
+  dummy.root.scale.setScalar(0.92);
+  dummy.animate(0, 0);
+  g.add(dummy.root);
+  addMesh(g, new THREE.CylinderGeometry(0.45, 0.5, 0.12, 16), toon(PALETTE.gold), {
+    x: right - 1.1,
+    y: 0.06,
+    z: back - 1.4,
+  });
+  // A hat stand.
+  const hx = right - 1.1;
+  const hz = back - 3.2;
+  addMesh(g, new THREE.CylinderGeometry(0.05, 0.05, 1.9, 8), toon('#8a5a3c'), {
+    x: hx,
+    y: 0.95,
+    z: hz,
+  });
+  addMesh(g, new THREE.CylinderGeometry(0.35, 0.35, 0.06, 12), toon('#8a5a3c'), {
+    x: hx,
+    y: 0.03,
+    z: hz,
+  });
+  [
+    ['#2b2440', 1.95, 0],
+    ['#d9344a', 1.55, 2.1],
+    ['#ffc83d', 1.25, 4.2],
+  ].forEach(([c, y, a]) => {
+    const hat = new THREE.Group();
+    hat.position.set(
+      hx + Math.cos(a as number) * 0.22,
+      y as number,
+      hz + Math.sin(a as number) * 0.22,
+    );
+    addMesh(hat, new THREE.CylinderGeometry(0.16, 0.18, 0.18, 12), toon(c as string), { y: 0.09 });
+    addMesh(hat, new THREE.CylinderGeometry(0.3, 0.3, 0.025, 16), toon(c as string), {});
+    g.add(hat);
+  });
+  // A long mirror on the left wall, and folded sweaters on a shelf at the back.
+  addMesh(g, new THREE.BoxGeometry(0.06, 2.6, 1.1), toon(PALETTE.gold), {
+    x: left + 0.33,
+    y: 1.5,
+    z: back - 1.5,
+  });
+  addMesh(
+    g,
+    new THREE.PlaneGeometry(0.9, 2.4),
+    noOutline(new THREE.MeshBasicMaterial({ color: '#d6f1ff' })),
+    {
+      x: left + 0.37,
+      y: 1.5,
+      z: back - 1.5,
+    },
+  ).rotation.y = Math.PI / 2;
+  const wood = toon('#8a5a3c');
+  for (const y of [1.4, 2.2]) {
+    addMesh(g, new THREE.BoxGeometry(3.2, 0.08, 0.45), wood, {
+      x: shop.counter.x,
+      y,
+      z: back - 0.5,
+    });
+    for (let i = 0; i < 5; i++)
+      addMesh(
+        g,
+        new THREE.BoxGeometry(0.5, 0.22, 0.38),
+        toon(colors[(i * 2 + (y > 2 ? 1 : 0)) % colors.length]!),
+        {
+          x: shop.counter.x - 1.25 + i * 0.62,
+          y: y + 0.15,
+          z: back - 0.5,
+        },
+      );
+  }
+  addPlant(g, left + 0.7, front + 0.9);
+}
+
+function addPlant(g: THREE.Object3D, x: number, z: number): void {
+  addMesh(g, new THREE.CylinderGeometry(0.28, 0.22, 0.5, 12), toon('#d9a33a'), { x, y: 0.25, z });
+  addMesh(g, new THREE.IcosahedronGeometry(0.5, 0), toon('#2fae64'), { x, y: 0.95, z });
+}
