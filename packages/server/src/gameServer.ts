@@ -616,10 +616,12 @@ export class GameServer {
     }
     account.owner = session;
     session.account = account;
-    session.name = message.name;
-    session.avatar = message.avatar;
+    session.name = account.name ?? message.name;
+    session.avatar = account.avatar ?? message.avatar;
     session.send({
       type: 'welcome',
+      name: session.name,
+      avatar: session.avatar,
       playerId: session.id,
       protocol: PROTOCOL_VERSION,
       chips: account.chips,

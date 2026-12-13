@@ -46,7 +46,9 @@ import { ChatBox } from './ui/chat';
 import { BlackjackPanel } from './ui/blackjackPanel';
 import { HoldemPanel } from './ui/holdemPanel';
 import { Hud } from './ui/hud';
-import { MainMenu, loadProfile, type MenuChoice, type MenuProfile } from './ui/menu';
+import { CharacterCreator, defaultAvatar } from './ui/creator';
+import { playIntro } from './ui/intro';
+import { MainMenu, loadProfile, saveProfile, type MenuChoice, type MenuProfile } from './ui/menu';
 import { ProfilePanel } from './ui/profilePanel';
 import { InteractPrompt, toast } from './ui/prompt';
 import { CrapsPanel } from './ui/crapsPanel';
@@ -123,6 +125,7 @@ export class Game {
   private lastSipAt = 0;
   private readonly ui: HTMLElement;
   private readonly menu: MainMenu;
+  private readonly creator: CharacterCreator;
   private readonly hud: Hud;
   private readonly prompt: InteractPrompt;
   private readonly hint: HTMLElement;
@@ -169,7 +172,10 @@ export class Game {
 
     this.input = new Input(this.renderer.domElement);
     this.orbit = new OrbitCamera(this.camera, this.casino.cameraBlockers);
-    this.player = new PlayerController(buildCharacter(loadProfile().avatar), CASINO_FLOOR);
+    this.player = new PlayerController(
+      buildCharacter(loadProfile()?.avatar ?? defaultAvatar()),
+      CASINO_FLOOR,
+    );
     this.scene.add(this.player.rig.root);
     this.remotes = new RemotePlayers(this.scene, CASINO_FLOOR);
     for (const [id, model] of this.casino.tables) this.visuals.set(id, createVisual(model));
@@ -259,12 +265,29 @@ export class Game {
       (text) => this.conn?.send({ type: 'chat', text }),
       (emote) => this.conn?.send({ type: 'emote', emote }),
     );
+    const saved = loadProfile();
     this.menu = new MainMenu(
       uiEl,
-      (avatar) => this.setLook(avatar),
+      saved ?? { name: '', avatar: defaultAvatar() },
       (choice, profile) => void this.play(choice, profile),
     );
+    // A new device makes its character first; after that it's straight to the menu.
+    this.creator = new CharacterCreator(
+      uiEl,
+      (avatar) => this.setLook(avatar),
+      (profile) => {
+        saveProfile(profile);
+        this.menu.setProfile(profile);
+        this.creator.show(false);
+        this.showMenu();
+      },
+    );
     this.showMenu();
+    if (!saved) {
+      this.menu.show(false);
+      this.creator.show(true);
+    }
+    void playIntro(uiEl);
     this.timer.connect(document); // pauses cleanly when the tab is hidden
     this.renderer.setAnimationLoop((t) => this.frame(t));
   }
@@ -312,7 +335,15 @@ export class Game {
             : {}),
       });
       const welcome = await conn.next('welcome');
-      this.myName = profile.name;
+      // The account's character wins (made once; another device may have made it).
+      const me: MenuProfile = {
+        name: welcome.name ?? profile.name,
+        avatar: welcome.avatar ?? profile.avatar,
+      };
+      saveProfile(me);
+      this.menu.setProfile(me);
+      if (JSON.stringify(me.avatar) !== JSON.stringify(profile.avatar)) this.setLook(me.avatar);
+      this.myName = me.name;
       saveToken(welcome.token, offline);
       this.wallet = welcome.chips;
       this.cash = welcome.cash;
