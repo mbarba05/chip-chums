@@ -145,9 +145,10 @@ describe('stairs', () => {
   });
 
   it('keeps each floor’s obstacles to itself', () => {
-    const vip = area.tables.find((t) => t.id === 'slots-7')!; // a jackpot slot machine
-    expect(isWalkable(area, vip.x, vip.z, 1)).toBe(false);
-    expect(isWalkable(area, vip.x, vip.z, 0)).toBe(true); // under it, on the ground floor
+    // An upstairs couch blocks the floor up there, not the ground floor under it.
+    const couch = area.obstacles.find((o) => o.level === 1 && isWalkable(area, o.x, o.z, 0))!;
+    expect(couch).toBeDefined();
+    expect(isWalkable(area, couch.x, couch.z, 1)).toBe(false);
   });
 });
 
@@ -196,7 +197,8 @@ describe('the front door and the street', () => {
   });
 
   it('keeps everything outside clear of the walls', () => {
-    for (const r of area.floors[0]!.regions!) {
+    // The regions out past the front wall (the wing and its doorway are off to the side).
+    for (const r of area.floors[0]!.regions!.filter((x) => x.maxZ > area.bounds.maxZ)) {
       if (r.minZ <= area.bounds.maxZ) {
         // The doorway: inside the opening, with room for shoulders.
         expect(r.minX).toBeGreaterThan(door.x - door.width / 2);

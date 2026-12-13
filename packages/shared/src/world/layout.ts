@@ -43,6 +43,19 @@ export interface FloorLayout {
   regions?: Rect[];
 }
 
+/**
+ * A room off the main room on the ground floor, through a doorway in the main
+ * room's maxX wall (the right-hand wall, seen from the front doors).
+ */
+export interface Wing {
+  id: string;
+  name: string;
+  /** The room's walkable floor. Its walls stand WALL_GAP outside it, like the main room's. */
+  bounds: Rect;
+  /** The opening in the wall it shares with the main room: center along z, and width. */
+  door: { z: number; width: number };
+}
+
 /** A doorway in the building's front wall (the bounds' maxZ side). */
 export interface Doorway {
   /** Center of the opening, along the wall. */
@@ -175,6 +188,8 @@ export interface AreaLayout {
   stairs: Stairs[];
   /** The way out to the street, if the building has one. */
   frontDoor?: Doorway;
+  /** Rooms off the main room. Their floors and doorways are also listed in the ground floor's regions. */
+  wings?: Wing[];
 }
 
 /** Height of one storey: the ground floor's walls, and where the floor above sits. */
@@ -254,6 +269,35 @@ const DOORWAY: Rect = {
   maxZ: STREET.minZ + 0.5,
 };
 
+/** The walk through a wing's doorway, from the main room into the wing. */
+export function wingDoorway(main: Rect, wing: Wing): Rect {
+  const half = wing.door.width / 2 - 0.6;
+  return {
+    minX: main.maxX - 1,
+    maxX: wing.bounds.minX + 1,
+    minZ: wing.door.z - half,
+    maxZ: wing.door.z + half,
+  };
+}
+
+/**
+ * The High Roller Room: a wing off the right-hand wall of the main floor,
+ * behind velvet ropes, with the high-stakes tables and the jackpot slots.
+ */
+export const HIGH_ROLLER: Wing = {
+  id: 'high-roller',
+  name: 'High Roller Room',
+  bounds: { minX: BUILDING.maxX + 2, maxX: 40, minZ: BUILDING.minZ, maxZ: 6 },
+  door: { z: -1, width: 4 },
+};
+
+/** Velvet rope posts either side of the High Roller Room's doorway, on the main floor side. */
+export const VELVET_ROPE_POSTS: Circle[] = [-1, 1].map((side) => ({
+  x: BUILDING.maxX - 0.7,
+  z: HIGH_ROLLER.door.z + side * (HIGH_ROLLER.door.width / 2 + 0.6),
+  r: 0.3,
+}));
+
 /** Where the road runs (between the curbs), and the sidewalks either side of it. */
 export const ROAD = { minZ: 23, maxZ: 29.5 };
 
@@ -269,6 +313,9 @@ export const PARKED_CARS = [
   { x: 9, z: ROAD.minZ + 1.3, length: 4.4, color: '#ffc83d' },
   { x: 24, z: ROAD.minZ + 1.3, length: 4.4, color: '#3cc6c0' },
 ];
+
+/** The jackpot slot machines line the High Roller Room's far wall. */
+const JACKPOT_SLOT_Z = [-1.5, 0.5, 2.5, 4.5];
 
 const TABLES: TableLayout[] = [
   // Hold'em: minBet = big blind, maxBet = max buy-in
@@ -338,54 +385,50 @@ const TABLES: TableLayout[] = [
     seats: 1,
     interactRadius: 2,
   })),
-  // Upstairs: the High Roller Lounge
+  // The High Roller Room (ids kept from when these were upstairs, so stats carry over)
   {
     id: 'poker-3',
     game: 'holdem',
     name: "VIP Hold'em",
     stakes: { minBet: 100, maxBet: 10000 },
-    x: -6,
-    z: 4,
+    x: 26.5,
+    z: -8.5,
     rotY: 0,
     seats: 6,
     interactRadius: 4.6,
-    ...UP,
   },
   {
     id: 'blackjack-3',
     game: 'blackjack',
     name: 'VIP Blackjack',
     stakes: { minBet: 250, maxBet: 10000 },
-    x: 6,
-    z: 4,
+    x: 35,
+    z: -8.5,
     rotY: 0,
     seats: 5,
     interactRadius: 4.2,
-    ...UP,
   },
   {
     id: 'roulette-2',
     game: 'roulette',
     name: 'VIP Roulette',
     stakes: { minBet: 10, maxBet: 2000 },
-    x: -11,
-    z: -5,
+    x: 28,
+    z: 1.5,
     rotY: 0,
     seats: 6,
     interactRadius: 4.2,
-    ...UP,
   },
-  ...[-4.5, -2.5, -0.5, 1.5].map((z, i): TableLayout => ({
+  ...JACKPOT_SLOT_Z.map((z, i): TableLayout => ({
     id: `slots-${i + 5}`,
     game: 'slots',
     name: 'Jackpot Slots',
     stakes: { minBet: 25, maxBet: 1000 },
-    x: 17.6,
+    x: HIGH_ROLLER.bounds.maxX - 0.4,
     z,
     rotY: -Math.PI / 2,
     seats: 1,
     interactRadius: 2,
-    ...UP,
   })),
 ];
 
@@ -456,14 +499,16 @@ export const CASINO_FLOOR: AreaLayout = {
     // Lounge couches, and the dealers behind the tables
     ...COUCHES.flatMap((c) => c.obstacles),
     ...DEALERS,
-    // Upstairs: VIP tables, jackpot slots and the VIP couches
-    { x: -7.4, z: 4, r: 2.2, ...UP },
-    { x: -4.6, z: 4, r: 2.2, ...UP },
-    { x: 6, z: 4, r: 2.9, ...UP },
-    { x: -12.4, z: -5, r: 1.7, ...UP },
-    { x: -11, z: -5, r: 1.5, ...UP },
-    { x: -9.6, z: -5, r: 1.7, ...UP },
-    ...[-4.5, -2.5, -0.5, 1.5].map((z) => ({ x: 17.6, z, r: 1, ...UP })),
+    // The High Roller Room: its tables, the jackpot slots, and the velvet rope posts
+    { x: 25.1, z: -8.5, r: 2.2 },
+    { x: 27.9, z: -8.5, r: 2.2 },
+    { x: 35, z: -8.5, r: 2.9 },
+    { x: 26.6, z: 1.5, r: 1.7 },
+    { x: 28, z: 1.5, r: 1.5 },
+    { x: 29.4, z: 1.5, r: 1.7 },
+    ...JACKPOT_SLOT_Z.map((z) => ({ x: HIGH_ROLLER.bounds.maxX - 0.4, z, r: 1 })),
+    ...VELVET_ROPE_POSTS,
+    // Upstairs: the TV couches
     ...VIP_COUCHES.flatMap((c) => c.obstacles),
     // Outside: lamp posts, and parked cars (two circles each)
     ...STREET_LAMPS,
@@ -488,16 +533,23 @@ export const CASINO_FLOOR: AreaLayout = {
     ...[4.4, 6.1, 7.8].map((z) => ({ tvId: 'tv-vip', x: -11.6, z, rotY: -Math.PI / 2, ...UP })),
   ],
   floors: [
-    { level: 0, name: 'Casino Floor', y: 0, holes: [], regions: [DOORWAY, STREET] },
+    {
+      level: 0,
+      name: 'Casino Floor',
+      y: 0,
+      holes: [],
+      regions: [DOORWAY, STREET, HIGH_ROLLER.bounds, wingDoorway(BUILDING, HIGH_ROLLER)],
+    },
     {
       level: 1,
-      name: 'High Roller Lounge',
+      name: 'Games Floor',
       y: STOREY_HEIGHT,
       holes: [{ minX: STAIRS.minX, maxX: STAIRS.maxX, minZ: STAIRS.minZ, maxZ: STAIRS.maxZ }],
     },
   ],
   stairs: [STAIRS],
   frontDoor: FRONT_DOOR,
+  wings: [HIGH_ROLLER],
 };
 
 /** Everywhere walkable on a floor: the bounds, then the floor's own regions. */
@@ -506,12 +558,35 @@ export function regionsOn(area: AreaLayout, level = 0): Rect[] {
   return [area.bounds, ...(floor?.regions ?? [])];
 }
 
-/** True if a point is inside the building (walls included), not out on the street. */
+const inRectWithin = (r: Rect, x: number, z: number, pad: number) =>
+  x >= r.minX - pad && x <= r.maxX + pad && z >= r.minZ - pad && z <= r.maxZ + pad;
+
+/** True if a point is inside the building or one of its wings (walls included), not out on the street. */
 export function isIndoors(area: AreaLayout, x: number, z: number): boolean {
-  const { minX, maxX, minZ, maxZ } = area.bounds;
-  return (
-    x >= minX - WALL_GAP && x <= maxX + WALL_GAP && z >= minZ - WALL_GAP && z <= maxZ + WALL_GAP
+  return [area.bounds, ...(area.wings ?? []).map((w) => w.bounds)].some((r) =>
+    inRectWithin(r, x, z, WALL_GAP),
   );
+}
+
+/**
+ * Which room a ground-floor point is in: a wing's id, 'main' for the main
+ * room, or null (outside, or in a doorway between rooms).
+ */
+export function roomOf(area: AreaLayout, x: number, z: number): string | null {
+  const wing = area.wings?.find((w) => inRectWithin(w.bounds, x, z, 0));
+  if (wing) return wing.id;
+  return inRectWithin(area.bounds, x, z, 0) ? 'main' : null;
+}
+
+/** The smallest rectangle holding all of a floor's walkable ground. */
+export function extentOfLevel(area: AreaLayout, level = 0): Rect {
+  const all = regionsOn(area, level);
+  return {
+    minX: Math.min(...all.map((r) => r.minX)),
+    maxX: Math.max(...all.map((r) => r.maxX)),
+    minZ: Math.min(...all.map((r) => r.minZ)),
+    maxZ: Math.max(...all.map((r) => r.maxZ)),
+  };
 }
 
 /** Clamp a point into a rectangle. */
