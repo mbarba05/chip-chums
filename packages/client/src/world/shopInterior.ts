@@ -5,7 +5,8 @@
  *
  * Critter Cuts has barber chairs facing mirrors, a waiting bench and a shelf
  * of products; Threads has round clothes racks, a mannequin, a hat stand and
- * a long mirror. The front wall fades while it's between the camera and
+ * a long mirror; the Corner Mart has aisles of snacks, a drinks fridge and a
+ * rack of scratch-off tickets by the till. The front wall fades while it's between the camera and
  * you (like the casino's), and the other walls and ceiling keep the camera in.
  */
 import { SHOP_DEPTH, STOREFRONT_WIDTH, STOREFRONT_Z, type ShopInterior } from '@chip-chums/shared';
@@ -52,6 +53,15 @@ const WORKERS: Record<ShopInterior['kind'], CharacterLook> = {
     facial: 'handlebar',
     hairColor: '#6b3f22',
   },
+  // A raccoon clerk in a green polo and a cap.
+  mart: {
+    species: 'raccoon',
+    fur: '#9aa0b5',
+    outfit: '#2fae64',
+    top: 'polo',
+    hat: 'cap',
+    hatColor: '#ffd84d',
+  },
 };
 
 const THEMES: Record<
@@ -60,6 +70,7 @@ const THEMES: Record<
 > = {
   salon: { wall: '#dff6f2', floor: ['#ffffff', '#2b2440'], trim: '#3cc6c0' },
   tailor: { wall: '#fff1d6', floor: ['#c98b52', '#b57a45'], trim: '#7b4bd1' },
+  mart: { wall: '#f4fff0', floor: ['#ffffff', '#d7e6d2'], trim: '#2fae64' },
 };
 
 export function buildShopInterior(
@@ -177,7 +188,7 @@ export function buildShopInterior(
   addMesh(
     g,
     new THREE.BoxGeometry(3.4, 1.05, 0.9),
-    toon(shop.kind === 'salon' ? '#ffffff' : '#8a5a3c'),
+    toon(shop.kind === 'salon' ? '#ffffff' : shop.kind === 'mart' ? '#2fae64' : '#8a5a3c'),
     {
       x: counter.x,
       y: 0.525,
@@ -207,6 +218,7 @@ export function buildShopInterior(
   g.add(worker.root);
 
   if (shop.kind === 'salon') furnishSalon(g, shop, left, right, front, back);
+  else if (shop.kind === 'mart') furnishMart(g, shop, left, front);
   else furnishTailor(g, shop, left, right, front, back);
 
   return {
@@ -363,6 +375,75 @@ function furnishSalon(
     }),
   );
   addPlant(g, right - 0.6, front + 0.9);
+}
+
+/** Snack aisles, a drinks fridge along the wall, and the scratch-offs by the till. */
+function furnishMart(g: THREE.Object3D, shop: ShopInterior, left: number, front: number): void {
+  const shelf = toon('#e8ecf2');
+  const goods = ['#e8414b', '#ffc83d', '#4b8bff', '#2fae64', '#ff8fb1', '#ff9f3a', '#7b4bd1'];
+  // Two aisles of shelves (two-sided), stocked with little boxes and bags.
+  for (const dx of [-2.6, -0.2]) {
+    const sx = shop.x + dx;
+    const sz = front + 2.4;
+    addMesh(g, new THREE.BoxGeometry(0.9, 1.7, 2.4), shelf, { x: sx, y: 0.85, z: sz });
+    for (let level = 0; level < 3; level++)
+      for (let i = 0; i < 5; i++)
+        for (const side of [-1, 1]) {
+          const color = goods[(i + level * 2 + (side > 0 ? 3 : 0)) % goods.length]!;
+          addMesh(g, new THREE.BoxGeometry(0.16, 0.3, 0.34), toon(color), {
+            x: sx + side * 0.5,
+            y: 0.35 + level * 0.5,
+            z: sz - 0.92 + i * 0.46,
+          }).castShadow = false;
+        }
+  }
+  // The drinks fridge against the side wall: glass doors and bottles behind them.
+  const fx = left + 0.75;
+  const fz = front + 3.2;
+  addMesh(g, new THREE.BoxGeometry(0.9, 2.3, 4.2), toon('#c9ccd8'), { x: fx, y: 1.15, z: fz });
+  addMesh(
+    g,
+    new THREE.BoxGeometry(0.04, 1.9, 3.9),
+    noOutline(new THREE.MeshBasicMaterial({ color: '#bfefff', transparent: true, opacity: 0.55 })),
+    { x: fx + 0.47, y: 1.2, z: fz },
+  );
+  for (let level = 0; level < 3; level++)
+    for (let i = 0; i < 8; i++)
+      addMesh(
+        g,
+        new THREE.CylinderGeometry(0.08, 0.08, 0.38, 8),
+        toon(goods[(i + level) % goods.length]!),
+        {
+          x: fx + 0.25,
+          y: 0.5 + level * 0.6,
+          z: fz - 1.7 + i * 0.48,
+        },
+      ).castShadow = false;
+  // A rack of scratch-off tickets on the counter, by the till.
+  const { counter } = shop;
+  const rack = canvasTexture(256, 128, (c, w, h) => {
+    c.fillStyle = '#2b2440';
+    c.fillRect(0, 0, w, h);
+    const colors = ['#7be08a', '#ffd84d', '#6fd3ff'];
+    colors.forEach((color, i) => {
+      c.fillStyle = color;
+      c.fillRect(12 + i * 82, 14, 68, h - 28);
+      c.fillStyle = '#c9ccd8';
+      c.fillRect(20 + i * 82, 44, 52, 54);
+    });
+  });
+  const display = addMesh(
+    g,
+    new THREE.BoxGeometry(1, 0.55, 0.08),
+    noOutline(new THREE.MeshBasicMaterial({ map: rack })),
+    {
+      x: counter.x - 0.9,
+      y: 1.45,
+      z: counter.z - 0.2,
+    },
+  );
+  display.rotation.y = Math.PI;
+  display.rotation.x = 0.25;
 }
 
 function furnishTailor(

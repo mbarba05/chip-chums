@@ -3,6 +3,7 @@
  * the salon dyes fur and does hair, the clothing store sells clothes and
  * colors (see wardrobe.ts for everything else they stock). Paid in cash.
  */
+import { MART_WEAR } from './mart';
 import { LOOK_FIELDS, WARDROBE_DEFAULTS, type LookField, type ShopKind } from './wardrobe';
 
 /** Fur colors the creator offers: changing back to one of these is cheap. */
@@ -84,7 +85,12 @@ export function priceLook(
     const field = key as LookField;
     if (field !== 'fur' && field !== 'outfit' && !(field in LOOK_FIELDS))
       return { error: 'They don’t sell that here' };
-    if (shopFor(field) !== shop) return { error: 'They don’t do that here' };
+    if (shop === 'mart') {
+      // The mart's rack: a few hats and shades.
+      const rack = (MART_WEAR as Record<string, readonly string[]>)[field];
+      if (!rack) return { error: 'They don’t do that here' };
+      if (!rack.includes(value)) return { error: 'They don’t sell that here' };
+    } else if (shopFor(field) !== shop) return { error: 'They don’t do that here' };
     const now = current[field] ?? (WARDROBE_DEFAULTS as Record<string, string | undefined>)[field];
     if (now?.toLowerCase() === value.toLowerCase()) continue;
     let cost: number | undefined;

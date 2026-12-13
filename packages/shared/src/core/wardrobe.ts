@@ -215,7 +215,8 @@ export const WARDROBE_DEFAULTS = {
   facial: 'none',
 } as const satisfies Partial<Record<keyof Wardrobe, string>>;
 
-export type ShopKind = 'salon' | 'tailor';
+/** The shops that change your look (the mart only has a small rack of hats and shades). */
+export type ShopKind = 'salon' | 'tailor' | 'mart';
 
 /** Everything a look change can touch: the wardrobe plus fur and outfit color. */
 export type LookField = keyof Wardrobe | 'fur' | 'outfit';

@@ -15,6 +15,7 @@ import {
   HAIR_COLORS,
   HAIR_ITEMS,
   HAT_ITEMS,
+  MART_WEAR,
   SALON_DYES,
   TAILOR_OUTFITS,
   TOP_ITEMS,
@@ -63,11 +64,27 @@ export const SHELVES: Record<ShopKind, Shelf[]> = {
     { label: 'Glasses', field: 'eyewear', items: styles(EYEWEAR_ITEMS) },
     { label: 'Frame color', field: 'eyewearColor', items: colors(ACCESSORY_COLORS) },
   ],
+  // The Corner Mart's little rack.
+  mart: [
+    {
+      label: 'Hats',
+      field: 'hat',
+      items: styles(HAT_ITEMS.filter((i) => (MART_WEAR.hat as readonly string[]).includes(i.id))),
+    },
+    {
+      label: 'Shades',
+      field: 'eyewear',
+      items: styles(
+        EYEWEAR_ITEMS.filter((i) => (MART_WEAR.eyewear as readonly string[]).includes(i.id)),
+      ),
+    },
+  ],
 };
 
 const SHOPS: Record<ShopKind, { title: string; greeting: string }> = {
   salon: { title: '✂️ Critter Cuts', greeting: 'Take a seat! What are we doing today?' },
   tailor: { title: '👕 Threads', greeting: 'Welcome in! Try anything on, the mirror’s free.' },
+  mart: { title: '🧢 Corner Mart', greeting: 'Caps and shades, right by the door!' },
 };
 
 /** What you're wearing in one part of your look (unset fields are the plain default). */

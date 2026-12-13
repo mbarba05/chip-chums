@@ -24,6 +24,7 @@ export interface InteractionPoint {
     | 'bar'
     | 'salon'
     | 'tailor'
+    | 'mart'
     | 'dealership'
     | 'food'
     | 'car'
@@ -83,6 +84,10 @@ const STATION_TEXT: Record<
     detail: 'Threads · tops, hats & glasses · paid in cash',
   },
   dealership: { label: () => 'shop for a car', detail: 'Chip Motors · paid in cash' },
+  mart: {
+    label: () => 'shop at the Corner Mart',
+    detail: 'Snacks · caps & shades · scratch-off tickets · paid in cash',
+  },
   food: {
     label: (name) => `order at ${name}`,
     detail: 'Food court · paid in cash · food sobers you up',
