@@ -18,6 +18,8 @@ beforeEach(() => {
   b = new FakeClient(server).hello('Ben');
   a.send({ type: 'joinPublic' });
   b.send({ type: 'joinPublic' });
+  // Players spawn out on the street; these tests start indoors, in front of the poker table.
+  for (const c of [a, b]) Object.assign(c.session, { x: 0, z: 9 });
   a.clear();
   b.clear();
 });

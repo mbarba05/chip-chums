@@ -1,8 +1,8 @@
 /**
  * 3D models for each kind of game table, built from cartoon primitives.
- * Seat counts come from the layout, so a 5-seat blackjack table gets 5 chairs.
+ * Seat counts come from the layout, and chair spots from the shared seats.ts.
  */
-import type { TableLayout } from '@chip-chums/shared';
+import { localSeats, type TableLayout } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
@@ -74,17 +74,17 @@ function chair(parent: THREE.Object3D, x: number, z: number, facing: number): vo
   parent.add(g);
 }
 
-/** Place a chair facing the table center and record where its occupant sits. */
-function seat(
+/** Place the table's chairs (from the shared layout) and record where their occupants sit. */
+function addSeats(
   parent: THREE.Object3D,
+  game: TableLayout['game'],
+  count: number,
   seats: THREE.Vector3[],
-  x: number,
-  z: number,
-  cx = 0,
-  cz = 0,
 ): void {
-  chair(parent, x, z, Math.atan2(x - cx, z - cz) + Math.PI);
-  seats.push(new THREE.Vector3(x, 0, z));
+  for (const s of localSeats(game, count)) {
+    chair(parent, s.x, s.z, Math.atan2(s.x - s.faceX, s.z - s.faceZ) + Math.PI);
+    seats.push(new THREE.Vector3(s.x, 0, s.z));
+  }
 }
 
 const chipGeo = new THREE.CylinderGeometry(0.13, 0.13, 0.055, 18);
@@ -177,11 +177,7 @@ function buildHoldem(g: THREE.Group, seatCount: number, seats: THREE.Vector3[]):
   chipStack(g, -0.3, y - 0.02, -0.55, 5, PALETTE.red);
   chipStack(g, 0, y - 0.02, -0.6, 7, PALETTE.gold);
   chipStack(g, 0.3, y - 0.02, -0.55, 4, PALETTE.blue);
-  // Seats wrap around the oval, leaving a gap at the back for the dealer.
-  for (let i = 0; i < seatCount; i++) {
-    const a = -Math.PI * 0.2 + (i / Math.max(1, seatCount - 1)) * Math.PI * 1.4;
-    seat(g, seats, Math.cos(a) * 3.0, Math.sin(a) * 2.0);
-  }
+  addSeats(g, 'holdem', seatCount, seats);
 }
 
 function buildBlackjack(g: THREE.Group, seatCount: number, seats: THREE.Vector3[]): void {
@@ -190,10 +186,7 @@ function buildBlackjack(g: THREE.Group, seatCount: number, seats: THREE.Vector3[
     new THREE.CylinderGeometry(r, r, h, 40, 1, false, -Math.PI / 2, Math.PI);
   addMesh(g, half(2.4, 0.28), mat.wood, { y: 1.0, z: -0.6 }).scale.z = 0.8;
   addMesh(g, half(2.15, 0.3), toon(PALETTE.feltBlue), { y: 1.03, z: -0.6 }).scale.z = 0.78;
-  for (let i = 0; i < seatCount; i++) {
-    const a = Math.PI * 0.15 + (i / Math.max(1, seatCount - 1)) * Math.PI * 0.7;
-    seat(g, seats, Math.cos(a) * 2.6, -0.6 + Math.sin(a) * 2.2, 0, -0.6);
-  }
+  addSeats(g, 'blackjack', seatCount, seats);
 }
 
 function buildRoulette(g: THREE.Group, seatCount: number, seats: THREE.Vector3[]): Extras {
@@ -259,11 +252,7 @@ function buildRoulette(g: THREE.Group, seatCount: number, seats: THREE.Vector3[]
   const ball = addMesh(g, new THREE.SphereGeometry(0.06, 12, 8), toon('#ffffff'));
   chipStack(g, 0.2, 1.12, -0.2, 3, PALETTE.red);
   chipStack(g, 1.4, 1.12, 0.35, 4, PALETTE.blue);
-  for (let i = 0; i < seatCount; i++) {
-    const x = -2.3 + (i / Math.max(1, seatCount - 1)) * 4.6;
-    chair(g, x, 2.0, Math.PI);
-    seats.push(new THREE.Vector3(x, 0, 2.0));
-  }
+  addSeats(g, 'roulette', seatCount, seats);
 
   // The ball rests in a pocket and turns with the wheel. A spin turns the wheel
   // three times while the ball circles the other way, slowing, and drops into

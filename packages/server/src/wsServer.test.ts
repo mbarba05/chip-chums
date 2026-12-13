@@ -1,4 +1,4 @@
-import { PROTOCOL_VERSION, type ServerMessage } from '@chip-chums/shared';
+import { CASINO_FLOOR, PROTOCOL_VERSION, type ServerMessage } from '@chip-chums/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { startServer, type RunningServer } from './wsServer';
@@ -73,9 +73,10 @@ describe('WebSocket server (end to end)', () => {
     expect(await host.next('chat')).toMatchObject({ name: 'Friend', text: 'hey!' });
 
     await new Promise((r) => setTimeout(r, 300)); // let a little real time pass so the step is legal
-    host.send({ type: 'move', x: 0.5, z: 8, rotY: 0, seq: 1 });
+    const z = CASINO_FLOOR.spawn.z - 1;
+    host.send({ type: 'move', x: 0.5, z, rotY: 0, seq: 1 });
     const positions = await friend.next('positions'); // arrives on the next server tick
-    expect(positions.players[0]).toMatchObject({ x: 0.5, z: 8 });
+    expect(positions.players[0]).toMatchObject({ x: 0.5, z });
 
     host.ws.close();
     expect((await friend.next('playerLeft')).playerId).toBe(

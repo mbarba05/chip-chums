@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CASINO_FLOOR,
+  ROAD,
   SEAT_REACH,
   clampToBounds,
   dealerSpot,
@@ -18,10 +19,19 @@ describe('CASINO_FLOOR layout', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('places every table and the spawn point inside a room (the main room or a wing)', () => {
+  it('places every table inside a room (the main room or a wing)', () => {
     for (const t of CASINO_FLOOR.tables)
       expect(roomOf(CASINO_FLOOR, t.x, t.z), t.id).not.toBeNull();
-    expect(roomOf(CASINO_FLOOR, CASINO_FLOOR.spawn.x, CASINO_FLOOR.spawn.z)).toBe('main');
+  });
+
+  it('spawns players out on the street, facing the front doors', () => {
+    const { x, z, rotY } = CASINO_FLOOR.spawn;
+    expect(roomOf(CASINO_FLOOR, x, z)).toBeNull();
+    expect(isWalkable(CASINO_FLOOR, x, z)).toBe(true);
+    const door = CASINO_FLOOR.frontDoor!;
+    expect(Math.abs(x - door.x)).toBeLessThan(door.width / 2);
+    expect(z).toBeLessThan(ROAD.minZ); // on the sidewalk, not in the road
+    expect(Math.cos(rotY)).toBeCloseTo(-1); // facing -z, toward the building
   });
 
   it('spawns players in open space', () => {

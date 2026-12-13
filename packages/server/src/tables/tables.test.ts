@@ -7,7 +7,7 @@ import {
   type TableViews,
 } from '@chip-chums/shared';
 import { createHash } from 'node:crypto';
-import { CASINO_FLOOR } from '@chip-chums/shared';
+import { CASINO_FLOOR, seatSpots } from '@chip-chums/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { GameServer } from '../gameServer';
 import { FakeClient } from '../testUtils';
@@ -88,14 +88,30 @@ describe('seating', () => {
     a.send({ type: 'sit', tableId: 'poker-1' }); // still at the spawn point
     expect(a.last('error')?.message).toMatch(/Walk closer/);
     sit(a, 'poker-1');
-    expect(a.last('tableUpdate')!.table.occupants).toEqual([
-      a.session.id,
-      null,
-      null,
-      null,
-      null,
-      null,
-    ]);
+    const occupants = a.last('tableUpdate')!.table.occupants;
+    expect(occupants).toHaveLength(6);
+    expect(occupants.filter((id) => id !== null)).toEqual([a.session.id]);
+  });
+
+  it('sits you in the free chair nearest where you are standing', () => {
+    const table = CASINO_FLOOR.tables.find((t) => t.id === 'blackjack-1')!;
+    const chairs = seatSpots(table);
+    // Stand just behind each end chair in turn: that's the one you get.
+    for (const index of [0, chairs.length - 1]) {
+      const c = player(`P${index}`);
+      const chair = chairs[index]!;
+      c.session.x = chair.x + (chair.x - table.x) * 0.3;
+      c.session.z = chair.z + (chair.z - table.z) * 0.3;
+      c.send({ type: 'sit', tableId: table.id });
+      expect(c.last('tableUpdate')!.table.occupants[index]).toBe(c.session.id);
+    }
+    // Taken? Then the next nearest one.
+    const d = player('Dee');
+    const first = chairs[0]!;
+    d.session.x = first.x + (first.x - table.x) * 0.3;
+    d.session.z = first.z + (first.z - table.z) * 0.3;
+    d.send({ type: 'sit', tableId: table.id });
+    expect(d.last('tableUpdate')!.table.occupants[1]).toBe(d.session.id);
   });
 
   it('enforces seat limits and one table at a time', () => {
@@ -193,8 +209,10 @@ describe("Hold'em table", () => {
 
   it('folds a player who walks away mid-hand and still pays them their stack', () => {
     const { a, b } = startHeadsUp();
-    a.send({ type: 'stand' });
-    const v = hand(b, 'poker-1');
+    // The player whose turn it is walks away (anyone else is folded when their turn comes).
+    const [leaver, stayer] = hand(a, 'poker-1').toAct === a.session.id ? [a, b] : [b, a];
+    leaver.send({ type: 'stand' });
+    const v = hand(stayer, 'poker-1');
     expect(v.phase).toBe('result');
     expect(a.session.chips + b.session.chips).toBe(2000);
   });

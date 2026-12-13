@@ -1,3 +1,4 @@
+import { CASINO_FLOOR } from '@chip-chums/shared';
 import { describe, expect, it } from 'vitest';
 import { GameServer } from './gameServer';
 import { LobbyManager } from './lobbyManager';
@@ -42,7 +43,8 @@ describe('Play Online (public matchmaking)', () => {
     const { join } = setup();
     const a = join('Ann');
     a.send({ type: 'joinPublic' });
-    expect(a.last('lobbyJoined')!.players[0]).toMatchObject({ x: 0, z: 9 });
+    const { x, z } = CASINO_FLOOR.spawn;
+    expect(a.last('lobbyJoined')!.players[0]).toMatchObject({ x, z });
   });
 });
 
