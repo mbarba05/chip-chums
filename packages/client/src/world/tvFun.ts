@@ -42,6 +42,7 @@ export function playlist(episode: number): (typeof SONGS)[number][] {
 
 export const CHILL_RADIO: Show = {
   title: 'Chill Chips Radio',
+  audio: 'music',
   color: '#9f7bff',
   seconds: SONG_SECONDS * 8,
   subtitle: () => 'Nonstop hits',
@@ -139,6 +140,7 @@ export function setList(episode: number): (typeof JOKES)[number][] {
 
 export const STAND_UP_FROG: Show = {
   title: 'Stand-Up Frog',
+  audio: 'comedy',
   color: '#5fd38d',
   seconds: JOKE_SECONDS * 25,
   subtitle: () => 'Live at the Lily Pad',
@@ -207,6 +209,7 @@ export function lottoNumbers(episode: number): number[] {
 
 export const LUCKY_LOTTO: Show = {
   title: 'Lucky Lotto',
+  audio: 'talk',
   color: '#ffd84d',
   seconds: 150,
   subtitle: () => 'The live draw',
@@ -346,6 +349,7 @@ export function adsFor(episode: number): [Ad, Ad] {
 
 export const AD_BREAK: Show = {
   title: 'Ad break',
+  audio: 'ad',
   color: '#ffffff',
   seconds: 30,
   ad: true,

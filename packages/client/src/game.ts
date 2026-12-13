@@ -11,6 +11,7 @@ import {
   levelOf,
   drunkStage,
   PROTOCOL_VERSION,
+  STOREY_HEIGHT,
   type Avatar,
   type LobbyInfo,
   type TableInfo,
@@ -58,6 +59,7 @@ import type { FairnessProof, TableScreen } from './ui/tableKit';
 import { VerifyDialog } from './ui/verifyDialog';
 import { SettingsPanel } from './ui/settingsPanel';
 import { sound } from './audio/sound';
+import { nearestTv } from './audio/soundLogic';
 import { buildCasino, type CasinoScene } from './world/casino';
 import { areaInteractions, findNearest } from './world/interactions';
 import { createVisual, type TableVisual } from './world/tableVisuals';
@@ -156,6 +158,7 @@ export class Game {
 
   private conn: Connection | undefined;
   private me: string | null = null;
+  private lastTvCheck = 0;
   private lobby: LobbyInfo | null = null;
   private tables = new Map<string, TableInfo>();
   private seq = 0;
@@ -557,6 +560,13 @@ export class Game {
       if (!rig) return;
       rig.playEmote(m.emote, this.timer.getElapsed());
       showBubble(rig.root, { emote: m.emote });
+      // Each critter has its own voice, a little higher or lower than the next.
+      const p = rig.root.position;
+      const level = p.y > STOREY_HEIGHT / 2 ? 1 : 0;
+      sound.play(m.emote, {
+        at: m.from === this.me ? undefined : { x: p.x, z: p.z, level },
+        pitch: 0.85 + (hashOf(m.from) % 40) / 100,
+      });
     });
     conn.on('error', (m) => {
       if (this.lobby) toast(this.ui, m.message);
@@ -760,6 +770,15 @@ export class Game {
     this.remotes.update(performance.now(), time);
     this.casino.update(time, dt);
     this.drinks.update(time);
+    // The nearest TV in earshot, a few times a second.
+    if (time - this.lastTvCheck > 0.3) {
+      this.lastTvCheck = time;
+      const ear = { x: focus.x, z: focus.z, level: this.player.level };
+      const i = inLobby ? nearestTv(CASINO_FLOOR.tvs, ear) : -1;
+      const tv = CASINO_FLOOR.tvs[i];
+      const kind = tv ? this.casino.tvs.audioOf(tv.id) : null;
+      sound.setTv(tv && kind ? { at: { x: tv.x, z: tv.z, level: tv.level ?? 0 }, kind } : null);
+    }
     // Sounds get quieter with distance from you; the murmur drops outside.
     sound.setListener(
       { x: focus.x, z: focus.z, level: this.player.level },
@@ -899,4 +918,11 @@ export class Game {
       }
     }
   }
+}
+
+/** A small stable number from a string (an id), for per-player variety. */
+function hashOf(text: string): number {
+  let h = 0;
+  for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) >>> 0;
+  return h;
 }

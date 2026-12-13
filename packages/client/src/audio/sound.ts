@@ -1,21 +1,25 @@
 /**
  * The game's sounds, made on the fly with the Web Audio API (no sound files):
  * chips, cards, the roulette ball, slot reels, dice, wins, the cashier's
- * register, drinks, TV clicks, button clicks, and the casino's background
- * murmur.
+ * register, drinks, TV clicks, button clicks and emotes; and the background:
+ * lounge music, the crowd, the street outside and the nearest TV (see
+ * ambience.ts).
  *
  * Sounds at a place (a table across the room) get quieter with distance from
  * the player. Browsers only allow audio after the player has clicked or typed,
  * so nothing plays until then. Volumes come from the settings panel and are
  * saved on this device.
  */
+import { Crowd, LoungeMusic, Street, TvSpeaker } from './ambience';
 import {
   distanceGain,
   loadSettings,
   saveSettings,
   type Place,
   type SoundSettings,
+  type TvAudio,
 } from './soundLogic';
+import { glide, noiseBurst, syllable } from './voices';
 
 export type SoundName =
   | 'chip'
@@ -30,16 +34,34 @@ export type SoundName =
   | 'register'
   | 'pour'
   | 'sip'
-  | 'tv';
+  | 'tv'
+  // Emotes
+  | 'wave'
+  | 'cheer'
+  | 'laugh'
+  | 'cry'
+  | 'angry'
+  | 'heart';
 
 export interface PlayOptions {
   /** Where it happens (quieter with distance); omit for your own sounds. */
-  at?: Place;
+  at?: Place | undefined;
   /** For timed sounds: how long the spin or roll lasts, in ms. */
   duration?: number;
   /** For reels: when each reel stops, in ms. */
   stops?: readonly number[];
+  /** For voices (emotes): 1 is a middling voice; higher is squeakier. */
+  pitch?: number;
 }
+
+/** A sound bus that can be muffled (heard through a wall) and turned down. */
+interface Bus {
+  filter: BiquadFilterNode;
+  gain: GainNode;
+}
+
+/** The front doors, where the casino's sound spills out onto the street. */
+const FRONT_DOORS = { x: 0, z: 15 };
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -47,7 +69,14 @@ class SoundEngine {
   private effects!: GainNode;
   private ambience!: GainNode;
   private noise!: AudioBuffer;
-  private murmur: GainNode | null = null;
+  private musicLevel!: GainNode;
+  private music!: Bus;
+  private crowd!: Bus;
+  private street!: Bus;
+  private tvBus!: Bus;
+  private layers: Array<{ schedule(until: number): void }> = [];
+  private tvSpeaker: TvSpeaker | null = null;
+  private tv: { at: Place; kind: TvAudio } | null = null;
   private settings: SoundSettings = loadSettings();
   private ear: Place = { x: 0, z: 0, level: 0 };
   private outdoors = false;
@@ -87,10 +116,14 @@ class SoundEngine {
   /** Where the player is (each frame), and whether they're out on the street. */
   setListener(ear: Place, outdoors: boolean): void {
     this.ear = ear;
-    if (outdoors !== this.outdoors && this.murmur && this.ctx)
-      this.murmur.gain.setTargetAtTime(outdoors ? 0.25 : 1, this.ctx.currentTime, 1.2);
     this.outdoors = outdoors;
     this.maybeJingle();
+  }
+
+  /** The nearest TV in earshot and what it sounds like (null: none). */
+  setTv(tv: { at: Place; kind: TvAudio } | null): void {
+    this.tv = tv;
+    this.tvSpeaker?.setKind(tv?.kind ?? null);
   }
 
   play(name: SoundName, options: PlayOptions = {}): void {
@@ -149,6 +182,14 @@ class SoundEngine {
         this.tone(out, t, 0.12, 'sine', 280, 420, 0.25);
         this.tone(out, t + 0.16, 0.1, 'sine', 300, 460, 0.2);
         break;
+      case 'wave':
+      case 'cheer':
+      case 'laugh':
+      case 'cry':
+      case 'angry':
+      case 'heart':
+        this.emote(name, out, t, options.pitch ?? 1);
+        break;
       case 'tv':
         this.tone(out, t, 0.02, 'square', 900, 900, 0.1);
         this.hiss(out, t + 0.02, 0.18, 'highpass', 1500, 0.5, 0.18);
@@ -168,11 +209,183 @@ class SoundEngine {
     this.effects.connect(this.master);
     this.ambience = ctx.createGain();
     this.ambience.connect(this.master);
+    this.musicLevel = ctx.createGain();
+    this.musicLevel.connect(this.master);
+    const bus = (into: AudioNode): Bus => {
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 20000;
+      const gain = ctx.createGain();
+      filter.connect(gain).connect(into);
+      return { filter, gain };
+    };
+    this.music = bus(this.musicLevel);
+    this.crowd = bus(this.ambience);
+    this.street = bus(this.ambience);
+    this.tvBus = bus(this.ambience);
+    // A TV's little speaker: no deep bass.
+    const speaker = ctx.createBiquadFilter();
+    speaker.type = 'highpass';
+    speaker.frequency.value = 180;
+    speaker.connect(this.tvBus.filter);
+    this.tvBus.gain.gain.value = 0;
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const data = this.noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     this.applyVolumes();
     this.startMurmur();
+    this.tvSpeaker = new TvSpeaker(ctx, this.noise, speaker);
+    this.tvSpeaker.setKind(this.tv?.kind ?? null);
+    this.layers = [
+      new LoungeMusic(ctx, this.noise, this.music.filter),
+      new Crowd(ctx, this.noise, this.crowd.filter),
+      new Street(ctx, this.noise, this.street.filter),
+      this.tvSpeaker,
+    ];
+    this.mix(true);
+    // Schedule the background a little ahead, several times a second.
+    setInterval(() => {
+      if (ctx.state !== 'running') return;
+      this.mix(false);
+      const until = ctx.currentTime + 0.6;
+      for (const layer of this.layers) layer.schedule(until);
+    }, 150);
+  }
+
+  /**
+   * Balance the background for where you are. Inside: the music and crowd
+   * full, the street faint through the walls. Outside: the street full, and
+   * the casino muffled, fading as you walk away from the doors. The nearest
+   * TV is as loud as it is close.
+   */
+  private mix(instant: boolean): void {
+    const ctx = this.ctx!;
+    const now = ctx.currentTime;
+    const ramp = instant ? 0.01 : 0.6;
+    const set = (b: Bus, gain: number, cutoff: number) => {
+      b.gain.gain.setTargetAtTime(gain, now, ramp);
+      b.filter.frequency.setTargetAtTime(cutoff, now, ramp);
+    };
+    const fromDoors = Math.hypot(this.ear.x - FRONT_DOORS.x, this.ear.z - FRONT_DOORS.z);
+    const spill = Math.max(0.05, 1 - fromDoors / 30) * 0.45;
+    if (this.outdoors) {
+      set(this.music, spill, 900);
+      set(this.crowd, spill, 700);
+      set(this.street, 1, 20000);
+    } else {
+      set(this.music, 1, 20000);
+      set(this.crowd, 1, 2200);
+      set(this.street, 0.12, 600);
+    }
+    const tv = this.tv ? distanceGain(this.tv.at, this.ear) : 0;
+    set(this.tvBus, tv * 0.9, 5000);
+  }
+
+  /** A short cartoon voice for each emote. */
+  private emote(name: SoundName, out: AudioNode, t: number, pitch: number): void {
+    const ctx = this.ctx!;
+    const p = (hz: number) => hz * pitch;
+    switch (name) {
+      case 'wave': // "Hey-o!"
+        syllable(ctx, out, t, { f0: p(260), f0End: p(340), vowel: 'e', dur: 0.14, peak: 0.25 });
+        syllable(ctx, out, t + 0.17, {
+          f0: p(330),
+          f0End: p(300),
+          vowel: 'o',
+          dur: 0.2,
+          peak: 0.22,
+        });
+        break;
+      case 'cheer': // "Woo-hoo!" and a party popper
+        syllable(ctx, out, t, { f0: p(300), f0End: p(420), vowel: 'u', dur: 0.2, peak: 0.25 });
+        syllable(ctx, out, t + 0.24, {
+          f0: p(380),
+          f0End: p(560),
+          vowel: 'u',
+          dur: 0.32,
+          peak: 0.25,
+        });
+        noiseBurst(ctx, this.noise, out, t + 0.05, {
+          dur: 0.12,
+          type: 'highpass',
+          freq: 2500,
+          peak: 0.25,
+        });
+        [0, 4, 7, 12].forEach((n, i) => {
+          const f = 1046 * 2 ** (n / 12);
+          glide(ctx, out, t + 0.2 + i * 0.07, {
+            type: 'sine',
+            from: f,
+            to: f,
+            dur: 0.25,
+            peak: 0.06,
+          });
+        });
+        break;
+      case 'laugh': // "Ha-ha-ha-ha!"
+        for (let i = 0; i < 5; i++)
+          syllable(ctx, out, t + i * 0.13, {
+            f0: p(300 - i * 18),
+            vowel: 'a',
+            dur: 0.08,
+            peak: 0.25,
+          });
+        break;
+      case 'cry': // "Waaah" with a wobble, then a sniff
+        syllable(ctx, out, t, {
+          f0: p(380),
+          f0End: p(250),
+          vowel: 'a',
+          dur: 0.75,
+          peak: 0.22,
+          vibrato: 0.04,
+        });
+        noiseBurst(ctx, this.noise, out, t + 0.95, {
+          dur: 0.12,
+          type: 'bandpass',
+          freq: 3000,
+          peak: 0.12,
+          attack: 0.04,
+        });
+        break;
+      case 'angry': // A grumbly "Grrr... hmph!"
+        syllable(ctx, out, t, {
+          f0: p(95),
+          f0End: p(85),
+          vowel: 'uh',
+          dur: 0.55,
+          peak: 0.3,
+          vibrato: 0.12,
+        });
+        syllable(ctx, out, t + 0.65, {
+          f0: p(160),
+          f0End: p(110),
+          vowel: 'u',
+          dur: 0.12,
+          peak: 0.25,
+        });
+        break;
+      case 'heart': // "Awww" and a twinkle
+        syllable(ctx, out, t, {
+          f0: p(330),
+          f0End: p(240),
+          vowel: 'a',
+          dur: 0.6,
+          peak: 0.2,
+          vibrato: 0.015,
+        });
+        for (const [i, f] of [1568, 2093].entries())
+          glide(ctx, out, t + 0.15 + i * 0.12, {
+            type: 'sine',
+            from: f,
+            to: f,
+            dur: 0.4,
+            peak: 0.05,
+          });
+        break;
+      default:
+        break;
+    }
   }
 
   private applyVolumes(): void {
@@ -182,9 +395,10 @@ class SoundEngine {
     this.master.gain.setTargetAtTime(s.muted ? 0 : s.master, now, 0.05);
     this.effects.gain.setTargetAtTime(s.effects, now, 0.05);
     this.ambience.gain.setTargetAtTime(s.ambience * 0.5, now, 0.05);
+    this.musicLevel.gain.setTargetAtTime(s.music * 0.6, now, 0.05);
   }
 
-  /** A crowd-like murmur: looped noise through a voice-range filter, swelling slowly. */
+  /** A soft bed of room noise under the crowd's voices, swelling slowly. */
   private startMurmur(): void {
     const ctx = this.ctx!;
     const src = ctx.createBufferSource();
@@ -198,14 +412,13 @@ class SoundEngine {
     low.type = 'lowpass';
     low.frequency.value = 900;
     const swell = ctx.createGain();
-    swell.gain.value = 0.35;
+    swell.gain.value = 0.12;
     const lfo = ctx.createOscillator();
     lfo.frequency.value = 0.13;
     const depth = ctx.createGain();
     depth.gain.value = 0.12;
     lfo.connect(depth).connect(swell.gain);
-    this.murmur = ctx.createGain();
-    src.connect(band).connect(low).connect(swell).connect(this.murmur).connect(this.ambience);
+    src.connect(band).connect(low).connect(swell).connect(this.crowd.filter);
     src.start();
     lfo.start();
   }
@@ -220,7 +433,7 @@ class SoundEngine {
     if (first) return; // not right as the game starts
     const out = ctx.createGain();
     out.gain.value = 0.18;
-    out.connect(this.ambience);
+    out.connect(this.crowd.filter);
     const base = [523, 587, 659, 784][Math.floor(Math.random() * 4)]!;
     [1, 1.25, 1.5, 2].forEach((m, i) => this.chime(out, ctx.currentTime + i * 0.08, base * m, 0.3));
   }

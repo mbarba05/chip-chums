@@ -100,6 +100,7 @@ function bear(c: CanvasRenderingContext2D, x: number, y: number, team: Team, jum
 
 export const HOOP_BEARS: Show = {
   title: 'Hoop Bears Live',
+  audio: 'sports',
   color: '#ff9f3a',
   seconds: PREGAME + QUARTER * 4 + HALFTIME + 20,
   subtitle: (episode) => {
@@ -225,6 +226,7 @@ export function heat(episode: number, n: number): { order: number[]; pace: numbe
 
 export const SNAIL_SPRINT: Show = {
   title: 'Snail Sprint League',
+  audio: 'sports',
   color: '#5fd38d',
   seconds: HEAT * 10,
   subtitle: () => '10 heats · LIVE',

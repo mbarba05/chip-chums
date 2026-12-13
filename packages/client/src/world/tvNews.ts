@@ -430,6 +430,7 @@ function anchor(c: CanvasRenderingContext2D, x: number, y: number, t: number): v
 
 export const CHIP_NEWS: Show = {
   title: 'Chip News',
+  audio: 'talk',
   color: '#2b7fd6',
   seconds: 360,
   subtitle: () => 'LIVE',
@@ -569,6 +570,7 @@ function wanda(
 
 export const WEATHER: Show = {
   title: 'Weather with Wanda',
+  audio: 'talk',
   color: '#3fb6e8',
   seconds: 180,
   draw(c, w, h, t, episode) {
