@@ -1,8 +1,11 @@
 /**
  * The casino's TVs. There are several channels (see tvShows.ts); each one runs
- * its shows in a loop, each show opening with a title card after a burst of
- * static. Each TV starts on its own channel; walk up to one and press E to
- * change it (only on your screen).
+ * its lineup of shows, a few minutes each with an ad break after each, and
+ * every show opens with a title card after a burst of static. Shows follow the
+ * real clock, so everyone sees the same broadcast, and each airing is a new
+ * episode (a different newscast, game, playlist or set of jokes). Each TV
+ * starts on its own channel; walk up to one and press E to change it (only on
+ * your screen).
  *
  * Every channel is drawn once on its own small canvas, about 12 times a
  * second, and shared by every TV showing it. Channels nobody is watching
@@ -13,7 +16,6 @@ import * as THREE from 'three';
 import { FONT, canvasTexture, noOutline } from '../style/toon';
 import { CHANNELS } from './tvShows';
 
-export const SHOW_SECONDS = 24;
 const TITLE_SECONDS = 2.5;
 const STATIC_SECONDS = 0.5;
 const FPS = 12;
@@ -23,7 +25,14 @@ const BANNER_SECONDS = 2.5;
 export interface Show {
   title: string;
   color: string;
-  draw(c: CanvasRenderingContext2D, w: number, h: number, t: number): void;
+  /** How long one airing runs. */
+  seconds: number;
+  /** Under the title on the title card, e.g. "Episode 12" or "LIVE". */
+  subtitle?(episode: number): string;
+  /** Ad breaks go straight to the picture: no static or title card. */
+  ad?: boolean;
+  /** Draw the picture `t` seconds into airing number `episode`. */
+  draw(c: CanvasRenderingContext2D, w: number, h: number, t: number, episode: number): void;
 }
 
 export interface Channel {
@@ -33,10 +42,22 @@ export interface Channel {
   shows: Show[];
 }
 
-/** Which show is on at a time, and how far into it (seconds). */
-export function scheduleAt(time: number, shows: number): { index: number; t: number } {
-  const slot = Math.floor(time / SHOW_SECONDS);
-  return { index: ((slot % shows) + shows) % shows, t: time - slot * SHOW_SECONDS };
+/**
+ * Which show is on at a time (seconds on the clock), how far into it, and
+ * which airing of the channel's lineup this is (each one a new episode).
+ */
+export function scheduleAt(
+  time: number,
+  shows: readonly { seconds: number }[],
+): { index: number; t: number; episode: number } {
+  const cycle = shows.reduce((s, x) => s + x.seconds, 0);
+  const episode = Math.floor(time / cycle);
+  let t = time - episode * cycle;
+  for (let index = 0; index < shows.length; index++) {
+    if (t < shows[index]!.seconds) return { index, t, episode };
+    t -= shows[index]!.seconds;
+  }
+  return { index: shows.length - 1, t: 0, episode };
 }
 
 /** The channel a TV starts on: TVs in a row start on different channels. */
@@ -68,10 +89,14 @@ class ChannelFeed {
     if (frame === this.lastFrame) return;
     this.lastFrame = frame;
     const { ctx: c, width: w, height: h } = this;
-    const { index, t } = scheduleAt(time, this.channel.shows.length);
+    const { index, t, episode } = scheduleAt(time, this.channel.shows);
     const show = this.channel.shows[index]!;
+    // Episodes differ per show and channel, so two channels never air the same one.
+    const ep = episode * 7 + index;
     c.save();
-    if (t < STATIC_SECONDS) {
+    if (show.ad) {
+      show.draw(c, w, h, t, ep);
+    } else if (t < STATIC_SECONDS) {
       drawStatic(c, w, h);
     } else if (t < TITLE_SECONDS) {
       c.fillStyle = show.color;
@@ -84,11 +109,19 @@ class ChannelFeed {
       const s = 1 + Math.sin(Math.min(1, (t - STATIC_SECONDS) * 2) * Math.PI) * 0.15;
       c.translate(w / 2, h / 2);
       c.scale(s, s);
-      c.strokeText(show.title, 0, 0);
+      c.strokeText(show.title, 0, -6);
       c.fillStyle = '#ffffff';
-      c.fillText(show.title, 0, 0);
+      c.fillText(show.title, 0, -6);
+      const sub = show.subtitle?.(ep);
+      if (sub) {
+        c.font = `900 20px ${FONT}`;
+        c.lineWidth = 6;
+        c.strokeText(sub, 0, 34);
+        c.fillStyle = '#ffd84d';
+        c.fillText(sub, 0, 34);
+      }
     } else {
-      show.draw(c, w, h, t);
+      show.draw(c, w, h, t, ep);
     }
     c.restore();
     // Channel logo in the corner
@@ -162,14 +195,18 @@ export class TvNetwork {
     return channel;
   }
 
-  update(time: number): void {
+  /**
+   * `time` is the game's clock (for the channel banner); the shows themselves
+   * follow the real clock, so every player's TVs show the same broadcast.
+   */
+  update(time: number, now = Date.now() / 1000): void {
     this.time = time;
     const watched = new Set<number>();
     for (const t of this.tvs.values()) {
       watched.add(t.channel);
       if (t.banner.visible && time > t.bannerUntil) t.banner.visible = false;
     }
-    for (const channel of watched) this.feed(channel).update(time);
+    for (const channel of watched) this.feed(channel).update(now);
   }
 
   private feed(channel: number): ChannelFeed {
