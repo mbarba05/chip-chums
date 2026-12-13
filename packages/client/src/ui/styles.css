@@ -1914,6 +1914,23 @@ body {
   font-size: 34px;
 }
 
+/* "Change": back to the creator to remake your critter. */
+.menu-edit {
+  margin-left: auto;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.menu-edit:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
 .menu-me b {
   display: block;
   font-size: 20px;

@@ -154,7 +154,8 @@ export class CrapsTable extends Table {
       const r = craps.resolveRoll(stake.bets, before, dice, this.working.get(id) ?? false);
       const decided = r.outcomes.filter((o) => o.result !== 'stay');
       if (decided.length) {
-        const staked = decided.reduce((s, o) => s + o.bet.amount, 0);
+        // A winning bet that stays up wasn't settled: only its winnings count.
+        const staked = decided.reduce((s, o) => s + (o.stays ? 0 : o.bet.amount), 0);
         const back = decided.reduce((s, o) => s + o.returned, 0);
         if (back > 0) this.setChips(stake.session, stake.session.chips + back);
         returned[id] = back;

@@ -18,6 +18,7 @@ import {
   type Place,
   type SoundSettings,
   type TvAudio,
+  tvGain,
 } from './soundLogic';
 import { glide, noiseBurst, syllable } from './voices';
 
@@ -35,6 +36,13 @@ export type SoundName =
   | 'pour'
   | 'sip'
   | 'tv'
+  // Around a table
+  | 'knock'
+  | 'fold'
+  | 'push'
+  | 'shuffle'
+  | 'bell'
+  | 'yourTurn'
   // Cars
   | 'honk'
   | 'alarm'
@@ -88,6 +96,8 @@ class SoundEngine {
   private settings: SoundSettings = loadSettings();
   private ear: Place = { x: 0, z: 0, level: 0 };
   private outdoors = false;
+  /** Seated at a table: the room steps back so the game is easy to hear. */
+  private seated = false;
   private nextJingle = 0;
   private readonly listeners = new Set<(s: SoundSettings) => void>();
 
@@ -128,6 +138,13 @@ class SoundEngine {
     this.maybeJingle();
   }
 
+  /** Sitting down at (or getting up from) a table. */
+  setSeated(seated: boolean): void {
+    if (seated === this.seated) return;
+    this.seated = seated;
+    if (this.ctx) this.mix(false);
+  }
+
   /** The nearest TV in earshot and what it sounds like (null: none). */
   setTv(tv: { at: Place; kind: TvAudio } | null): void {
     this.tv = tv;
@@ -151,7 +168,39 @@ class SoundEngine {
         for (let i = 0; i < 7; i++) this.clink(out, t + i * 0.045 + Math.random() * 0.03, 0.7);
         break;
       case 'card':
-        this.hiss(out, t, 0.07, 'bandpass', 2600 + Math.random() * 600, 0.9, 0.5);
+        // A card sliding off the shoe, then landing on the felt.
+        this.hiss(out, t, 0.09, 'bandpass', 2400 + Math.random() * 600, 0.7, 0.9);
+        this.hiss(out, t + 0.08, 0.03, 'lowpass', 900, 0.6, 0.7);
+        break;
+      case 'knock': // Two knuckle raps on the felt
+        for (const dt of [0, 0.11]) {
+          this.tone(out, t + dt, 0.07, 'sine', 180, 90, 0.5);
+          this.hiss(out, t + dt, 0.025, 'lowpass', 700, 0.5, 0.5);
+        }
+        break;
+      case 'fold': // Cards tossed in, face down
+        this.hiss(out, t, 0.14, 'bandpass', 1800, 0.6, 0.6);
+        this.hiss(out, t + 0.12, 0.04, 'lowpass', 800, 0.6, 0.5);
+        break;
+      case 'push': // The dealer sweeps a pile of chips across the felt
+        this.hiss(out, t, 0.45, 'bandpass', 1400, 0.5, 0.35);
+        for (let i = 0; i < 10; i++)
+          this.clink(out, t + 0.15 + i * 0.035 + Math.random() * 0.03, 0.6);
+        break;
+      case 'shuffle': // A riffle, then the bridge
+        for (let i = 0; i < 16; i++)
+          this.hiss(out, t + i * 0.028, 0.02, 'bandpass', 3000 + Math.random() * 800, 0.8, 0.5);
+        this.hiss(out, t + 0.55, 0.22, 'bandpass', 2200, 0.7, 0.45);
+        break;
+      case 'bell': // The croupier's little brass bell: "place your bets"
+        for (const dt of [0, 0.16]) {
+          this.tone(out, t + dt, 0.6, 'sine', 2093, 2093, 0.12);
+          this.tone(out, t + dt, 0.35, 'sine', 5230, 5230, 0.04);
+        }
+        break;
+      case 'yourTurn': // A soft two-note chime
+        this.chime(out, t, 880, 0.5);
+        this.chime(out, t + 0.12, 1318, 0.5);
         break;
       case 'click':
         this.tone(out, t, 0.03, 'triangle', 1300, 1100, 0.08);
@@ -362,11 +411,13 @@ class SoundEngine {
       set(this.crowd, spill, 700);
       set(this.street, 1, 20000);
     } else {
-      set(this.music, 1, 20000);
-      set(this.crowd, 1, 2200);
+      const room = this.seated ? 0.45 : 1;
+      set(this.music, room, 20000);
+      set(this.crowd, room, 2200);
       set(this.street, 0.12, 600);
     }
-    const tv = this.tv ? distanceGain(this.tv.at, this.ear) : 0;
+    // TVs only carry a few steps (and never out through the walls).
+    const tv = this.tv && !this.outdoors ? tvGain(this.tv.at, this.ear) : 0;
     set(this.tvBus, tv * 0.9, 5000);
   }
 

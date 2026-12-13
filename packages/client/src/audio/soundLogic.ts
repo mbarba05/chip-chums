@@ -118,7 +118,19 @@ export function musicBar(bar: number): { chord: readonly number[]; bass: number[
 export type TvAudio = 'talk' | 'sports' | 'music' | 'nature' | 'comedy' | 'cartoon' | 'ad';
 
 /** TVs past this distance aren't heard over the room. */
-export const TV_RANGE = 11;
+export const TV_RANGE = 7;
+/** Within this distance a TV is at full volume. */
+export const TV_FULL = 2.5;
+
+/**
+ * How loud a TV is at your ear (0–1): full right in front of it, fading out
+ * by a few steps away, and silent from another floor.
+ */
+export function tvGain(at: Place, ear: Place): number {
+  if ((at.level ?? 0) !== (ear.level ?? 0)) return 0;
+  const d = Math.hypot(at.x - ear.x, at.z - ear.z);
+  return Math.max(0, Math.min(1, 1 - (d - TV_FULL) / (TV_RANGE - TV_FULL))) ** 1.5;
+}
 
 /** The closest TV on your floor within earshot (its index), or -1. */
 export function nearestTv(tvs: readonly Place[], ear: Place, range = TV_RANGE): number {

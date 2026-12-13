@@ -202,6 +202,31 @@ describe('accounts', () => {
     expect(back.last('welcome')!.avatar.species).toBe('fox');
   });
 
+  it('gives the account a character the player just remade in the creator', () => {
+    const server = newServer();
+    const a = join_(server);
+    const token = tokenOf(a);
+    server.shutdown();
+    const bear = { species: 'bear', fur: '#8a5a3c', outfit: '#3cc6c0' } as const;
+    // Without the flag the account's own look still wins...
+    const stale = new FakeClient(newServer());
+    stale.send({ type: 'hello', protocol: PROTOCOL_VERSION, name: 'Bo', avatar: bear, token });
+    expect(stale.last('welcome')).toMatchObject({ name: 'Ann' });
+    expect(stale.last('welcome')!.avatar.species).not.toBe('bear');
+    // ...but a freshly made character replaces it, and sticks.
+    const remade = new FakeClient(newServer());
+    remade.send({
+      type: 'hello',
+      protocol: PROTOCOL_VERSION,
+      name: 'Bo',
+      avatar: bear,
+      token,
+      remade: true,
+    });
+    expect(remade.last('welcome')).toMatchObject({ name: 'Bo', avatar: bear });
+    remade.session.account.markDirty();
+  });
+
   it('starts a fresh account for an unknown token', () => {
     const c = join_(newServer(), 'Ann', 'not-a-real-token-at-all');
     expect(c.last('welcome')).toMatchObject({ isNew: true });

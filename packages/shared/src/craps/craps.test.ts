@@ -186,7 +186,8 @@ describe('craps', () => {
       const o = resolveRoll([bet], point, dice).outcomes[0]!;
       if (o.result === 'stay') continue;
       decided++;
-      back += o.returned;
+      // A win that stays up pays only its winnings; the stake is still there.
+      back += o.stays ? o.returned + bet.amount : o.returned;
     }
     return back / decided / bet.amount;
   }
@@ -217,14 +218,18 @@ describe('craps', () => {
     const hard: TableBet = { type: 'hard', number: 8, amount: 10 };
     // Come-out 7: neither loses.
     expect(resolveRoll([place, hard], null, [3, 4]).remaining).toEqual([place, hard]);
+    // A win pays 14 (7:6) and the 12 stays on the 6.
     expect(resolveRoll([place], 5, [2, 4]).outcomes[0]).toMatchObject({
       result: 'win',
-      returned: 26,
+      returned: 14,
+      stays: true,
     });
+    expect(resolveRoll([place], 5, [2, 4]).remaining).toEqual([place]);
     expect(resolveRoll([place], 5, [3, 4]).outcomes[0]!.result).toBe('lose');
     expect(resolveRoll([hard], 5, [4, 4]).outcomes[0]).toMatchObject({
       result: 'win',
-      returned: 100,
+      returned: 90,
+      stays: true,
     });
     expect(resolveRoll([hard], 5, [2, 6]).outcomes[0]!.result).toBe('lose'); // easy 8
     expect(resolveRoll([hard], 5, [2, 3]).outcomes[0]!.result).toBe('stay');
@@ -314,7 +319,23 @@ describe('craps', () => {
     });
     expect(
       resolveRoll([{ type: 'lay', number: 4, amount: 40 }], null, [3, 4]).outcomes[0]!.returned,
-    ).toBe(59);
+    ).toBe(19); // wins 19 and stays up
+  });
+
+  it('keeps winning number bets up, but settles one-roll bets every roll', () => {
+    const bets: TableBet[] = [
+      { type: 'place', number: 4, amount: 5 },
+      { type: 'buy', number: 10, amount: 20 },
+      { type: 'big', number: 8, amount: 10 },
+      { type: 'field', amount: 5 },
+      { type: 'prop', prop: 'anyCraps', amount: 5 },
+    ];
+    const four = resolveRoll(bets, 6, [1, 3]);
+    expect(four.outcomes.map((o) => o.result)).toEqual(['win', 'stay', 'stay', 'win', 'lose']);
+    // The place bet won and is still there; the field and any craps are gone.
+    expect(four.remaining).toEqual([bets[0], bets[1], bets[2]]);
+    const seven = resolveRoll(four.remaining, 6, [3, 4]);
+    expect(seven.remaining).toEqual([]);
   });
 
   it('lets bets come down, except pass and come bets with a point', () => {

@@ -18,6 +18,8 @@ export type MenuChoice =
 export interface MenuProfile {
   name: string;
   avatar: Avatar;
+  /** Just made in the creator: the next sign-in gives the account this look. */
+  remade?: boolean;
 }
 
 const STORAGE_KEY = 'chipchums.profile';
@@ -56,6 +58,7 @@ export class MainMenu {
     parent: HTMLElement,
     profile: MenuProfile,
     private readonly onPlay: (choice: MenuChoice, profile: MenuProfile) => void,
+    private readonly onEditCharacter: () => void = () => {},
   ) {
     this.profile = profile;
     const invite = inviteFromUrl();
@@ -157,6 +160,15 @@ export class MainMenu {
         {},
         h('b', {}, profile.name),
         h('small', {}, dot(profile.avatar.fur), dot(profile.avatar.outfit), ' new looks in town'),
+      ),
+      h(
+        'button',
+        {
+          className: 'menu-edit',
+          title: 'Remake your critter',
+          onclick: () => this.onEditCharacter(),
+        },
+        'Change',
       ),
     );
   }

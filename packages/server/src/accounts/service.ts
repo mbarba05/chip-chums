@@ -43,7 +43,13 @@ export class AccountService {
   ) {}
 
   /** Sign in with a saved token, or create a new account if there isn't a valid one. */
-  login(token: string | undefined, name: string, avatar: Avatar, now: number): LoginResult {
+  login(
+    token: string | undefined,
+    name: string,
+    avatar: Avatar,
+    now: number,
+    remade = false,
+  ): LoginResult {
     const today = utcDay(now);
     const row = token ? this.store.findByTokenHash(hashToken(token)) : undefined;
     if (!token || !row) {
@@ -62,19 +68,25 @@ export class AccountService {
       this.live.set(account.id!, account);
       return { account, token: newToken, isNew: true, dailyBonus: 0 };
     }
-    return this.resume(row, token, name, avatar, now);
+    return this.resume(row, token, name, avatar, now, remade);
   }
 
   /**
    * Sign a new device in to an existing account (after it redeemed a
    * transfer code): it gets its own token, and the old device keeps working.
    */
-  loginById(id: string, name: string, avatar: Avatar, now: number): LoginResult | null {
+  loginById(
+    id: string,
+    name: string,
+    avatar: Avatar,
+    now: number,
+    remade = false,
+  ): LoginResult | null {
     const row = this.store.findById(id);
     if (!row) return null;
     const token = randomToken(32);
     this.store.addToken(id, hashToken(token), now);
-    return this.resume(row, token, name, avatar, now);
+    return this.resume(row, token, name, avatar, now, remade);
   }
 
   private resume(
@@ -83,6 +95,7 @@ export class AccountService {
     name: string,
     avatar: Avatar,
     now: number,
+    remade: boolean,
   ): LoginResult {
     const today = utcDay(now);
     // Reuse the in-memory account if it's still around (e.g. reconnecting
@@ -101,11 +114,12 @@ export class AccountService {
       if (row.garage) account.garage = row.garage;
       this.live.set(row.id, account);
     }
-    // The character is made once: a returning account keeps its name and look
-    // (they change in town, at the salon and clothing store). Accounts saved
-    // before looks were stored take the one this device sends.
-    if (!account.name) account.name = name;
-    if (!account.avatar) account.avatar = avatar;
+    // A returning account keeps its name and look (they change in town, at
+    // the salon and clothing store), unless the player has just made a new
+    // character in the creator. Accounts saved before looks were stored take
+    // the one this device sends.
+    if (remade || !account.name) account.name = name;
+    if (remade || !account.avatar) account.avatar = avatar;
     account.markDirty();
 
     let dailyBonus = 0;

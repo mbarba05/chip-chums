@@ -80,9 +80,60 @@ function onGround(area: AreaLayout, x: number, z: number, level: number, slack =
 export function isWalkable(area: AreaLayout, x: number, z: number, level = 0): boolean {
   if (stairsAt(area, x, z)) return true;
   if (!onGround(area, x, z, level)) return false;
-  const floor = area.floors.find((f) => f.level === level);
-  if (floor?.holes.some((h) => inRect(h, x, z))) return false;
+  if (railingZones(area, level).some((r) => inRect(r, x, z))) return false;
   return area.obstacles.every((o) => levelOf(o) !== level || Math.hypot(x - o.x, z - o.z) >= o.r);
+}
+
+/**
+ * Half a critter's width. A player is a point to the movement rules, so
+ * without this they could walk right up to a railing and half their body
+ * would poke through it.
+ */
+export const BODY_RADIUS = 0.35;
+
+/** Which side of a rectangle a flight of stairs opens onto at one of its ends. */
+type Side = 'minX' | 'maxX' | 'minZ' | 'maxZ';
+function endSide(s: Stairs, end: 'top' | 'bottom'): Side {
+  const high = (end === 'top') === (s.ascends === 1);
+  return s.axis === 'x' ? (high ? 'maxX' : 'minX') : high ? 'maxZ' : 'minZ';
+}
+
+/** A rectangle grown by `by` on every side but the open ones. */
+function grow(r: Rect, by: number, open: Side[]): Rect {
+  return {
+    minX: r.minX - (open.includes('minX') ? 0 : by),
+    maxX: r.maxX + (open.includes('maxX') ? 0 : by),
+    minZ: r.minZ - (open.includes('minZ') ? 0 : by),
+    maxZ: r.maxZ + (open.includes('maxZ') ? 0 : by),
+  };
+}
+
+const zoneCache = new WeakMap<AreaLayout, Map<number, Rect[]>>();
+
+/**
+ * Railed-off ground on a floor, grown by a body's width: the floor's holes
+ * (open where stairs arrive at the top), and the sides of stairs that start
+ * on this floor (open at the bottom, where you step on).
+ */
+function railingZones(area: AreaLayout, level: number): Rect[] {
+  let byLevel = zoneCache.get(area);
+  if (!byLevel) zoneCache.set(area, (byLevel = new Map()));
+  let zones = byLevel.get(level);
+  if (zones) return zones;
+  const floor = area.floors.find((f) => f.level === level);
+  zones = [
+    ...(floor?.holes ?? []).map((h) => {
+      const arrivals = area.stairs
+        .filter((s) => s.to === level && inRect(h, (s.minX + s.maxX) / 2, (s.minZ + s.maxZ) / 2))
+        .map((s) => endSide(s, 'top'));
+      return grow(h, BODY_RADIUS, arrivals);
+    }),
+    ...area.stairs
+      .filter((s) => s.from === level)
+      .map((s) => grow(s, BODY_RADIUS, [endSide(s, 'bottom')])),
+  ];
+  byLevel.set(level, zones);
+  return zones;
 }
 
 /** Along-the-stairs and across-the-stairs coordinates of a point. */
@@ -121,6 +172,11 @@ export function tryMove(area: AreaLayout, from: Placement, x: number, z: number)
   const was = stairsAt(area, from.x, from.z);
   const now = stairsAt(area, x, z);
   if (now) {
+    // Keep a body's width from the railings along the sides of the stairs.
+    const s = now.stairs;
+    const across = s.axis === 'x' ? z : x;
+    const [lo, hi] = s.axis === 'x' ? [s.minZ, s.maxZ] : [s.minX, s.maxX];
+    if (across < lo + BODY_RADIUS || across > hi - BODY_RADIUS) return null;
     if (!was) {
       // Stepping on: only at the bottom from the lower floor, or the top from the upper one.
       const end = crossedEnd(now.stairs, from, { x, z });
