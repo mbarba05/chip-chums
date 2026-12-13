@@ -70,7 +70,7 @@ describe('CASINO_FLOOR layout', () => {
 
   it('has a table of every game', () => {
     expect(new Set(CASINO_FLOOR.tables.map((t) => t.game))).toEqual(
-      new Set(['holdem', 'blackjack', 'roulette', 'slots']),
+      new Set(['holdem', 'blackjack', 'roulette', 'slots', 'craps']),
     );
   });
 });

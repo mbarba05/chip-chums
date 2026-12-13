@@ -6,6 +6,7 @@ import { localSeats, type TableLayout } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
+import { DICE_ROLL_MS } from '../ui/crapsLogic';
 import { ROULETTE_SPIN_MS } from '../ui/rouletteLogic';
 import { drawWheelFace, easeOutCubic, pocketLocal } from './rouletteWheel';
 
@@ -19,9 +20,13 @@ export interface TableModel {
   spinTo?(number: number, animate: boolean): void;
   /** Slots: show this pay line on the machine's screen. */
   showLine?(icons: readonly string[]): void;
+  /** Craps: throw the dice so they land showing these faces (or just put them there). */
+  rollDice?(dice: readonly [number, number], animate: boolean): void;
+  /** Craps: move the ON/OFF puck to the point (null: OFF). */
+  setPoint?(point: number | null): void;
 }
 
-type Extras = Pick<TableModel, 'update' | 'spinTo' | 'showLine'>;
+type Extras = Pick<TableModel, 'update' | 'spinTo' | 'showLine' | 'rollDice' | 'setPoint'>;
 
 const rounded = (w: number, h: number, d: number, r = 0.1) => new RoundedBoxGeometry(w, h, d, 3, r);
 const mat = {
@@ -53,6 +58,9 @@ export function buildTable(layout: TableLayout): TableModel {
       break;
     case 'slots':
       extras = buildSlotMachine(group, layout.stakes.minBet >= 10 ? '#7b4bd1' : PALETTE.red, local);
+      break;
+    case 'craps':
+      extras = buildCraps(group, layout.seats, local);
       break;
   }
 
@@ -363,6 +371,242 @@ function buildSlotMachine(g: THREE.Group, color: string, seats: THREE.Vector3[])
       const canvas = screen.image as HTMLCanvasElement;
       drawScreen(icons)(canvas.getContext('2d')!, canvas.width, canvas.height);
       screen.needsUpdate = true;
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// craps
+
+/** The six faces of a die, for BoxGeometry's material order (+x, -x, +y, -y, +z, -z). */
+const DIE_FACE_VALUES = [3, 4, 1, 6, 2, 5];
+/** Rotation that turns each value up (+y), given DIE_FACE_VALUES. */
+const DIE_UP: Record<number, THREE.Euler> = {
+  1: new THREE.Euler(0, 0, 0),
+  6: new THREE.Euler(Math.PI, 0, 0),
+  2: new THREE.Euler(-Math.PI / 2, 0, 0),
+  5: new THREE.Euler(Math.PI / 2, 0, 0),
+  3: new THREE.Euler(0, 0, Math.PI / 2),
+  4: new THREE.Euler(0, 0, -Math.PI / 2),
+};
+const PIPS: Record<number, Array<[number, number]>> = {
+  1: [[0, 0]],
+  2: [
+    [-1, -1],
+    [1, 1],
+  ],
+  3: [
+    [-1, -1],
+    [0, 0],
+    [1, 1],
+  ],
+  4: [
+    [-1, -1],
+    [1, -1],
+    [-1, 1],
+    [1, 1],
+  ],
+  5: [
+    [-1, -1],
+    [1, -1],
+    [0, 0],
+    [-1, 1],
+    [1, 1],
+  ],
+  6: [
+    [-1, -1],
+    [1, -1],
+    [-1, 0],
+    [1, 0],
+    [-1, 1],
+    [1, 1],
+  ],
+};
+let dieMaterials: THREE.Material[] | null = null;
+
+function dieMesh(): THREE.Mesh {
+  dieMaterials ??= DIE_FACE_VALUES.map((v) =>
+    noOutline(
+      toon('#ffffff', {
+        map: canvasTexture(96, 96, (c, w) => {
+          c.fillStyle = '#fff8f0';
+          c.fillRect(0, 0, w, w);
+          c.fillStyle = v === 1 ? PALETTE.red : PALETTE.ink;
+          for (const [x, y] of PIPS[v]!) {
+            c.beginPath();
+            c.arc(w / 2 + x * 26, w / 2 + y * 26, v === 1 ? 14 : 10, 0, Math.PI * 2);
+            c.fill();
+          }
+        }),
+      }),
+    ),
+  );
+  const die = new THREE.Mesh(new RoundedBoxGeometry(0.24, 0.24, 0.24, 2, 0.04), dieMaterials);
+  die.castShadow = true;
+  return die;
+}
+
+/** Where each point's number box is on the felt (table space). */
+export function crapsPointBox(point: number): { x: number; z: number } {
+  const i = [4, 5, 6, 8, 9, 10].indexOf(point);
+  return { x: -1.75 + i * 0.7, z: -0.85 };
+}
+
+function buildCraps(g: THREE.Group, seatCount: number, seats: THREE.Vector3[]): Extras {
+  const W = 6.4;
+  const D = 3.0;
+  const TOP = 1.15;
+  addMesh(g, rounded(W - 0.8, 0.9, D - 0.8), mat.woodDark, { y: 0.45 });
+  addMesh(g, rounded(W, 0.3, D, 0.08), mat.wood, { y: TOP - 0.15 });
+  // The felt, with the layout printed on it
+  const felt = canvasTexture(1024, 480, (c, w, h) => {
+    c.fillStyle = PALETTE.felt;
+    c.fillRect(0, 0, w, h);
+    c.strokeStyle = '#fff';
+    c.lineWidth = 5;
+    c.fillStyle = '#fff';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    const box = (x: number, y: number, bw: number, bh: number, text: string, size: number) => {
+      c.strokeRect(x, y, bw, bh);
+      c.font = `900 ${size}px ${FONT}`;
+      c.fillText(text, x + bw / 2, y + bh / 2);
+    };
+    // Point boxes along the back, the come and field areas, then the pass line at the front.
+    [4, 5, 6, 8, 9, 10].forEach((n, i) =>
+      box(160 + i * 112, 30, 112, 90, n === 6 ? 'SIX' : n === 9 ? 'NINE' : String(n), 40),
+    );
+    box(40, 30, 110, 90, "DON'T COME", 18);
+    box(40, 130, 944, 100, 'COME', 54);
+    c.fillStyle = '#ffd84d';
+    c.font = `900 34px ${FONT}`;
+    c.strokeRect(40, 240, 944, 90);
+    c.fillText('FIELD   2 · 3 · 4 · 9 · 10 · 11 · 12', 512, 285);
+    c.fillStyle = '#fff';
+    box(40, 340, 944, 50, "DON'T PASS BAR", 26);
+    box(40, 395, 944, 70, 'PASS LINE', 44);
+  });
+  const top = addMesh(
+    g,
+    new THREE.PlaneGeometry(W - 0.5, D - 0.5),
+    noOutline(toon('#ffffff', { map: felt })),
+    { y: TOP + 0.005 },
+  );
+  top.rotation.x = -Math.PI / 2;
+  top.castShadow = false;
+  // Rails around the edge for the dice to bounce off
+  for (const side of [-1, 1]) {
+    addMesh(g, rounded(W, 0.3, 0.25, 0.06), mat.wood, { y: TOP + 0.12, z: side * (D / 2 - 0.12) });
+    addMesh(g, rounded(0.25, 0.3, D, 0.06), mat.wood, { x: side * (W / 2 - 0.12), y: TOP + 0.12 });
+  }
+  addSeats(g, 'craps', seatCount, seats);
+
+  // The ON/OFF puck: white side up on the point's box, black "OFF" side up beside it.
+  const puckTex = (on: boolean) =>
+    canvasTexture(128, 128, (c, w) => {
+      c.fillStyle = on ? '#ffffff' : '#2a1838';
+      c.beginPath();
+      c.arc(w / 2, w / 2, w / 2, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = on ? '#2a1838' : '#ffffff';
+      c.font = `900 44px ${FONT}`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(on ? 'ON' : 'OFF', w / 2, w / 2 + 2);
+    });
+  const onMat = noOutline(toon('#ffffff', { map: puckTex(true), transparent: true }));
+  const offMat = noOutline(toon('#ffffff', { map: puckTex(false), transparent: true }));
+  const puck = addMesh(g, new THREE.CircleGeometry(0.2, 24), offMat, { y: TOP + 0.03 });
+  puck.rotation.x = -Math.PI / 2;
+  puck.castShadow = false;
+  const placePuck = (point: number | null) => {
+    const at = point ? crapsPointBox(point) : { x: -2.6, z: -0.85 };
+    puck.position.set(at.x, TOP + 0.03, at.z);
+    puck.material = point ? onMat : offMat;
+  };
+  placePuck(null);
+
+  // The dice rest in front of the stickman until thrown.
+  const dice = [dieMesh(), dieMesh()];
+  const rest = [
+    new THREE.Vector3(0.1, TOP + 0.12, -0.35),
+    new THREE.Vector3(0.45, TOP + 0.12, -0.3),
+  ];
+  dice.forEach((d, i) => {
+    d.position.copy(rest[i]!);
+    g.add(d);
+  });
+  let showing: [number, number] = [5, 2];
+  let pendingPoint: number | null | undefined;
+  let throwState: {
+    start: number;
+    from: THREE.Vector3[];
+    to: THREE.Vector3[];
+    yaw: number[];
+    spin: THREE.Vector3[];
+  } | null = null;
+  const faceUp = (d: THREE.Mesh, value: number, yaw: number) => {
+    d.quaternion
+      .setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw)
+      .multiply(new THREE.Quaternion().setFromEuler(DIE_UP[value]!));
+  };
+  dice.forEach((d, i) => faceUp(d, showing[i]!, i * 0.4));
+
+  return {
+    update() {
+      if (!throwState) return;
+      const t = Math.min(1, (performance.now() - throwState.start) / DICE_ROLL_MS);
+      dice.forEach((d, i) => {
+        const from = throwState!.from[i]!;
+        const to = throwState!.to[i]!;
+        // Out across the felt, bouncing lower each time, slowing to a stop.
+        const k = easeOutCubic(t);
+        d.position.lerpVectors(from, to, k);
+        const bounce = Math.abs(Math.sin(t * Math.PI * 3.5)) * 0.7 * (1 - t) * (1 - t);
+        d.position.y = to.y + bounce;
+        faceUp(d, showing[i]!, throwState!.yaw[i]!);
+        const left = (1 - t) * (1 - t);
+        const spin = throwState!.spin[i]!;
+        d.quaternion.premultiply(
+          new THREE.Quaternion().setFromEuler(
+            new THREE.Euler(spin.x * left, spin.y * left, spin.z * left),
+          ),
+        );
+      });
+      if (t >= 1) {
+        throwState = null;
+        if (pendingPoint !== undefined) placePuck(pendingPoint);
+        pendingPoint = undefined;
+      }
+    },
+    rollDice(values, animate) {
+      showing = [values[0], values[1]];
+      const to = [
+        new THREE.Vector3(0.6 + Math.random() * 1.2, TOP + 0.12, -0.5 + Math.random() * 0.5),
+        new THREE.Vector3(1.0 + Math.random() * 1.2, TOP + 0.12, -0.1 + Math.random() * 0.5),
+      ];
+      const yaw = [Math.random() * Math.PI * 2, Math.random() * Math.PI * 2];
+      if (!animate) {
+        dice.forEach((d, i) => {
+          d.position.copy(to[i]!);
+          faceUp(d, showing[i]!, yaw[i]!);
+        });
+        return;
+      }
+      const from = [
+        new THREE.Vector3(-2.6, TOP + 0.6, 0.9),
+        new THREE.Vector3(-2.4, TOP + 0.7, 1.0),
+      ];
+      const spin = [0, 1].map(
+        () =>
+          new THREE.Vector3(8 + Math.random() * 8, 4 + Math.random() * 6, 8 + Math.random() * 8),
+      );
+      throwState = { start: performance.now(), from, to, yaw, spin };
+    },
+    setPoint(point) {
+      // Mid-throw: move the puck when the dice land.
+      if (throwState) pendingPoint = point;
+      else placePuck(point);
     },
   };
 }

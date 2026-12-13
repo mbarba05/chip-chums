@@ -42,8 +42,10 @@ import {
   pokerDecision,
   rouletteBets,
   slotsBet,
+  crapsBets,
   type Random,
 } from './strategy';
+import { CRAPS_TIMING } from '../tables/crapsTable';
 
 export const NPC_TIMING = {
   /** NPCs think for 1–3 s before acting, like a person would, and never run down a turn timer. */
@@ -587,6 +589,16 @@ export class Patron {
           action: { type: 'bets', bets: rouletteBets(v.limits, chips, this.random) },
         };
       }
+      case 'craps': {
+        const v = view.state;
+        const bets = crapsBets(v, me, chips, this.random);
+        if (bets) return { game: 'craps', action: { type: 'bets', bets } };
+        // The shooter throws after giving the table a few seconds to bet.
+        const opened = v.rollAt === null ? null : v.rollAt - CRAPS_TIMING.bettingMs;
+        if (v.shooterId === me && v.phase === 'betting' && opened !== null && now >= opened + 4000)
+          return { game: 'craps', action: { type: 'roll' } };
+        return null;
+      }
       case 'slots': {
         const v = view.state;
         if (now < this.nextSpinAt || chips < v.limits.min) return null;
@@ -609,6 +621,8 @@ export class Patron {
         return view.state.lastResult ? `r${view.state.lastResult.commitment}` : '';
       case 'slots':
         return view.state.lastResult?.commitment ?? '';
+      case 'craps':
+        return view.state.lastRoll ? `c${view.state.lastRoll.commitment}` : '';
     }
   }
 

@@ -49,6 +49,7 @@ import { Hud } from './ui/hud';
 import { MainMenu, loadProfile, type MenuChoice, type MenuProfile } from './ui/menu';
 import { ProfilePanel } from './ui/profilePanel';
 import { InteractPrompt, toast } from './ui/prompt';
+import { CrapsPanel } from './ui/crapsPanel';
 import { RoulettePanel } from './ui/roulettePanel';
 import { SlotsPanel } from './ui/slotsPanel';
 import type { FairnessProof, TableScreen } from './ui/tableKit';
@@ -84,6 +85,7 @@ const TABLE_SHOTS: Record<
   blackjack: { focus: [0, 1.0, 0.3], back: 0.7, up: 6.2, lead: 0.5, drop: 0.5 },
   roulette: { focus: [-1.45, 1.3, 0], back: 0.4, up: 5.4, lead: 0.7, drop: 0.7 },
   slots: { focus: [0, 1.9, 0], back: 2.4, up: 3.1, lead: 0, drop: 0 },
+  craps: { focus: [0.6, 1.2, -0.3], back: 1.6, up: 5.6, lead: 0.5, drop: 0.6 },
 };
 /** Each game's table screen, typed to the view that game's tables send. */
 type Screens = { [G in GameKind]: TableScreen<TableViews[G]> & { readonly spinning?: boolean } };
@@ -231,6 +233,14 @@ export class Game {
         uiEl,
         (bet) => this.act({ game: 'slots', action: { type: 'spin', bet } }),
         verify,
+      ),
+      craps: new CrapsPanel(
+        uiEl,
+        (bets) => this.act({ game: 'craps', action: { type: 'bets', bets } }),
+        () => this.act({ game: 'craps', action: { type: 'roll' } }),
+        this.clock,
+        verify,
+        (message) => toast(uiEl, message),
       ),
     };
     this.chat = new ChatBox(
@@ -548,6 +558,8 @@ export class Game {
         return this.screens.roulette.render(view.state, this.me, this.wallet);
       case 'slots':
         return this.screens.slots.render(view.state, this.me, this.wallet);
+      case 'craps':
+        return this.screens.craps.render(view.state, this.me, this.wallet);
     }
   }
 

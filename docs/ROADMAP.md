@@ -165,8 +165,13 @@ Shipped in five PRs:
   Also: you sit in the free chair nearest you; blackjack and roulette tables have 4 chairs,
   spread out so nobody overlaps; you start out on the street and walk in; and NPCs are already
   busy (at tables, on couches, watching TV) when you arrive instead of piling in on top of you.
-- **9c: craps.** A shared table with pass/don't pass, come, field and odds bets, a shooter who
-  passes around the table, and 3D dice that land on the server's roll.
+- **9c: craps (done).** A 6-seat table on the Games Floor (5–500): pass line, don't pass, come,
+  don't come, field, and odds behind your line bet (up to 3×, at true odds). Bets ride from
+  roll to roll until they win or lose, even if you walk away. The seated shooter throws with a
+  button (or the dice go by themselves 12 seconds after the first bet) and the dice pass along
+  on a seven-out. Every roll has its own committed seed. In 3D: the printed felt layout, an
+  ON/OFF puck that moves to the point, and dice that tumble and land on the server's roll. NPCs
+  play the pass line (sometimes don't pass), take odds, and throw when they hold the dice.
 - **9d: horse racing.** A betting counter with win, place and show bets on cartoon horses.
   Each race is decided by a committed seed like every other game, then shown as an animated
   race on the big screen and on its own TV channel.
@@ -285,3 +290,5 @@ Decisions about how the game should feel. Follow these when building features.
 | 2026-12-12 | Players start on the street                                               | Requested by the user: you walk in through the front doors                                                                 |
 | 2026-12-12 | A lobby's first NPCs start out already busy, later ones walk in           | Requested by the user: a dozen NPCs appearing on top of you looked like players joining; placed, then announced            |
 | 2026-12-12 | TV channels change with E at the TV, not C from anywhere                  | Requested by the user: more TVs with their own channels, changed by walking up to one                                      |
+| 2026-12-12 | Craps: no place or proposition bets, odds capped at 3×                    | Line, come, field and odds cover how most people play; odds have no house edge, so the cap keeps the table's edge real     |
+| 2026-12-12 | Craps bets keep riding after you stand up                                 | A pass line bet can take many rolls; refunding it on walking away would let players dodge a losing point                   |

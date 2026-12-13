@@ -385,6 +385,19 @@ const TABLES: TableLayout[] = [
     seats: 1,
     interactRadius: 2,
   })),
+  // The Games Floor
+  {
+    id: 'craps-1',
+    game: 'craps',
+    name: 'Craps',
+    stakes: { minBet: 5, maxBet: 500 },
+    x: 6,
+    z: 3,
+    rotY: 0,
+    seats: 6,
+    interactRadius: 4.8,
+    level: 1,
+  },
   // The High Roller Room (ids kept from when these were upstairs, so stats carry over)
   {
     id: 'poker-3',
@@ -436,10 +449,15 @@ const TABLES: TableLayout[] = [
  * Where a table's dealer stands (in area coordinates), facing the players, or
  * null for machines that don't have one. In each table's own space: behind the
  * oval for Hold'em, behind the straight edge for blackjack, beside the wheel
- * for roulette.
+ * for roulette, and the stickman across the craps table from the players.
  */
 export function dealerSpot(t: TableLayout): { x: number; z: number; rotY: number } | null {
-  const local = { holdem: [0, -2.15], blackjack: [0, -1.45], roulette: [-1.45, -1.75] } as const;
+  const local = {
+    holdem: [0, -2.15],
+    blackjack: [0, -1.45],
+    roulette: [-1.45, -1.75],
+    craps: [0, -2.05],
+  } as const;
   if (t.game === 'slots') return null;
   const [lx, lz] = local[t.game];
   return { ...localPoint(t, lx, lz), rotY: t.rotY };
@@ -480,6 +498,10 @@ export const CASINO_FLOOR: AreaLayout = {
     { x: -3.6, z: 6, r: 2.2 },
     { x: -11, z: -2, r: 2.9 },
     { x: -12, z: 8, r: 2.9 },
+    // Craps on the Games Floor: a long table, so three circles along it
+    { x: 4, z: 3, r: 1.6, level: 1 },
+    { x: 6, z: 3, r: 1.6, level: 1 },
+    { x: 8, z: 3, r: 1.6, level: 1 },
     // Roulette: one circle at each end and one in the middle, so there's no notch in the
     // long sides to stand in.
     { x: 9.6, z: -2, r: 1.7 },

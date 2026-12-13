@@ -64,6 +64,11 @@ const rouletteBet = z.discriminatedUnion('type', [
   }),
 ]);
 
+const crapsBet = z.discriminatedUnion('type', [
+  z.object({ type: z.enum(['pass', 'dontPass', 'come', 'dontCome', 'field']), amount: chips }),
+  z.object({ type: z.literal('odds'), on: z.enum(['pass', 'dontPass']), amount: chips }),
+]);
+
 export const tableActionSchema = z.discriminatedUnion('game', [
   z.object({ game: z.literal('holdem'), action: holdemAction }),
   z.object({
@@ -78,6 +83,14 @@ export const tableActionSchema = z.discriminatedUnion('game', [
     action: z.object({ type: z.literal('bets'), bets: z.array(rouletteBet).min(1).max(20) }),
   }),
   z.object({ game: z.literal('slots'), action: z.object({ type: z.literal('spin'), bet: chips }) }),
+  z.object({
+    game: z.literal('craps'),
+    action: z.discriminatedUnion('type', [
+      z.object({ type: z.literal('bets'), bets: z.array(crapsBet).min(1).max(6) }),
+      // The shooter throws the dice (otherwise they're thrown when betting time runs out).
+      z.object({ type: z.literal('roll') }),
+    ]),
+  }),
 ]);
 export type TableAction = z.infer<typeof tableActionSchema>;
 
@@ -194,7 +207,7 @@ export interface LobbyInfo {
   capacity: number;
 }
 
-export type GameKind = 'holdem' | 'blackjack' | 'roulette' | 'slots';
+export type GameKind = 'holdem' | 'blackjack' | 'roulette' | 'slots' | 'craps';
 
 /**
  * Betting limits for a table. For Hold'em, `minBet` is the big blind (the

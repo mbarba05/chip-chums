@@ -7,6 +7,7 @@
  * Cards are short strings like "Ah" or "Td"; null is a face-down card.
  */
 import type { HandOutcome, BlackjackLegalActions } from '../blackjack/blackjack';
+import type { Dice, Point, TableBet as CrapsTableBet } from '../craps/craps';
 import type { HoldemConfig, LegalActions, Street } from '../poker/holdem';
 import type { PocketColor, RouletteBet } from '../roulette/roulette';
 import type { SlotResult } from '../slots/slots';
@@ -111,6 +112,33 @@ export interface RouletteView {
   fairness: { commitment: string };
 }
 
+export interface CrapsView {
+  /** 'rolling': the dice just landed (the result shows for a moment, no bets). */
+  phase: 'betting' | 'rolling';
+  seats: Array<SeatView | null>;
+  limits: Limits;
+  /** The table's point, or null on a come-out roll. */
+  point: Point | null;
+  /** Who throws the dice next (a seated player), or null if nobody's seated. */
+  shooterId: string | null;
+  /** When the dice are thrown if the shooter doesn't throw first (null: no bets yet). */
+  rollAt: number | null;
+  /** Everyone's bets on the table, including bets of players who stood up. */
+  bets: Record<string, CrapsTableBet[]>;
+  lastRoll: {
+    dice: Dice;
+    /** The point before this roll. */
+    point: Point | null;
+    sevenOut: boolean;
+    /** Chips returned and lost on this roll, per player (only players with a bet decided). */
+    returned: Record<string, number>;
+    lost: Record<string, number>;
+    seed: string;
+    commitment: string;
+  } | null;
+  fairness: { commitment: string };
+}
+
 export interface SlotsView {
   occupant: { id: string; name: string | null } | null;
   limits: Limits;
@@ -123,11 +151,13 @@ export type TableView =
   | { game: 'holdem'; state: HoldemView }
   | { game: 'blackjack'; state: BlackjackView }
   | { game: 'roulette'; state: RouletteView }
-  | { game: 'slots'; state: SlotsView };
+  | { game: 'slots'; state: SlotsView }
+  | { game: 'craps'; state: CrapsView };
 
 export interface TableViews {
   holdem: HoldemView;
   blackjack: BlackjackView;
   roulette: RouletteView;
   slots: SlotsView;
+  craps: CrapsView;
 }
