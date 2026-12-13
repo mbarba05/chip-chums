@@ -9,6 +9,7 @@ import {
   isIndoors,
   levelOf,
   roomOf,
+  openingsIn,
   type TableLayout,
 } from './layout';
 import { isWalkable, stepMovement } from './movement';
@@ -43,6 +44,29 @@ describe('CASINO_FLOOR layout', () => {
     expect(wall.z).toBeLessThanOrEqual(CASINO_FLOOR.bounds.maxZ);
     // And no stepping off the far edge.
     expect(isWalkable(CASINO_FLOOR, out.x, balcony.maxZ + 0.5, 1)).toBe(false);
+  });
+
+  it('opens the Games Floor over the main floor, with nothing upstairs in the opening', () => {
+    const [atrium] = openingsIn(CASINO_FLOOR, 1);
+    expect(atrium).toBeDefined();
+    const mid = { x: (atrium!.minX + atrium!.maxX) / 2, z: (atrium!.minZ + atrium!.maxZ) / 2 };
+    expect(isWalkable(CASINO_FLOOR, mid.x, mid.z, 1)).toBe(false);
+    expect(isWalkable(CASINO_FLOOR, mid.x, mid.z + 3.5, 0)).toBe(true); // the main floor below
+    const inside = (p: { x: number; z: number }) =>
+      p.x > atrium!.minX - 0.5 &&
+      p.x < atrium!.maxX + 0.5 &&
+      p.z > atrium!.minZ - 0.5 &&
+      p.z < atrium!.maxZ + 0.5;
+    const upstairs = [
+      ...CASINO_FLOOR.tables,
+      ...CASINO_FLOOR.seats,
+      ...CASINO_FLOOR.watchSpots,
+      ...CASINO_FLOOR.obstacles,
+      ...CASINO_FLOOR.tvs,
+    ].filter((t) => t.level === 1);
+    for (const t of upstairs) expect(inside(t), JSON.stringify(t)).toBe(false);
+    // The stairwell isn't an opening to look through.
+    expect(openingsIn(CASINO_FLOOR, 1)).toHaveLength(1);
   });
 
   it('spawns players out on the street, facing the front doors', () => {

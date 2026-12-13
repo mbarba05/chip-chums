@@ -7,6 +7,7 @@ import {
   STOREY_HEIGHT,
   WALL_GAP,
   floorHeight,
+  openingsIn,
   type AreaLayout,
   type Balcony,
   type FloorLayout,
@@ -110,6 +111,22 @@ export function addUpperFloor(
       const v = uv.getY(i);
       uv.setXY(i, (p.minX + u * w - left) / W, (front - (p.maxZ - v * d)) / D);
     }
+  }
+
+  // Over an opening (not a stairwell), a ceiling only the camera sees: from
+  // the floor below, the camera stays in its own room instead of rising
+  // through the gap; from up here it's below you, so looking down still works.
+  for (const h of openingsIn(layout, floor.level)) {
+    const lid = addMesh(
+      g,
+      new THREE.PlaneGeometry(h.maxX - h.minX, h.maxZ - h.minZ),
+      noOutline(new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide })),
+      { x: (h.minX + h.maxX) / 2, y: -SLAB, z: (h.minZ + h.maxZ) / 2 },
+    );
+    lid.rotation.x = Math.PI / 2;
+    lid.castShadow = false;
+    lid.userData.ceiling = true;
+    slabs.push(lid);
   }
 
   // Walls: deep teal with gold stripes.

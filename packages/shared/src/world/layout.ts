@@ -289,6 +289,23 @@ export const BALCONY: Balcony = {
   doors: [-14.5, 14.5].map((x) => ({ x, width: 3 })),
 };
 
+/**
+ * An opening in the Games Floor over the main floor, railed all round: from
+ * upstairs you look down on the Friendly Hold'em and blackjack tables, and
+ * from downstairs up at the Games Floor.
+ */
+export const ATRIUM: Rect = { minX: -10, maxX: -1, minZ: 1, maxZ: 11 };
+
+/** The openings in a floor you can look down through (not stairwells). */
+export function openingsIn(area: AreaLayout, level: number): Rect[] {
+  const floor = area.floors.find((f) => f.level === level);
+  const stairwell = (h: Rect) =>
+    area.stairs.some(
+      (st) => st.minX === h.minX && st.maxX === h.maxX && st.minZ === h.minZ && st.maxZ === h.maxZ,
+    );
+  return (floor?.holes ?? []).filter((h) => !stairwell(h));
+}
+
 /** The walk through the balcony doors, from inside onto the balcony. */
 export function balconyDoorways(area: { maxZ: number }, balcony: Balcony): Rect[] {
   return balcony.doors.map((d) => ({
@@ -615,7 +632,10 @@ export const CASINO_FLOOR: AreaLayout = {
       level: 1,
       name: 'Games Floor',
       y: STOREY_HEIGHT,
-      holes: [{ minX: STAIRS.minX, maxX: STAIRS.maxX, minZ: STAIRS.minZ, maxZ: STAIRS.maxZ }],
+      holes: [
+        { minX: STAIRS.minX, maxX: STAIRS.maxX, minZ: STAIRS.minZ, maxZ: STAIRS.maxZ },
+        ATRIUM,
+      ],
       regions: [BALCONY, ...balconyDoorways(BUILDING, BALCONY)],
       balcony: BALCONY,
     },
