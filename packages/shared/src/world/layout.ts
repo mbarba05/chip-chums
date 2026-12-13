@@ -7,6 +7,7 @@
  * layout, not rewriting either side.
  */
 import type { GameKind, TableStakes } from '../protocol/messages';
+import { FOOD_STALLS } from '../core/food';
 
 /** Which floor something is on: 0 is the ground floor. Leaving it out means 0. */
 export interface OnLevel {
@@ -68,6 +69,10 @@ export interface Wing {
   bounds: Rect;
   /** The opening in the wall it shares with the main room: center along z, and width. */
   door: { z: number; width: number };
+  /** Which side of the main room it's on: +1 the right (+x, the default), -1 the left. */
+  side?: 1 | -1;
+  /** How it's decorated. */
+  theme?: 'highRoller' | 'foodCourt';
 }
 
 /** A doorway in the building's front wall (the bounds' maxZ side). */
@@ -112,7 +117,7 @@ export interface TableLayout extends OnLevel {
 /** Something to walk up to that isn't a game table: the cashier now, job stations and shops later. */
 export interface StationLayout extends OnLevel {
   id: string;
-  kind: 'cashier' | 'bar' | 'salon' | 'tailor' | 'dealership';
+  kind: 'cashier' | 'bar' | 'salon' | 'tailor' | 'dealership' | 'food';
   name: string;
   x: number;
   z: number;
@@ -125,7 +130,7 @@ export interface StationLayout extends OnLevel {
 /** A seat that isn't at a game table: a bar stool or a lounge couch. Anyone can sit. */
 export interface LoungeSeat extends OnLevel {
   id: string;
-  kind: 'stool' | 'couch' | 'bench';
+  kind: 'stool' | 'couch' | 'bench' | 'chair';
   /** Where a seated critter sits, and which way it faces. */
   x: number;
   z: number;
@@ -328,12 +333,11 @@ const BALCONY_COUCHES = [-6, 6].map((x, i) => couch(i + 5, { x, z: BALCONY.minZ 
 /** The walk through a wing's doorway, from the main room into the wing. */
 export function wingDoorway(main: Rect, wing: Wing): Rect {
   const half = wing.door.width / 2 - 0.6;
-  return {
-    minX: main.maxX - 1,
-    maxX: wing.bounds.minX + 1,
-    minZ: wing.door.z - half,
-    maxZ: wing.door.z + half,
-  };
+  const [minX, maxX] =
+    (wing.side ?? 1) === 1
+      ? [main.maxX - 1, wing.bounds.minX + 1]
+      : [wing.bounds.maxX - 1, main.minX + 1];
+  return { minX, maxX, minZ: wing.door.z - half, maxZ: wing.door.z + half };
 }
 
 /**
@@ -353,6 +357,56 @@ export const VELVET_ROPE_POSTS: Circle[] = [-1, 1].map((side) => ({
   z: HIGH_ROLLER.door.z + side * (HIGH_ROLLER.door.width / 2 + 0.6),
   r: 0.3,
 }));
+
+/**
+ * The Food Court: a wing off the left-hand wall of the main floor, with food
+ * stalls along its walls and café tables in the middle.
+ */
+export const FOOD_COURT: Wing = {
+  id: 'food-court',
+  name: 'Food Court',
+  bounds: { minX: -46, maxX: BUILDING.minX - 2, minZ: BUILDING.minZ, maxZ: 8 },
+  door: { z: 2, width: 5 },
+  side: -1,
+  theme: 'foodCourt',
+};
+
+/** A food stall: its counter (the front faces the room), and the cook's spot behind it. */
+export interface StallLayout {
+  stall: string;
+  x: number;
+  z: number;
+  rotY: number;
+}
+
+/** Three stalls along the far wall, three along the back. */
+export const FOOD_STALL_SPOTS: StallLayout[] = FOOD_STALLS.map((stall, i) =>
+  i < 3
+    ? {
+        stall: stall.id,
+        x: FOOD_COURT.bounds.minX + 1.4,
+        z: [-7.5, -1, 5.5][i]!,
+        rotY: Math.PI / 2,
+      }
+    : { stall: stall.id, x: [-38.5, -32, -25.5][i - 3]!, z: FOOD_COURT.bounds.minZ + 1.4, rotY: 0 },
+);
+
+/** The café tables, and the chairs around each. */
+export const CAFE_TABLES = [-38, -32.5, -27].flatMap((x) => [-4.5, 2.5].map((z) => ({ x, z })));
+const CAFE_SEATS: LoungeSeat[] = CAFE_TABLES.flatMap((t, i) =>
+  [0, 1, 2, 3].map((k) => {
+    const a = (k * Math.PI) / 2;
+    return {
+      id: `cafe-${i + 1}-${k + 1}`,
+      kind: 'chair' as const,
+      x: t.x + Math.sin(a) * 1.15,
+      z: t.z + Math.cos(a) * 1.15,
+      // Facing the table.
+      rotY: a + Math.PI,
+      height: 0.55,
+    };
+  }),
+);
 
 /** Where the road runs (between the curbs), and the sidewalks either side of it. */
 export const ROAD = { minZ: 23, maxZ: 29.5 };
@@ -727,6 +781,15 @@ export const CASINO_FLOOR: AreaLayout = {
       rotY: 0,
       interactRadius: 2.8,
     },
+    // The food court's stalls: you order standing in front of the counter.
+    ...FOOD_STALL_SPOTS.map((s): StationLayout => ({
+      id: `food-${s.stall}`,
+      kind: 'food',
+      name: FOOD_STALLS.find((f) => f.id === s.stall)!.name,
+      ...localPoint(s, 0, 1.3),
+      rotY: s.rotY,
+      interactRadius: 2.2,
+    })),
     // Inside each open shop, at the counter.
     ...SHOP_INTERIORS.map((shop): StationLayout => ({
       id: shop.kind,
@@ -796,6 +859,14 @@ export const CASINO_FLOOR: AreaLayout = {
     ...BALCONY_COUCHES.flatMap((c) => c.obstacles),
     ...BENCHES.flatMap((c) => c.obstacles),
     ...SHOP_INTERIORS.flatMap((s) => s.obstacles),
+    // The food court: stall counters with the cook's space behind, and the café tables.
+    ...FOOD_STALL_SPOTS.flatMap((s) =>
+      [-1.4, 0, 1.4].flatMap((lx) => [
+        { ...localPoint(s, lx, 0), r: 0.6 },
+        { ...localPoint(s, lx, -1.1), r: 0.7 },
+      ]),
+    ),
+    ...CAFE_TABLES.map((t) => ({ ...t, r: 0.85 })),
     FOUNTAIN,
     POND,
     ...PARK_TREES,
@@ -812,6 +883,7 @@ export const CASINO_FLOOR: AreaLayout = {
   seats: [
     ...barStools(BAR),
     ...[...COUCHES, ...VIP_COUCHES, ...BALCONY_COUCHES, ...BENCHES].flatMap((c) => c.seats),
+    ...CAFE_SEATS,
   ],
   tvs: [
     { id: 'tv-lounge', x: -8.5, y: 4.6, z: -14.62, rotY: 0, width: 5.2 },
@@ -838,7 +910,14 @@ export const CASINO_FLOOR: AreaLayout = {
       name: 'Casino Floor',
       y: 0,
       holes: [],
-      regions: [DOORWAY, STREET, HIGH_ROLLER.bounds, wingDoorway(BUILDING, HIGH_ROLLER)],
+      regions: [
+        DOORWAY,
+        STREET,
+        HIGH_ROLLER.bounds,
+        wingDoorway(BUILDING, HIGH_ROLLER),
+        FOOD_COURT.bounds,
+        wingDoorway(BUILDING, FOOD_COURT),
+      ],
       town: [
         MAIN_STREET_WEST,
         MAIN_STREET_EAST,
@@ -862,7 +941,7 @@ export const CASINO_FLOOR: AreaLayout = {
   ],
   stairs: [STAIRS],
   frontDoor: FRONT_DOOR,
-  wings: [HIGH_ROLLER],
+  wings: [HIGH_ROLLER, FOOD_COURT],
 };
 
 /** Everywhere walkable on a floor: the bounds, then the floor's own regions. */

@@ -23,7 +23,8 @@ import { Dealer } from './dealers';
 import { buildCouch, buildTv, couchGroups } from './lounge';
 import { buildOutside, type OutsideScene } from './outside';
 import { TvNetwork } from './tvChannel';
-import { addRightWall, buildWing } from './wing';
+import { addSideWall, buildWing } from './wing';
+import { buildFoodCourt, type FoodCourtModel } from './foodCourt';
 import { casinoWallpaper, facadeTexture, wallMaterials } from './wallpaper';
 import { buildTable, type TableModel } from './tables';
 import { addStairs, addUpperFloor, UPPER_WALL_HEIGHT } from './upstairs';
@@ -43,6 +44,8 @@ export interface CasinoScene {
   dealers: Map<string, Dealer>;
   /** The TVs, and what each one is showing. */
   tvs: TvNetwork;
+  /** The food court's stalls and cooks, if this area has one. */
+  food: FoodCourtModel | null;
   /** The front of the building and the street, if this area has a way out. */
   outside: OutsideScene | null;
   /**
@@ -143,6 +146,10 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
   addPlants(ground, layout);
   for (const wing of layout.wings ?? [])
     cameraBlockers.push(...buildWing(ground, root, wing).walls);
+  const food = layout.wings?.some((w) => w.theme === 'foodCourt')
+    ? buildFoodCourt(ground, layout)
+    : null;
+  if (food) cameraBlockers.push(...food.blockers);
   const outside = layout.frontDoor
     ? buildOutside(root, ground, floors.get(1) ?? null, layout)
     : null;
@@ -179,6 +186,7 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
     dealers,
     outside,
     tvs,
+    food,
     setViewLevel(level) {
       for (const [l, lights] of lamps)
         for (const light of lights)
@@ -190,6 +198,7 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
         if (dealer.rig.root.parent?.visible) dealer.update(time);
       cashier?.update(time);
       bar?.update(time);
+      food?.update(time);
       tvs.update(time);
     },
   };
@@ -281,21 +290,15 @@ function addRoom(root: THREE.Group, layout: AreaLayout): THREE.Object3D[] {
       wallMaterials(outside(W), wallMat, '+z'),
       { x: cx, y, z: back },
     ),
-    addMesh(
-      root,
-      new THREE.BoxGeometry(0.5, WALL_HEIGHT, D),
-      wallMaterials(outside(D), wallMat, '+x'),
-      { x: left, y, z: cz },
-    ),
-    // The right-hand wall has doorways into the wings.
-    ...addRightWall(root, layout, wallMat),
+    // The side walls have doorways into the wings (and their own baseboards).
+    ...addSideWall(root, layout, wallMat, -1),
+    ...addSideWall(root, layout, wallMat, 1),
   ];
 
   // The baseboard sits on the wall's inner face. It must not reach the outer
   // face (or the wall's ends): two faces in the same plane flicker in and out.
   const trim = toon('#24163a');
   addMesh(root, new THREE.BoxGeometry(W - 0.04, 1.6, 0.3), trim, { x: cx, y: 0.8, z: back + 0.2 });
-  addMesh(root, new THREE.BoxGeometry(0.3, 1.6, D - 0.04), trim, { x: left + 0.2, y: 0.8, z: cz });
 
   const neonPink = noOutline(new THREE.MeshBasicMaterial({ color: PALETTE.neonPink }));
   const neonGold = noOutline(new THREE.MeshBasicMaterial({ color: PALETTE.neonGold }));

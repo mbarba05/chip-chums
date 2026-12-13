@@ -84,8 +84,11 @@ describe('movement sync', () => {
 
   it('keeps players inside the walls', () => {
     time += 5000;
-    move(a, -30, 0); // a clear stretch of the west wall
-    expect(a.session).toMatchObject({ x: -18, z: 0 });
+    Object.assign(a.session, { x: -15, z: -2.5 });
+    // Through the west wall, beside the food court's door: refused, not walked through.
+    move(a, -30, -2.5);
+    expect(a.session).toMatchObject({ x: -15, z: -2.5 });
+    expect(a.last('correction')).toMatchObject({ x: -15, z: -2.5 });
   });
 
   it('stops broadcasting a player who left', () => {

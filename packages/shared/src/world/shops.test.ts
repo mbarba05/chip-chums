@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { CASINO_FLOOR, SHOP_INTERIORS, STOREFRONT_Z } from './layout';
-import { tryMove, type Placement } from './movement';
+import { FOOD_STALLS } from '../core/food';
+import { CAFE_TABLES, CASINO_FLOOR, FOOD_COURT, SHOP_INTERIORS, STOREFRONT_Z } from './layout';
+import { isWalkable, tryMove, type Placement } from './movement';
 
 /** Walk in small steps through the points; returns where you got to. */
 function walk(points: [number, number][]): Placement {
@@ -68,4 +69,58 @@ describe('the shops you can go into', () => {
       ).toBeGreaterThan(0.6);
     });
   }
+});
+
+describe('the food court', () => {
+  const stations = CASINO_FLOOR.stations.filter((s) => s.kind === 'food');
+
+  it('has a stall for every menu, each inside the wing', () => {
+    expect(stations.map((s) => s.id).sort()).toEqual(FOOD_STALLS.map((f) => `food-${f.id}`).sort());
+    const b = FOOD_COURT.bounds;
+    for (const s of stations) {
+      expect(s.x).toBeGreaterThan(b.minX);
+      expect(s.x).toBeLessThan(b.maxX);
+      expect(s.z).toBeGreaterThan(b.minZ);
+      expect(s.z).toBeLessThan(b.maxZ);
+    }
+  });
+
+  it("is through a doorway in the main room's left wall, and every stall can be walked up to", () => {
+    const inside: [number, number] = [-24, FOOD_COURT.door.z];
+    expect(walk([[-15, FOOD_COURT.door.z], inside]).x).toBeCloseTo(-24);
+    for (const s of stations) {
+      // Along the aisles between the café tables.
+      const aisle: [number, number][] =
+        s.x < -42
+          ? [
+              [-41, -1],
+              [-41, s.z],
+            ]
+          : [
+              [-29.75, -1],
+              [-29.75, -8],
+              [s.x, -8],
+            ];
+      const at = walk([inside, [-30, -1], ...aisle, [s.x, s.z]]);
+      expect(Math.hypot(at.x - s.x, at.z - s.z)).toBeLessThan(s.interactRadius - 0.3);
+    }
+  });
+
+  it('keeps you out from behind the counters and off the tables', () => {
+    for (const s of stations) {
+      // Past the counter, where the cook stands.
+      const back = {
+        x: s.x + (s.x < FOOD_COURT.bounds.minX + 4 ? -2.4 : 0),
+        z: s.z + (s.x < FOOD_COURT.bounds.minX + 4 ? 0 : -2.4),
+      };
+      expect(isWalkable(CASINO_FLOOR, back.x, back.z, 0)).toBe(false);
+    }
+    for (const t of CAFE_TABLES) expect(isWalkable(CASINO_FLOOR, t.x, t.z, 0)).toBe(false);
+  });
+
+  it('has a chair you can reach on every side of every table', () => {
+    const chairs = CASINO_FLOOR.seats.filter((s) => s.kind === 'chair');
+    expect(chairs).toHaveLength(CAFE_TABLES.length * 4);
+    for (const c of chairs) expect(isWalkable(CASINO_FLOOR, c.x, c.z, 0)).toBe(true);
+  });
 });

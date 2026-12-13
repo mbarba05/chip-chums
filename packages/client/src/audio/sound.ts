@@ -35,6 +35,7 @@ export type SoundName =
   | 'register'
   | 'pour'
   | 'sip'
+  | 'chomp'
   | 'tv'
   // Around a table
   | 'knock'
@@ -234,6 +235,11 @@ class SoundEngine {
         break;
       case 'pour':
         this.hiss(out, t, 0.9, 'bandpass', 900, 2, 0.25);
+        break;
+      case 'chomp':
+        // Three crunchy bites.
+        for (let i = 0; i < 3; i++)
+          this.hiss(out, t + i * 0.18, 0.07, 'bandpass', 1800 - i * 200, 1.5, 0.35);
         break;
       case 'sip':
         this.tone(out, t, 0.12, 'sine', 280, 420, 0.25);
