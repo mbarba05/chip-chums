@@ -4,7 +4,11 @@ import {
   DRINKS,
   ECONOMY,
   afterSip,
-  findSwatch,
+  priceLook,
+  shopFor,
+  type LookChanges,
+  type LookField,
+  type ShopKind,
   SHOP_CATALOG,
   type LookPart,
   walkSpeedFactor,
@@ -69,6 +73,7 @@ const IN_CAR_BLOCKED = new Set<ClientMessage['type']>([
   'perch',
   'buyDrink',
   'restyle',
+  'buyLook',
   'exchange',
 ]);
 
@@ -373,6 +378,8 @@ export class GameServer {
         return this.broadcastDrink(session);
       case 'restyle':
         return this.onRestyle(session, message.part, message.color);
+      case 'buyLook':
+        return this.onBuyLook(session, message.changes as LookChanges);
       case 'getTransferCode': {
         const id = session.account.id;
         if (!id) return this.fail(session, 'illegal_action', 'This account can’t be transferred');
@@ -532,37 +539,53 @@ export class GameServer {
 
   /** Pay the salon or clothing store for a new look; everyone in the lobby sees it. */
   private onRestyle(session: Session, part: LookPart, color: string): void {
+    // The older one-color message: the same as a basket with one thing in it.
+    this.onBuyLook(session, { [part]: color }, SHOP_CATALOG[part].station);
+  }
+
+  /**
+   * Buy a basket of look changes at one shop: hair and dye at the salon,
+   * clothes and accessories at the clothing store. All or nothing.
+   */
+  private onBuyLook(session: Session, changes: LookChanges, only?: ShopKind): void {
     const lobby = this.lobbyOf(session);
     if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
     if (session.asleep(this.now())) return this.fail(session, 'illegal_action', 'You’re napping');
     if (session.tableId || session.perchId)
       return this.fail(session, 'illegal_action', 'Stand up first');
-    const { station: kind } = SHOP_CATALOG[part];
-    const shop = lobby.layout.stations.find((s) => s.kind === kind);
-    if (!shop || !this.within(session, shop, shop.interactRadius)) {
+    const fields = Object.keys(changes) as LookField[];
+    if (!fields.length) return this.fail(session, 'illegal_action', 'Pick something first');
+    // The shop you're standing in (the basket must be that shop's things).
+    const shop = lobby.layout.stations.find(
+      (s) =>
+        (s.kind === 'salon' || s.kind === 'tailor') &&
+        (!only || s.kind === only) &&
+        this.within(session, s, s.interactRadius),
+    );
+    if (!shop) {
+      const wanted = only ?? shopFor(fields[0]!);
       return this.fail(
         session,
         'too_far',
-        kind === 'salon' ? 'Walk up to the salon first' : 'Walk up to the clothing store first',
+        wanted === 'salon' ? 'Walk up to the salon first' : 'Walk up to the clothing store first',
       );
     }
+    const kind = shop.kind as ShopKind;
     if (session.drink) return this.fail(session, 'illegal_action', 'Finish your drink first');
-    const swatch = findSwatch(part, color);
-    if (!swatch) return this.fail(session, 'illegal_action', 'They don’t sell that here');
     const avatar = session.avatar!;
-    if (avatar[part].toLowerCase() === swatch.color.toLowerCase()) {
-      return this.fail(session, 'illegal_action', 'That’s what you’ve got on already');
-    }
+    const priced = priceLook(avatar, changes, kind);
+    if ('error' in priced) return this.fail(session, 'illegal_action', priced.error);
     const { account } = session;
-    if (account.cash < swatch.price) {
-      return this.fail(session, 'insufficient_chips', `${swatch.name} costs ${swatch.price} cash`);
+    if (account.cash < priced.price) {
+      return this.fail(session, 'insufficient_chips', `That comes to ${priced.price} cash`);
     }
-    account.cash -= swatch.price;
-    const look = { ...avatar, [part]: swatch.color };
+    account.cash -= priced.price;
+    const look: Avatar = { ...avatar };
+    for (const field of priced.changed) (look as Record<string, string>)[field] = changes[field]!;
     session.avatar = look;
     account.avatar = look;
     account.dirty = true;
-    if (account.id) this.accounts.store.log(account.id, 'restyle', 0, -swatch.price, this.now());
+    if (account.id) this.accounts.store.log(account.id, 'restyle', 0, -priced.price, this.now());
     lobby.broadcast({ type: 'restyled', playerId: session.id, avatar: look });
   }
 

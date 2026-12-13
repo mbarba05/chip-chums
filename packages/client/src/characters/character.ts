@@ -9,6 +9,16 @@ import type { Avatar, Emote } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { PALETTE, addMesh, noOutline, toon } from '../style/toon';
 import { SPECIES_PARTS, bellyColor, type AccessoryId, type SpeciesParts } from './parts';
+import {
+  FIT_SCALE,
+  addEyewear,
+  addFacialHair,
+  addHair,
+  addHat,
+  addTopDetails,
+  naturalHair,
+  sleevesOf,
+} from './wardrobe';
 
 export interface CharacterLook extends Avatar {
   accessories?: AccessoryId[];
@@ -54,6 +64,10 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
   const belly = toon(bellyColor(look.fur));
   const outfit = toon(look.outfit);
   const dark = toon(PALETTE.ink);
+  const top = look.top ?? 'tee';
+  const fit = FIT_SCALE[look.fit ?? 'regular'];
+  const sleeves = { top: outfit, fur, shirt: toon('#f7f4ee') }[sleevesOf(top)];
+  const eyewear = look.eyewear ?? 'none';
 
   const root = new THREE.Group();
   root.name = `character-${look.species}`;
@@ -85,9 +99,17 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
   const body = new THREE.Group();
   body.name = 'body';
   pose.add(body);
+  const depth = 0.95 * (0.3 + 0.7 * width);
   addMesh(body, new THREE.CapsuleGeometry(0.44, 0.42, 6, 16), outfit, {
     y: 1.05 * height,
-  }).scale.set(1.05 * width, height, 0.95 * (0.3 + 0.7 * width));
+  }).scale.set(1.05 * width * fit, height, depth * fit);
+  addTopDetails(body, top, look.outfit, {
+    y: 1.05 * height,
+    top: 1.7 * height,
+    bottom: 0.4 * height,
+    front: 0.44 * depth * fit,
+    half: 0.44 * 1.05 * width * fit,
+  });
   if (parts.chest) {
     addMesh(body, new THREE.SphereGeometry(0.28, 14, 10), belly, {
       y: 1.25 * height,
@@ -100,7 +122,9 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
     shoulder.position.set(side * 0.48 * width, 1.3 * height, 0);
     shoulder.rotation.z = side * 0.35;
     body.add(shoulder);
-    addMesh(shoulder, new THREE.CapsuleGeometry(0.13, 0.36, 4, 10), outfit, { y: -0.25 });
+    addMesh(shoulder, new THREE.CapsuleGeometry(0.13, 0.36, 4, 10), sleeves, {
+      y: -0.25,
+    }).scale.set(fit, 1, fit);
     addMesh(shoulder, new THREE.SphereGeometry(0.15, 12, 10), fur, { y: -0.52 });
     return shoulder;
   });
@@ -240,6 +264,14 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
       wing.rotation.z = side * (Math.PI / 2);
     }
   }
+
+  // From the shops in town: hair first, so a hat can sit on top of it.
+  const hair = look.hair ?? 'none';
+  const hairColor = look.hairColor ?? naturalHair(look.fur);
+  addHair(head, hair, hairColor);
+  addFacialHair(head, look.facial ?? 'none', hairColor, parts.snout);
+  addEyewear(head, eyewear, look.eyewearColor);
+  addHat(head, look.hat ?? 'none', look.hatColor, hair);
 
   const tail = buildTail(pose, parts, fur, belly, dark);
 

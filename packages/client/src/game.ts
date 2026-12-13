@@ -237,7 +237,15 @@ export class Game {
     });
     this.shopPanel = new ShopPanel(
       uiEl,
-      (part, swatch) => this.conn?.send({ type: 'restyle', part, color: swatch.color }),
+      // The shop only offers values from the catalog, which the server checks again.
+      (changes) =>
+        this.conn?.send({
+          type: 'buyLook',
+          changes: changes as Extract<
+            Parameters<Connection['send']>[0],
+            { type: 'buyLook' }
+          >['changes'],
+        }),
       (look) => {
         // A drink in your paw lives on your critter: no trying things on while holding one.
         const wear = look ?? this.myAvatar;
@@ -990,7 +998,7 @@ export class Game {
       if (near?.kind !== 'dealership' || this.input.wasPressed('Escape')) this.cars.dealer.close();
     } else if (this.shopPanel.open) {
       this.prompt.show(undefined);
-      const at = this.shopPanel.which === 'fur' ? 'salon' : 'tailor';
+      const at = this.shopPanel.which;
       if (near?.kind !== at || this.input.wasPressed('Escape')) this.shopPanel.close();
     } else {
       this.prompt.show(near);
@@ -1002,8 +1010,7 @@ export class Game {
         } else if (near.kind === 'bar') {
           this.openBar();
         } else if (near.kind === 'salon' || near.kind === 'tailor') {
-          if (this.myAvatar)
-            this.shopPanel.show(near.kind === 'salon' ? 'fur' : 'outfit', this.myAvatar, this.cash);
+          if (this.myAvatar) this.shopPanel.show(near.kind, this.myAvatar, this.cash);
         } else if (near.kind === 'dealership') {
           this.cars.dealer.show(this.cash, this.cars.garage);
         } else if (near.kind === 'car') {
