@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { CASINO_FLOOR, seatSpots } from '@chip-chums/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { GameServer } from '../gameServer';
+import { BLACKJACK_TIMING } from './blackjackTable';
 import { FakeClient } from '../testUtils';
 import { HOLDEM_TIMING } from './holdemTable';
 import { ROULETTE_TIMING } from './rouletteTable';
@@ -232,14 +233,34 @@ describe('Blackjack table', () => {
     sit(a, 'blackjack-1');
     act(a, 'blackjack-1', { game: 'blackjack', action: { type: 'bet', amount: 50 } });
     let v = view(a, 'blackjack-1');
-    expect(['playing', 'result']).toContain(v.phase);
-    if (v.phase === 'playing') {
-      expect(a.session.chips).toBe(950);
-      expect(v.dealer[1]).toBeNull(); // hole card hidden
-      expect(v.legal).toMatchObject({ canHit: true, canStand: true });
+    // The deal goes round one card at a time: nobody acts until it's out.
+    expect(v.phase).toBe('playing');
+    expect(v.players[0]!.hands[0]!.cards).toHaveLength(1);
+    expect(v.dealer).toHaveLength(0);
+    expect(v.legal).toBeNull();
+    act(a, 'blackjack-1', { game: 'blackjack', action: { type: 'stand' } });
+    expect(a.last('error')?.message).toMatch(/Wait for your cards/);
+    advance(BLACKJACK_TIMING.dealMs);
+    expect(view(a, 'blackjack-1').dealer).toHaveLength(1);
+    advance(BLACKJACK_TIMING.dealMs * 3);
+    v = view(a, 'blackjack-1');
+    expect(v.players[0]!.hands[0]!.cards).toHaveLength(2);
+    expect(v.dealer).toHaveLength(2);
+    expect(v.dealer[1]).toBeNull(); // hole card hidden
+    expect(a.session.chips).toBe(950);
+    if (v.legal) {
       act(a, 'blackjack-1', { game: 'blackjack', action: { type: 'stand' } });
+      // The dealer plays out the hand before anything's paid.
       v = view(a, 'blackjack-1');
+      expect(v.phase).toBe('playing');
+      expect(v.players[0]!.hands[0]!.outcome).toBeNull();
+      expect(a.session.chips).toBe(950);
     }
+    advance(BLACKJACK_TIMING.flipMs);
+    expect(view(a, 'blackjack-1').dealer[1]).not.toBeNull(); // flipped
+    for (let i = 0; i < 10 && view(a, 'blackjack-1').phase === 'playing'; i++)
+      advance(BLACKJACK_TIMING.drawMs);
+    v = view(a, 'blackjack-1');
     expect(v.phase).toBe('result');
     const hand = v.players[0]!.hands[0]!;
     expect(a.session.chips).toBe(950 + hand.payout);

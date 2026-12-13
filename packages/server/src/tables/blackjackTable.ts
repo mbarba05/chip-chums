@@ -14,11 +14,23 @@ export const BLACKJACK_TIMING = {
   bettingMs: 12_000,
   turnMs: 20_000,
   showResultMs: 5000,
+  /** The dealer deals one card around the table this often. */
+  dealMs: 450,
+  /** A pause before the dealer flips the hole card, once the players are done. */
+  flipMs: 800,
+  /** Then each card the dealer draws. */
+  drawMs: 850,
 };
 
 /**
  * Rounds cycle betting → playing → result. Bets are only taken from chips
  * when the round starts; standing up before then cancels your bet.
+ *
+ * The engine settles a round at once, but the table plays it out at a
+ * dealer's pace, the same for everyone: the cards go round one at a time
+ * (nobody can act until they're all out), and when the players are done the
+ * dealer pauses, flips the hole card, then draws one card at a time. Only
+ * then are the hands settled and the chips paid.
  */
 export class BlackjackTable extends Table {
   private phase: 'betting' | 'playing' | 'result' = 'betting';
@@ -30,6 +42,15 @@ export class BlackjackTable extends Table {
   private fair: FairSeed | null = null;
   private turnDeadline: number | null = null;
   private nextRoundAt: number | null = null;
+  /** When the opening deal is all out on the felt. */
+  private dealtAt = 0;
+  /** When the dealer flips the hole card (null until the players are done). */
+  private flipAt: number | null = null;
+  /** When the dealer's last card is down and the round is settled. */
+  private settleAt: number | null = null;
+  private settled = false;
+  /** What the last published view showed, so a tick can tell when more is revealed. */
+  private shown = '';
 
   protected override onSeatsChanged(): void {
     this.publish();
@@ -45,7 +66,7 @@ export class BlackjackTable extends Table {
 
   /** Bets on the felt during a round (the engine has already taken them from the stack). */
   override inPlay(account: PlayerAccount): number {
-    if (this.phase !== 'playing' || !this.state || this.state.isComplete) return 0;
+    if (this.phase !== 'playing' || !this.state || this.settled) return 0;
     const session = this.roundPlayers.find((s) => s.account === account);
     const p = session && this.state.players.find((x) => x.id === session.id);
     return p ? p.hands.reduce((sum, h) => sum + h.bet, 0) : 0;
@@ -54,6 +75,7 @@ export class BlackjackTable extends Table {
   handleAction(session: Session, action: TableAction['action']): TableError | null {
     if (action.type === 'bet') return this.placeBet(session, action.amount);
     if (this.phase !== 'playing' || !this.state) return illegal('Wait for the next round');
+    if (this.now() < this.dealtAt) return illegal('Wait for your cards');
     try {
       this.state = blackjack.applyBlackjackAction(
         this.state,
@@ -82,6 +104,10 @@ export class BlackjackTable extends Table {
   }
 
   update(now: number): void {
+    if (this.phase === 'playing' && this.settleAt !== null && !this.settled && now >= this.settleAt)
+      return this.settle();
+    // More cards turned over since the last update: show everyone.
+    if (this.phase === 'playing' && this.revealKey(now) !== this.shown) this.publish();
     if (this.phase === 'betting' && this.bettingEndsAt !== null && now >= this.bettingEndsAt) {
       this.startRound();
     } else if (
@@ -125,7 +151,52 @@ export class BlackjackTable extends Table {
       config: { ...blackjack.DEFAULT_BLACKJACK_CONFIG, ...this.layout.stakes },
     });
     this.phase = 'playing';
+    this.settled = false;
+    this.flipAt = null;
+    this.settleAt = null;
+    // Two cards each, and two for the dealer, one at a time round the table.
+    this.dealtAt = this.now() + (players.length + 1) * 2 * BLACKJACK_TIMING.dealMs;
     this.afterChange();
+  }
+
+  /** The round's done on the felt: pay out, show the results. */
+  private settle(): void {
+    const state = this.state!;
+    this.settled = true;
+    for (const p of state.players) {
+      const session = this.roundPlayers.find((s) => s.id === p.id);
+      if (!session) continue;
+      this.setChips(session, p.stack);
+      const staked = p.hands.reduce((sum, h) => sum + h.bet, 0);
+      const returned = p.hands.reduce((sum, h) => sum + h.payout, 0);
+      this.recordRound(session, staked, returned);
+    }
+    this.phase = 'result';
+    this.turnDeadline = null;
+    this.nextRoundAt = this.now() + BLACKJACK_TIMING.showResultMs;
+    this.publish();
+  }
+
+  /** How many of the opening cards are out, whether the hole card's flipped, and the dealer's cards shown. */
+  private reveal(now: number): { dealt: number; flipped: boolean; dealerCards: number } {
+    const players = this.state?.players.length ?? 0;
+    const total = (players + 1) * 2;
+    const start = this.dealtAt - total * BLACKJACK_TIMING.dealMs;
+    const dealt = Math.max(
+      1,
+      Math.min(total, Math.floor((now - start) / BLACKJACK_TIMING.dealMs) + 1),
+    );
+    if (this.settled) return { dealt: total, flipped: true, dealerCards: Infinity };
+    const flipped = this.flipAt !== null && now >= this.flipAt;
+    const dealerCards = flipped
+      ? 2 + Math.floor((now - this.flipAt!) / BLACKJACK_TIMING.drawMs)
+      : 2;
+    return { dealt, flipped, dealerCards };
+  }
+
+  private revealKey(now: number): string {
+    const r = this.reveal(now);
+    return `${r.dealt}|${r.flipped}|${Math.min(r.dealerCards, this.state?.dealer.length ?? 0)}`;
   }
 
   private afterChange(): void {
@@ -140,24 +211,28 @@ export class BlackjackTable extends Table {
     }
     this.state = state;
 
-    // The engine tracks each player's stack (bets out, winnings in); mirror it to their wallet.
-    for (const p of state.players) {
-      const session = this.roundPlayers.find((s) => s.id === p.id);
-      if (session) this.setChips(session, p.stack);
-    }
-
     if (state.isComplete) {
+      // The players are done: the dealer plays out the hand, then it's settled.
+      if (this.flipAt === null) {
+        const now = this.now();
+        this.flipAt = Math.max(now, this.dealtAt) + BLACKJACK_TIMING.flipMs;
+        const draws = Math.max(0, state.dealer.length - 2);
+        this.settleAt = this.flipAt + draws * BLACKJACK_TIMING.drawMs + BLACKJACK_TIMING.drawMs / 2;
+        this.turnDeadline = null;
+        // The stakes are on the felt; the winnings come when it's settled.
+        for (const p of state.players) {
+          const session = this.roundPlayers.find((x) => x.id === p.id);
+          const payouts = p.hands.reduce((sum, h) => sum + h.payout, 0);
+          if (session) this.setChips(session, p.stack - payouts);
+        }
+      }
+    } else {
+      // The engine tracks each player's stack (bets out); mirror it to their wallet.
       for (const p of state.players) {
         const session = this.roundPlayers.find((s) => s.id === p.id);
-        const staked = p.hands.reduce((sum, h) => sum + h.bet, 0);
-        const returned = p.hands.reduce((sum, h) => sum + h.payout, 0);
-        if (session) this.recordRound(session, staked, returned);
+        if (session) this.setChips(session, p.stack);
       }
-      this.phase = 'result';
-      this.turnDeadline = null;
-      this.nextRoundAt = this.now() + BLACKJACK_TIMING.showResultMs;
-    } else {
-      this.turnDeadline = this.now() + BLACKJACK_TIMING.turnMs;
+      this.turnDeadline = Math.max(this.now(), this.dealtAt) + BLACKJACK_TIMING.turnMs;
     }
     this.publish();
   }
@@ -168,8 +243,16 @@ export class BlackjackTable extends Table {
 
   private view(viewerId: string): BlackjackView {
     const s = this.state;
-    const legal = s ? blackjack.getBlackjackActions(s) : null;
-    const hideHole = s !== null && !s.isComplete;
+    const now = this.now();
+    const dealing = s !== null && !this.settled && now < this.dealtAt;
+    const legal = s && !dealing ? blackjack.getBlackjackActions(s) : null;
+    const r = this.reveal(now);
+    this.shown = this.revealKey(now);
+    const seatsRound = (s?.players.length ?? 0) + 1;
+    // The opening deal goes round: player 1, 2, …, the dealer; then again.
+    const out = (seat: number, card: number) => card >= 2 || card * seatsRound + seat < r.dealt;
+    const hideHole = !r.flipped;
+    const done = this.settled;
     return {
       phase: this.phase,
       seats: this.seats.map((x) => (x ? { id: x.id, name: x.name, chips: x.chips } : null)),
@@ -181,25 +264,37 @@ export class BlackjackTable extends Table {
       bettingEndsAt: this.bettingEndsAt,
       turnDeadline: this.turnDeadline,
       // The dealer's hole card stays hidden until the players are done.
-      dealer: s ? s.dealer.map((c, i) => (hideHole && i === 1 ? null : cardToString(c))) : [],
-      dealerTotal: s && !hideHole ? blackjack.handTotal(s.dealer).total : null,
+      dealer: s
+        ? s.dealer
+            .slice(0, Math.min(r.dealerCards, s.dealer.length))
+            .filter((_, i) => out(seatsRound - 1, i))
+            .map((c, i) => (hideHole && i === 1 ? null : cardToString(c)))
+        : [],
+      dealerTotal:
+        s && !hideHole
+          ? blackjack.handTotal(s.dealer.slice(0, Math.min(r.dealerCards, s.dealer.length))).total
+          : null,
       players: s
-        ? s.players.map((p) => ({
+        ? s.players.map((p, seat) => ({
             id: p.id,
-            hands: p.hands.map((h) => ({
-              cards: h.cards.map(cardToString),
-              total: blackjack.handTotal(h.cards).total,
-              bet: h.bet,
-              outcome: h.outcome,
-              payout: h.payout,
-            })),
+            hands: p.hands.map((h) => {
+              // Split hands are past the deal: every card shows.
+              const cards = p.hands.length > 1 ? h.cards : h.cards.filter((_, i) => out(seat, i));
+              return {
+                cards: cards.map(cardToString),
+                total: blackjack.handTotal(cards).total,
+                bet: h.bet,
+                outcome: done ? h.outcome : null,
+                payout: done ? h.payout : 0,
+              };
+            }),
           }))
         : [],
       turn: legal ? { playerId: legal.playerId, hand: legal.handIndex } : null,
       legal: legal && legal.playerId === viewerId ? legal : null,
       fairness: {
         commitment: this.fair?.commitment ?? null,
-        seed: s?.isComplete ? (this.fair?.seed ?? null) : null,
+        seed: done ? (this.fair?.seed ?? null) : null,
       },
     };
   }
