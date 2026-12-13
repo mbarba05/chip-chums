@@ -6,10 +6,13 @@
  * see always match. Add a table to the layout and it appears here.
  */
 import {
+  floorHeight,
   levelOf,
+  openingsIn,
   regionsOn,
   type AreaLayout,
   type OnLevel,
+  type Rect,
   type TableLayout,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
@@ -53,6 +56,9 @@ export interface CasinoScene {
 
 const WALL_HEIGHT = 9.5;
 
+const inRect = (r: Rect, x: number, z: number) =>
+  x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ;
+
 export function buildCasino(layout: AreaLayout): CasinoScene {
   const root = new THREE.Group();
   root.name = layout.id;
@@ -71,7 +77,14 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
   const ground = floors.get(0)!;
   const on = (thing: OnLevel) => floors.get(levelOf(thing)) ?? ground;
   /** How high a hanging lamp's cord reaches on a floor. */
-  const ceiling = (thing: OnLevel) => (levelOf(thing) === 0 ? WALL_HEIGHT : UPPER_WALL_HEIGHT);
+  // A thing's ceiling; under an opening in the floor above, that floor's own ceiling.
+  const ceiling = (thing: OnLevel & { x: number; z: number }) => {
+    const level = levelOf(thing);
+    const above = layout.floors.find((f) => f.level === level + 1);
+    const open = above && openingsIn(layout, above.level).some((r) => inRect(r, thing.x, thing.z));
+    if (open) return above.y - floorHeight(layout, level) + UPPER_WALL_HEIGHT;
+    return level === 0 ? WALL_HEIGHT : UPPER_WALL_HEIGHT;
+  };
 
   cameraBlockers.push(...addRoom(ground, layout));
   for (const floor of layout.floors.filter((f) => f.level > 0))
@@ -142,11 +155,16 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
 
   // Each floor's lamp lights, so a floor you're standing above can go dark (it's mostly
   // hidden under the slab, and lighting two floors at once costs frame rate).
+  // Lamps under an opening stay lit from the floor above too, so looking down isn't into the dark.
   const lamps = new Map<number, THREE.Light[]>();
+  const seenFromAbove = new Set<THREE.Light>();
   for (const [level, g] of floors) {
     const lights: THREE.Light[] = [];
+    const openings = openingsIn(layout, level + 1);
     g.traverse((o) => {
-      if (o instanceof THREE.PointLight) lights.push(o);
+      if (!(o instanceof THREE.PointLight)) return;
+      lights.push(o);
+      if (openings.some((r) => inRect(r, o.position.x, o.position.z))) seenFromAbove.add(o);
     });
     lamps.set(level, lights);
   }
@@ -162,7 +180,9 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
     outside,
     tvs,
     setViewLevel(level) {
-      for (const [l, lights] of lamps) for (const light of lights) light.visible = l === level;
+      for (const [l, lights] of lamps)
+        for (const light of lights)
+          light.visible = l === level || (l === level - 1 && seenFromAbove.has(light));
     },
     update(time, dt) {
       for (const model of tables.values()) model.update?.(time, dt);
