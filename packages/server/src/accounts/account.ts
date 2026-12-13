@@ -3,7 +3,7 @@ import type { Avatar, GameKind, PlayerStats, ServerMessage } from '@chip-chums/s
 export function emptyStats(): PlayerStats {
   return {
     roundsPlayed: 0,
-    roundsByGame: { holdem: 0, blackjack: 0, roulette: 0, slots: 0 },
+    roundsByGame: { holdem: 0, blackjack: 0, roulette: 0, slots: 0, craps: 0 },
     biggestWin: 0,
     netWinnings: 0,
   };
@@ -75,7 +75,8 @@ export class PlayerAccount {
   recordRound(game: GameKind, staked: number, returned: number): void {
     const profit = returned - staked;
     this.stats.roundsPlayed++;
-    this.stats.roundsByGame[game]++;
+    // Saved stats from before a game existed have no count for it yet.
+    this.stats.roundsByGame[game] = (this.stats.roundsByGame[game] ?? 0) + 1;
     this.stats.netWinnings += profit;
     this.stats.biggestWin = Math.max(this.stats.biggestWin, profit);
     this.dirty = true;

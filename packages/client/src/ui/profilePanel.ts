@@ -13,6 +13,7 @@ const GAME_NAMES: Record<GameKind, string> = {
   blackjack: 'Blackjack rounds',
   roulette: 'Roulette spins',
   slots: 'Slot spins',
+  craps: 'Craps rolls',
 };
 
 export class ProfilePanel {

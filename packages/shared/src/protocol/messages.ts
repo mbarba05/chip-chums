@@ -64,6 +64,42 @@ const rouletteBet = z.discriminatedUnion('type', [
   }),
 ]);
 
+const crapsPoint = z.union([
+  z.literal(4),
+  z.literal(5),
+  z.literal(6),
+  z.literal(8),
+  z.literal(9),
+  z.literal(10),
+]);
+const die = z.number().int().min(1).max(6);
+const crapsBet = z.discriminatedUnion('type', [
+  z.object({ type: z.enum(['pass', 'dontPass', 'come', 'dontCome', 'field']), amount: chips }),
+  z.object({
+    type: z.literal('odds'),
+    on: z.enum(['pass', 'dontPass', 'come', 'dontCome']),
+    point: crapsPoint.optional(),
+    amount: chips,
+  }),
+  z.object({ type: z.enum(['place', 'buy', 'lay']), number: crapsPoint, amount: chips }),
+  z.object({
+    type: z.literal('big'),
+    number: z.union([z.literal(6), z.literal(8)]),
+    amount: chips,
+  }),
+  z.object({
+    type: z.literal('hard'),
+    number: z.union([z.literal(4), z.literal(6), z.literal(8), z.literal(10)]),
+    amount: chips,
+  }),
+  z.object({
+    type: z.literal('prop'),
+    prop: z.enum(['any7', 'anyCraps', 'two', 'three', 'yo', 'twelve', 'horn', 'ce']),
+    amount: chips,
+  }),
+  z.object({ type: z.literal('hop'), dice: z.tuple([die, die]), amount: chips }),
+]);
+
 export const tableActionSchema = z.discriminatedUnion('game', [
   z.object({ game: z.literal('holdem'), action: holdemAction }),
   z.object({
@@ -78,6 +114,18 @@ export const tableActionSchema = z.discriminatedUnion('game', [
     action: z.object({ type: z.literal('bets'), bets: z.array(rouletteBet).min(1).max(20) }),
   }),
   z.object({ game: z.literal('slots'), action: z.object({ type: z.literal('spin'), bet: chips }) }),
+  z.object({
+    game: z.literal('craps'),
+    action: z.discriminatedUnion('type', [
+      z.object({ type: z.literal('bets'), bets: z.array(crapsBet).min(1).max(6) }),
+      // The shooter throws the dice (otherwise they're thrown when betting time runs out).
+      z.object({ type: z.literal('roll') }),
+      // Take a bet down (named by its spot, see craps.spotOf).
+      z.object({ type: z.literal('remove'), spot: z.string().max(40) }),
+      // Place, buy and hardway bets (and come odds) play on come-out rolls too.
+      z.object({ type: z.literal('working'), working: z.boolean() }),
+    ]),
+  }),
 ]);
 export type TableAction = z.infer<typeof tableActionSchema>;
 
@@ -194,7 +242,7 @@ export interface LobbyInfo {
   capacity: number;
 }
 
-export type GameKind = 'holdem' | 'blackjack' | 'roulette' | 'slots';
+export type GameKind = 'holdem' | 'blackjack' | 'roulette' | 'slots' | 'craps';
 
 /**
  * Betting limits for a table. For Hold'em, `minBet` is the big blind (the

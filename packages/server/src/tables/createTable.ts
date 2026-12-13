@@ -1,6 +1,7 @@
 import type { TableLayout } from '@chip-chums/shared';
 import type { Lobby } from '../lobby';
 import { BlackjackTable } from './blackjackTable';
+import { CrapsTable } from './crapsTable';
 import { HoldemTable } from './holdemTable';
 import { RouletteTable } from './rouletteTable';
 import { SlotsTable } from './slotsTable';
@@ -16,5 +17,7 @@ export function createTable(layout: TableLayout, lobby: Lobby, now: () => number
       return new RouletteTable(layout, lobby, now);
     case 'slots':
       return new SlotsTable(layout, lobby, now);
+    case 'craps':
+      return new CrapsTable(layout, lobby, now);
   }
 }

@@ -21,6 +21,7 @@ export class Hud {
     private readonly parent: HTMLElement,
     onLeave: () => void,
     onProfile: () => void,
+    onSettings: () => void,
   ) {
     this.el = h(
       'div',
@@ -31,6 +32,11 @@ export class Hud {
         'button',
         { className: 'btn small trophy', title: 'Stats & leaderboard', onclick: onProfile },
         '🏆',
+      ),
+      h(
+        'button',
+        { className: 'btn small trophy', title: 'Settings (sound)', onclick: onSettings },
+        '⚙️',
       ),
       h('button', { className: 'btn small leave', onclick: onLeave }, 'Leave'),
     );

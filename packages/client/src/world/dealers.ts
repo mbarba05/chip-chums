@@ -3,7 +3,7 @@
  * for show (the server runs the game); each one watches its table's state and
  * deals, spins or rakes in chips when something happens there.
  */
-import { SPECIES, dealerSpot, type TableLayout, type TableView } from '@chip-chums/shared';
+import { SPECIES, craps, dealerSpot, type TableLayout, type TableView } from '@chip-chums/shared';
 import type * as THREE from 'three';
 import { showBubble } from '../characters/bubble';
 import { buildCharacter, type CharacterRig, type Gesture } from '../characters/character';
@@ -49,6 +49,21 @@ export function dealerCue(prev: TableView | undefined, next: TableView): DealerC
       const spun = n.lastResult && n.lastResult.seed !== p?.lastResult?.seed;
       if (p && spun) return { gesture: 'spin', line: 'No more bets!' };
       if (n.phase === 'betting' && p?.phase === 'result') return { line: 'Place your bets!' };
+      return null;
+    }
+    case 'craps': {
+      const p = prev?.game === 'craps' ? prev.state : undefined;
+      const n = next.state;
+      const r = n.lastRoll;
+      if (p && r && r.commitment !== p.lastRoll?.commitment)
+        return { gesture: 'collect', line: craps.callRoll(r.dice, r.point) };
+      if (
+        n.phase === 'betting' &&
+        p?.phase === 'rolling' &&
+        n.point === null &&
+        p.lastRoll?.sevenOut
+      )
+        return { line: 'New shooter coming out!' };
       return null;
     }
     case 'slots':
