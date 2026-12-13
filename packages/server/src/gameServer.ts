@@ -27,6 +27,7 @@ import { randomUUID } from './random';
 import { MemoryAccountStore } from './accounts/memoryStore';
 import type { AccountStore } from './accounts/types';
 import { SERVER_CONFIG } from './config';
+import { CarLot } from './cars/carLot';
 import { Lobby } from './lobby';
 import { LobbyManager } from './lobbyManager';
 import { NpcDirector } from './npc/director';
@@ -60,6 +61,17 @@ export const JUMP_COOLDOWN_MS = 600;
  * sockets out of this class means almost all server behaviour can be unit
  * tested with fake transports and a fake clock.
  */
+/** What you can't do from behind the wheel. */
+const IN_CAR_BLOCKED = new Set<ClientMessage['type']>([
+  'move',
+  'jump',
+  'sit',
+  'perch',
+  'buyDrink',
+  'restyle',
+  'exchange',
+]);
+
 export class GameServer {
   readonly sessions = new Map<string, Session>();
 
@@ -167,9 +179,31 @@ export class GameServer {
     for (const lobby of [...this.lobbies.lobbies.values()]) {
       for (const table of lobby.tables.values()) table.update(now);
       if (this.npcsEnabled) this.directorFor(lobby).tick(now);
+      this.carsFor(lobby).tick(now);
       this.broadcastPositions(lobby);
     }
     if (now - this.lastSaveAt >= SERVER_CONFIG.saveIntervalMs) this.saveAccounts();
+  }
+
+  // ---------------------------------------------------------------- cars
+
+  private readonly carLots = new Map<string, CarLot>();
+
+  /** The cars in a lobby (made the first time someone needs them). */
+  carsFor(lobby: Lobby): CarLot {
+    let lot = this.carLots.get(lobby.id);
+    if (!lot) {
+      lot = new CarLot(lobby, {
+        now: () => this.now(),
+        fail: (session, code, message) => this.fail(session, code, message),
+        log: (session, kind, cashDelta) => {
+          const id = session.account.id;
+          if (id) this.accounts.store.log(id, kind, 0, cashDelta, this.now());
+        },
+      });
+      this.carLots.set(lobby.id, lot);
+    }
+    return lot;
   }
 
   // ---------------------------------------------------------------- NPC patrons
@@ -291,7 +325,24 @@ export class GameServer {
 
   /** Route a validated message from a ready player. */
   protected handle(session: Session, message: ClientMessage): void {
+    if (session.carId && IN_CAR_BLOCKED.has(message.type)) {
+      // Behind the wheel your feet are on the pedals: walking and jumping just don't happen.
+      if (message.type === 'move' || message.type === 'jump') return;
+      return this.fail(session, 'illegal_action', 'Get out of the car first');
+    }
     switch (message.type) {
+      case 'enterCar':
+      case 'exitCar':
+      case 'drive':
+      case 'honk':
+      case 'stealCar':
+      case 'theftResult':
+      case 'buyCar':
+      case 'useCar': {
+        const lobby = this.lobbyOf(session);
+        if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
+        return this.carsFor(lobby).handle(session, message);
+      }
       case 'joinPublic':
         return this.joinLobby(session, this.lobbies.findPublic());
       case 'createPrivate':
@@ -597,6 +648,7 @@ export class GameServer {
     for (const table of lobby.tables.values()) {
       session.send({ type: 'tableState', tableId: table.id, ...table.viewFor(session.id) });
     }
+    this.carsFor(lobby).join(session);
   }
 
   protected leaveLobby(session: Session): void {
@@ -605,6 +657,7 @@ export class GameServer {
     const lobby = this.lobbyOf(session);
     session.lobbyId = null;
     if (!lobby) return;
+    this.carsFor(lobby).leave(session);
     lobby.members.delete(session.id);
     lobby.moved.delete(session.id);
     lobby.broadcast({ type: 'playerLeft', playerId: session.id });
@@ -612,6 +665,7 @@ export class GameServer {
       // The last real player left: send the NPCs home too, then clean up.
       this.npcDirectors.get(lobby.id)?.dispose();
       this.npcDirectors.delete(lobby.id);
+      this.carLots.delete(lobby.id);
     }
     this.lobbies.removeIfEmpty(lobby);
   }

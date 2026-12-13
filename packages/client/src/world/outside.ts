@@ -11,7 +11,7 @@
  */
 import {
   MAPLE_LANE,
-  PARKED_CARS,
+  DEALERSHIP,
   STOREFRONTS,
   STOREFRONT_WIDTH,
   STOREFRONT_Z,
@@ -688,7 +688,6 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
     if (lamp.z > ROAD.maxZ + 2) addLampPost(g, lamp.x, lamp.z, Math.sign(MAPLE_LANE.x - lamp.x), 0);
     else addLampPost(g, lamp.x, lamp.z, 0, lamp.z < (ROAD.minZ + ROAD.maxZ) / 2 ? 1 : -1);
   }
-  for (const car of PARKED_CARS) addCar(g, car.x, car.z, car.length, car.color);
   addShops(g, STOREFRONT_Z);
   g.add(buildTown(layout));
   addRoadblocks(g);
@@ -770,55 +769,6 @@ function addLampPost(g: THREE.Group, x: number, z: number, ax: number, az: numbe
   pool.rotation.x = -Math.PI / 2;
   pool.position.set(x + ax * 1.2, 0.02, z + az * 1.2);
   g.add(pool);
-}
-
-/** A round cartoon car, parked along the road (pointing along x). */
-function addCar(g: THREE.Group, x: number, z: number, length: number, color: string): void {
-  const car = new THREE.Group();
-  car.position.set(x, 0, z);
-  const paint = toon(color);
-  addMesh(car, new THREE.BoxGeometry(length, 0.8, 2), paint, { y: 0.7 });
-  addMesh(car, new THREE.BoxGeometry(length * 0.55, 0.75, 1.8), paint, {
-    x: -length * 0.05,
-    y: 1.45,
-  });
-  const glass = noOutline(toon('#9fe3ff'));
-  addMesh(car, new THREE.BoxGeometry(length * 0.5, 0.5, 1.84), glass, {
-    x: -length * 0.05,
-    y: 1.5,
-  });
-  const tire = toon('#1e1628');
-  const hub = toon('#d8d4e6');
-  for (const wx of [-length * 0.32, length * 0.32])
-    for (const wz of [-1, 1]) {
-      const wheel = addMesh(car, new THREE.CylinderGeometry(0.42, 0.42, 0.3, 16), tire, {
-        x: wx,
-        y: 0.42,
-        z: wz * 0.95,
-      });
-      wheel.rotation.x = Math.PI / 2;
-      const cap = addMesh(car, new THREE.CylinderGeometry(0.18, 0.18, 0.32, 10), hub, {
-        x: wx,
-        y: 0.42,
-        z: wz * 0.95,
-      });
-      cap.rotation.x = Math.PI / 2;
-    }
-  const lamp = noOutline(new THREE.MeshBasicMaterial({ color: '#fff3c2' }));
-  const tail = noOutline(new THREE.MeshBasicMaterial({ color: '#ff5050' }));
-  for (const wz of [-0.65, 0.65]) {
-    addMesh(car, new THREE.BoxGeometry(0.06, 0.22, 0.4), lamp, {
-      x: length / 2 + 0.01,
-      y: 0.8,
-      z: wz,
-    }).castShadow = false;
-    addMesh(car, new THREE.BoxGeometry(0.06, 0.22, 0.4), tail, {
-      x: -length / 2 - 0.01,
-      y: 0.8,
-      z: wz,
-    }).castShadow = false;
-  }
-  g.add(car);
 }
 
 /** Shops across the street. The salon and the clothing store are open; the rest come later. */
@@ -994,6 +944,8 @@ function addHedgesAndTrees(g: THREE.Group, front: number, layout: AreaLayout): v
   const dark = toon('#2f9a57');
   for (const side of [-1, 1]) {
     for (let x = 20.2; x < TOWN_EDGE; x += 1.3) {
+      // A gap for the car dealership's showroom.
+      if (side === 1 && Math.abs(x - DEALERSHIP.x) < DEALERSHIP.width / 2 + 0.5) continue;
       addMesh(g, new THREE.IcosahedronGeometry(0.7, 0), x % 2.6 < 1.3 ? leaf : dark, {
         x: side * x,
         y: 0.5,

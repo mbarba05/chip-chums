@@ -105,6 +105,12 @@ export class RemotePlayers {
     this.scene.add(rig.root);
   }
 
+  /** Hide someone (they're driving: their car stands in for them). */
+  setHidden(id: string, hidden: boolean): void {
+    const r = this.players.get(id);
+    if (r) r.rig.root.visible = !hidden;
+  }
+
   /** Someone changed their look (at the salon or clothing store): swap their critter in place. */
   restyle(id: string, avatar: Avatar): void {
     const r = this.players.get(id);

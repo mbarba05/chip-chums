@@ -8,6 +8,7 @@
  * to do so; the houses are simple boxes with a roof, a door and windows.
  */
 import {
+  DEALERSHIP,
   FOUNTAIN,
   HOUSES,
   MAPLE_LANE,
@@ -22,6 +23,7 @@ import {
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
+import { buildCarMesh } from './carFleet';
 
 export function buildTown(layout: AreaLayout): THREE.Group {
   const g = new THREE.Group();
@@ -29,7 +31,105 @@ export function buildTown(layout: AreaLayout): THREE.Group {
   addMapleLane(g);
   for (const house of HOUSES) addHouse(g, house);
   addPark(g, layout);
+  addDealership(g);
   return g;
+}
+
+// ------------------------------------------------------------------ Chip Motors
+
+/** The car dealership: a glass showroom with cars on display, its door onto the sidewalk. */
+function addDealership(g: THREE.Group): void {
+  const { x, width, minZ, maxZ } = DEALERSHIP;
+  const depth = maxZ - minZ;
+  const height = 6.5;
+  const cz = (minZ + maxZ) / 2;
+  const wall = toon('#f3f0ff');
+  const trim = toon('#4b8bff');
+  // Back and side walls, a roof, and a shiny floor.
+  addMesh(g, new THREE.BoxGeometry(width, height, 0.4), wall, { x, y: height / 2, z: minZ });
+  for (const s of [-1, 1])
+    addMesh(g, new THREE.BoxGeometry(0.4, height, depth), wall, {
+      x: x + (s * width) / 2,
+      y: height / 2,
+      z: cz,
+    });
+  addMesh(g, new THREE.BoxGeometry(width + 0.8, 0.5, depth + 0.8), trim, {
+    x,
+    y: height + 0.25,
+    z: cz,
+  });
+  flat(g, width, depth, noOutline(toon('#d8d4e6')), x, cz, 0.02);
+  // The glass front, in panes, with a door in the middle.
+  const glass = noOutline(
+    new THREE.MeshBasicMaterial({
+      color: '#bfeaff',
+      transparent: true,
+      opacity: 0.25,
+      depthWrite: false,
+    }),
+  );
+  const front = addMesh(g, new THREE.PlaneGeometry(width, height), glass, {
+    x,
+    y: height / 2,
+    z: maxZ,
+  });
+  front.castShadow = false;
+  for (let px = -width / 2; px <= width / 2 + 0.01; px += 4)
+    addMesh(g, new THREE.BoxGeometry(0.2, height, 0.2), trim, {
+      x: x + px,
+      y: height / 2,
+      z: maxZ,
+    });
+  addMesh(g, new THREE.BoxGeometry(2.4, 0.2, 0.25), trim, { x, y: 3.4, z: maxZ });
+  // Cars on display, turned to show off.
+  const display = [
+    { model: 'roadster', color: '#e8414b', dx: -7, turn: 0.6 },
+    { model: 'pickup', color: '#2fae64', dx: 0, turn: Math.PI / 2 },
+    { model: 'bubble', color: '#6fd3ff', dx: 7, turn: -0.6 },
+  ] as const;
+  for (const d of display) {
+    const car = buildCarMesh(d.model, d.color).root;
+    car.position.set(x + d.dx, 0.05, cz + 1);
+    car.rotation.y = d.turn;
+    g.add(car);
+    // A turntable under each.
+    const disc = flat(g, 1, 1, noOutline(toon('#ffc83d')), x + d.dx, cz + 1, 0.03);
+    disc.geometry = new THREE.CircleGeometry(3.2, 32);
+  }
+  // The big sign on the roof.
+  const sign = canvasTexture(768, 160, (c, w, h) => {
+    c.beginPath();
+    c.roundRect(6, 6, w - 12, h - 12, 36);
+    c.fillStyle = '#4b8bff';
+    c.fill();
+    c.lineWidth = 8;
+    c.strokeStyle = PALETTE.gold;
+    c.stroke();
+    c.font = `900 84px ${FONT}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = '#ffffff';
+    c.fillText('🚗 CHIP MOTORS', w / 2, h / 2 + 4);
+  });
+  const board = addMesh(
+    g,
+    new THREE.PlaneGeometry(14, 2.9),
+    noOutline(new THREE.MeshBasicMaterial({ map: sign, transparent: true })),
+    { x, y: height + 2, z: maxZ - 0.5 },
+  );
+  board.castShadow = false;
+  // Bunting: little flags strung along the front.
+  const colors = ['#e8414b', '#ffc83d', '#4b8bff', '#2fae64'];
+  for (let i = 0; i < 16; i++) {
+    const flag = addMesh(
+      g,
+      new THREE.ConeGeometry(0.3, 0.6, 3),
+      noOutline(toon(colors[i % colors.length]!)),
+      { x: x - width / 2 + 0.8 + i * ((width - 1.6) / 15), y: height - 0.6, z: maxZ + 0.3 },
+    );
+    flag.rotation.x = Math.PI;
+    flag.castShadow = false;
+  }
 }
 
 /** A flat, unlit-by-shadow plane lying on the ground. */

@@ -19,6 +19,7 @@ import {
   type TableViews,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
+import { CarController } from './cars/carController';
 import { showBubble } from './characters/bubble';
 import { buildCharacter, type CharacterRig } from './characters/character';
 import { Input } from './engine/input';
@@ -118,6 +119,7 @@ export class Game {
   private readonly profilePanel: ProfilePanel;
   private readonly barPanel: BarPanel;
   private readonly shopPanel: ShopPanel;
+  private readonly cars: CarController;
   private readonly drinks: Drinks;
   private readonly drinkHud: DrinkHud;
   private readonly drunkPass: DrunkPass;
@@ -213,6 +215,25 @@ export class Game {
       (drink) => this.conn?.send({ type: 'buyDrink', drink }),
       () => this.orbit.setShot(null),
     );
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const game = this;
+    this.cars = new CarController(this.scene, uiEl, {
+      get me() {
+        return game.me;
+      },
+      get cash() {
+        return game.cash;
+      },
+      get player() {
+        return game.player;
+      },
+      input: this.input,
+      orbit: this.orbit,
+      remotes: this.remotes,
+      send: (message) => this.conn?.send(message),
+      toast: (text) => toast(uiEl, text),
+      time: () => this.timer.getElapsed(),
+    });
     this.shopPanel = new ShopPanel(
       uiEl,
       (part, swatch) => this.conn?.send({ type: 'restyle', part, color: swatch.color }),
@@ -425,6 +446,7 @@ export class Game {
     this.cashierPanel.close();
     this.barPanel.close();
     this.shopPanel.close();
+    this.cars.reset();
     this.profilePanel.close();
     this.drinks.clear();
     this.perches.clear();
@@ -441,6 +463,7 @@ export class Game {
 
   private listen(conn: Connection): void {
     this.conn = conn;
+    this.cars.listen(conn);
     conn.onClose = (reason) => {
       if (this.conn !== conn) return;
       this.disconnect();
@@ -489,6 +512,7 @@ export class Game {
       // Already sitting somewhere (e.g. an NPC that was here before you)? Put them there.
       if (m.player.perch || m.player.tableId) this.applySeats();
       this.updatePlayerCount();
+      this.cars.applyDrivers();
       if (!m.player.npc) this.chat.add('', `${m.player.name} joined the casino`, true);
     });
     conn.on('playerLeft', (m) => {
@@ -515,6 +539,7 @@ export class Game {
       this.cashierPanel.setWallet({ chips: m.chips, cash: m.cash });
       this.barPanel.update(m.cash, this.holding);
       if (this.myAvatar) this.shopPanel.update(this.myAvatar, m.cash);
+      this.cars.dealer.update(m.cash);
       const view = this.myTable && this.tableViews.get(this.myTable.id);
       if (view) this.renderScreen(view); // re-enable chips the player can now afford
     });
@@ -778,7 +803,11 @@ export class Game {
     else this.orbit.state.yaw += dt * 0.15; // slow showcase spin behind the menu
 
     const drunkAmount = this.drunkFrame(inLobby, time, dt);
+    // Behind the wheel the car moves you; during a break-in you stay put.
+    const driving = inLobby && this.cars.driveFrame(dt, look.dx !== 0 || look.dy !== 0);
+    this.player.frozen = !inLobby || driving || this.cars.heist.open;
     this.player.update(this.input, this.orbit.state.yaw, time, dt);
+    if (inLobby) this.cars.keepOut();
     const focus = this.player.focus;
     const head = new THREE.Vector3(focus.x, focus.y + (inLobby ? 2.2 : 1.6), focus.z);
     this.orbit.update(head, dt);
@@ -799,6 +828,7 @@ export class Game {
     if (screen?.visible) screen.tick();
     if (this.chipsDirty && !screen?.spinning) this.refreshChips();
     this.remotes.update(performance.now(), time);
+    this.cars.update(performance.now(), time, dt);
     this.casino.update(time, dt);
     this.drinks.update(time);
     // The nearest TV in earshot, a few times a second.
@@ -885,6 +915,10 @@ export class Game {
     const conn = this.conn;
     if (!conn) return;
     this.drinkControls(conn);
+    if (this.cars.isDriving || this.cars.heist.open) {
+      this.prompt.show(undefined);
+      return;
+    }
     const perch = this.myPerch;
     if (perch) return this.perchedFrame(conn, perch);
     if (this.player.seated) {
@@ -898,7 +932,8 @@ export class Game {
     const free = this.interactions.filter(
       (p) => p.kind !== 'seat' || ![...this.perches.values()].includes(p.id),
     );
-    const near = findNearest(free, this.player.x, this.player.z, this.player.level);
+    const near =
+      findNearest(free, this.player.x, this.player.z, this.player.level) ?? this.cars.nearbyCar();
     if (this.input.wasPressed('Space') && this.player.jump()) conn.send({ type: 'jump' });
     const cashier = this.casino.cashier;
     const atCashier = near?.kind === 'cashier';
@@ -916,6 +951,9 @@ export class Game {
     } else if (this.barPanel.open) {
       this.prompt.show(undefined);
       if (!atBar || this.input.wasPressed('Escape')) this.barPanel.close();
+    } else if (this.cars.dealer.open) {
+      this.prompt.show(undefined);
+      if (near?.kind !== 'dealership' || this.input.wasPressed('Escape')) this.cars.dealer.close();
     } else if (this.shopPanel.open) {
       this.prompt.show(undefined);
       const at = this.shopPanel.which === 'fur' ? 'salon' : 'tailor';
@@ -932,6 +970,10 @@ export class Game {
         } else if (near.kind === 'salon' || near.kind === 'tailor') {
           if (this.myAvatar)
             this.shopPanel.show(near.kind === 'salon' ? 'fur' : 'outfit', this.myAvatar, this.cash);
+        } else if (near.kind === 'dealership') {
+          this.cars.dealer.show(this.cash, this.cars.garage);
+        } else if (near.kind === 'car') {
+          this.cars.interact(near);
         } else if (near.kind === 'tv') {
           this.casino.tvs.flip(near.id); // just on your screen
           sound.play('tv');

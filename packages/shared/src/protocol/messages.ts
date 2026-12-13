@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { DRINK_IDS, type DrinkId, type DrinkStatus } from '../core/bar';
 import type { ExchangeDirection } from '../core/economy';
 import type { TableView } from './views';
+import { CAR_MODEL_IDS, type CarModelId, type Garage, type TheftStage } from '../world/cars';
 
 // ---------------------------------------------------------------------------
 // shared pieces
@@ -185,6 +186,23 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('putDown') }),
   /** Get a one-time code to sign in to this account on another device. */
   z.object({ type: z.literal('getTransferCode') }),
+  // Cars: get in and out, drive (the pose, checked like walking), break into
+  // a parked car (start, then report each mini-game), and the dealership.
+  z.object({ type: z.literal('enterCar'), carId: z.string().max(32) }),
+  z.object({ type: z.literal('exitCar') }),
+  z.object({
+    type: z.literal('drive'),
+    seq: z.number().int().nonnegative(),
+    x: finite,
+    z: finite,
+    rotY: finite,
+    speed: finite,
+  }),
+  z.object({ type: z.literal('honk') }),
+  z.object({ type: z.literal('stealCar'), carId: z.string().max(32) }),
+  z.object({ type: z.literal('theftResult'), carId: z.string().max(32), ok: z.boolean() }),
+  z.object({ type: z.literal('buyCar'), model: z.enum(CAR_MODEL_IDS), color: hexColor }),
+  z.object({ type: z.literal('useCar'), carId: z.string().max(32) }),
   /** Buy a new fur color at the salon, or an outfit at the clothing store. */
   z.object({ type: z.literal('restyle'), part: z.enum(['fur', 'outfit']), color: hexColor }),
 ]);
@@ -213,6 +231,26 @@ export function parseClientMessage(raw: string): ParseResult {
 
 // ---------------------------------------------------------------------------
 // server → client
+
+/** A car in the lobby, as everyone sees it. */
+export interface CarSnapshot {
+  id: string;
+  model: CarModelId;
+  color: string;
+  x: number;
+  z: number;
+  rotY: number;
+  /** Parked on the street (anyone can steal it), or someone's own car. */
+  kind: 'street' | 'owned';
+  /** The owner's name, for owned cars. */
+  ownerName: string | null;
+  /** The player who owns it (if they're here), who's driving it, who hot-wired it. */
+  ownerId: string | null;
+  driver: string | null;
+  hotwiredBy: string | null;
+  /** Someone's breaking in right now (door open, hood up). */
+  breakIn: boolean;
+}
 
 export interface PlayerSnapshot {
   id: string;
@@ -351,6 +389,15 @@ export type ServerMessage =
   /** Someone jumped (everyone but the jumper sees this; they already did). */
   | { type: 'jumped'; playerId: string }
   | { type: 'restyled'; playerId: string; avatar: Avatar }
+  | { type: 'cars'; cars: CarSnapshot[] }
+  | { type: 'carUpdate'; car: CarSnapshot }
+  | { type: 'carGone'; carId: string }
+  | { type: 'carMoves'; cars: Array<{ id: string; x: number; z: number; rotY: number }> }
+  | { type: 'carCorrection'; seq: number; carId: string; x: number; z: number; rotY: number }
+  | { type: 'theftStage'; carId: string; stage: TheftStage; timeLimitMs: number }
+  | { type: 'carAlarm'; carId: string }
+  | { type: 'honk'; carId: string }
+  | { type: 'garage'; garage: Garage }
   /** A player's drink or drunkenness changed (sent to everyone in the lobby). */
   | { type: 'drinkStatus'; playerId: string; status: DrinkStatus }
   | { type: 'transferCode'; code: string; expiresAt: number }
