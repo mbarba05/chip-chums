@@ -35,6 +35,20 @@ export interface FloorLayout {
   y: number;
   /** Openings you can't stand on, like the stairwell. */
   holes: Rect[];
+  /**
+   * Walkable ground on this floor beyond the area's bounds: a doorway, the
+   * street outside. They overlap where you can walk from one to the next, and
+   * the gaps between them are walls.
+   */
+  regions?: Rect[];
+}
+
+/** A doorway in the building's front wall (the bounds' maxZ side). */
+export interface Doorway {
+  /** Center of the opening, along the wall. */
+  x: number;
+  /** Width of the opening in the wall. */
+  width: number;
 }
 
 /**
@@ -145,6 +159,7 @@ export function barStools(bar: StationLayout): LoungeSeat[] {
 export interface AreaLayout {
   id: string;
   name: string;
+  /** The building's walkable floor; its walls stand just outside. Floors can add regions beyond it. */
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   spawn: { x: number; z: number; rotY: number };
   tables: TableLayout[];
@@ -155,13 +170,18 @@ export interface AreaLayout {
   seats: LoungeSeat[];
   tvs: TvLayout[];
   watchSpots: WatchSpot[];
-  /** Every floor, ground floor first. The bounds apply to all of them. */
+  /** Every floor, ground floor first. The bounds apply to all of them; a floor's regions add more ground. */
   floors: FloorLayout[];
   stairs: Stairs[];
+  /** The way out to the street, if the building has one. */
+  frontDoor?: Doorway;
 }
 
 /** Height of one storey: the ground floor's walls, and where the floor above sits. */
 export const STOREY_HEIGHT = 9.5;
+
+/** The walls stand this far outside the walkable bounds (a critter's shoulder room). */
+export const WALL_GAP = 1;
 
 const BAR: StationLayout = {
   id: 'bar',
@@ -216,6 +236,39 @@ const STAIRS: Stairs = {
 };
 
 const UP = { level: 1 } as const;
+
+/** The casino's walkable floor; the front doors open onto the street on its maxZ side. */
+const BUILDING = { minX: -18, maxX: 18, minZ: -14, maxZ: 14 };
+const FRONT_DOOR: Doorway = { x: 0, width: 5 };
+
+/**
+ * Outside: a short walk through the doors, then the street (sidewalk, road and
+ * the far sidewalk). The street is one wide region so later areas, like a
+ * town, can join it at either end.
+ */
+export const STREET: Rect = { minX: -34, maxX: 34, minZ: BUILDING.maxZ + 2, maxZ: 33 };
+const DOORWAY: Rect = {
+  minX: FRONT_DOOR.x - FRONT_DOOR.width / 2 + 0.6,
+  maxX: FRONT_DOOR.x + FRONT_DOOR.width / 2 - 0.6,
+  minZ: BUILDING.maxZ - 1,
+  maxZ: STREET.minZ + 0.5,
+};
+
+/** Where the road runs (between the curbs), and the sidewalks either side of it. */
+export const ROAD = { minZ: 23, maxZ: 29.5 };
+
+/** Lamp posts along both sidewalks: solid, like the rest of the street furniture. */
+export const STREET_LAMPS: Circle[] = [-28, -14, 14, 28].flatMap((x) => [
+  { x, z: ROAD.minZ - 0.8, r: 0.35 },
+  { x, z: ROAD.maxZ + 0.8, r: 0.35 },
+]);
+
+/** Cars parked along the near curb: center, length along the road, and paint. */
+export const PARKED_CARS = [
+  { x: -22, z: ROAD.minZ + 1.3, length: 4.4, color: '#4b8bff' },
+  { x: 9, z: ROAD.minZ + 1.3, length: 4.4, color: '#ffc83d' },
+  { x: 24, z: ROAD.minZ + 1.3, length: 4.4, color: '#3cc6c0' },
+];
 
 const TABLES: TableLayout[] = [
   // Hold'em: minBet = big blind, maxBet = max buy-in
@@ -358,7 +411,7 @@ const DEALERS: Circle[] = TABLES.flatMap((t) => {
 export const CASINO_FLOOR: AreaLayout = {
   id: 'casino-floor',
   name: 'Casino Floor',
-  bounds: { minX: -18, maxX: 18, minZ: -14, maxZ: 14 },
+  bounds: BUILDING,
   spawn: { x: 0, z: 9, rotY: Math.PI },
   tables: TABLES,
   stations: [
@@ -408,6 +461,11 @@ export const CASINO_FLOOR: AreaLayout = {
     { x: -9.6, z: -5, r: 1.7, ...UP },
     ...[-4.5, -2.5, -0.5, 1.5].map((z) => ({ x: 17.6, z, r: 1, ...UP })),
     ...VIP_COUCHES.flatMap((c) => c.obstacles),
+    // Outside: lamp posts, and parked cars (two circles each)
+    ...STREET_LAMPS,
+    ...PARKED_CARS.flatMap((car) =>
+      [-1, 1].map((side) => ({ x: car.x + side * car.length * 0.22, z: car.z, r: 1.15 })),
+    ),
   ],
   seats: [...barStools(BAR), ...[...COUCHES, ...VIP_COUCHES].flatMap((c) => c.seats)],
   tvs: [
@@ -426,7 +484,7 @@ export const CASINO_FLOOR: AreaLayout = {
     ...[4.4, 6.1, 7.8].map((z) => ({ tvId: 'tv-vip', x: -11.6, z, rotY: -Math.PI / 2, ...UP })),
   ],
   floors: [
-    { level: 0, name: 'Casino Floor', y: 0, holes: [] },
+    { level: 0, name: 'Casino Floor', y: 0, holes: [], regions: [DOORWAY, STREET] },
     {
       level: 1,
       name: 'High Roller Lounge',
@@ -435,10 +493,45 @@ export const CASINO_FLOOR: AreaLayout = {
     },
   ],
   stairs: [STAIRS],
+  frontDoor: FRONT_DOOR,
 };
 
-/** Clamp a point into the area's walkable bounds. */
-export function clampToBounds(area: AreaLayout, x: number, z: number): { x: number; z: number } {
+/** Everywhere walkable on a floor: the bounds, then the floor's own regions. */
+export function regionsOn(area: AreaLayout, level = 0): Rect[] {
+  const floor = area.floors.find((f) => f.level === level);
+  return [area.bounds, ...(floor?.regions ?? [])];
+}
+
+/** True if a point is inside the building (walls included), not out on the street. */
+export function isIndoors(area: AreaLayout, x: number, z: number): boolean {
   const { minX, maxX, minZ, maxZ } = area.bounds;
-  return { x: Math.min(maxX, Math.max(minX, x)), z: Math.min(maxZ, Math.max(minZ, z)) };
+  return (
+    x >= minX - WALL_GAP && x <= maxX + WALL_GAP && z >= minZ - WALL_GAP && z <= maxZ + WALL_GAP
+  );
+}
+
+/** Clamp a point into a rectangle. */
+export function clampToRect(r: Rect, x: number, z: number): { x: number; z: number } {
+  return { x: Math.min(r.maxX, Math.max(r.minX, x)), z: Math.min(r.maxZ, Math.max(r.minZ, z)) };
+}
+
+/**
+ * The nearest point on a floor's walkable ground (the bounds or one of the
+ * floor's regions), ignoring obstacles: walking into a wall stops flush
+ * against it instead of passing through.
+ */
+export function clampToBounds(
+  area: AreaLayout,
+  x: number,
+  z: number,
+  level = 0,
+): { x: number; z: number } {
+  let best = clampToRect(area.bounds, x, z);
+  let bestDistance = Math.hypot(best.x - x, best.z - z);
+  for (const r of regionsOn(area, level).slice(1)) {
+    const p = clampToRect(r, x, z);
+    const d = Math.hypot(p.x - x, p.z - z);
+    if (d < bestDistance) [best, bestDistance] = [p, d];
+  }
+  return best;
 }

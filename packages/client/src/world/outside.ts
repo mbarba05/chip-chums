@@ -1,0 +1,1020 @@
+/**
+ * The front of the casino and the street outside it, built from the layout:
+ * a front wall with sliding glass doors, a canopy and a big marquee sign, a
+ * roof, then a sidewalk, a road with parked cars and lamp posts, a row of
+ * shops across the street (closed for now: the town comes later), and a night
+ * sky.
+ *
+ * The front wall is two pieces, one per storey, so the upper one hides with
+ * the floor above when you're downstairs. Both fade out when they're between
+ * the camera and you (see WallFader).
+ */
+import {
+  PARKED_CARS,
+  ROAD,
+  STOREY_HEIGHT,
+  STREET,
+  STREET_LAMPS,
+  WALL_GAP,
+  type AreaLayout,
+} from '@chip-chums/shared';
+import * as THREE from 'three';
+import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
+import { UPPER_WALL_HEIGHT } from './upstairs';
+import { casinoWallpaper, facadeTexture, loungeWallpaper, wallMaterials } from './wallpaper';
+
+/** How tall the doorway is. */
+const DOOR_HEIGHT = 4.6;
+/** The front wall rises this far above the upper floor's walls, hiding the roof. */
+const PARAPET = 1.8;
+const WALL_THICKNESS = 0.5;
+/** People this close to the doors make them slide open. */
+const DOOR_SENSOR = 3.4;
+
+export interface OutsideScene {
+  /** Pieces that fade when they're between the camera and you. */
+  fadeables: THREE.Object3D[];
+  /** The roof: shown from outside only, so you can see into the building from above. */
+  roof: THREE.Object3D;
+  /** Animate: chasing marquee bulbs, the doors, and the sky following the camera. */
+  update(
+    time: number,
+    dt: number,
+    camera: THREE.Vector3,
+    people: Array<{ x: number; z: number }>,
+  ): void;
+}
+
+/**
+ * Build the outside into `root`. `ground` and `upper` are the floor groups for
+ * the ground floor and the one above it (null if there isn't one).
+ */
+export function buildOutside(
+  root: THREE.Group,
+  ground: THREE.Group,
+  upper: THREE.Group | null,
+  layout: AreaLayout,
+): OutsideScene {
+  const { minX, maxX, minZ, maxZ } = layout.bounds;
+  const door = layout.frontDoor ?? { x: 0, width: 0 };
+  const wallZ = maxZ + WALL_GAP;
+  const front = wallZ + WALL_THICKNESS / 2;
+  const left = minX - WALL_GAP - WALL_THICKNESS / 2;
+  const right = maxX + WALL_GAP + WALL_THICKNESS / 2;
+  const top = STOREY_HEIGHT + (upper ? UPPER_WALL_HEIGHT : 0);
+
+  // One set of bulbs per piece that fades, since fading changes their materials.
+  const bulbs = [new MarqueeBulbs(), new MarqueeBulbs(), new MarqueeBulbs()] as const;
+  const lower = buildLowerFacade(wallZ, left, right, door, bulbs[0]);
+  ground.add(lower.wall);
+  const canopy = buildCanopy(door.x, front, bulbs[1]);
+  ground.add(canopy);
+  const fadeables = [lower.wall, canopy];
+  if (upper) {
+    const wall = buildUpperFacade(wallZ, left, right, bulbs[2]);
+    upper.add(wall);
+    fadeables.push(wall);
+  }
+  const roof = buildRoof(left, right, minZ - WALL_GAP - WALL_THICKNESS / 2, front, top);
+  root.add(roof);
+
+  const street = buildStreet(front, door.x);
+  root.add(street);
+  const sky = buildSky();
+  root.add(sky);
+
+  return {
+    fadeables,
+    roof,
+    update(time, dt, camera, people) {
+      for (const b of bulbs) b.update(time);
+      lower.doors.update(dt, people);
+      sky.position.copy(camera);
+    },
+  };
+}
+
+// ------------------------------------------------------------------ the front wall
+
+/** Glowing bulbs that chase around the signs: every third one lights at a time. */
+class MarqueeBulbs {
+  private readonly materials = [0, 1, 2].map(() =>
+    noOutline(new THREE.MeshBasicMaterial({ color: '#fff6c8' })),
+  );
+  private readonly geometry = new THREE.SphereGeometry(0.12, 8, 6);
+  private count = 0;
+
+  /** Add one bulb at a spot in `parent`. */
+  add(parent: THREE.Object3D, x: number, y: number, z: number): void {
+    const bulb = new THREE.Mesh(this.geometry, this.materials[this.count++ % 3]!);
+    bulb.position.set(x, y, z);
+    parent.add(bulb);
+  }
+
+  /** A row of bulbs from a to b, about `spacing` apart. */
+  line(parent: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3, spacing = 0.6): void {
+    const n = Math.max(1, Math.round(a.distanceTo(b) / spacing));
+    for (let i = 0; i < n; i++) {
+      const p = a.clone().lerp(b, i / n);
+      this.add(parent, p.x, p.y, p.z);
+    }
+  }
+
+  update(time: number): void {
+    const lit = Math.floor(time * 6) % 3;
+    this.materials.forEach((m, i) => m.color.set(i === lit ? '#fff6c8' : '#a8742a'));
+  }
+}
+
+/** Sliding glass doors that open when someone walks up. */
+class SlidingDoors {
+  private open = 0;
+
+  constructor(
+    private readonly panels: Array<{ mesh: THREE.Object3D; closedX: number; dir: number }>,
+    private readonly travel: number,
+    private readonly at: { x: number; z: number },
+  ) {}
+
+  update(dt: number, people: Array<{ x: number; z: number }>): void {
+    const someone = people.some(
+      (p) => Math.abs(p.x - this.at.x) < DOOR_SENSOR && Math.abs(p.z - this.at.z) < DOOR_SENSOR,
+    );
+    const wanted = someone ? 1 : 0;
+    this.open += (wanted - this.open) * (1 - Math.exp(-dt * 7));
+    for (const p of this.panels) p.mesh.position.x = p.closedX + p.dir * this.travel * this.open;
+  }
+}
+
+function buildLowerFacade(
+  wallZ: number,
+  left: number,
+  right: number,
+  door: { x: number; width: number },
+  bulbs: MarqueeBulbs,
+): { wall: THREE.Group; doors: SlidingDoors } {
+  const wall = new THREE.Group();
+  wall.name = 'front-wall';
+  const H = STOREY_HEIGHT;
+  const d0 = door.x - door.width / 2;
+  const d1 = door.x + door.width / 2;
+
+  const inside = noOutline(toon('#ffffff', { map: casinoWallpaper([(right - left) / 2.4, 3]) }));
+  const piece = (x0: number, x1: number, y0: number, y1: number) => {
+    const outside = noOutline(
+      toon('#ffffff', { map: facadeTexture([(x1 - x0) / 6, (y1 - y0) / STOREY_HEIGHT]) }),
+    );
+    addMesh(
+      wall,
+      new THREE.BoxGeometry(x1 - x0, y1 - y0, WALL_THICKNESS),
+      wallMaterials(outside, inside, '-z'),
+      { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: wallZ },
+    );
+  };
+  if (door.width > 0) {
+    piece(left, d0, 0, H);
+    piece(d1, right, 0, H);
+    piece(d0, d1, DOOR_HEIGHT, H);
+  } else piece(left, right, 0, H);
+
+  // Inside: the same baseboard and neon as the other walls.
+  const trim = toon('#24163a');
+  const inner = wallZ - 0.05;
+  for (const [x0, x1] of door.width > 0
+    ? [
+        [left, d0],
+        [d1, right],
+      ]
+    : [[left, right]]) {
+    addMesh(wall, new THREE.BoxGeometry(x1! - x0!, 1.6, 0.6), trim, {
+      x: (x0! + x1!) / 2,
+      y: 0.8,
+      z: inner,
+    });
+  }
+  const neonPink = noOutline(new THREE.MeshBasicMaterial({ color: PALETTE.neonPink }));
+  addMesh(wall, new THREE.BoxGeometry(right - left, 0.12, 0.12), neonPink, {
+    x: (left + right) / 2,
+    y: 9,
+    z: wallZ - 0.35,
+  }).castShadow = false;
+
+  // Outside: glowing windows between neon pilasters.
+  const front = wallZ + WALL_THICKNESS / 2;
+  const windowTex = canvasTexture(128, 192, (c, w, h) => {
+    const g = c.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#ffe7a0');
+    g.addColorStop(1, '#ff9d5c');
+    c.fillStyle = g;
+    c.beginPath();
+    c.moveTo(0, h);
+    c.lineTo(0, w / 2);
+    c.arc(w / 2, w / 2, w / 2, Math.PI, 0);
+    c.lineTo(w, h);
+    c.fill();
+    c.fillStyle = 'rgba(90, 40, 110, 0.55)';
+    c.fillRect(w / 2 - 3, w / 2 - 20, 6, h);
+    c.fillRect(0, h * 0.62, w, 6);
+  });
+  const windowMat = noOutline(
+    new THREE.MeshBasicMaterial({ map: windowTex, transparent: true, alphaTest: 0.05 }),
+  );
+  const neonStrip = noOutline(new THREE.MeshBasicMaterial({ color: PALETTE.neonPink }));
+  const span = Math.min(-left, right);
+  for (const side of [-1, 1]) {
+    for (const x of [6.8, 11.6, 16.4].filter((x) => x < span - 1.4)) {
+      const pane = addMesh(wall, new THREE.PlaneGeometry(2.4, 3.6), windowMat, {
+        x: door.x + side * x,
+        y: 3.6,
+        z: front + 0.02,
+      });
+      pane.castShadow = pane.receiveShadow = false;
+    }
+    for (const x of [9.2, 14]) {
+      addMesh(wall, new THREE.BoxGeometry(0.14, 8.2, 0.14), neonStrip, {
+        x: door.x + side * x,
+        y: 4.6,
+        z: front + 0.08,
+      }).castShadow = false;
+    }
+  }
+
+  // The doorway: a gold frame and two glass panels that slide into the wall.
+  const gold = toon(PALETTE.gold);
+  const panels: Array<{ mesh: THREE.Object3D; closedX: number; dir: number }> = [];
+  if (door.width > 0) {
+    for (const x of [d0, d1])
+      addMesh(wall, new THREE.BoxGeometry(0.3, DOOR_HEIGHT, WALL_THICKNESS + 0.2), gold, {
+        x,
+        y: DOOR_HEIGHT / 2,
+        z: wallZ,
+      });
+    addMesh(wall, new THREE.BoxGeometry(door.width + 0.3, 0.3, WALL_THICKNESS + 0.2), gold, {
+      x: door.x,
+      y: DOOR_HEIGHT,
+      z: wallZ,
+    });
+    const glass = noOutline(
+      toon('#9fe3ff', { transparent: true, opacity: 0.35, depthWrite: false }),
+    );
+    const half = door.width / 2;
+    for (const dir of [-1, 1]) {
+      const panel = new THREE.Group();
+      const closedX = door.x + (dir * half) / 2;
+      panel.position.set(closedX, 0, wallZ);
+      const pane = addMesh(
+        panel,
+        new THREE.BoxGeometry(half - 0.1, DOOR_HEIGHT - 0.2, 0.08),
+        glass,
+        {
+          y: (DOOR_HEIGHT - 0.2) / 2,
+        },
+      );
+      pane.castShadow = false;
+      addMesh(panel, new THREE.BoxGeometry(0.08, 1.4, 0.2), gold, {
+        x: (-dir * (half - 0.4)) / 2,
+        y: 2.1,
+      });
+      wall.add(panel);
+      panels.push({ mesh: panel, closedX, dir });
+    }
+  }
+  // A string of bulbs around the doorway.
+  if (door.width > 0) {
+    const z = front + 0.12;
+    bulbs.line(
+      wall,
+      new THREE.Vector3(d0 - 0.35, 0.4, z),
+      new THREE.Vector3(d0 - 0.35, DOOR_HEIGHT + 0.35, z),
+    );
+    bulbs.line(
+      wall,
+      new THREE.Vector3(d0 - 0.35, DOOR_HEIGHT + 0.35, z),
+      new THREE.Vector3(d1 + 0.35, DOOR_HEIGHT + 0.35, z),
+    );
+    bulbs.line(
+      wall,
+      new THREE.Vector3(d1 + 0.35, DOOR_HEIGHT + 0.35, z),
+      new THREE.Vector3(d1 + 0.35, 0.4, z),
+    );
+  }
+  return {
+    wall,
+    doors: new SlidingDoors(panels, door.width / 2 - 0.1, { x: door.x, z: wallZ }),
+  };
+}
+
+/** A red canopy over the doors, with "WELCOME" on its front and bulbs along its edge. */
+function buildCanopy(x: number, front: number, bulbs: MarqueeBulbs): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'canopy';
+  const width = 9.2;
+  const depth = 3.2;
+  const y = 5.3;
+  const cz = front + depth / 2;
+  addMesh(g, new THREE.BoxGeometry(width, 0.5, depth), toon(PALETTE.velvet), { x, y, z: cz });
+  addMesh(g, new THREE.BoxGeometry(width + 0.2, 0.16, depth + 0.1), toon(PALETTE.gold), {
+    x,
+    y: y + 0.32,
+    z: cz,
+  });
+  // The fascia along the front edge.
+  const sign = canvasTexture(1024, 128, (c, w, h) => {
+    c.fillStyle = PALETTE.velvet;
+    c.fillRect(0, 0, w, h);
+    c.fillStyle = PALETTE.gold;
+    c.fillRect(0, 0, w, 10);
+    c.fillRect(0, h - 10, w, 10);
+    c.font = `900 78px ${FONT}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = PALETTE.cream;
+    c.fillText('★  WELCOME, CHUMS!  ★', w / 2, h / 2 + 4);
+  });
+  const fascia = addMesh(
+    g,
+    new THREE.BoxGeometry(width, 0.9, 0.12),
+    [
+      ...Array(4).fill(toon(PALETTE.velvet)),
+      noOutline(toon('#ffffff', { map: sign })),
+      toon(PALETTE.velvet),
+    ],
+    { x, y: y - 0.1, z: front + depth },
+  );
+  fascia.castShadow = false;
+  bulbs.line(
+    g,
+    new THREE.Vector3(x - width / 2 + 0.2, y - 0.62, front + depth + 0.02),
+    new THREE.Vector3(x + width / 2, y - 0.62, front + depth + 0.02),
+    0.55,
+  );
+  // Cables up to the wall.
+  const ink = toon(PALETTE.ink);
+  for (const side of [-1, 1]) {
+    const a = new THREE.Vector3(x + side * (width / 2 - 0.3), y + 0.3, front + depth - 0.1);
+    const b = new THREE.Vector3(x + side * (width / 2 - 0.3), y + 3.2, front);
+    const cable = addMesh(g, new THREE.CylinderGeometry(0.04, 0.04, a.distanceTo(b), 6), ink, {
+      x: (a.x + b.x) / 2,
+      y: (a.y + b.y) / 2,
+      z: (a.z + b.z) / 2,
+    });
+    cable.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+    cable.castShadow = false;
+  }
+  // Warm light on the red carpet below.
+  const light = new THREE.PointLight('#ffcf73', 30, 9, 2);
+  light.position.set(x, y - 0.8, front + depth / 2);
+  g.add(light);
+  return g;
+}
+
+/** The upper storey's front wall: the big CHIP CHUMS sign, and a giant chip on top. */
+function buildUpperFacade(
+  wallZ: number,
+  left: number,
+  right: number,
+  bulbs: MarqueeBulbs,
+): THREE.Group {
+  const wall = new THREE.Group();
+  wall.name = 'front-wall-upper';
+  const H = UPPER_WALL_HEIGHT + PARAPET;
+  const W = right - left;
+  const cx = (left + right) / 2;
+  const outside = noOutline(toon('#ffffff', { map: facadeTexture([W / 6, H / STOREY_HEIGHT]) }));
+  const inside = noOutline(toon('#ffffff', { map: loungeWallpaper([W / 2.4, 2]) }));
+  addMesh(wall, new THREE.BoxGeometry(W, H, WALL_THICKNESS), wallMaterials(outside, inside, '-z'), {
+    x: cx,
+    y: H / 2,
+    z: wallZ,
+  });
+  // A gold cornice along the top.
+  addMesh(wall, new THREE.BoxGeometry(W + 0.4, 0.35, WALL_THICKNESS + 0.5), toon(PALETTE.gold), {
+    x: cx,
+    y: H + 0.17,
+    z: wallZ,
+  });
+
+  // The marquee sign, framed in chasing bulbs.
+  const front = wallZ + WALL_THICKNESS / 2;
+  const signW = Math.min(20, W - 4);
+  const signH = signW / 4.2;
+  const signY = UPPER_WALL_HEIGHT / 2 + 0.3;
+  const tex = canvasTexture(1024, 244, (c, w, h) => {
+    c.beginPath();
+    c.roundRect(8, 8, w - 16, h - 16, 40);
+    c.fillStyle = PALETTE.night;
+    c.fill();
+    c.lineWidth = 12;
+    c.strokeStyle = PALETTE.gold;
+    c.stroke();
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.font = `900 132px ${FONT}`;
+    c.shadowColor = PALETTE.neonPink;
+    c.shadowBlur = 30;
+    c.lineWidth = 10;
+    c.strokeStyle = PALETTE.neonPink;
+    c.strokeText('CHIP CHUMS', w / 2, h * 0.43);
+    c.fillStyle = PALETTE.cream;
+    c.fillText('CHIP CHUMS', w / 2, h * 0.43);
+    c.shadowColor = PALETTE.neonGold;
+    c.font = `900 46px ${FONT}`;
+    c.fillStyle = PALETTE.neonGold;
+    c.fillText('★  C A S I N O  ★', w / 2, h * 0.82);
+  });
+  addMesh(
+    wall,
+    new THREE.PlaneGeometry(signW, signH),
+    noOutline(new THREE.MeshBasicMaterial({ map: tex, transparent: true })),
+    { x: cx, y: signY, z: front + 0.05 },
+  ).castShadow = false;
+  const z = front + 0.12;
+  const [x0, x1] = [cx - signW / 2 - 0.3, cx + signW / 2 + 0.3];
+  const [y0, y1] = [signY - signH / 2 - 0.3, signY + signH / 2 + 0.3];
+  const corners = [
+    new THREE.Vector3(x0, y0, z),
+    new THREE.Vector3(x0, y1, z),
+    new THREE.Vector3(x1, y1, z),
+    new THREE.Vector3(x1, y0, z),
+  ];
+  for (let i = 0; i < 4; i++) bulbs.line(wall, corners[i]!, corners[(i + 1) % 4]!, 0.7);
+
+  // A giant poker chip standing on the parapet.
+  const chipTex = canvasTexture(256, 256, (c, w, h) => {
+    c.fillStyle = PALETTE.red;
+    c.beginPath();
+    c.arc(w / 2, h / 2, w / 2, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = '#fff';
+    for (let i = 0; i < 8; i++) {
+      c.save();
+      c.translate(w / 2, h / 2);
+      c.rotate((i / 8) * Math.PI * 2);
+      c.fillRect(-12, -w / 2, 24, 34);
+      c.restore();
+    }
+    c.beginPath();
+    c.arc(w / 2, h / 2, w * 0.3, 0, Math.PI * 2);
+    c.fillStyle = PALETTE.cream;
+    c.fill();
+    c.font = `900 92px ${FONT}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = PALETTE.red;
+    c.fillText('CC', w / 2, h / 2 + 6);
+  });
+  const face = toon('#ffffff', { map: chipTex });
+  const chip = addMesh(
+    wall,
+    new THREE.CylinderGeometry(2, 2, 0.5, 40),
+    [toon(PALETTE.red), face, face],
+    { x: cx, y: H + 2.2, z: wallZ },
+  );
+  chip.rotation.x = Math.PI / 2;
+  return wall;
+}
+
+/** A flat roof with a low parapet and a few rooftop bits, seen from the street. */
+function buildRoof(
+  left: number,
+  right: number,
+  back: number,
+  front: number,
+  y: number,
+): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'roof';
+  const W = right - left;
+  const D = front - back;
+  const cx = (left + right) / 2;
+  const cz = (back + front) / 2;
+  addMesh(g, new THREE.BoxGeometry(W, 0.3, D), toon('#3a2850'), { x: cx, y: y + 0.15, z: cz });
+  const lip = toon('#4a2a6e');
+  addMesh(g, new THREE.BoxGeometry(W, 1, 0.5), lip, { x: cx, y: y + 0.5, z: back });
+  addMesh(g, new THREE.BoxGeometry(0.5, 1, D), lip, { x: left, y: y + 0.5, z: cz });
+  addMesh(g, new THREE.BoxGeometry(0.5, 1, D), lip, { x: right, y: y + 0.5, z: cz });
+  // Air conditioners and a water tank.
+  const metal = toon('#8f8aa8');
+  for (const [x, z] of [
+    [cx - 9, cz - 4],
+    [cx - 5, cz - 4],
+    [cx + 8, cz + 2],
+  ] as const)
+    addMesh(g, new THREE.BoxGeometry(2.4, 1.4, 1.8), metal, { x, y: y + 1, z });
+  addMesh(g, new THREE.CylinderGeometry(1.5, 1.5, 2.6, 16), toon(PALETTE.wood), {
+    x: cx + 10,
+    y: y + 1.6,
+    z: cz - 6,
+  });
+  return g;
+}
+
+// ------------------------------------------------------------------ the street
+
+function buildStreet(front: number, doorX: number): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'street';
+  const flat = (
+    w: number,
+    d: number,
+    material: THREE.Material,
+    x: number,
+    z: number,
+    y: number,
+  ): THREE.Mesh => {
+    const m = addMesh(g, new THREE.PlaneGeometry(w, d), material, { x, y, z });
+    m.rotation.x = -Math.PI / 2;
+    m.castShadow = false;
+    return m;
+  };
+  const LONG = 180;
+
+  // Grass under everything, then sidewalks and the road on top.
+  flat(260, 260, noOutline(toon('#22382c')), 0, 20, -0.03);
+  const tiles = (repeat: [number, number]) =>
+    canvasTexture(
+      64,
+      64,
+      (c, w, h) => {
+        c.fillStyle = '#7d7896';
+        c.fillRect(0, 0, w, h);
+        c.strokeStyle = '#69647f';
+        c.lineWidth = 3;
+        c.strokeRect(0, 0, w, h);
+      },
+      repeat,
+    );
+  const nearDepth = ROAD.minZ - front;
+  flat(
+    LONG,
+    nearDepth,
+    noOutline(toon('#ffffff', { map: tiles([LONG / 2, nearDepth / 2]) })),
+    0,
+    front + nearDepth / 2,
+    0.004,
+  );
+  const farDepth = 6;
+  flat(
+    LONG,
+    farDepth,
+    noOutline(toon('#ffffff', { map: tiles([LONG / 2, farDepth / 2]) })),
+    0,
+    ROAD.maxZ + farDepth / 2,
+    0.004,
+  );
+
+  const roadDepth = ROAD.maxZ - ROAD.minZ;
+  const asphalt = canvasTexture(
+    256,
+    128,
+    (c, w, h) => {
+      c.fillStyle = '#2e2a3a';
+      c.fillRect(0, 0, w, h);
+      c.fillStyle = '#ffd84d';
+      c.fillRect(0, h / 2 - 3, w * 0.55, 6);
+      c.fillStyle = '#d8d4e6';
+      c.fillRect(0, 6, w, 4);
+      c.fillRect(0, h - 10, w, 4);
+    },
+    [LONG / 8, 1],
+  );
+  flat(
+    LONG,
+    roadDepth,
+    noOutline(toon('#ffffff', { map: asphalt })),
+    0,
+    (ROAD.minZ + ROAD.maxZ) / 2,
+    0.002,
+  );
+  // A crosswalk from the casino's doors.
+  const zebra = canvasTexture(128, 128, (c, w, h) => {
+    c.fillStyle = '#f3f0ff';
+    for (let i = 0; i < 4; i++) c.fillRect(i * (w / 4) + 6, 0, w / 4 - 12, h);
+  });
+  flat(
+    4,
+    roadDepth - 1,
+    noOutline(toon('#ffffff', { map: zebra, transparent: true })),
+    doorX,
+    (ROAD.minZ + ROAD.maxZ) / 2,
+    0.006,
+  );
+  // Curbs.
+  const curb = toon('#b9b4cc');
+  for (const z of [ROAD.minZ, ROAD.maxZ])
+    addMesh(g, new THREE.BoxGeometry(LONG, 0.08, 0.3), curb, { x: 0, y: 0.04, z }).castShadow =
+      false;
+
+  // The red carpet out to the curb.
+  const carpetLen = ROAD.minZ - 0.2 - front;
+  flat(3.2, carpetLen, noOutline(toon(PALETTE.goldDeep)), doorX, front + carpetLen / 2, 0.008);
+  flat(2.8, carpetLen, noOutline(toon(PALETTE.velvet)), doorX, front + carpetLen / 2, 0.01);
+
+  for (const lamp of STREET_LAMPS)
+    addLampPost(g, lamp.x, lamp.z, lamp.z < (ROAD.minZ + ROAD.maxZ) / 2 ? 1 : -1);
+  for (const car of PARKED_CARS) addCar(g, car.x, car.z, car.length, car.color);
+  addShops(g, ROAD.maxZ + farDepth);
+  addRoadblocks(g);
+  addHedgesAndTrees(g, front);
+  addSkyline(g);
+  return g;
+}
+
+/** Soft round glow, for lamp halos and pools of light on the ground. */
+const glowTexture = (() => {
+  let tex: THREE.Texture | null = null;
+  return () =>
+    (tex ??= canvasTexture(128, 128, (c, w, h) => {
+      const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+      g.addColorStop(0, 'rgba(255, 236, 170, 1)');
+      g.addColorStop(0.4, 'rgba(255, 214, 120, 0.45)');
+      g.addColorStop(1, 'rgba(255, 200, 100, 0)');
+      c.fillStyle = g;
+      c.fillRect(0, 0, w, h);
+    }));
+})();
+
+/** A curly street lamp, its arm reaching out over the road (`toward` is ±1 in z). */
+function addLampPost(g: THREE.Group, x: number, z: number, toward: number): void {
+  const iron = toon('#2a1838');
+  addMesh(g, new THREE.CylinderGeometry(0.3, 0.38, 0.5, 12), iron, { x, y: 0.25, z });
+  addMesh(g, new THREE.CylinderGeometry(0.1, 0.13, 5.4, 10), iron, { x, y: 2.9, z });
+  addMesh(g, new THREE.BoxGeometry(0.12, 0.12, 1.4), iron, { x, y: 5.5, z: z + toward * 0.6 });
+  const head = addMesh(
+    g,
+    new THREE.ConeGeometry(0.45, 0.45, 16, 1, true),
+    toon(PALETTE.gold, { side: THREE.DoubleSide }),
+    {
+      x,
+      y: 5.3,
+      z: z + toward * 1.2,
+    },
+  );
+  head.castShadow = false;
+  addMesh(
+    g,
+    new THREE.SphereGeometry(0.22, 12, 8),
+    noOutline(new THREE.MeshBasicMaterial({ color: '#fff3c2' })),
+    {
+      x,
+      y: 5.1,
+      z: z + toward * 1.2,
+    },
+  ).castShadow = false;
+  const halo = new THREE.Sprite(
+    noOutline(
+      new THREE.SpriteMaterial({
+        map: glowTexture(),
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    ),
+  );
+  halo.scale.set(2.6, 2.6, 1);
+  halo.position.set(x, 5.1, z + toward * 1.2);
+  g.add(halo);
+  const pool = new THREE.Mesh(
+    new THREE.PlaneGeometry(6, 6),
+    noOutline(
+      new THREE.MeshBasicMaterial({
+        map: glowTexture(),
+        transparent: true,
+        opacity: 0.35,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    ),
+  );
+  pool.rotation.x = -Math.PI / 2;
+  pool.position.set(x, 0.02, z + toward * 1.2);
+  g.add(pool);
+}
+
+/** A round cartoon car, parked along the road (pointing along x). */
+function addCar(g: THREE.Group, x: number, z: number, length: number, color: string): void {
+  const car = new THREE.Group();
+  car.position.set(x, 0, z);
+  const paint = toon(color);
+  addMesh(car, new THREE.BoxGeometry(length, 0.8, 2), paint, { y: 0.7 });
+  addMesh(car, new THREE.BoxGeometry(length * 0.55, 0.75, 1.8), paint, {
+    x: -length * 0.05,
+    y: 1.45,
+  });
+  const glass = noOutline(toon('#9fe3ff'));
+  addMesh(car, new THREE.BoxGeometry(length * 0.5, 0.5, 1.84), glass, {
+    x: -length * 0.05,
+    y: 1.5,
+  });
+  const tire = toon('#1e1628');
+  const hub = toon('#d8d4e6');
+  for (const wx of [-length * 0.32, length * 0.32])
+    for (const wz of [-1, 1]) {
+      const wheel = addMesh(car, new THREE.CylinderGeometry(0.42, 0.42, 0.3, 16), tire, {
+        x: wx,
+        y: 0.42,
+        z: wz * 0.95,
+      });
+      wheel.rotation.x = Math.PI / 2;
+      const cap = addMesh(car, new THREE.CylinderGeometry(0.18, 0.18, 0.32, 10), hub, {
+        x: wx,
+        y: 0.42,
+        z: wz * 0.95,
+      });
+      cap.rotation.x = Math.PI / 2;
+    }
+  const lamp = noOutline(new THREE.MeshBasicMaterial({ color: '#fff3c2' }));
+  const tail = noOutline(new THREE.MeshBasicMaterial({ color: '#ff5050' }));
+  for (const wz of [-0.65, 0.65]) {
+    addMesh(car, new THREE.BoxGeometry(0.06, 0.22, 0.4), lamp, {
+      x: length / 2 + 0.01,
+      y: 0.8,
+      z: wz,
+    }).castShadow = false;
+    addMesh(car, new THREE.BoxGeometry(0.06, 0.22, 0.4), tail, {
+      x: -length / 2 - 0.01,
+      y: 0.8,
+      z: wz,
+    }).castShadow = false;
+  }
+  g.add(car);
+}
+
+/** Shops across the street. All closed for now: the town opens in a later update. */
+const SHOPS = [
+  { name: 'DONUT DEN', color: '#ff9fc6', awning: '#ff5fb0' },
+  { name: 'PIXEL ARCADE', color: '#7b4bd1', awning: '#3cc6c0' },
+  { name: 'CRITTER CUTS', color: '#3cc6c0', awning: '#ffffff' },
+  { name: 'MOON DINER', color: '#4b8bff', awning: '#ffd84d' },
+  { name: 'ACORN BANK', color: '#d9a33a', awning: '#2fae64' },
+  { name: 'BOOK NOOK', color: '#2fae64', awning: '#e8414b' },
+  { name: 'PET PALACE', color: '#e8414b', awning: '#ffffff' },
+  { name: 'TOY BOX', color: '#ffc83d', awning: '#4b8bff' },
+  { name: 'NOODLE HUT', color: '#9a5530', awning: '#ffd84d' },
+];
+
+function addShops(g: THREE.Group, frontZ: number): void {
+  const width = 11;
+  const depth = 9;
+  SHOPS.forEach((shop, i) => {
+    const x = (i - (SHOPS.length - 1) / 2) * width;
+    const height = 7 + ((i * 37) % 5);
+    const z = frontZ + depth / 2;
+    addMesh(g, new THREE.BoxGeometry(width - 0.3, height, depth), toon(shop.color), {
+      x,
+      y: height / 2,
+      z,
+    });
+    addMesh(g, new THREE.BoxGeometry(width, 0.5, depth + 0.4), toon('#2a1838'), {
+      x,
+      y: height + 0.25,
+      z,
+    });
+    // A glowing shop window with a "coming soon" sign, and a door.
+    const window = canvasTexture(256, 160, (c, w, h) => {
+      c.fillStyle = '#ffe7a0';
+      c.fillRect(0, 0, w, h);
+      c.fillStyle = 'rgba(90, 40, 110, 0.35)';
+      c.fillRect(w / 2 - 3, 0, 6, h);
+      c.save();
+      c.translate(w / 2, h / 2);
+      c.rotate(-0.12);
+      c.fillStyle = '#fff';
+      c.fillRect(-92, -26, 184, 52);
+      c.strokeStyle = PALETTE.red;
+      c.lineWidth = 6;
+      c.strokeRect(-92, -26, 184, 52);
+      c.font = `900 30px ${FONT}`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillStyle = PALETTE.red;
+      c.fillText('COMING SOON', 0, 2);
+      c.restore();
+    });
+    addMesh(
+      g,
+      new THREE.PlaneGeometry(5.4, 3.2),
+      noOutline(new THREE.MeshBasicMaterial({ map: window })),
+      {
+        x: x - 1.8,
+        y: 2.4,
+        z: frontZ - 0.02,
+      },
+    ).rotation.y = Math.PI;
+    addMesh(g, new THREE.PlaneGeometry(1.8, 3.2), noOutline(toon('#3a2850')), {
+      x: x + 3.2,
+      y: 1.6,
+      z: frontZ - 0.02,
+    }).rotation.y = Math.PI;
+    // A striped awning, tipped toward the street.
+    const stripes = canvasTexture(128, 32, (c, w, h) => {
+      for (let s = 0; s < 8; s++) {
+        c.fillStyle = s % 2 ? shop.awning : '#fff7e8';
+        c.fillRect((s * w) / 8, 0, w / 8, h);
+      }
+    });
+    const awning = addMesh(
+      g,
+      new THREE.BoxGeometry(width - 1, 0.15, 2),
+      toon('#ffffff', { map: stripes }),
+      {
+        x,
+        y: 4.6,
+        z: frontZ - 0.9,
+      },
+    );
+    awning.rotation.x = -0.35;
+    // The shop's name above.
+    const sign = canvasTexture(512, 112, (c, w, h) => {
+      c.beginPath();
+      c.roundRect(6, 6, w - 12, h - 12, 24);
+      c.fillStyle = PALETTE.night;
+      c.fill();
+      c.lineWidth = 6;
+      c.strokeStyle = PALETTE.gold;
+      c.stroke();
+      c.font = `900 60px ${FONT}`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillStyle = PALETTE.cream;
+      c.fillText(shop.name, w / 2, h / 2 + 3);
+    });
+    addMesh(
+      g,
+      new THREE.PlaneGeometry(7, 1.53),
+      noOutline(new THREE.MeshBasicMaterial({ map: sign, transparent: true })),
+      {
+        x,
+        y: 6,
+        z: frontZ - 0.05,
+      },
+    ).rotation.y = Math.PI;
+  });
+}
+
+/** Striped barriers at both ends of the street: the rest of town isn't open yet. */
+function addRoadblocks(g: THREE.Group): void {
+  const stripes = canvasTexture(128, 32, (c, w, h) => {
+    for (let s = 0; s < 6; s++) {
+      c.fillStyle = s % 2 ? '#ffffff' : '#ff7a2a';
+      c.beginPath();
+      c.moveTo((s * w) / 6, h);
+      c.lineTo(((s + 1) * w) / 6, h);
+      c.lineTo(((s + 1.6) * w) / 6, 0);
+      c.lineTo(((s + 0.6) * w) / 6, 0);
+      c.fill();
+    }
+  });
+  const board = toon('#ffffff', { map: stripes });
+  const leg = toon('#2a1838');
+  const sign = canvasTexture(512, 192, (c, w, h) => {
+    c.beginPath();
+    c.roundRect(6, 6, w - 12, h - 12, 20);
+    c.fillStyle = '#ff7a2a';
+    c.fill();
+    c.lineWidth = 8;
+    c.strokeStyle = PALETTE.ink;
+    c.stroke();
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = PALETTE.ink;
+    c.font = `900 62px ${FONT}`;
+    c.fillText('ROAD CLOSED', w / 2, h * 0.38);
+    c.font = `900 36px ${FONT}`;
+    c.fillText('town coming soon!', w / 2, h * 0.72);
+  });
+  for (const side of [-1, 1]) {
+    const x = side * (STREET.maxX + 0.9);
+    for (let z = STREET.minZ; z <= STREET.maxZ + 0.1; z += 3.4) {
+      const b = new THREE.Group();
+      b.position.set(x, 0, z + 1.7);
+      addMesh(b, new THREE.BoxGeometry(0.2, 0.5, 3.2), board, { y: 1.1 });
+      for (const lz of [-1.3, 1.3])
+        addMesh(b, new THREE.BoxGeometry(0.15, 1.2, 0.15), leg, { y: 0.6, z: lz });
+      g.add(b);
+    }
+    const plate = addMesh(
+      g,
+      new THREE.PlaneGeometry(4, 1.5),
+      noOutline(toon('#ffffff', { map: sign })),
+      {
+        x: x + side * 0.05,
+        y: 2.4,
+        z: (ROAD.minZ + ROAD.maxZ) / 2,
+      },
+    );
+    plate.rotation.y = -side * (Math.PI / 2);
+    addMesh(g, new THREE.CylinderGeometry(0.08, 0.08, 1.6, 8), leg, {
+      x,
+      y: 0.8,
+      z: (ROAD.minZ + ROAD.maxZ) / 2,
+    });
+  }
+}
+
+/** Hedges along the lawns beside the casino, and round trees behind them. */
+function addHedgesAndTrees(g: THREE.Group, front: number): void {
+  const leaf = toon('#3fbf6e');
+  const dark = toon('#2f9a57');
+  for (const side of [-1, 1]) {
+    for (let x = 20.2; x < 80; x += 1.3) {
+      addMesh(g, new THREE.IcosahedronGeometry(0.7, 0), x % 2.6 < 1.3 ? leaf : dark, {
+        x: side * x,
+        y: 0.5,
+        z: front + 0.1,
+      });
+    }
+    for (const [tx, tz] of [
+      [25, 8],
+      [31, 2],
+      [27, -6],
+      [36, 10],
+      [40, -2],
+    ] as const) {
+      addMesh(g, new THREE.CylinderGeometry(0.3, 0.4, 2.6, 8), toon(PALETTE.woodDark), {
+        x: side * tx,
+        y: 1.3,
+        z: tz,
+      });
+      addMesh(g, new THREE.IcosahedronGeometry(2, 0), leaf, { x: side * tx, y: 3.6, z: tz });
+      addMesh(g, new THREE.IcosahedronGeometry(1.3, 0), dark, {
+        x: side * tx + 0.6,
+        y: 4.9,
+        z: tz - 0.3,
+      });
+    }
+  }
+}
+
+/** Far-off city towers in a ring: dark shapes against the sky, lost in the haze. */
+function addSkyline(g: THREE.Group): void {
+  const material = noOutline(toon('#2a1a40'));
+  for (let i = 0; i < 40; i++) {
+    const angle = (i / 40) * Math.PI * 2;
+    const r = 95 + ((i * 53) % 25);
+    const h = 18 + ((i * 29) % 30);
+    const w = 8 + ((i * 17) % 8);
+    const tower = addMesh(g, new THREE.BoxGeometry(w, h, w), material, {
+      x: Math.sin(angle) * r,
+      y: h / 2,
+      z: 10 + Math.cos(angle) * r,
+    });
+    tower.castShadow = tower.receiveShadow = false;
+  }
+}
+
+/** The night sky: a big dome with a sunset glow at the horizon, stars and a moon. */
+function buildSky(): THREE.Mesh {
+  const tex = canvasTexture(1024, 512, (c, w, h) => {
+    const g = c.createLinearGradient(0, 0, 0, h / 2);
+    g.addColorStop(0, '#0d0620');
+    g.addColorStop(0.55, '#2b1450');
+    g.addColorStop(0.85, '#6b2f78');
+    g.addColorStop(1, '#c4577a');
+    c.fillStyle = g;
+    c.fillRect(0, 0, w, h / 2);
+    c.fillStyle = '#c4577a';
+    c.fillRect(0, h / 2, w, h / 2);
+    // Stars: a fixed pattern, so the sky looks the same every time.
+    let seed = 7;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    for (let i = 0; i < 260; i++) {
+      const y = rand() * h * 0.4;
+      c.globalAlpha = 0.4 + rand() * 0.6;
+      c.fillStyle = '#fff6d8';
+      c.fillRect(rand() * w, y, 2, 2);
+    }
+    c.globalAlpha = 1;
+    // The moon, with a couple of craters.
+    c.shadowColor = '#fff3c2';
+    c.shadowBlur = 30;
+    c.fillStyle = '#fff3c2';
+    c.beginPath();
+    c.arc(w * 0.62, h * 0.16, 22, 0, Math.PI * 2);
+    c.fill();
+    c.shadowBlur = 0;
+    c.fillStyle = '#e8d9a0';
+    for (const [dx, dy, r] of [
+      [-7, -5, 5],
+      [8, 6, 4],
+    ] as const) {
+      c.beginPath();
+      c.arc(w * 0.62 + dx, h * 0.16 + dy, r, 0, Math.PI * 2);
+      c.fill();
+    }
+  });
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(150, 32, 16),
+    noOutline(
+      new THREE.MeshBasicMaterial({
+        map: tex,
+        side: THREE.BackSide,
+        fog: false,
+        depthWrite: false,
+      }),
+    ),
+  );
+  sky.name = 'sky';
+  sky.renderOrder = -1;
+  return sky;
+}

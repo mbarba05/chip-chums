@@ -8,7 +8,8 @@ can be added without rewriting what exists. See the "Designed for extension" sec
 
 - **Expanded casino:** more rooms, a VIP lounge, a bar and a stage. Layouts are data files, so
   rearranging or growing the casino means editing data, not code.
-- **Outdoor area:** step outside the casino into a small town.
+- **Outdoor area:** step outside the casino into a small town. The street outside is in (Phase
+  8e); the town joins it where the roadblocks stand, and the shops across the street open.
 - **Small open world:** a few streets with houses and stores you can walk into. Each building
   interior is its own area, connected by doors. If the world grows, nearby areas load on demand
   so it stays fast.

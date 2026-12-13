@@ -28,7 +28,7 @@ How you play:
 | 5   | Game polish: all four table UIs               | ✅ Done (PR #9)     |
 | 6   | Persistence and progression                   | ✅ Done (PR #10)    |
 | 7   | Desktop app, offline play and deployment      | ✅ Done (PR #11–13) |
-| 8   | A livelier casino: crowds, bar, TVs, upstairs | 🚧 In progress      |
+| 8   | A livelier casino: crowds, bar, TVs, upstairs | ✅ Done (PR #16–20) |
 | 9   | New games: craps and horse racing             | Planned             |
 | 10  | Polish and launch                             | Planned             |
 
@@ -92,7 +92,7 @@ Turn the prototype (`prototypes/3d-lobby`) into the real client in `packages/cli
 The casino should feel busy even when you're the only real player. Shipped in five PRs:
 **8a** the bar, drinks, getting drunk and transfer codes (done); **8b** crowds and TVs (done);
 **8c** the second floor, stairs and jumping (done); **8d** dealers and more distinct
-characters (done); **8e** a front door and the outside.
+characters (done); **8e** a front door and the outside (done).
 
 - **Crowds of NPCs who aren't gambling.** Patrons watch the TVs, sit at the bar, chat in
   groups and wander, while others still play at the tables as they do today. Each NPC picks an
@@ -132,9 +132,14 @@ characters (done); **8e** a front door and the outside.
   and collects (visual only; the server still runs the game). Each species gets its own shape,
   not just ears: a big round bear, a long-snouted fox, a small bunny with buck teeth and big
   feet, a raccoon with a ringed tail, a cat with whiskers.
-- **8e: a front door and the outside.** A real front wall with doors (walls between the camera
-  and you fade out), and a street outside: sidewalk, lamp posts, a big casino sign and a sky.
-  Built as one connected space so the rest of the world can grow from it later.
+- **8e: a front door and the outside (done).** A real front wall with sliding glass doors that
+  open as you walk up, a red canopy and carpet, and a "CHIP CHUMS CASINO" marquee in chasing
+  bulbs with a giant chip on the roof. Outside: a sidewalk, a road with parked cars and lamp
+  posts, a row of shops across the street ("coming soon": the town comes later), roadblocks at
+  both ends where the town will join, and a night sky. The front wall (and anything right in
+  front of the camera) fades out while it's between the camera and you. Walkable ground is now
+  the building plus "regions" per floor (the doorway and the street), so new areas join by
+  adding a region.
 
 Decided by the user: the drinks are alcoholic, and being drunk shows on screen. Simulated
 gambling already sets the game's age rating, so this doesn't change it much.
@@ -240,3 +245,7 @@ Decisions about how the game should feel. Follow these when building features.
 | 2026-12-12 | Dealers react to the table state everyone already receives                | No new messages: each dealer compares the last two views of its table (`dealerCue`) to deal, spin or collect               |
 | 2026-12-12 | Dealers are obstacles in the shared layout                                | Two dealer spots fell outside their table's collision circles; now nobody walks through a dealer, on either side           |
 | 2026-12-12 | Species differ by silhouette: build, head, snout, tail and extras         | Ears alone made every critter read as the same animal; the parts catalog gained shape data, not new code paths             |
+| 2026-12-12 | Walkable ground is the bounds plus per-floor regions                      | The outside joins the building through a doorway region; a town can join the street the same way, with no new shapes       |
+| 2026-12-12 | Long steps are checked along their length                                 | The server sees a player every few frames; checking only where a step lands would let a long step hop through a wall       |
+| 2026-12-12 | The front wall fades instead of pushing the camera in                     | The camera usually sits on the street side of it; pulling in would glue the camera to your back whenever you're inside     |
+| 2026-12-12 | NPC patrons stay indoors for now                                          | Their walking is straight lines plus stairs; going out needs a route through the doors, which can come with the town       |

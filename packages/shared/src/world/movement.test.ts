@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../core/rng';
-import { CASINO_FLOOR, type AreaLayout } from './layout';
+import { CASINO_FLOOR, isIndoors, type AreaLayout } from './layout';
 import {
   WALK_SPEED,
   floorHeight,
@@ -148,5 +148,68 @@ describe('stairs', () => {
     const vip = area.tables.find((t) => t.id === 'slots-7')!; // a jackpot slot machine
     expect(isWalkable(area, vip.x, vip.z, 1)).toBe(false);
     expect(isWalkable(area, vip.x, vip.z, 0)).toBe(true); // under it, on the ground floor
+  });
+});
+
+describe('the front door and the street', () => {
+  const area = CASINO_FLOOR;
+  const door = area.frontDoor!;
+  const wallZ = area.bounds.maxZ + 1;
+
+  /** Walk in a straight line in small steps, like a client would. */
+  function walk(from: Placement, dx: number, dz: number, steps: number): Placement {
+    let at = from;
+    for (let i = 0; i < steps; i++) at = stepMovement(area, at.x, at.z, dx, dz, at.level);
+    return at;
+  }
+
+  it('walks out through the doors onto the street, and back in', () => {
+    const out = walk({ x: door.x, z: 10, level: 0 }, 0, 0.2, 60);
+    expect(out.z).toBeGreaterThan(wallZ + 3);
+    expect(isIndoors(area, out.x, out.z)).toBe(false);
+    const back = walk(out, 0, -0.2, 60);
+    expect(isIndoors(area, back.x, back.z)).toBe(true);
+  });
+
+  it('stops at the front wall beside the doors, flush against it', () => {
+    const stopped = walk({ x: -10, z: 10, level: 0 }, 0, 0.2, 60);
+    expect(stopped.z).toBeCloseTo(area.bounds.maxZ, 5);
+    const outside = walk({ x: -10, z: 25, level: 0 }, 0, -0.2, 60);
+    expect(outside.z).toBeGreaterThan(wallZ);
+  });
+
+  it('refuses a long step that hops through the wall', () => {
+    expect(tryMove(area, { x: -10, z: 13.9, level: 0 }, -10, 16.2)).toBeNull();
+    // The same distance through the doorway is fine.
+    expect(tryMove(area, { x: door.x, z: 13.9, level: 0 }, door.x, 16.2)).not.toBeNull();
+  });
+
+  it('lets a step clip the corner where the doorway meets the room', () => {
+    expect(
+      tryMove(area, { x: door.x + 2.6, z: 13.9, level: 0 }, door.x + 1.8, 14.4),
+    ).not.toBeNull();
+  });
+
+  it('keeps the upstairs inside: there is no floor over the street', () => {
+    expect(isWalkable(area, 0, 20, 0)).toBe(true);
+    expect(isWalkable(area, 0, 20, 1)).toBe(false);
+  });
+
+  it('keeps everything outside clear of the walls', () => {
+    for (const r of area.floors[0]!.regions!) {
+      if (r.minZ <= area.bounds.maxZ) {
+        // The doorway: inside the opening, with room for shoulders.
+        expect(r.minX).toBeGreaterThan(door.x - door.width / 2);
+        expect(r.maxX).toBeLessThan(door.x + door.width / 2);
+      } else expect(r.minZ).toBeGreaterThan(wallZ + 0.5);
+    }
+  });
+});
+
+describe('the walk to the street', () => {
+  it('has a clear path down the red carpet and across the road', () => {
+    const door = CASINO_FLOOR.frontDoor!;
+    for (let z = CASINO_FLOOR.bounds.maxZ; z <= 33; z += 0.25)
+      expect(isWalkable(CASINO_FLOOR, door.x, z), `z=${z}`).toBe(true);
   });
 });

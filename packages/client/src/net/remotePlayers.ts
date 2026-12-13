@@ -83,6 +83,11 @@ export class RemotePlayers {
     }
   }
 
+  /** Where everyone is standing (as of the last update). */
+  positions(): Array<{ x: number; z: number }> {
+    return [...this.players.values()].map((r) => r.rig.root.position);
+  }
+
   ids(): string[] {
     return [...this.players.keys()];
   }
