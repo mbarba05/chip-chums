@@ -6,7 +6,11 @@
 import type { BlackjackView, SlotsView, TableView } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { PALETTE } from '../style/toon';
+import { sound } from '../audio/sound';
+import type { Place } from '../audio/soundLogic';
 import { cardParts } from '../ui/cards';
+import { DICE_ROLL_MS } from '../ui/crapsLogic';
+import { ROULETTE_SPIN_MS } from '../ui/rouletteLogic';
 import { REEL_STOP_MS, SYMBOL_ICONS } from '../ui/slotsLogic';
 import { HoldemVisual } from './holdemVisual';
 import { cardMesh, chipStack, type TableModel } from './tables';
@@ -17,11 +21,44 @@ export interface TableVisual {
   reset(): void;
 }
 
+/** Where a table is, for sounds that fade with distance. */
+const placeOf = (model: TableModel): Place => ({
+  x: model.layout.x,
+  z: model.layout.z,
+  level: model.layout.level ?? 0,
+});
+
+/** A card being dealt for each new card (a few at most, one after another). */
+function dealSounds(model: TableModel, count: number): void {
+  for (let i = 0; i < Math.min(count, 4); i++)
+    setTimeout(() => sound.play('card', { at: placeOf(model) }), i * 120);
+}
+
 export function createVisual(model: TableModel): TableVisual {
   switch (model.layout.game) {
     case 'holdem': {
       const v = new HoldemVisual(model);
-      return { update: (t) => t.game === 'holdem' && v.update(t.state), reset: () => v.reset() };
+      let hand = -1;
+      let cards = -1;
+      return {
+        update: (t) => {
+          if (t.game !== 'holdem') return;
+          v.update(t.state);
+          const view = t.state;
+          if (view.phase === 'waiting') return;
+          const n = view.board.length + view.players.length * 2;
+          // A new hand deals everyone's cards; then each street adds to the board.
+          if (cards >= 0)
+            dealSounds(model, view.handNumber !== hand ? view.players.length * 2 : n - cards);
+          hand = view.handNumber;
+          cards = n;
+        },
+        reset: () => {
+          v.reset();
+          hand = -1;
+          cards = -1;
+        },
+      };
     }
     case 'blackjack':
       return new BlackjackVisual(model);
@@ -45,6 +82,8 @@ class CrapsVisual implements TableVisual {
     if (r && r.commitment !== this.seen) {
       // Rolls we saw happen are thrown; one from before we arrived just lies there.
       this.model.rollDice?.(r.dice, this.seen !== null);
+      if (this.seen !== null)
+        sound.play('dice', { at: placeOf(this.model), duration: DICE_ROLL_MS });
       this.seen = r.commitment;
     }
     this.model.setPoint?.(t.state.point);
@@ -71,6 +110,7 @@ const cardAt = (
 class BlackjackVisual implements TableVisual {
   private readonly layer = new THREE.Group();
   private lastKey = '';
+  private cards = -1;
 
   constructor(private readonly model: TableModel) {
     model.group.add(this.layer);
@@ -83,6 +123,11 @@ class BlackjackVisual implements TableVisual {
     if (key === this.lastKey) return;
     this.lastKey = key;
     this.layer.clear();
+    const cards =
+      view.dealer.length +
+      view.players.reduce((n, p) => n + p.hands.reduce((m, x) => m + x.cards.length, 0), 0);
+    if (this.cards >= 0 && cards > this.cards) dealSounds(this.model, cards - this.cards);
+    this.cards = cards;
 
     // The dealer's cards along the straight edge of the table.
     view.dealer.forEach((c, i) =>
@@ -129,6 +174,7 @@ class BlackjackVisual implements TableVisual {
 
   reset(): void {
     this.lastKey = '';
+    this.cards = -1;
     this.layer.clear();
   }
 }
@@ -144,6 +190,8 @@ class RouletteVisual implements TableVisual {
     if (r.commitment === this.seen) return;
     // Spins we saw happen animate; a result from before we arrived just sits there.
     this.model.spinTo?.(r.number, this.seen !== null);
+    if (this.seen !== null)
+      sound.play('rouletteSpin', { at: placeOf(this.model), duration: ROULETTE_SPIN_MS });
     this.seen = r.commitment;
   }
 
@@ -163,6 +211,7 @@ class SlotsVisual implements TableVisual {
     const r: NonNullable<SlotsView['lastResult']> = t.state.lastResult;
     if (r.commitment === this.seen) return;
     const delay = this.seen === null ? 0 : REEL_STOP_MS[2];
+    if (this.seen !== null) sound.play('reels', { at: placeOf(this.model), stops: REEL_STOP_MS });
     this.seen = r.commitment;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.model.showLine?.(r.line.map((s) => SYMBOL_ICONS[s])), delay);

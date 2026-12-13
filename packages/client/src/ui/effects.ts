@@ -1,4 +1,5 @@
 /** Little celebrations: a burst of coins for a win, a bigger one for a big win. */
+import { sound } from '../audio/sound';
 import { h } from './dom';
 
 const COINS = ['🪙', '🪙', '🪙', '✨', '💰'];
@@ -8,6 +9,7 @@ const COINS = ['🪙', '🪙', '🪙', '✨', '💰'];
  * 3 for a jackpot. Pure CSS animation; the pieces remove themselves.
  */
 export function coinBurst(anchor: HTMLElement, size = 1): void {
+  sound.play(size >= 2 ? 'bigWin' : 'win');
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const box = anchor.getBoundingClientRect();
   const layer = h('div', { className: 'burst' });

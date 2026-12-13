@@ -297,3 +297,4 @@ Decisions about how the game should feel. Follow these when building features.
 | 2026-12-12 | Craps has place, hardway and one-roll bets; odds capped at 3×             | Requested by the user (horn and long-shot bets like a real casino); odds have no house edge, so the cap keeps the edge real |
 | 2026-12-12 | Craps betting time is 20s, and the shooter must wait 5s                   | Requested by the user: with 24 bet spots people need longer to choose                                                       |
 | 2026-12-12 | Craps bets keep riding after you stand up                                 | A pass line bet can take many rolls; refunding it on walking away would let players dodge a losing point                    |
+| 2026-12-12 | Sounds are synthesized in the browser; a ⚙️ panel sets the volumes        | Requested by the user; no audio files to license or download, and table sounds fade with distance so the room is not noisy  |
