@@ -1,6 +1,6 @@
 {
   "name": "@chip-chums/desktop",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "description": "Chip Chums desktop app (Electron)",
   "author": "Chip Chums",
@@ -56,10 +56,21 @@
       "icon": "build/icon.png",
       "artifactName": "Chip-Chums-${version}.${ext}"
     },
-    "executableName": "chip-chums"
+    "executableName": "chip-chums",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "mbarba05",
+        "repo": "chip-chums",
+        "releaseType": "release"
+      }
+    ]
   },
   "devDependencies": {
     "electron": "45.7.0",
     "electron-builder": "26.18.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

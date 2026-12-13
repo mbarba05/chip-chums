@@ -5,7 +5,7 @@ There are three pieces. Each one works without the others:
 | Piece         | Where                       | How it ships                                                |
 | ------------- | --------------------------- | ----------------------------------------------------------- |
 | Website       | GitHub Pages                | `.github/workflows/pages.yml` on every push to `main`       |
-| Desktop app   | GitHub Releases             | `.github/workflows/release.yml` when a `v*` tag is pushed   |
+| Desktop app   | GitHub Releases             | `.github/workflows/release.yml` on every push to `main`     |
 | Online server | Cloudflare (free) or Docker | `.github/workflows/deploy-server.yml` once a token is added |
 
 With no online server, the website and the desktop app **play offline**: the game server runs
@@ -19,13 +19,18 @@ and private lobbies) turns on once a server is hosted and its address is set.
 
 ## Desktop app (GitHub Releases)
 
-```bash
-git tag v0.7.0
-git push origin v0.7.0
-```
+Every push to `main` that changes the game (not just docs) builds `Chip-Chums-Setup-<version>.exe`
+(Windows) and an AppImage (Linux) on GitHub's runners and publishes them as a new release. The
+version is `MAJOR.MINOR` from `packages/desktop/package.json` plus the workflow's run number, so
+it always goes up; bump `MINOR` there for a new phase. A release can also be started by hand
+from Actions → **Release** → Run workflow.
 
-The release workflow builds `Chip-Chums-Setup-<version>.exe` (Windows) and an AppImage (Linux)
-on GitHub's runners and attaches them to a release for that tag. To build locally, run
+**Installed apps update themselves.** The app checks the latest release when it starts and
+every hour, downloads a newer version in the background (only the changed blocks), and offers
+to restart. If you pick "Later", it installs when you quit. Apps from before 0.8 don't have the
+updater: install the latest version once by hand.
+
+To build locally, run
 `npm run desktop:dist` (output in `packages/desktop/release/`). To run the app from source, use
 `npm run desktop`.
 
@@ -60,7 +65,7 @@ saves accounts in its built-in SQLite.
 5. Point the game at it. On GitHub, go to Settings → Secrets and variables → Actions →
    **Variables** and add `SERVER_URL` = `wss://chip-chums.<subdomain>.workers.dev`. Then go to
    Actions → **Deploy website** → Run workflow. The website now has Play Online and private
-   lobbies. The desktop app gets it in the next release.
+   lobbies. The desktop app gets it in the next release (the next push to `main`).
 
 ### Automatic deploys (optional)
 

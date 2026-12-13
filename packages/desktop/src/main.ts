@@ -8,12 +8,16 @@
  * Security: the page gets no Node access (sandboxed, context isolation, no
  * preload), a strict Content-Security-Policy, and can't navigate away or open
  * new windows. Outside links open in the real browser.
+ *
+ * Updates: a released app checks GitHub for a newer version and installs it
+ * (see updater.ts).
  */
 import { app, BrowserWindow, net, protocol, shell } from 'electron';
 import { existsSync } from 'node:fs';
 import { extname, join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { clientDir, contentSecurityPolicy, safeAssetPath } from './paths.js';
+import { startAutoUpdates } from './updater.js';
 
 const SCHEME = 'app';
 const HOST = 'chip-chums';
@@ -86,6 +90,7 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     serveClient(clientDir(app.isPackaged, process.resourcesPath, import.meta.dirname));
     createWindow();
+    startAutoUpdates(() => BrowserWindow.getAllWindows()[0]);
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });
