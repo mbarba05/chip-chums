@@ -187,6 +187,37 @@ describe('craps table', () => {
     expect(a.last('error')?.message).toMatch(/moment/);
   });
 
+  it('takes bets down and hands the chips back, but not a pass line with a point', () => {
+    const a = seated('Ann');
+    const act = (action: object) =>
+      a.send({ type: 'tableAction', tableId: TABLE, action: { game: 'craps', action } });
+    betAction(a, [
+      { type: 'pass', amount: 10 },
+      { type: 'buy', number: 4, amount: 20 },
+      { type: 'hop', dice: [5, 2], amount: 1 },
+    ]);
+    expect(view(a).bets[a.session.id]).toContainEqual({ type: 'hop', dice: [2, 5], amount: 1 });
+    act({ type: 'remove', spot: 'buy4' });
+    act({ type: 'remove', spot: 'hop25' });
+    expect(view(a).bets[a.session.id]).toEqual([{ type: 'pass', amount: 10 }]);
+    expect(a.session.chips).toBe(990);
+    act({ type: 'remove', spot: 'place9' });
+    expect(a.last('error')?.message).toMatch(/no bet there/);
+    // On the come-out a pass bet can still come down.
+    act({ type: 'remove', spot: 'pass' });
+    expect(a.session.chips).toBe(1000);
+  });
+
+  it('remembers who keeps their bets working on the come-out', () => {
+    const a = seated('Ann');
+    a.send({
+      type: 'tableAction',
+      tableId: TABLE,
+      action: { game: 'craps', action: { type: 'working', working: true } },
+    });
+    expect(view(a).working[a.session.id]).toBe(true);
+  });
+
   it('ignores malformed actions', () => {
     const a = seated('Ann');
     bet(a, [{ type: 'pass', amount: 10 }]);

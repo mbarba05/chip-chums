@@ -125,6 +125,8 @@ export interface CrapsView {
   rollAt: number | null;
   /** Everyone's bets on the table, including bets of players who stood up. */
   bets: Record<string, CrapsTableBet[]>;
+  /** Players whose place, buy and hardway bets are working on come-out rolls. */
+  working: Record<string, boolean>;
   lastRoll: {
     dice: Dice;
     /** The point before this roll. */

@@ -241,6 +241,8 @@ export class Game {
         this.clock,
         verify,
         (message) => toast(uiEl, message),
+        (spot) => this.act({ game: 'craps', action: { type: 'remove', spot } }),
+        (working) => this.act({ game: 'craps', action: { type: 'working', working } }),
       ),
     };
     this.chat = new ChatBox(

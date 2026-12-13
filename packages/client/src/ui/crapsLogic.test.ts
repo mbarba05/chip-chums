@@ -1,6 +1,13 @@
 import type { CrapsView } from '@chip-chums/shared';
 import { describe, expect, it } from 'vitest';
-import { betFor, describeBet, resultBanner, spotClosed, stakedOn } from './crapsLogic';
+import {
+  betFor,
+  comeOddsRoom,
+  describeBet,
+  resultBanner,
+  spotClosed,
+  stakedOn,
+} from './crapsLogic';
 
 const base: CrapsView = {
   phase: 'betting',
@@ -11,6 +18,7 @@ const base: CrapsView = {
   rollAt: null,
   bets: {},
   lastRoll: null,
+  working: {},
   fairness: { commitment: 'c' },
 };
 
@@ -51,6 +59,21 @@ describe('craps screen', () => {
   it('opens place bets, hardways and long shots on any roll', () => {
     for (const key of ['place4', 'hard6', 'any7', 'horn', 'ce', 'twelve'])
       expect(spotClosed(key, base, []), key).toBeNull();
+  });
+
+  it('says how much odds a come bet can still take (3-4-5x)', () => {
+    const come = { type: 'come' as const, amount: 10, point: 6 as const };
+    expect(comeOddsRoom(come, [come])).toBe(50);
+    expect(comeOddsRoom(come, [come, { type: 'odds', on: 'come', point: 6, amount: 20 }])).toBe(30);
+    expect(comeOddsRoom({ type: 'come', amount: 10 }, [])).toBe(0);
+  });
+
+  it('sizes buy and lay bets so they pay in whole chips', () => {
+    expect(betFor('lay4', 5, [])).toEqual({ type: 'lay', number: 4, amount: 6 });
+    expect(betFor('lay6', 25, [])).toEqual({ type: 'lay', number: 6, amount: 30 });
+    expect(betFor('buy9', 25, [])).toEqual({ type: 'buy', number: 9, amount: 26 });
+    expect(describeBet({ type: 'hop', dice: [2, 5], amount: 1 })).toBe('Hop 2-5');
+    expect(describeBet({ type: 'odds', on: 'come', point: 9, amount: 5 })).toBe('Odds (come on 9)');
   });
 
   it('describes and totals bets on the table', () => {
