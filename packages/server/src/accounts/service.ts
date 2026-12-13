@@ -100,8 +100,11 @@ export class AccountService {
       );
       this.live.set(row.id, account);
     }
-    account.name = name;
-    account.avatar = avatar;
+    // The character is made once: a returning account keeps its name and look
+    // (they change in town, at the salon and clothing store). Accounts saved
+    // before looks were stored take the one this device sends.
+    if (!account.name) account.name = name;
+    if (!account.avatar) account.avatar = avatar;
     account.markDirty();
 
     let dailyBonus = 0;

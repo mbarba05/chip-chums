@@ -30,7 +30,8 @@ How you play:
 | 7   | Desktop app, offline play and deployment      | ✅ Done (PR #11–13) |
 | 8   | A livelier casino: crowds, bar, TVs, upstairs | ✅ Done (PR #16–20) |
 | 9   | Games floor: wheel, craps and horse racing    | 🚧 In progress      |
-| 10  | Polish and launch                             | Planned             |
+| 10  | The town: neighborhood, your house, shops     | 🚧 In progress      |
+| 11  | Polish and launch                             | Planned             |
 
 ### Phase 3: 3D client
 
@@ -183,9 +184,24 @@ Shipped in five PRs:
   6 × 0.1x, 5 × 0.2x, 5 × 0.5x, 3 × 1x, 2 × 2x, 1 × 3x, 1 × 4x, 1 × 5x, for about 96% payback
   over time. Verifiable like every other game.
 
-### Phase 10: Polish and launch
+### Phase 10: The town: a neighborhood, your house and the shops
 
-- Sound effects and music, settings menu (volume, graphics quality, controls)
+The street outside the casino opens onto a small town. Requested by the user on 2026-12-13.
+
+- **10a: an intro and a character you make once.** "MB Studios" plays when the game opens,
+  then a new device makes its character (name, critter, fur, outfit). The account keeps it:
+  the main menu only shows it, and signing in elsewhere brings it along. Shift to sprint
+  shipped just before (PR #29).
+- **10b: a balcony.** The second floor gets a balcony over the street.
+- **10c: the neighborhood.** Two or three blocks of houses and a park past the casino, one
+  shared space with NPCs out walking. A salon and a clothing store change your look for cash.
+- **10d: your house.** Each player's front door on the street leads to a private interior
+  (loaded on its own). A bed to sleep (clears drinks and drowsiness), a wardrobe for outfits
+  you've bought, and furniture bought with cash and placed on a grid, saved to the account.
+
+### Phase 11: Polish and launch
+
+- Music, graphics and controls settings (sound effects and volumes shipped in PR #28)
 - Accessibility pass (readable fonts, colorblind-safe suits)
 - Performance pass, README with GIFs, final architecture docs
 
@@ -299,3 +315,6 @@ Decisions about how the game should feel. Follow these when building features.
 | 2026-12-12 | Craps bets keep riding after you stand up                                 | A pass line bet can take many rolls; refunding it on walking away would let players dodge a losing point                    |
 | 2026-12-12 | Sounds are synthesized in the browser; a ⚙️ panel sets the volumes        | Requested by the user; no audio files to license or download, and table sounds fade with distance so the room is not noisy  |
 | 2026-12-12 | TV shows run 2–8 minutes on the real clock, with ad breaks                | Requested by the user: 24-second loops felt like a clip restarting; now a newscast, live games, episodes and playlists      |
+| 2026-12-13 | Shift sprints at 9.5 u/s; the server allows up to 11                      | Requested by the user: the casino and street got big enough that walking felt slow                                          |
+| 2026-12-13 | The town is Phase 10; polish and launch moves to Phase 11                 | The user wants an open-world neighborhood and a house before polishing for launch                                           |
+| 2026-12-13 | A character is made once; the account keeps its name and look             | Requested by the user: new looks come from the salon and clothing store in town, which gives cash a use                     |

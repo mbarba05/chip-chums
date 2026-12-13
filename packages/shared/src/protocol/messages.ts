@@ -303,6 +303,9 @@ export type ServerMessage =
   | {
       type: 'welcome';
       playerId: string;
+      /** Your character as the account has it (made once; changed only in town). */
+      name: string;
+      avatar: Avatar;
       protocol: number;
       chips: number;
       cash: number;

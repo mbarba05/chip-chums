@@ -1,8 +1,9 @@
 /**
- * Main menu: pick a name and a look, then Play Online, create a private
- * lobby, or join friends with a code / invite link.
+ * Main menu: your character (made once, in the creator), then Play Online,
+ * create a private lobby, or join friends with a code / invite link.
  */
-import { MAX_NAME_LENGTH, SPECIES, type Avatar, type Species } from '@chip-chums/shared';
+import { SPECIES, type Avatar } from '@chip-chums/shared';
+import { SPECIES_ICONS } from './creator';
 import { h } from './dom';
 import { onlineAvailable } from '../net/connection';
 
@@ -19,25 +20,21 @@ export interface MenuProfile {
   avatar: Avatar;
 }
 
-const FURS = ['#ff9f3a', '#f5f0e6', '#9aa0b5', '#a0703a', '#ff7aa8', '#5b5b6e'];
-const OUTFITS = ['#3cc6c0', '#d9344a', '#4b8bff', '#ffc83d', '#7b4bd1', '#2fae64'];
-const SPECIES_ICONS: Record<Species, string> = {
-  cat: '🐱',
-  bunny: '🐰',
-  raccoon: '🦝',
-  bear: '🐻',
-  fox: '🦊',
-};
 const STORAGE_KEY = 'chipchums.profile';
 
-export function loadProfile(): MenuProfile {
+/** The character saved on this device, or null if none has been made yet. */
+export function loadProfile(storage: Pick<Storage, 'getItem'> = localStorage): MenuProfile | null {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as MenuProfile | null;
-    if (saved?.name && SPECIES.includes(saved.avatar.species)) return saved;
+    const saved = JSON.parse(storage.getItem(STORAGE_KEY) ?? 'null') as MenuProfile | null;
+    if (saved?.name && SPECIES.includes(saved.avatar?.species)) return saved;
   } catch {
-    /* fall through to default */
+    /* fall through */
   }
-  return { name: '', avatar: { species: 'cat', fur: FURS[0]!, outfit: OUTFITS[0]! } };
+  return null;
+}
+
+export function saveProfile(profile: MenuProfile): void {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
 }
 
 /** Reads an invite code from the page URL (?join=AB3K9Z), if present. */
@@ -52,68 +49,16 @@ export class MainMenu {
   private readonly buttons: HTMLButtonElement[] = [];
   /** Buttons that need the online server (disabled in an offline-only build). */
   private readonly onlineOnly = new Set<HTMLButtonElement>();
-  private profile = loadProfile();
+  private profile: MenuProfile;
+  private readonly card = h('div', { className: 'menu-me' });
 
   constructor(
     parent: HTMLElement,
-    private readonly onLook: (avatar: Avatar) => void,
+    profile: MenuProfile,
     private readonly onPlay: (choice: MenuChoice, profile: MenuProfile) => void,
   ) {
+    this.profile = profile;
     const invite = inviteFromUrl();
-    const nameInput = h('input', {
-      className: 'field',
-      placeholder: 'Your name',
-      maxLength: MAX_NAME_LENGTH,
-      value: this.profile.name,
-      oninput: () => {
-        this.profile.name = nameInput.value;
-      },
-    });
-
-    const speciesRow = h('div', { className: 'row' });
-    const furRow = h('div', { className: 'row' });
-    const outfitRow = h('div', { className: 'row' });
-    const refresh = () => {
-      for (const [row, values, key] of [
-        [speciesRow, SPECIES, 'species'],
-        [furRow, FURS, 'fur'],
-        [outfitRow, OUTFITS, 'outfit'],
-      ] as const) {
-        row.querySelectorAll('button').forEach((b, i) => {
-          b.classList.toggle('picked', this.profile.avatar[key] === values[i]);
-        });
-      }
-      this.onLook(this.profile.avatar);
-    };
-    for (const s of SPECIES) {
-      speciesRow.append(
-        h(
-          'button',
-          {
-            className: 'pick species',
-            title: s,
-            onclick: () => ((this.profile.avatar.species = s), refresh()),
-          },
-          SPECIES_ICONS[s],
-        ),
-      );
-    }
-    for (const [row, colors, key] of [
-      [furRow, FURS, 'fur'],
-      [outfitRow, OUTFITS, 'outfit'],
-    ] as const) {
-      for (const c of colors) {
-        row.append(
-          h('button', {
-            className: 'pick swatch',
-            title: c,
-            style: `background:${c}`,
-            onclick: () => ((this.profile.avatar[key] = c), refresh()),
-          }),
-        );
-      }
-    }
-
     const codeInput = h('input', {
       className: 'field code',
       placeholder: 'Invite code',
@@ -126,12 +71,9 @@ export class MainMenu {
         {
           className: `btn ${cls}`,
           onclick: () => {
-            const name = this.profile.name.trim();
-            if (!name) return (this.setStatus('Pick a name first!', true), nameInput.focus());
             const c = choice();
             if (!c) return (this.setStatus('Type a code first', true), codeInput.focus());
-            localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...this.profile, name }));
-            this.onPlay(c, { ...this.profile, name });
+            this.onPlay(c, this.profile);
           },
         },
         label,
@@ -189,14 +131,7 @@ export class MainMenu {
         { className: 'tagline' },
         'The cartoon casino for you and your friends · play money only',
       ),
-      h('label', {}, 'Name'),
-      nameInput,
-      h('label', {}, 'Critter'),
-      speciesRow,
-      h('label', {}, 'Fur'),
-      furRow,
-      h('label', {}, 'Outfit'),
-      outfitRow,
+      this.card,
       ...(online ? [] : [offlineButton]),
       ...onlineButtons,
       h('div', { className: 'join' }, codeInput, joinButton),
@@ -206,9 +141,24 @@ export class MainMenu {
       this.status,
     );
     parent.append(this.el);
-    refresh();
+    this.setProfile(profile);
     this.setBusy(false);
     if (invite) this.setStatus(`You were invited to a private lobby: press Join!`);
+  }
+
+  /** Show the character (after the creator, or as the server has it). */
+  setProfile(profile: MenuProfile): void {
+    this.profile = profile;
+    const dot = (c: string) => h('span', { className: 'menu-dot', style: `background:${c}` });
+    this.card.replaceChildren(
+      h('span', { className: 'menu-me-icon' }, SPECIES_ICONS[profile.avatar.species]),
+      h(
+        'div',
+        {},
+        h('b', {}, profile.name),
+        h('small', {}, dot(profile.avatar.fur), dot(profile.avatar.outfit), ' new looks in town'),
+      ),
+    );
   }
 
   setStatus(text: string, error = false): void {
