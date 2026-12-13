@@ -4,16 +4,22 @@
  * "Throw the dice" button when you're the shooter.
  *
  * A click on a spot places that bet straight away (like putting chips on the
- * felt). When a roll arrives, the screen waits for the 3D dice to land before
+ * felt). The layout has three tabs (line bets, numbers, props), and your bets
+ * on the table are listed below it: click ✕ to take one down, or + to add
+ * odds to a come bet on its number. When a roll arrives, the screen waits for the 3D dice to land before
  * showing it.
  */
-import { replayCraps, type CrapsView } from '@chip-chums/shared';
+import { craps as rules, replayCraps, type CrapsView } from '@chip-chums/shared';
 import type { ServerClock } from '../net/clock';
 import {
   DICE_ROLL_MS,
   DIE_FACES,
+  HOPS,
   SPOTS,
+  TABS,
   betFor,
+  comeOddsRoom,
+  hopLabel,
   describeBet,
   resultBanner,
   spotClosed,
@@ -21,6 +27,7 @@ import {
   stakedOn,
   totalOf,
   type SpotKey,
+  type Tab,
 } from './crapsLogic';
 import { h } from './dom';
 import { burstSize, coinBurst } from './effects';
@@ -50,6 +57,11 @@ export class CrapsPanel implements TableScreen<CrapsView> {
   private readonly picker = new ChipPicker();
   private readonly controls = h('div', { className: 'rl-controls' });
   private readonly riding = h('div', { className: 'cr-riding' });
+  private readonly tabs = h('div', { className: 'cashier-tabs cr-tabs' });
+  private readonly tabButtons = new Map<Tab, HTMLButtonElement>();
+  private tab: Tab = 'line';
+  private readonly hop = h('select', { className: 'cr-hop' });
+  private readonly working = h('input', { type: 'checkbox' });
   private readonly help = h('div', { className: 'hd-help' });
   private readonly verify = verifyButton(() => {
     const p = this.proof();
@@ -72,17 +84,39 @@ export class CrapsPanel implements TableScreen<CrapsView> {
     private readonly clock: ServerClock,
     private readonly onVerify: (proof: FairnessProof) => void,
     private readonly toast: (message: string) => void,
+    private readonly sendRemove: (spot: string) => void,
+    private readonly sendWorking: (working: boolean) => void,
   ) {
+    for (const [tab, name] of TABS) {
+      const b = h('button', { className: 'btn small', onclick: () => this.showTab(tab) }, name);
+      this.tabButtons.set(tab, b);
+      this.tabs.append(b);
+    }
     for (const spot of SPOTS) {
       const el = h(
         'button',
-        { className: `cr-cell cr-${spot.key}`, onclick: () => this.place(spot.key) },
+        {
+          className: `cr-cell cr-${spot.key} tab-${spot.tab}`,
+          onclick: () => this.place(spot.key),
+        },
         h('b', {}, spot.label),
         h('small', {}, spot.short),
       );
       this.cells.set(spot.key, el);
       this.board.append(el);
     }
+    // Hop bets: pick the exact dice, then place.
+    for (const d of HOPS) this.hop.append(h('option', { value: `${d[0]}${d[1]}` }, hopLabel(d)));
+    this.board.append(
+      h(
+        'div',
+        { className: 'cr-hop-row tab-props' },
+        this.hop,
+        h('button', { className: 'btn small', onclick: () => this.placeHop() }, 'Hop'),
+      ),
+    );
+    this.working.onchange = () => this.sendWorking(this.working.checked);
+    this.showTab('line');
     this.el = h(
       'div',
       { className: 'table-screen', hidden: true },
@@ -97,7 +131,18 @@ export class CrapsPanel implements TableScreen<CrapsView> {
       h(
         'div',
         { className: 'hd-me' },
+        this.tabs,
         this.board,
+        h(
+          'label',
+          {
+            className: 'cr-working',
+            title:
+              'Place, buy and hardway bets (and odds on come bets) usually sit out come-out rolls',
+          },
+          this.working,
+          'My bets are working on the come-out',
+        ),
         this.riding,
         this.controls,
         h('div', { className: 'hd-foot' }, this.help, this.verify),
@@ -194,6 +239,31 @@ export class CrapsPanel implements TableScreen<CrapsView> {
     return this.revealed ? (this.view?.bets ?? {}) : this.betsBefore;
   }
 
+  private showTab(tab: Tab): void {
+    this.tab = tab;
+    this.board.dataset.tab = tab;
+    for (const [t, b] of this.tabButtons) b.classList.toggle('picked', t === tab);
+  }
+
+  private placeHop(): void {
+    const view = this.view;
+    if (!view || view.phase !== 'betting') return this.toast('Wait for the dice to settle');
+    const [a, b] = [...this.hop.value].map(Number) as [number, number];
+    const amount = this.picker.value;
+    if (amount > this.wallet) return this.toast('Not enough chips for that');
+    this.sendBets([{ type: 'hop', dice: [a, b], amount }]);
+  }
+
+  /** + on a come bet on its number: odds behind it, up to the 3-4-5x limit. */
+  private addComeOdds(bet: craps.TableBet): void {
+    if ((bet.type !== 'come' && bet.type !== 'dontCome') || !bet.point) return;
+    const room = comeOddsRoom(bet, this.mine());
+    const amount = Math.min(this.picker.value, room);
+    if (amount <= 0) return this.toast('That bet already has all the odds it can take');
+    if (amount > this.wallet) return this.toast('Not enough chips for that');
+    this.sendBets([{ type: 'odds', on: bet.type, point: bet.point, amount }]);
+  }
+
   private place(key: SpotKey): void {
     const view = this.view;
     if (!view) return;
@@ -229,12 +299,42 @@ export class CrapsPanel implements TableScreen<CrapsView> {
       ...(mine.length
         ? [
             h('span', {}, 'On the table: '),
-            ...mine.map((b) =>
-              h('span', { className: 'cr-bet' }, `${describeBet(b)} · ${fmt(b.amount)}`),
-            ),
+            ...mine.map((b) => {
+              const open = view.phase === 'betting' && this.revealed;
+              const canRemove = open && rules.removalError(b, view.point) === null;
+              const canOdds = open && comeOddsRoom(b, mine) > 0;
+              return h(
+                'span',
+                { className: 'cr-bet' },
+                `${describeBet(b)} · ${fmt(b.amount)}`,
+                canOdds
+                  ? h(
+                      'button',
+                      {
+                        className: 'cr-mini',
+                        title: 'Add odds',
+                        onclick: () => this.addComeOdds(b),
+                      },
+                      '+',
+                    )
+                  : null,
+                canRemove
+                  ? h(
+                      'button',
+                      {
+                        className: 'cr-mini',
+                        title: 'Take it down',
+                        onclick: () => this.sendRemove(rules.spotOf(b)),
+                      },
+                      '✕',
+                    )
+                  : null,
+              );
+            }),
           ]
         : []),
     );
+    this.working.checked = view.working[this.me] ?? false;
     const shooter = view.shooterId === this.me;
     const canThrow = shooter && view.phase === 'betting' && view.rollAt !== null && this.revealed;
     this.controls.replaceChildren(

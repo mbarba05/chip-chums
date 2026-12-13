@@ -9,6 +9,9 @@ import {
   type CrapsBet,
   type Dice,
   spotOf,
+  maxOdds,
+  oddsBehind,
+  removalError,
   type Point,
   type Prop,
   type TableBet,
@@ -160,8 +163,10 @@ describe('craps', () => {
     expect(placementError(odds, null, [{ ...pass }])).toMatch(/point/);
     expect(placementError(odds, 6, [])).toMatch(/pass line/);
     expect(placementError(odds, 6, [pass])).toBeNull();
-    expect(placementError({ ...odds, amount: 31 }, 6, [pass])).toMatch(/3×/);
-    expect(placementError({ ...odds, amount: 10 }, 6, [pass, odds])).toMatch(/3×/);
+    // 3-4-5x: 5x on a 6 (a 10-chip pass line takes up to 50 in odds)
+    expect(placementError({ ...odds, amount: 50 }, 6, [pass])).toBeNull();
+    expect(placementError({ ...odds, amount: 51 }, 6, [pass])).toMatch(/at most 50/);
+    expect(placementError({ ...odds, amount: 30 }, 6, [pass, odds])).toMatch(/at most 50/);
   });
 
   it('calls the roll like a stickman', () => {
@@ -250,5 +255,82 @@ describe('craps', () => {
     expect(spotOf({ type: 'come', amount: 5, point: 4 })).toBe('come4');
     expect(spotOf({ type: 'odds', on: 'dontPass', amount: 5 })).toBe('odds-dontPass');
     expect(spotOf({ type: 'prop', prop: 'horn', amount: 8 })).toBe('horn');
+  });
+
+  it('allows 3-4-5x odds, and lays up to a 6x win', () => {
+    expect(maxOdds('pass', 4, 10)).toBe(30);
+    expect(maxOdds('pass', 9, 10)).toBe(40);
+    expect(maxOdds('come', 8, 10)).toBe(50);
+    // Laying: 60 on the 4 wins 30, 50 on the 5 wins 33, 72 on the 6 wins 60... 6x a 10 bet.
+    expect(maxOdds('dontPass', 4, 10)).toBe(120);
+    expect(oddsProfit('dontPass', 4, 120)).toBe(60);
+    expect(oddsProfit('dontCome', 6, maxOdds('dontCome', 6, 10))).toBe(60);
+  });
+
+  it('has the real edges for buy, lay, big 6/8 and hop bets', () => {
+    const edge = (bet: TableBet) => 1 - decidedReturn(bet, 6);
+    // Buy and lay with the 5% commission taken only on wins
+    expect(edge({ type: 'buy', number: 4, amount: 20 })).toBeCloseTo(1 / 60, 10);
+    expect(edge({ type: 'buy', number: 9, amount: 20 })).toBeCloseTo(0.02, 10);
+    expect(edge({ type: 'buy', number: 6, amount: 20 })).toBeCloseTo(1 / 44, 10);
+    expect(edge({ type: 'lay', number: 10, amount: 40 })).toBeCloseTo(1 / 60, 10);
+    expect(edge({ type: 'lay', number: 5, amount: 60 })).toBeCloseTo(0.02, 10);
+    expect(edge({ type: 'lay', number: 8, amount: 120 })).toBeCloseTo(1 / 44, 10);
+    expect(edge({ type: 'big', number: 8, amount: 5 })).toBeCloseTo(1 / 11, 10);
+    expect(edge({ type: 'hop', dice: [3, 3], amount: 1 })).toBeCloseTo(5 / 36, 10);
+    expect(edge({ type: 'hop', dice: [2, 5], amount: 1 })).toBeCloseTo(1 / 9, 10);
+    expect(
+      resolveRoll([{ type: 'hop', dice: [2, 5], amount: 2 }], 6, [5, 2]).outcomes[0]!.returned,
+    ).toBe(32);
+  });
+
+  it('puts odds on come bets, off on the come-out unless working', () => {
+    const come: TableBet = { type: 'come', amount: 10, point: 9 };
+    const odds: TableBet = { type: 'odds', on: 'come', point: 9, amount: 20 };
+    expect(
+      placementError({ type: 'odds', on: 'come', point: 9, amount: 40 }, 6, [come]),
+    ).toBeNull();
+    expect(placementError({ type: 'odds', on: 'come', point: 5, amount: 10 }, 6, [come])).toMatch(
+      /no come bet on 5/,
+    );
+    // Point on: odds pay true odds with the come bet
+    expect(resolveRoll([come, odds], 6, [4, 5]).outcomes.map((o) => o.returned)).toEqual([20, 50]);
+    // Come-out 7: the come bet loses, its odds come back
+    expect(resolveRoll([come, odds], null, [3, 4]).outcomes.map((o) => o.result)).toEqual([
+      'lose',
+      'push',
+    ]);
+    // ...unless the player has them working
+    expect(resolveRoll([come, odds], null, [3, 4], true).outcomes[1]!.result).toBe('lose');
+    // Place bets work the same way
+    const place: TableBet = { type: 'place', number: 6, amount: 12 };
+    expect(resolveRoll([place], null, [3, 3]).outcomes[0]!.result).toBe('stay');
+    expect(resolveRoll([place], null, [3, 3], true).outcomes[0]!.result).toBe('win');
+    // Don't come odds always work; lay and big 6/8 too
+    const dcOdds: TableBet = { type: 'odds', on: 'dontCome', point: 4, amount: 20 };
+    expect(resolveRoll([dcOdds], null, [3, 4]).outcomes[0]).toMatchObject({
+      result: 'win',
+      returned: 30,
+    });
+    expect(
+      resolveRoll([{ type: 'lay', number: 4, amount: 40 }], null, [3, 4]).outcomes[0]!.returned,
+    ).toBe(59);
+  });
+
+  it('lets bets come down, except pass and come bets with a point', () => {
+    expect(removalError({ type: 'pass', amount: 10 }, null)).toBeNull();
+    expect(removalError({ type: 'pass', amount: 10 }, 6)).toMatch(/stays up/);
+    expect(removalError({ type: 'come', amount: 10, point: 5 }, 6)).toMatch(/stays up/);
+    expect(removalError({ type: 'dontPass', amount: 10 }, 6)).toBeNull();
+    expect(removalError({ type: 'place', number: 8, amount: 12 }, 6)).toBeNull();
+    const dc: TableBet = { type: 'dontCome', amount: 10, point: 4 };
+    const mine: TableBet[] = [
+      dc,
+      { type: 'odds', on: 'dontCome', point: 4, amount: 20 },
+      { type: 'odds', on: 'dontCome', point: 5, amount: 5 },
+    ];
+    expect(oddsBehind(dc, mine)).toEqual([mine[1]]);
+    expect(spotOf(mine[1]!)).toBe('odds-dontCome4');
+    expect(spotOf({ type: 'odds', on: 'pass', amount: 5 })).toBe('odds-pass');
   });
 });

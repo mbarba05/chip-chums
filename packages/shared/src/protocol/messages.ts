@@ -64,21 +64,27 @@ const rouletteBet = z.discriminatedUnion('type', [
   }),
 ]);
 
+const crapsPoint = z.union([
+  z.literal(4),
+  z.literal(5),
+  z.literal(6),
+  z.literal(8),
+  z.literal(9),
+  z.literal(10),
+]);
+const die = z.number().int().min(1).max(6);
 const crapsBet = z.discriminatedUnion('type', [
   z.object({ type: z.enum(['pass', 'dontPass', 'come', 'dontCome', 'field']), amount: chips }),
-  z.object({ type: z.literal('odds'), on: z.enum(['pass', 'dontPass']), amount: chips }),
   z.object({
-    type: z.literal('place'),
-    number: z.union(
-      [4, 5, 6, 8, 9, 10].map((n) => z.literal(n)) as [
-        z.ZodLiteral<4>,
-        z.ZodLiteral<5>,
-        z.ZodLiteral<6>,
-        z.ZodLiteral<8>,
-        z.ZodLiteral<9>,
-        z.ZodLiteral<10>,
-      ],
-    ),
+    type: z.literal('odds'),
+    on: z.enum(['pass', 'dontPass', 'come', 'dontCome']),
+    point: crapsPoint.optional(),
+    amount: chips,
+  }),
+  z.object({ type: z.enum(['place', 'buy', 'lay']), number: crapsPoint, amount: chips }),
+  z.object({
+    type: z.literal('big'),
+    number: z.union([z.literal(6), z.literal(8)]),
     amount: chips,
   }),
   z.object({
@@ -91,6 +97,7 @@ const crapsBet = z.discriminatedUnion('type', [
     prop: z.enum(['any7', 'anyCraps', 'two', 'three', 'yo', 'twelve', 'horn', 'ce']),
     amount: chips,
   }),
+  z.object({ type: z.literal('hop'), dice: z.tuple([die, die]), amount: chips }),
 ]);
 
 export const tableActionSchema = z.discriminatedUnion('game', [
@@ -113,6 +120,10 @@ export const tableActionSchema = z.discriminatedUnion('game', [
       z.object({ type: z.literal('bets'), bets: z.array(crapsBet).min(1).max(6) }),
       // The shooter throws the dice (otherwise they're thrown when betting time runs out).
       z.object({ type: z.literal('roll') }),
+      // Take a bet down (named by its spot, see craps.spotOf).
+      z.object({ type: z.literal('remove'), spot: z.string().max(40) }),
+      // Place, buy and hardway bets (and come odds) play on come-out rolls too.
+      z.object({ type: z.literal('working'), working: z.boolean() }),
     ]),
   }),
 ]);

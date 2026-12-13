@@ -6,35 +6,45 @@
  * becomes the point. Then the shooter keeps rolling: the point again wins the
  * pass line, a 7 loses it ("seven out") and the dice move to the next player.
  *
- * Bets:
+ * The bets of a real table:
  * - pass / don't pass: with or against the shooter. Don't pass pushes on 12.
  * - come / don't come: the same, but starting on the next roll, with their
  *   own point (only while the table has a point).
- * - odds: extra behind your pass or don't pass bet once there's a point, up
- *   to 3 times it, paid at true odds (no house edge).
+ * - odds: behind a pass, don't pass, come or don't come bet once it has a
+ *   point, paid at true odds (no house edge). "3-4-5x": taking odds up to 3×
+ *   the bet on 4 and 10, 4× on 5 and 9, 5× on 6 and 8; laying odds up to a
+ *   win of 6× the bet.
  * - field: one roll. Wins on 2, 3, 4, 9, 10, 11, 12 (2 pays double, 12 triple).
- * - place: a number (4, 5, 6, 8, 9, 10) before a 7. 6 and 8 pay 7:6, 5 and 9
- *   pay 7:5, 4 and 10 pay 9:5. Off (neither wins nor loses) on come-out rolls.
+ * - place: a number before a 7. 6 and 8 pay 7:6, 5 and 9 pay 7:5, 4 and 10
+ *   pay 9:5.
+ * - buy: like place but at true odds (2:1, 3:2, 6:5), less a 5% commission
+ *   on the bet, taken when it wins.
+ * - lay: a 7 before the number, at true odds (1:2, 2:3, 5:6), less 5% of
+ *   the win.
+ * - big 6 / big 8: the number before a 7, even money.
  * - hardways: 4, 6, 8 or 10 rolled as a pair before a 7 or the "easy" way.
- *   Hard 6 and 8 pay 9:1, hard 4 and 10 pay 7:1. Off on come-out rolls.
- * - one-roll bets ("props"): any 7 (4:1), any craps (7:1), 2 and 12 (30:1),
- *   3 and 11 (15:1); horn is a quarter on each of 2, 3, 11 and 12; C&E is half
- *   on any craps and half on 11.
+ *   Hard 6 and 8 pay 9:1, hard 4 and 10 pay 7:1.
+ * - one-roll bets: any 7 (4:1), any craps (7:1), 2 and 12 (30:1), 3 and 11
+ *   (15:1); horn is a quarter on each of 2, 3, 11 and 12; C&E is half on any
+ *   craps and half on 11; a hop bet picks the exact dice (a pair pays 30:1,
+ *   two different dice 15:1).
+ *
+ * Like a casino, place, buy and hardway bets (and odds on come bets) are
+ * "off" on come-out rolls unless the player says they're working. Bets can
+ * be taken down, except a pass or come bet once it has a point.
  *
  * Pure functions: `rollDice` draws two dice from a seeded Rng, and
  * `resolveRoll` settles every bet on the table against a roll. Winnings are
- * whole chips: odds payouts round down (bet odds in multiples of 5 to get
- * every chip).
+ * whole chips, rounded down.
  */
 import type { Rng } from '../core/rng';
 
 export const POINTS = [4, 5, 6, 8, 9, 10] as const;
 export type Point = (typeof POINTS)[number];
 
-/** Odds bets may be at most this many times the line bet they back. */
-export const MAX_ODDS = 3;
-
 export type LineBet = 'pass' | 'dontPass';
+/** What an odds bet sits behind. */
+export type OddsOn = LineBet | 'come' | 'dontCome';
 
 export const HARDWAYS = [4, 6, 8, 10] as const;
 export type Hardway = (typeof HARDWAYS)[number];
@@ -42,13 +52,22 @@ export type Hardway = (typeof HARDWAYS)[number];
 export const PROPS = ['any7', 'anyCraps', 'two', 'three', 'yo', 'twelve', 'horn', 'ce'] as const;
 export type Prop = (typeof PROPS)[number];
 
+/** Commission on buy and lay bets. */
+export const VIG = 0.05;
+/** Laying odds may win at most this many times the bet they back. */
+export const MAX_LAY_WIN = 6;
+
 /** A bet as a player places it. */
 export type CrapsBet =
   | { type: 'pass' | 'dontPass' | 'come' | 'dontCome' | 'field'; amount: number }
-  | { type: 'odds'; on: LineBet; amount: number }
-  | { type: 'place'; number: Point; amount: number }
+  /** `point`: for odds on a come or don't come bet, the number that bet is on. */
+  | { type: 'odds'; on: OddsOn; point?: Point; amount: number }
+  | { type: 'place' | 'buy' | 'lay'; number: Point; amount: number }
+  | { type: 'big'; number: 6 | 8; amount: number }
   | { type: 'hard'; number: Hardway; amount: number }
-  | { type: 'prop'; prop: Prop; amount: number };
+  | { type: 'prop'; prop: Prop; amount: number }
+  /** The two dice, lowest first. */
+  | { type: 'hop'; dice: [number, number]; amount: number };
 
 /** A bet on the table. Come and don't come bets get their own point once it's set. */
 export type TableBet = CrapsBet & { point?: Point };
@@ -63,12 +82,27 @@ export function rollDice(rng: Rng): Dice {
   return [rng.int(6) + 1, rng.int(6) + 1];
 }
 
+/** The true odds against a number, as num:den (4 is 2:1 against a 7). */
+export function trueOdds(n: Point): [number, number] {
+  return n === 4 || n === 10 ? [2, 1] : n === 5 || n === 9 ? [3, 2] : [6, 5];
+}
+
+const taking = (on: OddsOn) => on === 'pass' || on === 'come';
+
 /** Profit on a winning odds bet: true odds, so the bet is exactly fair. */
-export function oddsProfit(on: LineBet, point: Point, amount: number): number {
-  const [num, den] =
-    point === 4 || point === 10 ? [2, 1] : point === 5 || point === 9 ? [3, 2] : [6, 5];
-  // Taking odds (pass) pays num:den; laying odds (don't pass) pays den:num.
-  return on === 'pass' ? Math.floor((amount * num) / den) : Math.floor((amount * den) / num);
+export function oddsProfit(on: OddsOn, point: Point, amount: number): number {
+  const [num, den] = trueOdds(point);
+  // Taking odds pays num:den; laying odds pays den:num.
+  return taking(on) ? Math.floor((amount * num) / den) : Math.floor((amount * den) / num);
+}
+
+/** "3-4-5x": the most odds a bet of `line` chips can take or lay on a point. */
+export function maxOdds(on: OddsOn, point: Point, line: number): number {
+  if (taking(on))
+    return line * (point === 4 || point === 10 ? 3 : point === 5 || point === 9 ? 4 : 5);
+  // Laying: up to a win of 6× the bet.
+  const [num, den] = trueOdds(point);
+  return Math.floor((line * MAX_LAY_WIN * num) / den);
 }
 
 /** Profit on a winning place bet (whole chips: bet 6s on 6 and 8, 5s on the rest). */
@@ -76,6 +110,22 @@ export function placeProfit(number: Point, amount: number): number {
   const [num, den] =
     number === 6 || number === 8 ? [7, 6] : number === 5 || number === 9 ? [7, 5] : [9, 5];
   return Math.floor((amount * num) / den);
+}
+
+/** The commission on a buy or lay bet: 5%, at least 1 chip, rounded down. */
+export const vig = (amount: number) => Math.max(1, Math.floor(amount * VIG));
+
+/** Profit on a winning buy bet: true odds, less 5% of the bet. */
+export function buyProfit(number: Point, amount: number): number {
+  const [num, den] = trueOdds(number);
+  return Math.floor((amount * num) / den) - vig(amount);
+}
+
+/** Profit on a winning lay bet: true odds against the number, less 5% of the win. */
+export function layProfit(number: Point, amount: number): number {
+  const [num, den] = trueOdds(number);
+  const win = Math.floor((amount * den) / num);
+  return win - vig(win);
 }
 
 /** Profit multiple on a winning hardway. */
@@ -121,10 +171,18 @@ export function fieldMultiple(total: number): number {
   return total === 2 ? 2 : total === 12 ? 3 : 1;
 }
 
-const sum = (bets: readonly TableBet[], type: TableBet['type'], on?: LineBet) =>
-  bets
-    .filter((b) => b.type === type && (on === undefined || (b.type === 'odds' && b.on === on)))
-    .reduce((s, b) => s + b.amount, 0);
+/** Hop dice, lowest first (so 5-2 and 2-5 are the same bet). */
+export const hopDice = (d: readonly [number, number]): [number, number] =>
+  d[0] <= d[1] ? [d[0], d[1]] : [d[1], d[0]];
+
+const isLine = (on: OddsOn): on is LineBet => on === 'pass' || on === 'dontPass';
+
+/** The bets an odds bet sits behind (its line bet, or the come bet on its number). */
+function backing(bet: { on: OddsOn; point?: Point }, mine: readonly TableBet[]): TableBet[] {
+  return mine.filter((b) =>
+    isLine(bet.on) ? b.type === bet.on : b.type === bet.on && b.point === bet.point,
+  );
+}
 
 /**
  * Why a bet can't go on the table right now, or null if it can. `mine` is
@@ -146,6 +204,9 @@ export function placementError(
       return point !== null ? null : 'Come bets need a point: use the pass line on a come-out';
     case 'field':
     case 'place':
+    case 'buy':
+    case 'lay':
+    case 'big':
     case 'hard':
       return null;
     case 'prop':
@@ -153,16 +214,55 @@ export function placementError(
         return 'A horn bet is split four ways: bet a multiple of 4';
       if (bet.prop === 'ce' && bet.amount % 2) return 'C&E is split two ways: bet an even amount';
       return null;
+    case 'hop': {
+      const ok = bet.dice.every((d) => Number.isInteger(d) && d >= 1 && d <= 6);
+      return ok ? null : 'Each die shows 1 to 6';
+    }
     case 'odds': {
-      if (point === null) return 'Odds go behind a line bet once there’s a point';
-      const line = sum(mine, bet.on);
-      if (line === 0)
-        return `Put a ${bet.on === 'pass' ? 'pass line' : 'don’t pass'} bet down first`;
-      if (sum(mine, 'odds', bet.on) + bet.amount > line * MAX_ODDS)
-        return `Odds can be at most ${MAX_ODDS}× your line bet`;
+      const line = isLine(bet.on);
+      const p = line ? point : (bet.point ?? null);
+      if (p === null)
+        return line
+          ? 'Odds go behind a line bet once there’s a point'
+          : 'Odds on a come bet go on once it has moved to a number';
+      const base = backing(bet, mine).reduce((s, b) => s + b.amount, 0);
+      if (base === 0)
+        return line
+          ? `Put a ${bet.on === 'pass' ? 'pass line' : 'don’t pass'} bet down first`
+          : `You have no ${bet.on === 'come' ? 'come' : 'don’t come'} bet on ${p}`;
+      const already = mine
+        .filter((b) => b.type === 'odds' && b.on === bet.on && (line || b.point === bet.point))
+        .reduce((s, b) => s + b.amount, 0);
+      const most = maxOdds(bet.on, p, base);
+      if (already + bet.amount > most)
+        return `Odds on ${p} can be at most ${most} chips behind that bet`;
       return null;
     }
   }
+}
+
+/** Why a bet can't be taken down, or null if it can. */
+export function removalError(bet: TableBet, point: Point | null): string | null {
+  if (bet.type === 'pass' && point !== null) return 'A pass line bet stays up once there’s a point';
+  if (bet.type === 'come' && bet.point) return 'A come bet stays up once it’s on a number';
+  return null;
+}
+
+/** Odds that ride on a bet (they come down with it). */
+export function oddsBehind(bet: TableBet, mine: readonly TableBet[]): TableBet[] {
+  if (
+    bet.type !== 'dontPass' &&
+    bet.type !== 'dontCome' &&
+    bet.type !== 'pass' &&
+    bet.type !== 'come'
+  )
+    return [];
+  return mine.filter(
+    (o) =>
+      o.type === 'odds' &&
+      o.on === bet.type &&
+      (bet.type === 'pass' || bet.type === 'dontPass' || o.point === bet.point),
+  );
 }
 
 export type BetResult = 'win' | 'lose' | 'push' | 'stay';
@@ -184,8 +284,12 @@ export interface RollResult {
   sevenOut: boolean;
 }
 
-/** Settle one bet against a roll, given the table's point before it. */
-function settle(bet: TableBet, point: Point | null, dice: Dice): BetOutcome {
+/**
+ * Settle one bet against a roll, given the table's point before it.
+ * `working`: the player's place, buy and hardway bets (and come odds) play on
+ * come-out rolls too.
+ */
+function settle(bet: TableBet, point: Point | null, dice: Dice, working: boolean): BetOutcome {
   const total = dice[0] + dice[1];
   const win = (profit: number): BetOutcome => ({
     bet,
@@ -195,6 +299,7 @@ function settle(bet: TableBet, point: Point | null, dice: Dice): BetOutcome {
   const lose: BetOutcome = { bet, result: 'lose', returned: 0 };
   const push: BetOutcome = { bet, result: 'push', returned: bet.amount };
   const stay = (moved: TableBet = bet): BetOutcome => ({ bet: moved, result: 'stay', returned: 0 });
+  const off = point === null && !working;
 
   switch (bet.type) {
     case 'field':
@@ -226,12 +331,23 @@ function settle(bet: TableBet, point: Point | null, dice: Dice): BetOutcome {
       return total === p ? lose : stay();
     }
     case 'place':
-      // Off on the come-out roll.
-      if (point === null) return stay();
-      if (total === bet.number) return win(placeProfit(bet.number, bet.amount));
+    case 'buy':
+      if (off) return stay();
+      if (total === bet.number)
+        return win(
+          bet.type === 'place'
+            ? placeProfit(bet.number, bet.amount)
+            : buyProfit(bet.number, bet.amount),
+        );
+      return total === 7 ? lose : stay();
+    case 'lay':
+      if (total === 7) return win(layProfit(bet.number, bet.amount));
+      return total === bet.number ? lose : stay();
+    case 'big':
+      if (total === bet.number) return win(bet.amount);
       return total === 7 ? lose : stay();
     case 'hard': {
-      if (point === null) return stay();
+      if (off) return stay();
       if (total === 7) return lose;
       if (total !== bet.number) return stay();
       return dice[0] === dice[1] ? win(bet.amount * hardMultiple(bet.number)) : lose;
@@ -240,14 +356,22 @@ function settle(bet: TableBet, point: Point | null, dice: Dice): BetOutcome {
       const back = propReturn(bet.prop, bet.amount, total);
       return back > 0 ? { bet, result: 'win', returned: back } : lose;
     }
+    case 'hop': {
+      const [a, b] = hopDice(dice);
+      const hit = a === bet.dice[0] && b === bet.dice[1];
+      return hit ? win(bet.amount * (a === b ? 30 : 15)) : lose;
+    }
     case 'odds': {
-      if (point === null) return push; // can't happen (odds need a point), but never keep chips
-      if (bet.on === 'pass') {
-        if (total === point) return win(oddsProfit('pass', point, bet.amount));
+      const p = isLine(bet.on) ? point : (bet.point ?? null);
+      if (p === null) return push; // can't happen (odds need a point), but never keep chips
+      // Odds on a come bet are off on the come-out: the come bet settles, the odds come back.
+      if (bet.on === 'come' && off) return total === p || total === 7 ? push : stay();
+      if (taking(bet.on)) {
+        if (total === p) return win(oddsProfit(bet.on, p, bet.amount));
         return total === 7 ? lose : stay();
       }
-      if (total === 7) return win(oddsProfit('dontPass', point, bet.amount));
-      return total === point ? lose : stay();
+      if (total === 7) return win(oddsProfit(bet.on, p, bet.amount));
+      return total === p ? lose : stay();
     }
   }
 }
@@ -257,9 +381,10 @@ export function resolveRoll(
   bets: readonly TableBet[],
   point: Point | null,
   dice: Dice,
+  working = false,
 ): RollResult {
   const total = dice[0] + dice[1];
-  const outcomes = bets.map((b) => settle(b, point, dice));
+  const outcomes = bets.map((b) => settle(b, point, dice, working));
   let next: Point | null = point;
   if (point === null) next = isPoint(total) ? total : null;
   else if (total === point || total === 7) next = null;
@@ -293,12 +418,17 @@ export function callRoll(dice: Dice, point: Point | null): string {
 export function spotOf(b: TableBet): string {
   switch (b.type) {
     case 'odds':
-      return `odds-${b.on}`;
+      return `odds-${b.on}${!isLine(b.on) && b.point ? b.point : ''}`;
     case 'place':
+    case 'buy':
+    case 'lay':
+    case 'big':
     case 'hard':
       return `${b.type}${b.number}`;
     case 'prop':
       return b.prop;
+    case 'hop':
+      return `hop${b.dice[0]}${b.dice[1]}`;
     default:
       return b.point ? `${b.type}${b.point}` : b.type;
   }

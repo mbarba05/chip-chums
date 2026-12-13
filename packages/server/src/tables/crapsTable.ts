@@ -41,6 +41,8 @@ export class CrapsTable extends Table {
   private phase: 'betting' | 'rolling' = 'betting';
   private point: craps.Point | null = null;
   private bets = new Map<string, Stake>();
+  /** Players who keep their place, buy and hardway bets working on come-out rolls. */
+  private working = new Map<string, boolean>();
   private shooter: Session | null = null;
   private openedAt = 0;
   private rollAt: number | null = null;
@@ -71,10 +73,19 @@ export class CrapsTable extends Table {
       this.roll();
       return null;
     }
-    if (action.type !== 'bets') return illegal('Unknown craps action');
+    if (action.type === 'working') {
+      this.working.set(session.id, action.working);
+      this.publish();
+      return null;
+    }
     if (this.phase !== 'betting') return illegal('Wait for the dice to settle');
+    if (action.type === 'remove') return this.takeDown(session, action.spot);
+    if (action.type !== 'bets') return illegal('Unknown craps action');
     const mine = this.bets.get(session.id)?.bets ?? [];
-    const placing = action.bets as craps.CrapsBet[];
+    // Hop dice in one order, so 5-2 and 2-5 are the same spot.
+    const placing = (action.bets as craps.CrapsBet[]).map((b) =>
+      b.type === 'hop' ? { ...b, dice: craps.hopDice(b.dice) } : b,
+    );
     if (mine.length + placing.length > CRAPS_TIMING.maxBetsPerPlayer)
       return illegal(`At most ${CRAPS_TIMING.maxBetsPerPlayer} bets on the table`);
     const { minBet, maxBet } = this.layout.stakes;
@@ -82,12 +93,13 @@ export class CrapsTable extends Table {
     for (const bet of placing) {
       const error = craps.placementError(bet, this.point, all);
       if (error) return illegal(error);
-      // Odds are limited by your line bet instead. Hardways and one-roll bets have no
-      // minimum (like the $1 props at a real table), so a horn can go down in 4s.
+      // Odds are limited by the bet they back instead. Hardways and one-roll bets have
+      // no minimum (like the $1 props at a real table), so a horn can go down in 4s.
+      const small = bet.type === 'hard' || bet.type === 'prop' || bet.type === 'hop';
       if (bet.type !== 'odds' && bet.amount > maxBet)
         return illegal(`Each bet at this table can be at most ${maxBet} chips`);
-      if (bet.type !== 'odds' && bet.type !== 'hard' && bet.type !== 'prop' && bet.amount < minBet)
-        return illegal(`Line, field and place bets at this table start at ${minBet} chips`);
+      if (bet.type !== 'odds' && !small && bet.amount < minBet)
+        return illegal(`Line, field and number bets at this table start at ${minBet} chips`);
       all.push(bet);
     }
     const total = placing.reduce((s, b) => s + b.amount, 0);
@@ -101,6 +113,21 @@ export class CrapsTable extends Table {
       this.openedAt = this.now();
       this.rollAt = this.openedAt + CRAPS_TIMING.bettingMs;
     }
+    this.publish();
+    return null;
+  }
+
+  /** Take a bet down and hand the chips back (with any odds riding on it). */
+  private takeDown(session: Session, spot: string): TableError | null {
+    const stake = this.bets.get(session.id);
+    const bet = stake?.bets.find((b) => craps.spotOf(b) === spot);
+    if (!stake || !bet) return illegal('You have no bet there');
+    const error = craps.removalError(bet, this.point);
+    if (error) return illegal(error);
+    const going = [bet, ...craps.oddsBehind(bet, stake.bets)];
+    stake.bets = stake.bets.filter((b) => !going.includes(b));
+    if (!stake.bets.length) this.bets.delete(session.id);
+    this.setChips(session, session.chips + going.reduce((s, b) => s + b.amount, 0));
     this.publish();
     return null;
   }
@@ -124,7 +151,7 @@ export class CrapsTable extends Table {
     const returned: Record<string, number> = {};
     const lost: Record<string, number> = {};
     for (const [id, stake] of [...this.bets]) {
-      const r = craps.resolveRoll(stake.bets, before, dice);
+      const r = craps.resolveRoll(stake.bets, before, dice, this.working.get(id) ?? false);
       const decided = r.outcomes.filter((o) => o.result !== 'stay');
       if (decided.length) {
         const staked = decided.reduce((s, o) => s + o.bet.amount, 0);
@@ -175,6 +202,7 @@ export class CrapsTable extends Table {
       shooterId: this.shooter?.id ?? null,
       rollAt: this.rollAt,
       bets: Object.fromEntries([...this.bets].map(([id, { bets }]) => [id, bets])),
+      working: Object.fromEntries(this.working),
       lastRoll: this.lastRoll,
       fairness: { commitment: this.fair.commitment },
     };

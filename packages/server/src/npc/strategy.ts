@@ -193,6 +193,17 @@ export function crapsBets(
   // Once there's a point: now and then place the 6 or 8 (in 6s, so it pays 7:6 exactly),
   // a hardway, or a one-roll long shot.
   if (view.point !== null) {
+    // Odds behind a come bet once it has moved to a number
+    const come = mine.find(
+      (b) =>
+        (b.type === 'come' || b.type === 'dontCome') &&
+        b.point &&
+        !mine.some((o) => o.type === 'odds' && o.on === b.type && o.point === b.point),
+    );
+    if (come?.point && (come.type === 'come' || come.type === 'dontCome') && random() < 0.4)
+      bets.push({ type: 'odds', on: come.type, point: come.point, amount: come.amount });
+    else if (!mine.some((b) => b.type === 'come') && random() < 0.1)
+      bets.push({ type: 'come', amount: view.limits.min });
     const unit = Math.ceil(view.limits.min / 6) * 6;
     const num = random() < 0.5 ? 6 : 8;
     if (!mine.some((b) => b.type === 'place') && random() < 0.15)

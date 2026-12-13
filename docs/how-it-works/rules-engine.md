@@ -103,7 +103,10 @@ Ties split a pot. Odd chips go to the winner closest to the dealer's left.
   don't pass 1.36%, field 2.78%, odds 0%. Place bets (6/8 1.52%, 5/9 4%, 4/10 6.67%),
   hardways (6/8 9.09%, 4/10 11.11%) and one-roll bets (any 7 16.67%, any craps 11.11%, 2/12
   13.89%, 3/11 11.11%, horn 12.5%, C&E 11.11%) are pinned the same way. Place bets and hardways
-  are off on the come-out; horn and C&E are split into equal parts, so they're bet in 4s and 2s.
+  are off on the come-out unless working; horn and C&E are split into equal parts, so they're bet
+  in 4s and 2s. Buy and lay bets pay true odds less a 5% commission taken on wins (4/10 1.67%,
+  5/9 2%, 6/8 2.27%), Big 6/8 9.09%, hop bets 11.11% (two different dice) and 13.89% (a pair).
+  Odds follow the common 3-4-5× limit.
 
 ## Blackjack (`blackjack/blackjack.ts`)
 
