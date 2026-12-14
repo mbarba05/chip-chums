@@ -15,6 +15,7 @@ const GAME_NAMES: Record<GameKind, string> = {
   slots: 'Slot spins',
   craps: 'Craps rolls',
   wheel: 'Wheel spins',
+  horses: 'Races bet on',
 };
 
 export class ProfilePanel {

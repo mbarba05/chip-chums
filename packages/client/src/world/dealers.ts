@@ -69,6 +69,16 @@ export function dealerCue(prev: TableView | undefined, next: TableView): DealerC
         return { line: 'New shooter coming out!' };
       return null;
     }
+    case 'horses': {
+      const p = prev?.game === 'horses' ? prev.state : undefined;
+      const n = next.state;
+      if (!p) return null;
+      if (n.run && !p.run) return { line: 'And they’re off!' };
+      if (n.returned && !p.returned && n.run)
+        return { gesture: 'collect', line: `${n.field[n.run.order[0]!]!.name} wins it!` };
+      if (n.race !== p.race) return { line: 'Bets are open for the next race!' };
+      return null;
+    }
     case 'slots':
     case 'wheel':
       return null;

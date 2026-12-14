@@ -67,6 +67,8 @@ import { CrapsPanel } from './ui/crapsPanel';
 import { RoulettePanel } from './ui/roulettePanel';
 import { SlotsPanel } from './ui/slotsPanel';
 import { WheelPanel } from './ui/wheelPanel';
+import { HorsesPanel } from './ui/horsesPanel';
+import { raceFeed } from './ui/horsesLogic';
 import type { FairnessProof, TableScreen } from './ui/tableKit';
 import { VerifyDialog } from './ui/verifyDialog';
 import { SettingsPanel } from './ui/settingsPanel';
@@ -109,6 +111,8 @@ const TABLE_SHOTS: Record<
   slots: { focus: [0, 1.9, 0], back: 2.4, up: 3.1, lead: 0, drop: 0 },
   craps: { focus: [0.6, 1.2, -0.3], back: 1.6, up: 5.6, lead: 0.5, drop: 0.6 },
   wheel: { focus: [0, 2.6, 0], back: 6.4, up: 2.9, lead: 0, drop: 0.2 },
+  // Looking down at the counter: the race itself is on the betting screen.
+  horses: { focus: [0, 0.9, -0.2], back: 2.4, up: 4.6, lead: 0, drop: 0 },
 };
 /** Each game's table screen, typed to the view that game's tables send. */
 type Screens = { [G in GameKind]: TableScreen<TableViews[G]> & { readonly spinning?: boolean } };
@@ -312,6 +316,8 @@ export class Game {
     );
     this.profilePanel.setEffectSetting(this.effectSetting);
     this.verifyDialog = new VerifyDialog(uiEl);
+    // The races on screens and TVs keep the server's time.
+    raceFeed.now = () => this.clock.now();
     const verify = (proof: FairnessProof) => void this.verifyDialog.show(proof);
     this.screens = {
       holdem: new HoldemPanel(
@@ -341,6 +347,12 @@ export class Game {
       wheel: new WheelPanel(
         uiEl,
         (bet) => this.act({ game: 'wheel', action: { type: 'spin', bet } }),
+        verify,
+      ),
+      horses: new HorsesPanel(
+        uiEl,
+        (runner, amount) => this.act({ game: 'horses', action: { type: 'bet', runner, amount } }),
+        this.clock,
         verify,
       ),
       craps: new CrapsPanel(
@@ -807,6 +819,8 @@ export class Game {
         return this.screens.craps.render(view.state, this.me, this.wallet);
       case 'wheel':
         return this.screens.wheel.render(view.state, this.me, this.wallet);
+      case 'horses':
+        return this.screens.horses.render(view.state, this.me, this.wallet);
     }
   }
 

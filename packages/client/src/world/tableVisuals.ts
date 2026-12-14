@@ -13,6 +13,7 @@ import { DICE_ROLL_MS } from '../ui/crapsLogic';
 import { ROULETTE_SPIN_MS } from '../ui/rouletteLogic';
 import { REEL_STOP_MS, SYMBOL_ICONS } from '../ui/slotsLogic';
 import { angleAt, clickTimes, targetAngle } from '../ui/wheelLogic';
+import { raceFeed } from '../ui/horsesLogic';
 import { HoldemVisual } from './holdemVisual';
 import { cardMesh, chipStack, type TableModel } from './tables';
 
@@ -71,6 +72,35 @@ export function createVisual(model: TableModel): TableVisual {
       return new CrapsVisual(model);
     case 'wheel':
       return new WheelVisual(model);
+    case 'horses':
+      return new HorsesVisual(model);
+  }
+}
+
+/** The race book: keeps the race feed (for its screen and the TVs) and sounds the start. */
+class HorsesVisual implements TableVisual {
+  private seen: number | null = null;
+
+  constructor(private readonly model: TableModel) {}
+
+  update(t: TableView): void {
+    if (t.game !== 'horses') return;
+    raceFeed.view = t.state;
+    const started = t.state.run ? t.state.race : null;
+    // The bugle as the gates open (not for a race already running when we arrived).
+    if (
+      started !== null &&
+      this.seen !== null &&
+      started !== this.seen &&
+      t.state.phase === 'running'
+    )
+      sound.play('go', { at: placeOf(this.model) });
+    this.seen = started ?? (this.seen === null ? -1 : this.seen);
+  }
+
+  reset(): void {
+    this.seen = null;
+    raceFeed.view = null;
   }
 }
 

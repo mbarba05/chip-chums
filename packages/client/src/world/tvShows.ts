@@ -16,6 +16,7 @@ import { CHILL_RADIO, AD_BREAK, LUCKY_LOTTO, STAND_UP_FROG } from './tvFun';
 import { CHIP_NEWS, WEATHER } from './tvNews';
 import { HOOP_BEARS, SNAIL_SPRINT } from './tvSports';
 import { INK, bunnyHead, caption, circle, hash, label } from './tvDraw';
+import { drawRace, raceFeed } from '../ui/horsesLogic';
 
 interface Dish {
   name: string;
@@ -522,6 +523,22 @@ const DISCO_DICE: Show = {
   },
 };
 
+/**
+ * Live from Chip Downs: the race book's real races (whatever the race book
+ * upstairs last showed this lobby), so the odds on the TV are the odds you
+ * can bet.
+ */
+function liveRacing(title: string, subtitle: string): Show {
+  return {
+    title,
+    audio: 'sports',
+    color: '#2fae64',
+    seconds: 300,
+    subtitle: () => subtitle,
+    draw: (c, w, h) => drawRace(c, w, h, raceFeed.view, raceFeed.now()),
+  };
+}
+
 /** A channel's shows, each followed by an ad break. */
 function withAds(...shows: Show[]): Show[] {
   return shows.flatMap((s) => [s, AD_BREAK]);
@@ -534,4 +551,12 @@ export const CHANNELS: Channel[] = [
   { name: 'Nature Nook', logo: 'NATURE', shows: withAds(FISH_TANK, SUNSET_HILLS) },
   { name: 'CC Tunes', logo: 'TUNES', shows: withAds(CHILL_RADIO, DISCO_DICE) },
   { name: 'Fun Zone', logo: 'FUN ZONE', shows: withAds(STAND_UP_FROG, LUCKY_LOTTO) },
+  {
+    name: 'Chip Downs',
+    logo: 'RACING',
+    shows: withAds(
+      liveRacing('Chip Downs Live', 'Bet upstairs at the race book'),
+      liveRacing('Post Time', 'Every race, live'),
+    ),
+  },
 ];

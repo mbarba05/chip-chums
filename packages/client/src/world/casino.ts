@@ -115,10 +115,16 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
     if (t.game !== 'slots' && t.game !== 'wheel')
       dealers.set(t.id, new Dealer(t, dealers.size, on(t)));
     if (t.game !== 'slots') {
-      // A wheel stands tall: no lamp hanging in front of it, and its sign goes above it.
+      // A wheel stands tall, and the race book has its big screen: no lamp hanging in
+      // front of either. A wheel's sign goes above it.
       const wheel = t.game === 'wheel';
-      if (!wheel) addLamp(on(t), t.x, t.z, Math.min(6, ceiling(t) - 1.4), ceiling(t));
-      const label = tableLabel(t, t.x, wheel ? (t.stakes.minBet >= 100 ? 5.65 : 5) : 3.9, t.z, 1);
+      if (!wheel && t.game !== 'horses')
+        addLamp(on(t), t.x, t.z, Math.min(6, ceiling(t) - 1.4), ceiling(t));
+      // The race book's sign sits low over its counter, under the big screen.
+      const label =
+        t.game === 'horses'
+          ? tableLabel(t, t.x, 1.95, t.z + 0.9, 0.8)
+          : tableLabel(t, t.x, wheel ? (t.stakes.minBet >= 100 ? 5.65 : 5) : 3.9, t.z, 1);
       labels.set(t.id, label);
       on(t).add(label);
     }
@@ -384,6 +390,7 @@ const LABEL_COLORS: Record<TableLayout['game'], string> = {
   slots: '#7b4bd1',
   craps: '#ff8a3d',
   wheel: '#ffc83d',
+  horses: '#2fae64',
 };
 
 export function formatStakes(t: TableLayout): string {

@@ -10,6 +10,7 @@ import { DICE_ROLL_MS } from '../ui/crapsLogic';
 import { ROULETTE_SPIN_MS } from '../ui/rouletteLogic';
 import { drawWheelFace, easeOutCubic, pocketLocal } from './rouletteWheel';
 import { drawWheel } from '../ui/wheelLogic';
+import { drawRace, raceFeed } from '../ui/horsesLogic';
 
 export interface TableModel {
   layout: TableLayout;
@@ -70,6 +71,9 @@ export function buildTable(layout: TableLayout): TableModel {
       break;
     case 'wheel':
       extras = buildPrizeWheel(group, layout.stakes.minBet >= 100, local);
+      break;
+    case 'horses':
+      extras = buildRaceBook(group, layout.seats, local);
       break;
   }
 
@@ -318,6 +322,64 @@ function buildRoulette(g: THREE.Group, seatCount: number, seats: THREE.Vector3[]
       const to = from + Math.PI * 2 * 3;
       const end = pocketAt(number, to, REST_R);
       spin = { start: performance.now(), from, to, endAngle: Math.atan2(end.z, end.x) };
+    },
+  };
+}
+
+/**
+ * The race book: a long counter with the bookie behind it, and a big screen on
+ * the wall above showing the race (the same drawing as the betting screen and
+ * the TVs). Players stand in a row in front.
+ */
+function buildRaceBook(g: THREE.Group, count: number, seats: THREE.Vector3[]): Extras {
+  addMesh(g, rounded(6, 1.1, 0.9, 0.08), mat.wood, { y: 0.55 });
+  addMesh(g, rounded(6.2, 0.12, 1.05, 0.05), mat.gold, { y: 1.16 });
+  addMesh(g, rounded(5.8, 0.6, 0.06, 0.03), toon('#2fae64'), { y: 0.55, z: 0.46 });
+  // The screen and its frame, up on the wall behind.
+  const W = 640;
+  const H = 300;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  addMesh(g, rounded(6.1, 2.95, 0.2, 0.08), toon(PALETTE.ink), { y: 3.35, z: -1.32 });
+  const screen = addMesh(
+    g,
+    new THREE.PlaneGeometry(5.8, 5.8 * (H / W)),
+    noOutline(new THREE.MeshBasicMaterial({ map: texture })),
+    { y: 3.35, z: -1.2 },
+  );
+  screen.castShadow = false;
+  const sign = canvasTexture(512, 96, (c, w, h) => {
+    c.beginPath();
+    c.roundRect(4, 4, w - 8, h - 8, 30);
+    c.fillStyle = '#2fae64';
+    c.fill();
+    c.lineWidth = 6;
+    c.strokeStyle = PALETTE.gold;
+    c.stroke();
+    c.font = `900 54px ${FONT}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = '#ffffff';
+    c.fillText('🏇 CHIP DOWNS', w / 2, h / 2 + 3);
+  });
+  addMesh(
+    g,
+    new THREE.PlaneGeometry(3.4, 0.64),
+    noOutline(new THREE.MeshBasicMaterial({ map: sign, transparent: true })),
+    { y: 5.25, z: -1.2 },
+  ).castShadow = false;
+  for (const s of localSeats('horses', count)) seats.push(new THREE.Vector3(s.x, 0, s.z));
+  let last = -1;
+  return {
+    update(time: number) {
+      // About ten pictures a second is plenty for a screen across the room.
+      if (time - last < 0.1) return;
+      last = time;
+      drawRace(canvas.getContext('2d')!, W, H, raceFeed.view, raceFeed.now());
+      texture.needsUpdate = true;
     },
   };
 }

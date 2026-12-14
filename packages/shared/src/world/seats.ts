@@ -43,6 +43,12 @@ export function localSeats(game: TableLayout['game'], count: number): LocalSeat[
       case 'slots':
         out.push({ x: 0, z: 1.3, faceX: 0, faceZ: 0 });
         break;
+      case 'horses': {
+        // In a row in front of the counter, looking up at the race on the wall.
+        const x = -2.4 + spread(i) * 4.8;
+        out.push({ x, z: 2.2, faceX: x * 0.6, faceZ: 0 });
+        break;
+      }
       case 'wheel':
         // Standing off to one side, so you don't block your own view of the wheel.
         out.push({ x: 1.7, z: 1.6, faceX: 0, faceZ: 0 });
