@@ -3,8 +3,11 @@
  * come out of their front doors, read the paper on a bench, look in the shop
  * windows, drop in on a neighbor, and go home again.
  *
- * Nobody sends where they are: each one follows a fixed loop, and where they
- * are is worked out from the clock (`pedestrianPose`). Every player sees the
+ * Nobody sends where they are: where they are is worked out from the clock
+ * (`pedestrianPose`). Their time comes in stretches of a quarter of an hour, each
+ * planned afresh from a seed: which errands, in what order, for how long, or
+ * whether to stay in. Each stretch starts and ends at home, so they always come
+ * and go by their own front door, but no two stretches are the same. Every player sees the
  * same townsfolk in the same places without a byte on the network, and the
  * server doesn't have to know they exist. They're scenery: you walk through
  * them, and they hop out of the way of cars (see the client).
@@ -276,13 +279,20 @@ export interface Pedestrian {
   name: string;
   avatar: Avatar;
   home: House;
-  /** The day, round and round. */
-  legs: Leg[];
-  /** How long one round takes (seconds). */
-  period: number;
-  /** Where in the round they are at time 0, so they don't all set off together. */
+  /** Their own bench seat, so two never sit in the same one. */
+  bench: BenchSpot;
+  /** Walking speed (m/s). */
+  speed: number;
+  /** How much they like staying in (0–1): homebodies go out less, and for less long. */
+  homebody: number;
+  /** Shifts their stretches, so they don't all set off together. */
   offset: number;
+  /** Seeds their plans. */
+  seed: number;
 }
+
+/** How long one stretch of a townsperson's time is (seconds). */
+export const OUTING_SECONDS = 900;
 
 /** A small seeded random number generator (mulberry32): the same numbers everywhere. */
 function seeded(seed: number): () => number {
@@ -345,69 +355,164 @@ const facing = (from: Point, to: Point) => Math.atan2(to.x - from.x, to.z - from
 /** How many townsfolk there are: one to a house, for most of the houses. */
 export const PEDESTRIAN_COUNT = NAMES.length;
 
-function plan(i: number): Pedestrian {
-  const random = seeded(7919 * (i + 1));
-  const home = HOUSES[(i * 5) % HOUSES.length]!;
-  const speed = 1.2 + random() * 0.5;
-  const legs: Leg[] = [];
-  let here: Point = home.door;
-  const walkTo = (to: Point) => {
-    const path = SIDEWALKS.route(here, to);
-    let length = 0;
-    for (let j = 1; j < path.length; j++)
-      length += Math.hypot(path[j]!.x - path[j - 1]!.x, path[j]!.z - path[j - 1]!.z);
-    legs.push({ kind: 'walk', path, seconds: length / speed, speed });
-    here = to;
-  };
-  const stay = (activity: 'read' | 'browse' | 'inside', at: Point, rotY: number, seconds: number) =>
-    legs.push({ kind: 'stay', activity, at, rotY, seconds });
+function pathLength(path: Point[]): number {
+  let length = 0;
+  for (let j = 1; j < path.length; j++)
+    length += Math.hypot(path[j]!.x - path[j - 1]!.x, path[j]!.z - path[j - 1]!.z);
+  return length;
+}
 
-  // Each townsperson has a bench of their own, so two never sit in the same seat.
-  const bench = BENCH_SPOTS[(i * 7) % BENCH_SPOTS.length]!;
-  const errands: Array<() => void> = [
-    () => {
-      walkTo(bench.front);
-      stay('read', bench.seat, bench.seat.rotY, 30 + random() * 40);
-    },
-    () => {
-      const w = WINDOWS[Math.floor(random() * WINDOWS.length)]!;
-      walkTo(w);
-      stay('browse', w, w.rotY, 6 + random() * 10);
-    },
-    () => {
-      // Drop in on a neighbor.
-      const friend = HOUSES[Math.floor(random() * HOUSES.length)]!;
-      if (friend === home) return;
-      walkTo(friend.door);
-      stay('inside', friend.door, friend.rotY + Math.PI, 15 + random() * 25);
-    },
-  ];
-  stay('inside', home.door, home.rotY + Math.PI, 20 + random() * 50);
-  // Out for a paper on the bench, plus a couple of other errands in some order.
-  const order = [0, 1 + Math.floor(random() * 2), 1 + Math.floor(random() * 2)];
-  if (random() < 0.5) order.reverse();
-  for (const e of order) errands[e]!();
-  walkTo(home.door);
-  const period = legs.reduce((t, l) => t + l.seconds, 0);
+/** Each townsperson's bench: the nearest one to home (along the sidewalks) nobody has yet. */
+const taken = new Set<BenchSpot>();
+function benchNear(home: House): BenchSpot {
+  let best: BenchSpot | null = null;
+  let bestLength = Infinity;
+  for (const b of BENCH_SPOTS) {
+    if (taken.has(b)) continue;
+    const length = pathLength(SIDEWALKS.route(home.door, b.front));
+    if (length < bestLength) [best, bestLength] = [b, length];
+  }
+  taken.add(best!);
+  return best!;
+}
+
+function townsperson(i: number): Pedestrian {
+  const random = seeded(7919 * (i + 1));
+  const speed = 1.2 + random() * 0.5;
+  const homebody = random();
+  const home = HOUSES[(i * 5) % HOUSES.length]!;
   return {
     id: `townie-${i + 1}`,
     name: NAMES[i]!,
     avatar: lookFor(random),
     home,
-    legs,
-    period,
-    offset: random() * period,
+    bench: benchNear(home),
+    speed,
+    homebody,
+    offset: random() * OUTING_SECONDS,
+    seed: 7919 * (i + 1),
   };
 }
 
+/** One stretch: indoors at home until `leave`, then the legs, then home again. */
+interface Outing {
+  leave: number;
+  legs: Leg[];
+}
+
+/** Places anyone might wander past on a stroll: the gates, shop windows and benches. */
+const STROLL_SPOTS: Point[] = [
+  ...HOUSES.map((h) => h.gate),
+  ...WINDOWS,
+  ...BENCH_SPOTS.map((b) => b.front),
+];
+
+/** What a townsperson does in their `k`th stretch of time. */
+function planOuting(p: Pedestrian, k: number): Outing {
+  const random = seeded((p.seed ^ Math.imul(k + 1, 0x9e3779b1)) >>> 0);
+  // Some stretches they just stay in, homebodies more often.
+  if (random() < 0.08 + p.homebody * 0.2) return { leave: OUTING_SECONDS, legs: [] };
+  const home = p.home;
+  // Time to spend out, leaving some at home either side.
+  const benchTrip = (2 * pathLength(SIDEWALKS.route(home.door, p.bench.front))) / p.speed;
+  // Always time enough to get to their bench and read a while, however far it is.
+  const budget = Math.min(
+    OUTING_SECONDS - 40,
+    Math.max(benchTrip + 90, OUTING_SECONDS * (0.45 + random() * 0.45) * (1 - p.homebody * 0.35)),
+  );
+  const legs: Leg[] = [];
+  let here: Point = home.door;
+  let used = 0;
+  const walk = (from: Point, to: Point): Leg => {
+    const path = SIDEWALKS.route(from, to);
+    return { kind: 'walk', path, seconds: pathLength(path) / p.speed, speed: p.speed };
+  };
+  /** Add an errand if there's time to do it and still walk home; false if not. */
+  const errand = (to: Point, then: Leg | null): boolean => {
+    const there = walk(here, to);
+    const back = walk(to, home.door);
+    const cost = there.seconds + (then?.seconds ?? 0);
+    if (used + cost + back.seconds > budget) return false;
+    legs.push(there);
+    if (then) legs.push(then);
+    used += cost;
+    here = to;
+    return true;
+  };
+  const stay = (
+    activity: 'read' | 'browse' | 'inside',
+    at: Point,
+    rotY: number,
+    seconds: number,
+  ): Leg => ({
+    kind: 'stay',
+    activity,
+    at,
+    rotY,
+    seconds,
+  });
+  const pick = <T>(xs: readonly T[]) => xs[Math.floor(random() * xs.length)]!;
+  const errands = 1 + Math.floor(random() * 3);
+  for (let n = 0, tries = 0; n < errands && tries < 8; tries++) {
+    const roll = random();
+    let done: boolean;
+    if (roll < 0.3) {
+      done = errand(
+        p.bench.front,
+        stay('read', p.bench.seat, p.bench.seat.rotY, 25 + random() * 70),
+      );
+    } else if (roll < 0.55) {
+      const w = pick(WINDOWS);
+      done = errand(w, stay('browse', w, w.rotY, 5 + random() * 14));
+    } else if (roll < 0.75) {
+      // Drop in on a neighbor.
+      const friend = pick(HOUSES);
+      done =
+        friend !== home &&
+        errand(friend.door, stay('inside', friend.door, friend.rotY + Math.PI, 20 + random() * 80));
+    } else {
+      // A stroll: somewhere along the way, then on with the day.
+      done = errand(pick(STROLL_SPOTS), null);
+    }
+    if (done) n++;
+  }
+  if (legs.length === 0) return { leave: OUTING_SECONDS, legs: [] };
+  const back = walk(here, home.door);
+  legs.push(back);
+  used += back.seconds;
+  // Leave at some point that still gets them back in before the stretch ends.
+  const slack = Math.max(0, OUTING_SECONDS - used - 20);
+  return { leave: 10 + random() * slack, legs };
+}
+
+/** The last stretch worked out for each townsperson (poses are asked for every frame). */
+const outings = new Map<string, { k: number; outing: Outing }>();
+function outingOf(p: Pedestrian, k: number): Outing {
+  const cached = outings.get(p.id);
+  if (cached?.k === k) return cached.outing;
+  const outing = planOuting(p, k);
+  outings.set(p.id, { k, outing });
+  return outing;
+}
+
 export const PEDESTRIANS: Pedestrian[] = Array.from({ length: PEDESTRIAN_COUNT }, (_, i) =>
-  plan(i),
+  townsperson(i),
 );
 
 /** Where a townsperson is, and what they're doing, at `seconds` on the shared clock. */
 export function pedestrianPose(p: Pedestrian, seconds: number): PedestrianPose {
-  let t = (((seconds + p.offset) % p.period) + p.period) % p.period;
-  for (const leg of p.legs) {
+  const at = seconds + p.offset;
+  const k = Math.floor(at / OUTING_SECONDS);
+  const outing = outingOf(p, k);
+  let t = at - k * OUTING_SECONDS - outing.leave;
+  const indoors = {
+    ...p.home.door,
+    rotY: p.home.rotY + Math.PI,
+    activity: 'inside' as const,
+    speed: 0,
+  };
+  if (t < 0) return indoors;
+  for (const leg of outing.legs) {
     if (t > leg.seconds) {
       t -= leg.seconds;
       continue;
@@ -431,6 +536,6 @@ export function pedestrianPose(p: Pedestrian, seconds: number): PedestrianPose {
       d -= length;
     }
   }
-  // Rounding at the very end of the day: home.
-  return { ...p.home.door, rotY: p.home.rotY + Math.PI, activity: 'inside', speed: 0 };
+  // Back home for the rest of the stretch.
+  return indoors;
 }
