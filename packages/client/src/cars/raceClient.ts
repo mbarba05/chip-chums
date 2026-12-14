@@ -44,6 +44,20 @@ interface LocalRace {
   gatherEnds: number;
   /** The last countdown light we beeped for. */
   beeped: number;
+  /** Played the cash register for our prize. */
+  paidSound: boolean;
+}
+
+/** "1st", "2nd", "3rd", "4th"… */
+function ordinal(n: number): string {
+  const suffix = n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th';
+  return `${n}${suffix}`;
+}
+
+/** What a track's podium pays, for the start-line hint. */
+function prizeLine(track: TrackId): string {
+  const [first, second, third] = TRACKS[track].prizes;
+  return `🥇 ${first} · 🥈 ${second} · 🥉 ${third}`;
 }
 
 export class RaceClient {
@@ -82,6 +96,7 @@ export class RaceClient {
       greenAt: now - view.clockMs,
       gatherEnds: now + view.gatherMs,
       beeped: before?.beeped ?? 0,
+      paidSound: before?.paidSound ?? false,
     });
     this.speedway?.setRecords(track, view.records);
     if (view.phase !== 'gathering')
@@ -156,17 +171,19 @@ export class RaceClient {
       const race = this.races.get(near);
       const open = !race || race.view.phase === 'gathering';
       this.hud.hidden = false;
+      const t = TRACKS[near];
       this.hud.replaceChildren(
-        h('strong', {}, `🏁 ${TRACKS[near].name}`),
+        h('strong', {}, `🏁 ${t.name}`),
         h(
           'span',
           {},
           open
             ? race
-              ? 'A race is lining up: press R to join it'
-              : `Press R to race (${TRACKS[near].laps} laps)`
+              ? `A race is lining up: press R to join it (${t.entry})`
+              : `Press R to race (${t.laps} laps) · ${t.entry} to enter`
             : 'A race is on: wait for the next one',
         ),
+        h('span', { className: 'race-prizes' }, prizeLine(near)),
       );
       if (open && input.wasPressed('KeyR')) this.host.send({ type: 'joinRace', track: near });
       return;
@@ -237,10 +254,22 @@ export class RaceClient {
       this.big.classList.toggle('go', n === 0);
     } else this.big.hidden = true;
     if (me.finishMs !== null) {
+      const won = me.prize ? ` · won ${me.prize}!` : '';
       this.hud.replaceChildren(
         h('strong', {}, `🏁 Finished in ${formatRaceTime(me.finishMs)}`),
-        h('span', {}, `Place ${this.placeOf(track, race, me, car, now)} · waiting for the others…`),
+        h(
+          'span',
+          {},
+          me.place
+            ? `${ordinal(me.place)} place${won}`
+            : `Place ${this.placeOf(track, race, me, car, now)}`,
+        ),
+        h('span', {}, 'Waiting for the others…'),
       );
+      if (me.prize && !race.paidSound) {
+        race.paidSound = true;
+        sound.play('win');
+      }
       return;
     }
     const lap = Math.min(view.laps, me.lap + 1);
@@ -281,18 +310,23 @@ export class RaceClient {
       }),
     ];
     const place = 1 + others.filter((o) => o > mine).length;
-    const suffix = place === 1 ? 'st' : place === 2 ? 'nd' : place === 3 ? 'rd' : 'th';
-    return `${place}${suffix} of ${others.length + 1}`;
+    return `${ordinal(place)} of ${others.length + 1}`;
   }
 
   private showResults(track: TrackId, view: RaceView): void {
     const t = TRACKS[track];
     const rows = [
-      ...view.racers.map((r) => ({ name: r.name, ms: r.finishMs, you: r.id === this.host.me() })),
+      ...view.racers.map((r) => ({
+        name: r.name,
+        ms: r.finishMs,
+        you: r.id === this.host.me(),
+        prize: r.prize ?? 0,
+      })),
       ...view.rivals.map((r) => ({
         name: `${t.rivals[r.index]!.name} 🤖`,
         ms: rivalFinish(t, t.rivals[r.index]!, r.slot) * 1000,
         you: false,
+        prize: 0,
       })),
     ].sort((a, b) => (a.ms ?? Infinity) - (b.ms ?? Infinity));
     this.hud.hidden = false;
@@ -306,7 +340,11 @@ export class RaceClient {
             'li',
             { className: r.you ? 'you' : '' },
             h('span', {}, r.name),
-            h('span', {}, r.ms === null ? 'DNF' : formatRaceTime(r.ms)),
+            h(
+              'span',
+              {},
+              (r.ms === null ? 'DNF' : formatRaceTime(r.ms)) + (r.prize ? ` · +${r.prize}` : ''),
+            ),
           ),
         ),
       ),

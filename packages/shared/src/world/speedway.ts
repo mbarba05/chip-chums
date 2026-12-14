@@ -53,6 +53,18 @@ export interface RaceTrack {
   rivals: Rival[];
   /** Hay bales on the outside of the tight corners (solid). */
   bales: Circle[];
+  /** Cash to enter a race (back if you pull out before the countdown). */
+  entry: number;
+  /** Cash for finishing 1st, 2nd and 3rd, counting the computer's rivals too. */
+  prizes: number[];
+}
+
+/** What a race pays: 1st triples your entry, 2nd doubles it, 3rd gets it back. */
+const prizesFor = (entry: number) => [entry * 3, entry * 2, entry];
+
+/** The prize for a place (1 = first), or 0 off the podium. */
+export function racePrize(track: RaceTrack, place: number): number {
+  return track.prizes[place - 1] ?? 0;
 }
 
 const STEP = 0.5;
@@ -156,6 +168,7 @@ function build(
   surface: RaceTrack['surface'],
   width: number,
   laps: number,
+  entry: number,
   path: Point[],
   rivals: Rival[],
 ): RaceTrack {
@@ -173,6 +186,8 @@ function build(
     checkpoints: [length / 4, length / 2, (3 * length) / 4],
     rivals,
     bales: [],
+    entry,
+    prizes: prizesFor(entry),
   };
   // The grid: rows every 7 m behind the line, two abreast.
   for (let k = 0; k < 6; k++) {
@@ -199,12 +214,12 @@ function build(
 }
 
 export const TRACKS: Record<TrackId, RaceTrack> = {
-  oval: build('oval', 'The Oval', 'asphalt', 9, 4, ovalPath(), [
+  oval: build('oval', 'The Oval', 'asphalt', 9, 4, 20, ovalPath(), [
     { name: 'Turbo Tabby', model: 'roadster', color: '#e8414b', speed: 21, lane: 2.2 },
     { name: 'Mama Moose', model: 'pickup', color: '#2fae64', speed: 17, lane: -2.2 },
     { name: 'Zippy Zed', model: 'sedan', color: '#7b4bd1', speed: 18.5, lane: 0 },
   ]),
-  dirt: build('dirt', 'Mud Run', 'dirt', 8, 3, smooth(DIRT_POINTS), [
+  dirt: build('dirt', 'Mud Run', 'dirt', 8, 3, 30, smooth(DIRT_POINTS), [
     { name: 'Dusty', model: 'pickup', color: '#9a5530', speed: 15, lane: 1.6 },
     { name: 'Gravel Gus', model: 'bubble', color: '#ffc83d', speed: 13.5, lane: -1.6 },
     { name: 'Rally Roo', model: 'roadster', color: '#3cc6c0', speed: 17, lane: 0 },

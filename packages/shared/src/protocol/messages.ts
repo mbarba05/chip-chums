@@ -486,6 +486,9 @@ export interface RaceView {
     /** Race time at the finish (ms), if finished. */
     finishMs: number | null;
     out: boolean;
+    /** Where they finished, counting the rivals (1 = first), and the cash it paid. */
+    place?: number | null;
+    prize?: number;
   }>;
   /** The computer's racers: which of the track's rivals, from which grid slot. */
   rivals: Array<{ index: number; slot: number }>;
