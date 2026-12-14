@@ -130,18 +130,21 @@ describe('townsfolk', () => {
   });
 
   it('keep to the sidewalks and paths, clear of lamp posts', () => {
+    // Tens of thousands of poses: gather the misses and check once (an expect each is slow).
+    const offPath: string[] = [];
+    const intoLamps: string[] = [];
     for (const p of PEDESTRIANS)
       for (const pose of day(p)) {
         if (pose.activity !== 'walk') continue;
+        const at = `${p.id} ${pose.x.toFixed(2)},${pose.z.toFixed(2)}`;
         const onPath = HOUSES.some((h) => distanceToSegment(pose, h.gate, h.door) < 0.3);
-        expect(
-          onPath || isWalkable(CASINO_FLOOR, pose.x, pose.z),
-          `${p.id} ${pose.x},${pose.z}`,
-        ).toBe(true);
-        for (const lamp of CAR_OBSTACLES)
-          expect(Math.hypot(pose.x - lamp.x, pose.z - lamp.z)).toBeGreaterThan(lamp.r);
+        if (!onPath && !isWalkable(CASINO_FLOOR, pose.x, pose.z)) offPath.push(at);
+        if (CAR_OBSTACLES.some((o) => Math.hypot(pose.x - o.x, pose.z - o.z) <= o.r))
+          intoLamps.push(at);
       }
-  });
+    expect(offPath).toEqual([]);
+    expect(intoLamps).toEqual([]);
+  }, 20_000);
 
   it('go out to read the paper, and home again, each on a bench of their own', () => {
     const seats = new Set<string>();
