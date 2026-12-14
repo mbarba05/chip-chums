@@ -15,6 +15,7 @@ import {
   DICE_ROLL_MS,
   DIE_FACES,
   HOPS,
+  SEAT_CHIP_COLORS,
   SPOTS,
   TABS,
   betFor,
@@ -378,7 +379,7 @@ export class CrapsPanel implements TableScreen<CrapsView> {
   private renderSeats(view: CrapsView): void {
     const r = this.revealed && view.phase === 'rolling' ? view.lastRoll : null;
     this.seats.replaceChildren(
-      ...view.seats.flatMap((seat) => {
+      ...view.seats.flatMap((seat, i) => {
         if (!seat) return [];
         const riding = totalOf(this.bets()[seat.id] ?? []);
         const back = r?.returned[seat.id];
@@ -398,6 +399,11 @@ export class CrapsPanel implements TableScreen<CrapsView> {
             h(
               'div',
               { className: 'hd-name' },
+              // Their chip color on the felt.
+              h('span', {
+                className: 'cr-chip',
+                style: `background: ${SEAT_CHIP_COLORS[i % SEAT_CHIP_COLORS.length]}`,
+              }),
               `${seat.id === view.shooterId ? '🎲 ' : ''}${seat.name ?? '…'}`,
             ),
             h('div', { className: 'hd-stack' }, `🪙 ${fmt(seat.chips)}`),

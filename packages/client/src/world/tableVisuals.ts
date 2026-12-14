@@ -3,13 +3,20 @@
  * blackjack cards on the felt, the roulette wheel spinning to the real result,
  * a slot machine's last pay line on its screen, and the craps dice and puck.
  */
-import type { BlackjackView, SlotsView, TableView } from '@chip-chums/shared';
+import type { BlackjackView, CrapsView, SlotsView, TableView } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { PALETTE } from '../style/toon';
 import { sound } from '../audio/sound';
 import type { Place } from '../audio/soundLogic';
 import { cardParts } from '../ui/cards';
-import { DICE_ROLL_MS } from '../ui/crapsLogic';
+import {
+  AWAY_CHIP_COLOR,
+  DICE_ROLL_MS,
+  SEAT_CHIP_COLORS,
+  betSpot,
+  feltSpotKey,
+  stackHeight,
+} from '../ui/crapsLogic';
 import { ROULETTE_SPIN_MS } from '../ui/rouletteLogic';
 import { REEL_STOP_MS, SYMBOL_ICONS } from '../ui/slotsLogic';
 import { angleAt, clickTimes, targetAngle } from '../ui/wheelLogic';
@@ -144,11 +151,51 @@ class WheelVisual implements TableVisual {
 
 class CrapsVisual implements TableVisual {
   private seen: string | null = null;
+  /** Everyone's chips on the felt, in their seat's color. */
+  private readonly chips = new THREE.Group();
+  private chipsKey = '';
 
-  constructor(private readonly model: TableModel) {}
+  constructor(private readonly model: TableModel) {
+    model.group.add(this.chips);
+  }
+
+  /** Lay out every bet on the table, rebuilt only when the bets change. */
+  private placeChips(view: CrapsView): void {
+    const key = JSON.stringify([view.bets, view.seats.map((s) => s?.id ?? null)]);
+    if (key === this.chipsKey) return;
+    this.chipsKey = key;
+    this.chips.clear();
+    const seatOf = new Map(view.seats.flatMap((s, i) => (s ? [[s.id, i] as const] : [])));
+    // Players who stood up keep their bets riding: they go after the seated ones.
+    const away = Object.keys(view.bets).filter((id) => !seatOf.has(id));
+    const order = (id: string) => seatOf.get(id) ?? view.seats.length + away.indexOf(id);
+    // Players take turns on each spot (in seat order), so stacks there sit side by side.
+    const onSpot = new Map<string, string[]>();
+    for (const id of Object.keys(view.bets).sort((a, b) => order(a) - order(b)))
+      for (const bet of view.bets[id]!) {
+        const players = onSpot.get(feltSpotKey(bet)) ?? [];
+        if (!players.includes(id)) players.push(id);
+        onSpot.set(feltSpotKey(bet), players);
+      }
+    for (const [id, bets] of Object.entries(view.bets)) {
+      const seat = seatOf.get(id);
+      const slot = order(id);
+      const color =
+        seat === undefined ? AWAY_CHIP_COLOR : SEAT_CHIP_COLORS[seat % SEAT_CHIP_COLORS.length]!;
+      // Along the line bets, your chips sit in front of your chair.
+      const chair = seat === undefined ? undefined : this.model.seats[seat];
+      const local = chair ? this.model.group.worldToLocal(chair.clone()) : null;
+      const x = Math.max(-2.6, Math.min(2.6, local ? local.x : -2 + slot * 0.6));
+      for (const bet of bets) {
+        const at = betSpot(bet, x, onSpot.get(feltSpotKey(bet))!.indexOf(id));
+        chipStack(this.chips, at.x, CRAPS_FELT_Y, at.z, stackHeight(bet.amount), color, 0.72);
+      }
+    }
+  }
 
   update(t: TableView): void {
     if (t.game !== 'craps') return;
+    this.placeChips(t.state);
     const r = t.state.lastRoll;
     if (r && r.commitment !== this.seen) {
       // Rolls we saw happen are thrown; one from before we arrived just lies there.
@@ -162,9 +209,13 @@ class CrapsVisual implements TableVisual {
 
   reset(): void {
     this.seen = null;
+    this.chips.clear();
+    this.chipsKey = '';
   }
 }
 
+/** The craps felt's surface (chip stacks start here). */
+const CRAPS_FELT_Y = 1.155;
 const FELT_Y = 1.19;
 const cardAt = (
   layer: THREE.Object3D,

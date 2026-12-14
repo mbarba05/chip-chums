@@ -320,3 +320,90 @@ export function resultBanner(
   if (lost > 0) parts.push(`You lost ${lost.toLocaleString('en-US')}`);
   return { text: parts.join(' · '), win: back > 0, back };
 }
+
+// ------------------------------------------------------------------ chips on the felt
+
+/**
+ * Each seat's chip color on the felt, so you can tell whose bet is whose. The printed
+ * layout is only white and yellow on green, so none of these clash with it.
+ */
+export const SEAT_CHIP_COLORS = ['#e8414b', '#4b8bff', '#b44bff', '#ff9f1a', '#2ec4b6', '#ff6fb5'];
+/** Chips of someone who's stood up from the table but still has bets riding. */
+export const AWAY_CHIP_COLOR = '#9a94ad';
+
+/** The felt (table-local meters): 5.9 m by 2.5 m, centered, printed from a 1024×480 canvas. */
+const feltX = (px: number) => (px / 1024 - 0.5) * 5.9;
+const feltZ = (py: number) => (py / 480 - 0.5) * 2.5;
+
+/** The middle of a number's point box (along the back of the layout). */
+export function pointBox(point: number): { x: number; z: number } {
+  const i = [4, 5, 6, 8, 9, 10].indexOf(point);
+  return { x: -1.75 + i * 0.7, z: -0.85 };
+}
+
+/**
+ * Where a bet's chips sit on the felt, in the table's own space. `x` is where along the
+ * line this player's chips go (near their chair), and `slot` (0, 1, 2…: this player's turn
+ * among those betting on the same spot) puts stacks side by side in the small boxes.
+ */
+export function betSpot(bet: craps.TableBet, x: number, slot: number): { x: number; z: number } {
+  // Side by side inside a point box, a stack's width apart.
+  const inBox = (point: number, dz: number) => {
+    const box = pointBox(point);
+    return { x: box.x + ((slot % 3) - 1) * 0.19, z: box.z + dz };
+  };
+  switch (bet.type) {
+    case 'pass':
+      return { x, z: feltZ(430) };
+    case 'dontPass':
+      return { x, z: feltZ(365) };
+    case 'field':
+      return { x, z: feltZ(285) };
+    case 'come':
+      return bet.point ? inBox(bet.point, -0.13) : { x, z: feltZ(180) };
+    case 'dontCome':
+      return bet.point
+        ? inBox(bet.point, -0.13)
+        : { x: feltX(95) + ((slot % 3) - 1) * 0.12, z: feltZ(75) };
+    case 'place':
+    case 'buy':
+    case 'lay':
+    case 'big':
+      return inBox(bet.number, 0.12);
+    case 'odds':
+      // Behind the bet it backs: past the pass line, or beside its come bet.
+      if (bet.point && (bet.on === 'come' || bet.on === 'dontCome'))
+        return { ...inBox(bet.point, -0.13), x: inBox(bet.point, 0).x + 0.08 };
+      return bet.on === 'dontPass' ? { x: x + 0.22, z: feltZ(365) } : { x, z: feltZ(430) + 0.17 };
+    default:
+      // Hardways, props and hops: the come box's left end, clear of where the dice rest.
+      return { x: -1.9 + (slot % 5) * 0.22, z: feltZ(165) };
+  }
+}
+
+/** Which bets share a spot on the felt (players' stacks there go side by side). */
+export function feltSpotKey(bet: craps.TableBet): string {
+  switch (bet.type) {
+    case 'place':
+    case 'buy':
+    case 'lay':
+    case 'big':
+      return `number:${bet.number}`;
+    case 'come':
+    case 'dontCome':
+      return bet.point ? `come:${bet.point}` : bet.type;
+    case 'odds':
+      return bet.point ? `come:${bet.point}` : `odds:${bet.on}`;
+    case 'pass':
+    case 'dontPass':
+    case 'field':
+      return bet.type;
+    default:
+      return 'center';
+  }
+}
+
+/** How many chips tall a bet's stack is: taller for bigger bets, never a tower. */
+export function stackHeight(amount: number): number {
+  return Math.max(1, Math.min(6, 1 + Math.floor(Math.log2(Math.max(1, amount / 5)))));
+}
