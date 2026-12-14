@@ -53,4 +53,6 @@ can be added without rewriting what exists. See the "Designed for extension" sec
 
 - **Player housing:** decorate your own place in town
 - **Seasonal events:** holiday decorations and limited cosmetics
-- **More games:** craps, baccarat, a horse-racing minigame
+- **More games:** baccarat (craps and horse racing are in)
+- **Paintball:** a field in town for team matches, with paint-splat hits and a cash prize for the
+  winning side; hits are decided by the server, like laps at the speedway
