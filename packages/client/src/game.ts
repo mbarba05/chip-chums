@@ -14,6 +14,7 @@ import {
   levelOf,
   drunkStage,
   PROTOCOL_VERSION,
+  SHOP_INTERIORS,
   STOREY_HEIGHT,
   type Avatar,
   type LobbyInfo,
@@ -27,7 +28,7 @@ import { CarController } from './cars/carController';
 import { showBubble } from './characters/bubble';
 import { buildCharacter, type CharacterRig } from './characters/character';
 import { Input } from './engine/input';
-import { OrbitCamera, type CameraShot } from './engine/orbitCamera';
+import { OrbitCamera, reachInBox, type CameraShot } from './engine/orbitCamera';
 import { DrunkPass } from './engine/drunkPass';
 import { createRenderer } from './engine/renderer';
 import { WallFader } from './engine/wallFader';
@@ -964,6 +965,7 @@ export class Game {
     if (inLobby) this.cars.keepOut();
     const focus = this.player.focus;
     const head = new THREE.Vector3(focus.x, focus.y + (inLobby ? 2.2 : 1.6), focus.z);
+    this.orbit.reach = inLobby ? shopReach(focus) : null;
     this.orbit.update(head, dt);
     this.fader.update(this.camera.position, head, dt);
     // Light the floor we're on.
@@ -1201,4 +1203,24 @@ function hashOf(text: string): number {
   let h = 0;
   for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) >>> 0;
   return h;
+}
+
+/**
+ * Inside a shop, the camera stays in the room: it backs up to the walls (the front one too,
+ * which isn't solid to the camera, being glass and a door) instead of out into the street.
+ */
+function shopReach(at: { x: number; z: number }) {
+  const shop = SHOP_INTERIORS.find(
+    (s) => at.x > s.room.minX && at.x < s.room.maxX && at.z > s.room.minZ && at.z < s.room.maxZ,
+  );
+  if (!shop) return null;
+  // The walkable room stops short of the walls; the camera can go nearly to them.
+  const walls = {
+    minX: shop.room.minX - 0.4,
+    maxX: shop.room.maxX + 0.4,
+    minZ: shop.room.minZ - 0.2,
+    maxZ: shop.room.maxZ + 0.3,
+  };
+  return (from: { x: number; z: number }, dir: { x: number; z: number }) =>
+    reachInBox(walls, from, dir);
 }
