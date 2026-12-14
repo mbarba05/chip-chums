@@ -2379,3 +2379,80 @@ body {
 .panel.scratch {
   background: rgb(26, 16, 38);
 }
+
+/* ------------------------------------------------------------ Chip Speedway */
+
+.race-hud {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 16px;
+  min-width: 300px;
+  max-width: min(520px, 92vw);
+  padding: 10px 18px;
+  border-radius: 18px;
+  background: rgba(26, 16, 38, 0.85);
+  border: 3px solid var(--gold);
+  color: #f3f0ff;
+  font-weight: 700;
+  z-index: 15;
+  pointer-events: none;
+}
+
+.race-hud strong {
+  color: var(--gold);
+  font-size: 18px;
+}
+
+.race-time {
+  font-variant-numeric: tabular-nums;
+  font-size: 22px;
+}
+
+.race-results {
+  width: 100%;
+  margin: 4px 0 0;
+  padding-left: 24px;
+}
+
+.race-results li {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  font-variant-numeric: tabular-nums;
+}
+
+.race-results li.you {
+  color: var(--gold);
+}
+
+.race-big {
+  position: fixed;
+  top: 32%;
+  left: 50%;
+  translate: -50% -50%;
+  font-size: 140px;
+  font-weight: 900;
+  color: #ff4a4a;
+  -webkit-text-stroke: 6px #1a1026;
+  paint-order: stroke fill;
+  pointer-events: none;
+  z-index: 16;
+  animation: race-pop 0.35s ease-out;
+}
+
+.race-big.go {
+  color: #3dff6a;
+}
+
+@keyframes race-pop {
+  from {
+    scale: 1.6;
+    opacity: 0.3;
+  }
+}

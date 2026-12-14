@@ -50,6 +50,7 @@ import { BarPanel } from './ui/barPanel';
 import { FoodPanel } from './ui/foodPanel';
 import { MartPanel } from './ui/martPanel';
 import { Townsfolk } from './world/townsfolk';
+import { RaceClient } from './cars/raceClient';
 import { ScratchCard } from './ui/scratchCard';
 import { ShopPanel } from './ui/shopPanel';
 import { CashierPanel } from './ui/cashierPanel';
@@ -133,6 +134,7 @@ export class Game {
   private readonly scratchCard: ScratchCard;
   private readonly shopPanel: ShopPanel;
   private readonly cars: CarController;
+  private readonly races: RaceClient;
   private readonly drinks: Drinks;
   private readonly drinkHud: DrinkHud;
   private readonly drunkPass: DrunkPass;
@@ -267,6 +269,12 @@ export class Game {
       toast: (text) => toast(uiEl, text),
       time: () => this.timer.getElapsed(),
     });
+    this.races = new RaceClient(this.scene, uiEl, this.casino.outside?.speedway ?? null, {
+      send: (message) => this.conn?.send(message),
+      me: () => this.me,
+      driving: () => this.cars.drivingPose(),
+    });
+    this.cars.extraHulls = () => this.races.hulls();
     this.shopPanel = new ShopPanel(
       uiEl,
       // The shop only offers values from the catalog, which the server checks again.
@@ -505,6 +513,7 @@ export class Game {
     this.martPanel.close();
     this.scratchCard.reset();
     this.cars.reset();
+    this.races.reset();
     this.profilePanel.close();
     this.drinks.clear();
     this.perches.clear();
@@ -522,6 +531,7 @@ export class Game {
   private listen(conn: Connection): void {
     this.conn = conn;
     this.cars.listen(conn);
+    conn.on('race', (m) => this.races.onRace(m.track, m.race));
     conn.onClose = (reason) => {
       if (this.conn !== conn) return;
       this.disconnect();
@@ -919,6 +929,7 @@ export class Game {
     const drunkAmount = this.drunkFrame(inLobby, time, dt);
     // Behind the wheel the car moves you; during a break-in you stay put.
     const driving = inLobby && this.cars.driveFrame(dt, look.dx !== 0 || look.dy !== 0);
+    if (inLobby) this.races.frame(this.input);
     this.player.frozen = !inLobby || driving || this.cars.heist.open;
     this.player.update(this.input, this.orbit.state.yaw, time, dt);
     if (inLobby) this.cars.keepOut();

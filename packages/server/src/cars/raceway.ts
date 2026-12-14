@@ -1,0 +1,267 @@
+/**
+ * Races at Chip Speedway, one at a time per track, per lobby.
+ *
+ * Pull up near a track's start line in a car and ask to race: you're put on
+ * the grid, and for a few seconds others can join. Then the computer's
+ * rivals fill the empty slots, there's a countdown (cars are held on the grid
+ * till the green light), and you race. The server counts your laps from the
+ * poses you drive: each lap you must pass every checkpoint in order, on the
+ * track, before the finish line counts. Leave your car or the speedway and
+ * you're out.
+ *
+ * Rivals aren't simulated here: they drive a fixed line from the green light
+ * (shared rivalPose), so everyone draws them in the same place, and when they
+ * finish is a sum (rivalFinish).
+ */
+import {
+  CHECKPOINT_REACH,
+  MAX_RACERS,
+  RACE_COUNTDOWN_MS,
+  RACE_FINISH_GRACE_MS,
+  RACE_GATHER_MS,
+  RACE_JOIN_RANGE,
+  SPEEDWAY,
+  TRACKS,
+  TRACK_IDS,
+  locateOnTrack,
+  rivalFinish,
+  type ErrorCode,
+  type RaceView,
+  type ServerMessage,
+  type TrackId,
+} from '@chip-chums/shared';
+import type { Session } from '../session';
+
+interface Pose {
+  x: number;
+  z: number;
+  rotY: number;
+}
+
+interface Racer {
+  id: string;
+  name: string;
+  carId: string;
+  slot: number;
+  lap: number;
+  checkpoint: number;
+  finishMs: number | null;
+  out: boolean;
+}
+
+interface Race {
+  track: TrackId;
+  phase: RaceView['phase'];
+  /** When the grid closes (gathering), the lights go green, the race is called, and it's cleared away. */
+  gatherUntil: number;
+  greenAt: number;
+  callAt: number;
+  clearAt: number;
+  racers: Racer[];
+  rivals: Array<{ index: number; slot: number }>;
+}
+
+export interface RaceHost {
+  now(): number;
+  broadcast(message: ServerMessage): void;
+  fail(session: Session, code: ErrorCode, message: string): void;
+  /** Put this player's car on a spot (and tell them). False if something's in the way. */
+  place(session: Session, pose: Pose): boolean;
+}
+
+/** How long the results stay up after a race. */
+const RESULTS_MS = 15000;
+/** Best times kept per track, for every lobby on this server. */
+const RECORDS: Record<TrackId, Array<{ name: string; ms: number }>> = { oval: [], dirt: [] };
+
+export class Raceway {
+  private readonly races = new Map<TrackId, Race>();
+
+  constructor(private readonly host: RaceHost) {}
+
+  /** The race this player is in. */
+  private raceOf(session: Session): { race: Race; racer: Racer } | null {
+    for (const race of this.races.values()) {
+      const racer = race.racers.find((r) => r.id === session.id && !r.out);
+      if (racer) return { race, racer };
+    }
+    return null;
+  }
+
+  join(session: Session, car: Pose & { id: string }, track: TrackId): void {
+    const t = TRACKS[track];
+    if (this.raceOf(session))
+      return this.host.fail(session, 'illegal_action', 'You’re already racing');
+    const start = t.line[0]!;
+    if (Math.hypot(car.x - start.x, car.z - start.z) > RACE_JOIN_RANGE)
+      return this.host.fail(session, 'too_far', `Drive up to the start line of ${t.name}`);
+    let race = this.races.get(track);
+    if (race && race.phase !== 'gathering')
+      return this.host.fail(session, 'illegal_action', 'A race is on: wait for the next one');
+    const now = this.host.now();
+    if (!race) {
+      race = {
+        track,
+        phase: 'gathering',
+        gatherUntil: now + RACE_GATHER_MS,
+        greenAt: 0,
+        callAt: 0,
+        clearAt: 0,
+        racers: [],
+        rivals: [],
+      };
+      this.races.set(track, race);
+    }
+    const taken = new Set(race.racers.filter((r) => !r.out).map((r) => r.slot));
+    const slot = [...Array(MAX_RACERS).keys()].find((s) => !taken.has(s));
+    if (slot === undefined) return this.host.fail(session, 'illegal_action', 'The grid’s full');
+    if (!this.host.place(session, t.grid[slot]!))
+      return this.host.fail(session, 'illegal_action', 'Something’s parked on the grid');
+    race.racers.push({
+      id: session.id,
+      name: session.name ?? 'Racer',
+      carId: car.id,
+      slot,
+      lap: 0,
+      checkpoint: 0,
+      finishMs: null,
+      out: false,
+    });
+    // A full grid doesn't wait.
+    if (race.racers.filter((r) => !r.out).length >= MAX_RACERS) this.countdown(race, now);
+    this.publish(race);
+  }
+
+  /** Out of the race: pulled out, left the car, or left the speedway. */
+  leave(session: Session): void {
+    const mine = this.raceOf(session);
+    if (!mine) return;
+    mine.racer.out = true;
+    const { race } = mine;
+    // Nobody left on the grid before the start: no race.
+    if (race.phase === 'gathering' && race.racers.every((r) => r.out)) {
+      this.races.delete(race.track);
+      this.host.broadcast({ type: 'race', track: race.track, race: null });
+      return;
+    }
+    this.publish(race);
+  }
+
+  /** Where this car must stay for now (lined up, waiting for the green light), or null. */
+  heldAt(session: Session): Pose | null {
+    const mine = this.raceOf(session);
+    if (!mine || (mine.race.phase !== 'gathering' && mine.race.phase !== 'countdown')) return null;
+    return TRACKS[mine.race.track].grid[mine.racer.slot]!;
+  }
+
+  /** A racer's car moved: count checkpoints and laps. */
+  moved(session: Session, car: Pose): void {
+    const mine = this.raceOf(session);
+    if (!mine || mine.race.phase !== 'racing' || mine.racer.finishMs !== null) return;
+    const { race, racer } = mine;
+    if (
+      car.x < SPEEDWAY.minX ||
+      car.x > SPEEDWAY.maxX ||
+      car.z < SPEEDWAY.minZ ||
+      car.z > SPEEDWAY.maxZ
+    )
+      return this.leave(session);
+    const t = TRACKS[race.track];
+    const here = locateOnTrack(t, car.x, car.z);
+    if (here.off > t.width / 2 + 3) return;
+    // The next thing to pass: the checkpoints in turn, then the finish line (at 0).
+    const target = racer.checkpoint < t.checkpoints.length ? t.checkpoints[racer.checkpoint]! : 0;
+    const d = Math.abs(here.along - target);
+    if (Math.min(d, t.length - d) > CHECKPOINT_REACH) return;
+    if (racer.checkpoint < t.checkpoints.length) {
+      racer.checkpoint++;
+    } else {
+      racer.checkpoint = 0;
+      racer.lap++;
+      if (racer.lap >= t.laps) this.finish(race, racer);
+    }
+    this.publish(race);
+  }
+
+  private finish(race: Race, racer: Racer): void {
+    const now = this.host.now();
+    racer.finishMs = now - race.greenAt;
+    const records = RECORDS[race.track];
+    records.push({ name: racer.name, ms: racer.finishMs });
+    records.sort((a, b) => a.ms - b.ms);
+    records.splice(5);
+    // The first one home starts the clock on everyone else.
+    race.callAt = Math.min(race.callAt, now + RACE_FINISH_GRACE_MS);
+  }
+
+  private countdown(race: Race, now: number): void {
+    race.phase = 'countdown';
+    race.greenAt = now + RACE_COUNTDOWN_MS;
+    race.callAt = Infinity;
+    // Rivals take the slots behind the players.
+    const t = TRACKS[race.track];
+    const used = Math.max(...race.racers.filter((r) => !r.out).map((r) => r.slot)) + 1;
+    race.rivals = t.rivals
+      .map((_, index) => ({ index, slot: used + index }))
+      .filter((r) => r.slot < t.grid.length);
+  }
+
+  tick(now: number): void {
+    for (const race of [...this.races.values()]) {
+      const live = race.racers.filter((r) => !r.out);
+      if (race.phase === 'gathering' && now >= race.gatherUntil) {
+        this.countdown(race, now);
+        this.publish(race);
+      } else if (race.phase === 'countdown' && now >= race.greenAt) {
+        race.phase = 'racing';
+        this.publish(race);
+      } else if (
+        race.phase === 'racing' &&
+        (now >= race.callAt || live.every((r) => r.finishMs !== null))
+      ) {
+        for (const r of live) if (r.finishMs === null) r.out = true;
+        race.phase = 'done';
+        race.clearAt = now + RESULTS_MS;
+        this.publish(race);
+      } else if (race.phase === 'done' && now >= race.clearAt) {
+        this.races.delete(race.track);
+        this.host.broadcast({ type: 'race', track: race.track, race: null });
+      }
+    }
+  }
+
+  /** Every race going on, for someone who just arrived. */
+  views(): Array<{ track: TrackId; race: RaceView }> {
+    return TRACK_IDS.flatMap((t) => {
+      const race = this.races.get(t);
+      return race ? [{ track: t, race: this.view(race) }] : [];
+    });
+  }
+
+  private view(race: Race): RaceView {
+    const now = this.host.now();
+    return {
+      track: race.track,
+      phase: race.phase,
+      clockMs: race.phase === 'gathering' ? -Infinity : now - race.greenAt,
+      gatherMs: race.phase === 'gathering' ? race.gatherUntil - now : 0,
+      laps: TRACKS[race.track].laps,
+      racers: race.racers.map((r) => ({ ...r })),
+      rivals: race.rivals,
+      records: RECORDS[race.track].map((r) => ({ ...r })),
+    };
+  }
+
+  private publish(race: Race): void {
+    const view = this.view(race);
+    // JSON has no -Infinity: before the countdown the clock just isn't running.
+    if (!Number.isFinite(view.clockMs)) view.clockMs = -RACE_COUNTDOWN_MS;
+    this.host.broadcast({ type: 'race', track: race.track, race: view });
+  }
+}
+
+/** When a rival in this race crosses the line (ms after the green light). */
+export function rivalTime(track: TrackId, rival: { index: number; slot: number }): number {
+  const t = TRACKS[track];
+  return rivalFinish(t, t.rivals[rival.index]!, rival.slot) * 1000;
+}

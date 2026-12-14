@@ -304,7 +304,7 @@ function addSideStreet(g: THREE.Group, street: SideStreet): void {
   }
   // A fence across each end that doesn't run into another street.
   if (!street.joins.from) addStreetEnd(g, street, street.from, -1);
-  if (!street.joins.to) addStreetEnd(g, street, street.to, 1);
+  if (!street.joins.to && !street.openEnd) addStreetEnd(g, street, street.to, 1);
 }
 
 /** Zebra stripes across a street's road, at `along`. */

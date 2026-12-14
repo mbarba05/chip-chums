@@ -41,3 +41,4 @@ export * from './world/movement';
 export * from './world/cars';
 export * from './world/seats';
 export * from './world/pedestrians';
+export * from './world/speedway';

@@ -355,7 +355,9 @@ export class GameServer {
       case 'stealCar':
       case 'theftResult':
       case 'buyCar':
-      case 'useCar': {
+      case 'useCar':
+      case 'joinRace':
+      case 'leaveRace': {
         const lobby = this.lobbyOf(session);
         if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
         return this.carsFor(lobby).handle(session, message);

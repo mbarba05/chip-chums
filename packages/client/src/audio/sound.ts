@@ -44,6 +44,8 @@ export type SoundName =
   | 'push'
   | 'shuffle'
   | 'bell'
+  | 'countdown'
+  | 'go'
   | 'yourTurn'
   // Cars
   | 'honk'
@@ -200,6 +202,12 @@ class SoundEngine {
           this.tone(out, t + dt, 0.6, 'sine', 2093, 2093, 0.12);
           this.tone(out, t + dt, 0.35, 'sine', 5230, 5230, 0.04);
         }
+        break;
+      case 'countdown': // A start light coming on: a short beep
+        this.tone(out, t, 0.25, 'square', 660, 660, 0.08);
+        break;
+      case 'go': // Green light: a longer, higher beep
+        this.tone(out, t, 0.7, 'square', 1320, 1320, 0.09);
         break;
       case 'yourTurn': // A soft two-note chime
         this.chime(out, t, 880, 0.5);

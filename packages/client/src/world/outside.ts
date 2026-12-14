@@ -31,6 +31,7 @@ import {
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
+import { buildSpeedway, type SpeedwayScene } from './speedway';
 import { buildTown } from './town';
 import { UPPER_WALL_HEIGHT } from './upstairs';
 import {
@@ -62,6 +63,8 @@ export interface OutsideScene {
   shops: ShopModel[];
   /** The houses in town: the camera stays out of them. */
   houses: THREE.Object3D[];
+  /** Chip Speedway: its best-time boards and start lights. */
+  speedway: SpeedwayScene;
   /** Animate: chasing marquee bulbs, the doors, and the sky following the camera. */
   update(
     time: number,
@@ -109,6 +112,8 @@ export function buildOutside(
   root.add(street);
   const shops = street.userData.shops as ShopModel[];
   const houses = street.userData.houses as THREE.Object3D[];
+  const speedway = buildSpeedway();
+  root.add(speedway.root);
   for (const shop of shops) fadeables.push(...shop.fadeables);
   const sky = buildSky();
   root.add(sky);
@@ -119,6 +124,7 @@ export function buildOutside(
     ceiling: roof.userData.ceilingMesh as THREE.Object3D,
     shops,
     houses,
+    speedway,
     update(time, dt, camera, people) {
       for (const shop of shops) shop.update(time);
       for (const b of bulbs) b.update(time);
