@@ -8,11 +8,14 @@
  * A car points along (sin rotY, cos rotY), like a critter does.
  */
 import {
+  BIRCH_STREET,
   MAPLE_LANE,
-  MAPLE_LANE_AREA,
+  OAK_STREET,
+  SIDE_STREET_AREAS,
   ROAD,
   STREET,
   STREET_LAMPS,
+  TOWN_BENCHES,
   TOWN_EDGE,
   type Circle,
   type Rect,
@@ -101,16 +104,21 @@ export const REVERSE = 0.4;
 export const CAR_REACH = 3.2;
 
 /**
- * Where cars may drive: Main Street and Maple Lane, sidewalks and all (it's
- * a cartoon town). Lamp posts on the sidewalks are solid, though.
+ * Where cars may drive: Main Street and the side streets, sidewalks and all
+ * (it's a cartoon town). Lamp posts and benches are solid, though.
  */
 export const DRIVE_AREAS: Rect[] = [
   { minX: -TOWN_EDGE, maxX: TOWN_EDGE, minZ: STREET.minZ, maxZ: STREET.maxZ },
-  MAPLE_LANE_AREA,
+  ...SIDE_STREET_AREAS,
 ];
 
 /** Things a car can't drive through: it crashes into them instead. */
-export const CAR_OBSTACLES: Circle[] = STREET_LAMPS;
+export const CAR_OBSTACLES: Circle[] = [
+  ...STREET_LAMPS,
+  ...TOWN_BENCHES.flatMap((b) => b.obstacles).filter((o) =>
+    DRIVE_AREAS.some((r) => o.x >= r.minX && o.x <= r.maxX && o.z >= r.minZ && o.z <= r.maxZ),
+  ),
+];
 
 /** Hitting something at least this fast is a crash (a bang and a puff of smoke). */
 export const CRASH_SPEED = 4;
@@ -307,6 +315,23 @@ export const STREET_CARS: Array<{
     rotY: -Math.PI / 2,
   },
   { id: 'street-6', model: 'bubble', color: '#7be08a', x: MAPLE_LANE.x + 1.6, z: 64, rotY: 0 },
+  // Up on Oak Street and Birch Lane.
+  {
+    id: 'street-7',
+    model: 'pickup',
+    color: '#ff8a3d',
+    x: -12,
+    z: OAK_STREET.at - 1.6,
+    rotY: Math.PI / 2,
+  },
+  {
+    id: 'street-8',
+    model: 'sedan',
+    color: '#7b4bd1',
+    x: BIRCH_STREET.at - 1.6,
+    z: 150,
+    rotY: Math.PI,
+  },
 ];
 
 /** Where your own car is parked when you arrive: along the near curb, outside the dealership. */

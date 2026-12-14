@@ -1,0 +1,153 @@
+/**
+ * The townsfolk, drawn: each follows its day from the shared schedule
+ * (pedestrianPose), so everyone sees the same critter on the same bench.
+ *
+ * Only the ones near the camera are shown and animated. A car coming at one
+ * makes it hop out of the way with a shout; that's just for show, on this
+ * screen only, and it's back on its way a moment later.
+ */
+import {
+  PEDESTRIANS,
+  pedestrianPose,
+  type Pedestrian,
+  type PedestrianActivity,
+} from '@chip-chums/shared';
+import * as THREE from 'three';
+import { showBubble } from '../characters/bubble';
+import { buildCharacter, type CharacterRig } from '../characters/character';
+import { addMesh, canvasTexture, noOutline, toon } from '../style/toon';
+
+/** Townsfolk further than this from the camera aren't drawn (the fog hides them anyway). */
+const SHOW_WITHIN = 75;
+/** A car closer than this, and moving, sends a townsperson hopping aside. */
+const DODGE_RANGE = 3.2;
+const DODGE_SECONDS = 1.4;
+const SHOUTS = ['Whoa!', 'Hey, watch it!', 'Yikes!', 'Slow down!', 'Eek!', 'Road hog!'];
+
+interface Townie {
+  p: Pedestrian;
+  rig: CharacterRig;
+  paper: THREE.Object3D;
+  activity: PedestrianActivity | null;
+  /** Hopping out of a car's way: which way, and when it started. */
+  dodge: { x: number; z: number; at: number } | null;
+}
+
+/** An open newspaper, held up in front: the headline faces out. */
+function buildPaper(): THREE.Group {
+  const page = canvasTexture(256, 160, (c, w, h) => {
+    c.fillStyle = '#f4efe1';
+    c.fillRect(0, 0, w, h);
+    c.fillStyle = '#2a1838';
+    c.font = '900 26px sans-serif';
+    c.textAlign = 'center';
+    c.fillText('CHIP TIMES', w / 2, 30);
+    c.fillRect(10, 38, w - 20, 3);
+    c.fillStyle = '#8d87a3';
+    for (let col = 0; col < 3; col++)
+      for (let y = 52; y < h - 10; y += 9)
+        c.fillRect(14 + col * ((w - 28) / 3), y, (w - 28) / 3 - 10, 4);
+  });
+  const g = new THREE.Group();
+  g.name = 'newspaper';
+  const material = noOutline(toon('#ffffff', { map: page, side: THREE.DoubleSide }));
+  // Two halves, folded a little toward the reader.
+  for (const side of [-1, 1]) {
+    const half = addMesh(g, new THREE.PlaneGeometry(0.5, 0.66), material, { x: side * 0.24 });
+    half.rotation.y = side * -0.25;
+    half.castShadow = false;
+    // Each half shows its own side of the front page.
+    const uv = half.geometry.attributes.uv!;
+    for (let i = 0; i < uv.count; i++)
+      uv.setX(i, side < 0 ? uv.getX(i) * 0.5 : 0.5 + uv.getX(i) * 0.5);
+  }
+  return g;
+}
+
+export class Townsfolk {
+  private readonly folk: Townie[] = [];
+  private readonly lastCars = new Map<string, { x: number; z: number }>();
+
+  constructor(private readonly scene: THREE.Scene) {
+    for (const p of PEDESTRIANS) {
+      const rig = buildCharacter(p.avatar);
+      rig.root.name = p.id;
+      rig.root.visible = false;
+      const paper = buildPaper();
+      // Held up in front of the face, clear of the snout, eyes just over the top.
+      paper.position.set(0, 1.6, 0.78);
+      paper.rotation.x = -0.15;
+      paper.visible = false;
+      rig.root.add(paper);
+      scene.add(rig.root);
+      this.folk.push({ p, rig, paper, activity: null, dodge: null });
+    }
+  }
+
+  /**
+   * Move everyone to where they are at `clock` (seconds, the shared wall
+   * clock). `time` drives the animations; `cars` are the cars in town now.
+   */
+  update(
+    clock: number,
+    time: number,
+    dt: number,
+    camera: THREE.Vector3,
+    cars: Array<{ id: string; x: number; z: number }>,
+  ): void {
+    // How fast each car is going, from how far it moved since last frame.
+    const moving = cars.filter((c) => {
+      const before = this.lastCars.get(c.id);
+      this.lastCars.set(c.id, { x: c.x, z: c.z });
+      return before && dt > 0 && Math.hypot(c.x - before.x, c.z - before.z) / dt > 2;
+    });
+    for (const t of this.folk) {
+      const pose = pedestrianPose(t.p, clock);
+      const root = t.rig.root;
+      const near = Math.hypot(pose.x - camera.x, pose.z - camera.z) < SHOW_WITHIN;
+      root.visible = near && pose.activity !== 'inside';
+      if (!root.visible) {
+        t.dodge = null;
+        continue;
+      }
+      if (pose.activity !== t.activity) {
+        t.activity = pose.activity;
+        t.rig.setSitting(pose.activity === 'read', 0.02);
+        t.paper.visible = pose.activity === 'read';
+      }
+      // A car coming? Hop out of its way.
+      if (!t.dodge || time - t.dodge.at > DODGE_SECONDS) {
+        t.dodge = null;
+        const car = moving.find((c) => Math.hypot(c.x - pose.x, c.z - pose.z) < DODGE_RANGE);
+        if (car) {
+          const away = Math.atan2(pose.x - car.x, pose.z - car.z);
+          t.dodge = { x: Math.sin(away), z: Math.cos(away), at: time };
+          showBubble(root, { text: SHOUTS[Math.floor(Math.random() * SHOUTS.length)]! });
+        }
+      }
+      let x = pose.x;
+      let z = pose.z;
+      let y = 0;
+      if (t.dodge) {
+        const k = (time - t.dodge.at) / DODGE_SECONDS;
+        // Out quickly, then drift back to where they should be.
+        const out = k < 0.3 ? k / 0.3 : 1 - (k - 0.3) / 0.7;
+        x += t.dodge.x * 1.8 * out;
+        z += t.dodge.z * 1.8 * out;
+        y = k < 0.3 ? Math.sin((k / 0.3) * Math.PI) * 0.6 : 0;
+      }
+      root.position.set(x, y, z);
+      root.rotation.y = pose.rotY;
+      t.rig.animate(time, pose.speed);
+    }
+  }
+
+  /** Where the townsfolk are drawn now (for the doors that open as people come near). */
+  positions(): Array<{ x: number; z: number }> {
+    return this.folk.filter((t) => t.rig.root.visible).map((t) => t.rig.root.position);
+  }
+
+  dispose(): void {
+    for (const t of this.folk) this.scene.remove(t.rig.root);
+  }
+}

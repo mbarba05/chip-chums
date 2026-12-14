@@ -49,6 +49,7 @@ import { createOutlineEffect } from './style/toon';
 import { BarPanel } from './ui/barPanel';
 import { FoodPanel } from './ui/foodPanel';
 import { MartPanel } from './ui/martPanel';
+import { Townsfolk } from './world/townsfolk';
 import { ScratchCard } from './ui/scratchCard';
 import { ShopPanel } from './ui/shopPanel';
 import { CashierPanel } from './ui/cashierPanel';
@@ -121,6 +122,7 @@ export class Game {
   private readonly fader = new WallFader();
   private readonly player: PlayerController;
   private readonly remotes: RemotePlayers;
+  private readonly townsfolk: Townsfolk;
   private readonly interactions = areaInteractions(CASINO_FLOOR);
   private readonly cashierPanel: CashierPanel;
   private readonly settingsPanel: SettingsPanel;
@@ -198,6 +200,7 @@ export class Game {
     );
     this.scene.add(this.player.rig.root);
     this.remotes = new RemotePlayers(this.scene, CASINO_FLOOR);
+    this.townsfolk = new Townsfolk(this.scene);
     for (const [id, model] of this.casino.tables) this.visuals.set(id, createVisual(model));
 
     this.ui = uiEl;
@@ -940,6 +943,17 @@ export class Game {
     if (this.chipsDirty && !screen?.spinning) this.refreshChips();
     this.remotes.update(performance.now(), time);
     this.cars.update(performance.now(), time, dt);
+    const fleet = this.cars.fleet;
+    this.townsfolk.update(
+      Date.now() / 1000,
+      time,
+      dt,
+      this.camera.position,
+      fleet.ids().flatMap((id) => {
+        const pose = fleet.poseOf(id);
+        return pose ? [{ id, x: pose.x, z: pose.z }] : [];
+      }),
+    );
     this.casino.update(time, dt);
     this.drinks.update(time);
     // The nearest TV in earshot, a few times a second.

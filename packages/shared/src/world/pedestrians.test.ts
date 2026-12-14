@@ -1,0 +1,167 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CASINO_FLOOR,
+  HOUSES,
+  HOUSE_DEPTH,
+  HOUSE_WIDTH,
+  PARK,
+  SIDE_STREET_AREAS,
+  LANE_ROAD,
+  SIDE_STREETS,
+  TOWN_BENCHES,
+  streetPoint,
+  type Rect,
+} from './layout';
+import { CAR_OBSTACLES, DRIVE_AREAS } from './cars';
+import { isWalkable } from './movement';
+import { PEDESTRIANS, SIDEWALKS, pedestrianPose } from './pedestrians';
+
+const distanceToSegment = (
+  p: { x: number; z: number },
+  a: { x: number; z: number },
+  b: { x: number; z: number },
+) => {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz)));
+  return Math.hypot(p.x - (a.x + dx * t), p.z - (a.z + dz * t));
+};
+
+/** A house and its front yard, as a rectangle. */
+function plot(h: (typeof HOUSES)[number]): Rect {
+  const alongX = Math.abs(Math.sin(h.rotY)) < 0.5; // facing ±z: wide along x
+  const [w, d] = alongX ? [HOUSE_WIDTH, HOUSE_DEPTH + 6] : [HOUSE_DEPTH + 6, HOUSE_WIDTH];
+  const cx = (h.x + h.gate.x) / 2;
+  const cz = (h.z + h.gate.z) / 2;
+  return { minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2 };
+}
+const overlap = (a: Rect, b: Rect) =>
+  a.minX < b.maxX && b.minX < a.maxX && a.minZ < b.maxZ && b.minZ < a.maxZ;
+
+describe('the neighborhoods', () => {
+  it('has houses on all three side streets, none on top of another or in the road', () => {
+    for (const street of ['maple', 'oak', 'birch'])
+      expect(HOUSES.filter((h) => h.street === street).length).toBeGreaterThanOrEqual(5);
+    HOUSES.forEach((a, i) => {
+      expect(isWalkable(CASINO_FLOOR, a.x, a.z)).toBe(false);
+      expect(isWalkable(CASINO_FLOOR, a.gate.x, a.gate.z), a.id).toBe(true);
+      expect(overlap(plot(a), PARK)).toBe(false);
+      for (const b of HOUSES.slice(i + 1))
+        expect(overlap(plot(a), plot(b)), `${a.id} ${b.id}`).toBe(false);
+      // The house itself stays off the streets (only its yard reaches the sidewalk).
+      const body = {
+        minX: a.x - HOUSE_DEPTH / 2,
+        maxX: a.x + HOUSE_DEPTH / 2,
+        minZ: a.z - HOUSE_DEPTH / 2,
+        maxZ: a.z + HOUSE_DEPTH / 2,
+      };
+      for (const street of SIDE_STREET_AREAS)
+        expect(overlap(body, street), `${a.id} in a street`).toBe(false);
+    });
+  });
+
+  it('lets you walk (and drive) the whole way round: Maple Lane, Oak Street, Birch Lane', () => {
+    for (const [x, z] of [
+      [-60, 100], // the top of Maple Lane
+      [-60, 110], // turning onto Oak Street
+      [-90, 110], // its west end
+      [40, 110], // and its east end
+      [8, 140], // up Birch Lane
+    ] as const) {
+      expect(isWalkable(CASINO_FLOOR, x, z), `${x},${z}`).toBe(true);
+      expect(
+        DRIVE_AREAS.some((r) => x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ),
+      ).toBe(true);
+    }
+    // The ends of Oak Street and the top of Birch Lane are closed off.
+    expect(isWalkable(CASINO_FLOOR, -100, 110)).toBe(false);
+    expect(isWalkable(CASINO_FLOOR, 50, 110)).toBe(false);
+    expect(isWalkable(CASINO_FLOOR, 8, 170)).toBe(false);
+  });
+
+  it('keeps benches out of the roads', () => {
+    const roads: Rect[] = SIDE_STREETS.map((st) => {
+      const a = streetPoint(st, st.from, -LANE_ROAD / 2);
+      const b = streetPoint(st, st.to, LANE_ROAD / 2);
+      return {
+        minX: Math.min(a.x, b.x),
+        maxX: Math.max(a.x, b.x),
+        minZ: Math.min(a.z, b.z),
+        maxZ: Math.max(a.z, b.z),
+      };
+    });
+    for (const o of TOWN_BENCHES.flatMap((b) => b.obstacles))
+      for (const r of roads)
+        expect(
+          o.x + o.r > r.minX && o.x - o.r < r.maxX && o.z + o.r > r.minZ && o.z - o.r < r.maxZ,
+          `bench at ${o.x},${o.z}`,
+        ).toBe(false);
+  });
+
+  it('puts benches on the sidewalks that cars crash into', () => {
+    const sidewalk = TOWN_BENCHES.flatMap((b) => b.obstacles).filter((o) => o.z > 40 && o.x < 50);
+    expect(sidewalk.length).toBeGreaterThan(10);
+    for (const o of sidewalk) expect(CAR_OBSTACLES).toContainEqual(o);
+  });
+});
+
+describe('townsfolk', () => {
+  const day = (p: (typeof PEDESTRIANS)[number], step = 0.5) =>
+    Array.from({ length: Math.ceil(p.period / step) }, (_, i) => pedestrianPose(p, i * step));
+
+  it('are the same for everyone: where they are depends only on the clock', () => {
+    const p = PEDESTRIANS[3]!;
+    expect(pedestrianPose(p, 1234.5)).toEqual(pedestrianPose(p, 1234.5));
+    const later = pedestrianPose(p, 1234.5 + p.period);
+    expect(later.x).toBeCloseTo(pedestrianPose(p, 1234.5).x, 6);
+    expect(later.z).toBeCloseTo(pedestrianPose(p, 1234.5).z, 6);
+  });
+
+  it('walk smoothly, without jumping from place to place', () => {
+    for (const p of PEDESTRIANS) {
+      const poses = day(p, 0.1);
+      for (let i = 1; i < poses.length; i++) {
+        const a = poses[i - 1]!;
+        const b = poses[i]!;
+        // Sitting down on a bench is a short step; anything else must be a walk.
+        expect(Math.hypot(a.x - b.x, a.z - b.z), `${p.id} at ${i / 10}s`).toBeLessThan(1);
+      }
+    }
+  });
+
+  it('keep to the sidewalks and paths, clear of lamp posts', () => {
+    // Tens of thousands of poses: gather the misses and check once (an expect each is slow).
+    const offPath: string[] = [];
+    const intoLamps: string[] = [];
+    for (const p of PEDESTRIANS)
+      for (const pose of day(p)) {
+        if (pose.activity !== 'walk') continue;
+        const at = `${p.id} ${pose.x.toFixed(2)},${pose.z.toFixed(2)}`;
+        const onPath = HOUSES.some((h) => distanceToSegment(pose, h.gate, h.door) < 0.3);
+        if (!onPath && !isWalkable(CASINO_FLOOR, pose.x, pose.z)) offPath.push(at);
+        if (CAR_OBSTACLES.some((o) => Math.hypot(pose.x - o.x, pose.z - o.z) <= o.r))
+          intoLamps.push(at);
+      }
+    expect(offPath).toEqual([]);
+    expect(intoLamps).toEqual([]);
+  }, 20_000);
+
+  it('go out to read the paper, and home again, each on a bench of their own', () => {
+    const seats = new Set<string>();
+    for (const p of PEDESTRIANS) {
+      const poses = day(p);
+      const reading = poses.filter((x) => x.activity === 'read');
+      expect(reading.length, p.id).toBeGreaterThan(0);
+      expect(poses.some((x) => x.activity === 'inside')).toBe(true);
+      const seat = `${reading[0]!.x.toFixed(2)},${reading[0]!.z.toFixed(2)}`;
+      expect(seats.has(seat), `${p.id} shares a seat`).toBe(false);
+      seats.add(seat);
+    }
+  });
+
+  it('can get from every house to every other', () => {
+    for (const a of HOUSES.slice(0, 5))
+      for (const b of HOUSES)
+        if (b !== a) expect(SIDEWALKS.route(a.door, b.door).length).toBeGreaterThan(2);
+  });
+});
