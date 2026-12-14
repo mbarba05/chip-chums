@@ -73,9 +73,12 @@ describe('the neighborhoods', () => {
         DRIVE_AREAS.some((r) => x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ),
       ).toBe(true);
     }
-    // The ends of Oak Street and the top of Birch Lane are closed off.
+    // Oak Street's west end and the top of Birch Lane are closed off; its east
+    // end runs through the gate into the speedway, which has a fence round it.
     expect(isWalkable(CASINO_FLOOR, -100, 110)).toBe(false);
-    expect(isWalkable(CASINO_FLOOR, 50, 110)).toBe(false);
+    expect(isWalkable(CASINO_FLOOR, 50, 110)).toBe(true);
+    expect(isWalkable(CASINO_FLOOR, 50, 120)).toBe(false);
+    expect(isWalkable(CASINO_FLOOR, 140, 120)).toBe(false);
     expect(isWalkable(CASINO_FLOOR, 8, 170)).toBe(false);
   });
 

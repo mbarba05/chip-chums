@@ -1,3 +1,4 @@
+import { SPEEDWAY } from './speedway';
 import { describe, expect, it } from 'vitest';
 import {
   CASINO_FLOOR,
@@ -327,7 +328,8 @@ describe('the town', () => {
   it('leaves the town out of what NPCs path over, so their grid stays small', () => {
     const venue = extentOfLevel(area, 0);
     expect(venue.maxX - venue.minX).toBeLessThan(90);
-    expect(extentOfLevel(area, 0, true).maxX).toBe(TOWN_EDGE);
+    // The town reaches out to the far fence of the speedway.
+    expect(extentOfLevel(area, 0, true).maxX).toBe(SPEEDWAY.maxX);
   });
 
   it('puts the salon and clothing store doors on the far sidewalk, within reach', () => {

@@ -20,6 +20,7 @@ import {
   type Circle,
   type Rect,
 } from './layout';
+import { SPEEDWAY, SPEEDWAY_GATE, SURFACE_PACE, TRACKS, TRACK_IDS, surfaceAt } from './speedway';
 
 export const CAR_MODEL_IDS = ['bubble', 'sedan', 'pickup', 'roadster'] as const;
 export type CarModelId = (typeof CAR_MODEL_IDS)[number];
@@ -110,11 +111,14 @@ export const CAR_REACH = 3.2;
 export const DRIVE_AREAS: Rect[] = [
   { minX: -TOWN_EDGE, maxX: TOWN_EDGE, minZ: STREET.minZ, maxZ: STREET.maxZ },
   ...SIDE_STREET_AREAS,
+  SPEEDWAY_GATE,
+  SPEEDWAY,
 ];
 
 /** Things a car can't drive through: it crashes into them instead. */
 export const CAR_OBSTACLES: Circle[] = [
   ...STREET_LAMPS,
+  ...TRACK_IDS.flatMap((t) => TRACKS[t].bales),
   ...TOWN_BENCHES.flatMap((b) => b.obstacles).filter((o) =>
     DRIVE_AREAS.some((r) => o.x >= r.minX && o.x <= r.maxX && o.z >= r.minZ && o.z <= r.maxZ),
   ),
@@ -198,7 +202,8 @@ export function stepCar(
   dt: number,
   others: Circle[][] = [],
 ): CarStep {
-  const top = model.maxSpeed * (input.boost ? BOOST : 1);
+  // Grass (and, a little, dirt) at the speedway holds a car back.
+  const top = model.maxSpeed * (input.boost ? BOOST : 1) * SURFACE_PACE[surfaceAt(pose.x, pose.z)];
   let speed = pose.speed;
   const throttle = Math.max(-1, Math.min(1, input.throttle));
   if (throttle !== 0 && Math.sign(throttle) !== Math.sign(speed) && Math.abs(speed) > 0.1) {

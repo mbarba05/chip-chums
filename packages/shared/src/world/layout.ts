@@ -7,6 +7,7 @@
  * layout, not rewriting either side.
  */
 import type { GameKind, TableStakes } from '../protocol/messages';
+import { SPEEDWAY, SPEEDWAY_GATE } from './speedway';
 import { FOOD_STALLS } from '../core/food';
 
 /** Which floor something is on: 0 is the ground floor. Leaving it out means 0. */
@@ -532,6 +533,8 @@ export interface SideStreet {
   to: number;
   /** Which ends run into another street (the rest are closed off with a fence). */
   joins: { from: boolean; to: boolean };
+  /** The far end opens onto somewhere else (Oak Street: the speedway's gate), so no fence. */
+  openEnd?: boolean;
 }
 /** Every side street has the same road and sidewalks. */
 export const LANE_ROAD = 6;
@@ -546,6 +549,7 @@ export const OAK_STREET: SideStreet = {
   from: -96,
   to: 46,
   joins: { from: false, to: false },
+  openEnd: true,
 };
 export const MAPLE_STREET: SideStreet = {
   id: 'maple',
@@ -1079,6 +1083,8 @@ export const CASINO_FLOOR: AreaLayout = {
         MAIN_STREET_WEST,
         MAIN_STREET_EAST,
         ...SIDE_STREET_AREAS,
+        SPEEDWAY_GATE,
+        SPEEDWAY,
         PARK,
         PARK_GATE,
         ...SHOP_INTERIORS.flatMap((s) => [s.room, s.door]),

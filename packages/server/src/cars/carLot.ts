@@ -37,6 +37,7 @@ import { SERVER_CONFIG } from '../config';
 import type { Lobby } from '../lobby';
 import { randomHex } from '../random';
 import type { Session } from '../session';
+import { Raceway } from './raceway';
 
 interface Pose {
   x: number;
@@ -83,7 +84,9 @@ type CarMessage = Extract<
       | 'stealCar'
       | 'theftResult'
       | 'buyCar'
-      | 'useCar';
+      | 'useCar'
+      | 'joinRace'
+      | 'leaveRace';
   }
 >;
 
@@ -92,11 +95,19 @@ export class CarLot {
   private readonly moved = new Set<string>();
   /** "session:car" → when that player may try that car again after an alarm. */
   private readonly cooldowns = new Map<string, number>();
+  /** Races at the speedway. */
+  readonly raceway: Raceway;
 
   constructor(
     private readonly lobby: Lobby,
     private readonly host: CarLotHost,
   ) {
+    this.raceway = new Raceway({
+      now: () => host.now(),
+      broadcast: (m) => lobby.broadcast(m),
+      fail: (s, code, message) => host.fail(s, code, message),
+      place: (session, pose) => this.place(session, pose),
+    });
     const now = host.now();
     for (const c of STREET_CARS) {
       const home = { x: c.x, z: c.z, rotY: c.rotY };
@@ -156,11 +167,13 @@ export class CarLot {
     const active = garage.cars.find((c) => c.id === garage.active);
     if (active) this.parkOwned(session, active);
     session.send({ type: 'cars', cars: [...this.cars.values()].map((c) => CarLot.snapshot(c)) });
+    for (const { track, race } of this.raceway.views()) session.send({ type: 'race', track, race });
     if (session.account.id) session.send({ type: 'garage', garage });
   }
 
   /** A player left: get them out of any car, and take their own car home with them. */
   leave(session: Session): void {
+    this.raceway.leave(session);
     const driving = this.drivenBy(session);
     if (driving) {
       driving.driver = null;
@@ -229,6 +242,7 @@ export class CarLot {
   // ---------------------------------------------------------------- every tick
 
   tick(now: number): void {
+    this.raceway.tick(now);
     for (const car of this.cars.values()) {
       // A break-in that ran out of time sets the alarm off.
       if (car.theft && now - car.theft.startedAt > THEFT_MAX_MS[car.theft.stage] + 2000) {
@@ -282,6 +296,14 @@ export class CarLot {
         return this.onBuy(session, message.model, message.color);
       case 'useCar':
         return this.onUse(session, message.carId);
+      case 'joinRace': {
+        const car = this.drivenBy(session);
+        if (!car || car.theft)
+          return this.host.fail(session, 'illegal_action', 'Drive a car to the start line');
+        return this.raceway.join(session, car, message.track);
+      }
+      case 'leaveRace':
+        return this.raceway.leave(session);
     }
   }
 
@@ -352,6 +374,7 @@ export class CarLot {
     );
     if (!spot) return 'No room to open the door here';
     if (car.theft?.sessionId === session.id) car.theft = null;
+    this.raceway.leave(session);
     car.driver = null;
     car.idleSince = this.host.now();
     session.carId = null;
@@ -374,7 +397,10 @@ export class CarLot {
     const elapsed = Math.max(now - car.lastDriveAt, 1000 / SERVER_CONFIG.tickRate) / 1000;
     const reach = model.maxSpeed * BOOST * 1.15 * elapsed + 1;
     const pose = { x: m.x, z: m.z, rotY: m.rotY };
+    // Lined up on the grid: no creeping forward before the green light.
+    const held = this.raceway.heldAt(session);
     if (
+      (held && Math.hypot(m.x - held.x, m.z - held.z) > 1.5) ||
       Math.hypot(m.x - car.x, m.z - car.z) > reach ||
       !onRoad(pose, model.length) ||
       hitsObstacle(pose, model.length, 0.1)
@@ -396,6 +422,21 @@ export class CarLot {
     session.rotY = car.rotY;
     this.moved.add(car.id);
     this.lobby.moved.add(session.id);
+    this.raceway.moved(session, car);
+  }
+
+  /** Put this player's car on a spot (a race's grid slot), if nothing else is there. */
+  private place(session: Session, pose: Pose): boolean {
+    const car = this.drivenBy(session);
+    if (!car || !this.clear(pose, CAR_MODELS[car.model].length, car.id)) return false;
+    Object.assign(car, { x: pose.x, z: pose.z, rotY: pose.rotY });
+    session.x = car.x;
+    session.z = car.z;
+    session.rotY = car.rotY;
+    session.send({ type: 'carCorrection', seq: 0, carId: car.id, ...pose });
+    this.moved.add(car.id);
+    this.lobby.moved.add(session.id);
+    return true;
   }
 
   /** A crash: everyone hears it (at most a few times a second). */

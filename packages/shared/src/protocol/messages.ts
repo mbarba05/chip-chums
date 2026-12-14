@@ -12,6 +12,7 @@ import { DRINK_IDS, type DrinkId, type DrinkStatus } from '../core/bar';
 import type { ExchangeDirection } from '../core/economy';
 import { EYEWEAR, FACIAL_HAIR, FITS, HAIRSTYLES, HATS, TOPS } from '../core/wardrobe';
 import type { TableView } from './views';
+import type { TrackId } from '../world/speedway';
 import { CAR_MODEL_IDS, type CarModelId, type Garage, type TheftStage } from '../world/cars';
 
 // ---------------------------------------------------------------------------
@@ -220,6 +221,10 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('honk') }),
   /** Your car just hit something: everyone hears the bang and sees the smoke. */
   z.object({ type: z.literal('carCrash') }),
+  /** Line up on a speedway track's grid (driving, near its start line). */
+  z.object({ type: z.literal('joinRace'), track: z.enum(['oval', 'dirt']) }),
+  /** Pull out of the race you're in. */
+  z.object({ type: z.literal('leaveRace') }),
   z.object({ type: z.literal('stealCar'), carId: z.string().max(32) }),
   z.object({ type: z.literal('theftResult'), carId: z.string().max(32), ok: z.boolean() }),
   z.object({ type: z.literal('buyCar'), model: z.enum(CAR_MODEL_IDS), color: hexColor }),
@@ -440,9 +445,41 @@ export type ServerMessage =
   | { type: 'carAlarm'; carId: string }
   | { type: 'honk'; carId: string }
   | { type: 'carCrashed'; carId: string }
+  /** A race at the speedway started, moved on or ended (null: no race there now). */
+  | { type: 'race'; track: TrackId; race: RaceView | null }
   | { type: 'garage'; garage: Garage }
   /** A player's drink or drunkenness changed (sent to everyone in the lobby). */
   | { type: 'drinkStatus'; playerId: string; status: DrinkStatus }
   | { type: 'transferCode'; code: string; expiresAt: number }
   | { type: 'profile'; name: string; stats: PlayerStats; leaderboard: LeaderboardEntry[] }
   | { type: 'pong'; t: number; serverTime: number };
+
+/** A race at the speedway, as everyone sees it. */
+export interface RaceView {
+  track: TrackId;
+  phase: 'gathering' | 'countdown' | 'racing' | 'done';
+  /**
+   * The race clock when this was sent (ms): negative before the green light
+   * (counting up to it), then the time since.
+   */
+  clockMs: number;
+  /** While gathering: ms until the countdown starts. */
+  gatherMs: number;
+  laps: number;
+  racers: Array<{
+    id: string;
+    name: string;
+    carId: string;
+    slot: number;
+    /** Laps done, and checkpoints passed on this one. */
+    lap: number;
+    checkpoint: number;
+    /** Race time at the finish (ms), if finished. */
+    finishMs: number | null;
+    out: boolean;
+  }>;
+  /** The computer's racers: which of the track's rivals, from which grid slot. */
+  rivals: Array<{ index: number; slot: number }>;
+  /** The best race times on this track since the server started. */
+  records: Array<{ name: string; ms: number }>;
+}

@@ -19,6 +19,7 @@ import {
   type CarSnapshot,
   type ClientMessage,
   type Garage,
+  type Circle,
 } from '@chip-chums/shared';
 import type * as THREE from 'three';
 import { sound } from '../audio/sound';
@@ -62,6 +63,8 @@ export class CarController {
   garage: Garage = emptyGarage();
   /** `wiring`: in the driver's seat, hot-wiring it (it won't go yet). */
   private driving: { carId: string; pose: CarPose; wiring: boolean } | null = null;
+  /** More cars to crash into than the fleet's own (the speedway's rivals). */
+  extraHulls: () => Circle[][] = () => [];
   private readonly smoke: Smoke;
   private seq = 0;
   private sendTimer = 0;
@@ -225,6 +228,11 @@ export class CarController {
    * Drive (if we're in a car): read the keys, move the car, keep the player
    * and camera with it, and send the pose. Returns true while driving.
    */
+  /** The car we're driving and where it is, or null on foot. */
+  drivingPose(): { carId: string; x: number; z: number; rotY: number } | null {
+    return this.driving ? { carId: this.driving.carId, ...this.driving.pose } : null;
+  }
+
   driveFrame(dt: number, dragged: boolean): boolean {
     const d = this.driving;
     if (!d) return false;
@@ -244,7 +252,7 @@ export class CarController {
       { throttle: axes.y, steer: -axes.x, boost: input.sprinting },
       model,
       dt,
-      this.fleet.hulls(d.carId),
+      [...this.fleet.hulls(d.carId), ...this.extraHulls()],
     );
     d.pose = { x: step.x, z: step.z, rotY: step.rotY, speed: step.speed };
     this.fleet.drive(d.carId, d.pose);
