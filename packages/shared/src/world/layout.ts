@@ -854,6 +854,19 @@ const TABLES: TableLayout[] = [
     interactRadius: 4.8,
     level: 1,
   },
+  // The race book, in the Games Floor's back-left corner: bets on Chip Downs
+  {
+    id: 'horses-1',
+    game: 'horses',
+    name: 'Chip Downs Race Book',
+    stakes: { minBet: 5, maxBet: 1000 },
+    x: -11,
+    z: -12.6,
+    rotY: 0,
+    seats: 4,
+    interactRadius: 4.2,
+    level: 1,
+  },
   // Prize wheels against the Games Floor's right-hand wall
   ...[-5, 7].map((z, i): TableLayout => ({
     id: `wheel-${i + 1}`,
@@ -926,6 +939,7 @@ export function dealerSpot(t: TableLayout): { x: number; z: number; rotY: number
     blackjack: [0, -1.45],
     roulette: [-1.45, -1.75],
     craps: [0, -2.05],
+    horses: [0, -0.95],
   } as const;
   if (t.game === 'slots' || t.game === 'wheel') return null;
   const [lx, lz] = local[t.game];
@@ -999,6 +1013,10 @@ export const CASINO_FLOOR: AreaLayout = {
     { x: 4, z: 3, r: 1.6, level: 1 },
     { x: 6, z: 3, r: 1.6, level: 1 },
     { x: 8, z: 3, r: 1.6, level: 1 },
+    // The race book's counter
+    { x: -13, z: -12.6, r: 1, level: 1 },
+    { x: -11, z: -12.6, r: 1, level: 1 },
+    { x: -9, z: -12.6, r: 1, level: 1 },
     // The prize wheels' stands
     { x: 17.1, z: -5, r: 1.3, level: 1 },
     { x: 17.1, z: 7, r: 1.3, level: 1 },

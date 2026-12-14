@@ -12,6 +12,7 @@ import type { HoldemConfig, LegalActions, Street } from '../poker/holdem';
 import type { PocketColor, RouletteBet } from '../roulette/roulette';
 import type { SlotResult } from '../slots/slots';
 import type { WheelResult } from '../wheel/wheel';
+import type { HorseBet, RaceRun, Runner } from '../horses/horses';
 
 export type CardText = string;
 
@@ -156,6 +157,26 @@ export interface WheelView {
   fairness: { nextCommitment: string };
 }
 
+export interface HorsesView {
+  /** The race on now (see horses.raceAt: its times all follow from the number). */
+  race: number;
+  /** Bets open; the horses are running; or they're home and paid. */
+  phase: 'betting' | 'running' | 'result';
+  field: Runner[];
+  seats: Array<SeatView | null>;
+  limits: Limits;
+  /** Everyone's bets on this race. */
+  bets: Record<string, HorseBet[]>;
+  /** How the race goes: revealed as the gates open. */
+  run: (RaceRun & { seed: string; commitment: string }) | null;
+  /** Chips paid back per player, once the race is over. */
+  returned: Record<string, number> | null;
+  /** The last few winners, newest first. */
+  winners: Array<{ race: number; name: string; pays: number }>;
+  /** The commitment to this race's seed (published before betting). */
+  fairness: { commitment: string };
+}
+
 /** A table's state, tagged by game so `switch (msg.game)` narrows `msg.state`. */
 export type TableView =
   | { game: 'holdem'; state: HoldemView }
@@ -163,7 +184,8 @@ export type TableView =
   | { game: 'roulette'; state: RouletteView }
   | { game: 'slots'; state: SlotsView }
   | { game: 'craps'; state: CrapsView }
-  | { game: 'wheel'; state: WheelView };
+  | { game: 'wheel'; state: WheelView }
+  | { game: 'horses'; state: HorsesView };
 
 export interface TableViews {
   holdem: HoldemView;
@@ -172,4 +194,5 @@ export interface TableViews {
   slots: SlotsView;
   craps: CrapsView;
   wheel: WheelView;
+  horses: HorsesView;
 }

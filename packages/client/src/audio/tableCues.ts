@@ -69,6 +69,13 @@ export function tableCues(prev: TableView | null, next: TableView, me: string): 
       if (b.shooterId === me && a.shooterId !== me) cues.push('yourTurn');
       break;
     }
+    case 'horses': {
+      const a = (prev as typeof next).state;
+      const b = next.state;
+      const mine = (v: typeof b) => (v.bets[me] ?? []).reduce((s, x) => s + x.amount, 0);
+      if (mine(b) > mine(a)) cues.push('chips');
+      break;
+    }
     case 'slots':
     case 'wheel':
       break;

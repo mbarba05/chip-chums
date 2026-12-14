@@ -12,6 +12,7 @@ import { rollDice } from '../craps/craps';
 import { POCKETS } from '../roulette/roulette';
 import { spinReels } from '../slots/slots';
 import { spinWheel } from '../wheel/wheel';
+import { fieldFor, runRace } from '../horses/horses';
 import { cardToString, createDeck, parseCard } from './cards';
 import { deckFromSeed } from './fairness';
 import { createRng, shuffle } from './rng';
@@ -111,6 +112,23 @@ export function replayCraps(input: {
   return result(
     same ? [] : [`The dice showed ${input.dice.join(' and ')}, the seed says ${a} and ${b}`],
     `The seed rolls ${a} and ${b}`,
+  );
+}
+
+/** Horse racing: the seed decides the whole finishing order of that race's field. */
+export function replayHorses(input: {
+  seed: string;
+  race: number;
+  order: readonly number[];
+}): ReplayResult {
+  const field = fieldFor(input.race);
+  const expected = runRace(input.seed, field).order;
+  const names = (order: readonly number[]) => order.map((i) => field[i]?.name ?? '?').join(', ');
+  return result(
+    expected.every((r, i) => r === input.order[i])
+      ? []
+      : [`The horses came in ${names(input.order)}; the seed says ${names(expected)}`],
+    `The seed brings them home: ${names(expected)}`,
   );
 }
 

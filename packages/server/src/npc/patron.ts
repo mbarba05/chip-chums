@@ -616,6 +616,21 @@ export class Patron {
           action: { type: 'spin', bet: slotsBet(v.limits, chips, this.random) },
         };
       }
+      case 'horses': {
+        const v = view.state;
+        if (v.phase !== 'betting' || v.bets[me] || chips < v.limits.min) return null;
+        // Mostly the favourites, now and then a long shot.
+        const odds = v.field.map((r) => (this.random() < 0.2 ? 1 : r.chance));
+        let roll = this.random() * odds.reduce((a, x) => a + x, 0);
+        const runner = Math.max(
+          0,
+          odds.findIndex((x) => (roll -= x) < 0),
+        );
+        return {
+          game: 'horses',
+          action: { type: 'bet', runner, amount: slotsBet(v.limits, chips, this.random) },
+        };
+      }
       case 'wheel': {
         const v = view.state;
         if (now < this.nextSpinAt || chips < v.limits.min) return null;
@@ -639,6 +654,8 @@ export class Patron {
       case 'slots':
       case 'wheel':
         return view.state.lastResult?.commitment ?? '';
+      case 'horses':
+        return view.state.returned ? `h${view.state.race}` : '';
       case 'craps':
         return view.state.lastRoll ? `c${view.state.lastRoll.commitment}` : '';
     }

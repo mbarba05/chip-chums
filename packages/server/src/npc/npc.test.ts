@@ -214,6 +214,8 @@ describe('NPC patrons', () => {
       patron = patrons.find((p) => !p.seatedAt && !p.session.perchId)!;
       patron.session.x = slot.x - 1.5;
       patron.session.z = slot.z;
+      // (It may have been upstairs, at the wheels or the race book.)
+      patron.session.level = 0;
       server.receive(patron.session, JSON.stringify({ type: 'sit', tableId: slot.id }));
     }
     expect(patron.session.tableId, JSON.stringify(patron.errors.at(-1))).toBe(slot.id);

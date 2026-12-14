@@ -105,7 +105,15 @@ describe('SqliteAccountStore', () => {
         cash: 6,
         stats: {
           roundsPlayed: 0,
-          roundsByGame: { holdem: 0, blackjack: 0, roulette: 0, slots: 0, craps: 0, wheel: 0 },
+          roundsByGame: {
+            holdem: 0,
+            blackjack: 0,
+            roulette: 0,
+            slots: 0,
+            craps: 0,
+            wheel: 0,
+            horses: 0,
+          },
           biggestWin: 0,
           netWinnings: 0,
         },
