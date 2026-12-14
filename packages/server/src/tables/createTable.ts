@@ -6,6 +6,7 @@ import { HoldemTable } from './holdemTable';
 import { RouletteTable } from './rouletteTable';
 import { SlotsTable } from './slotsTable';
 import type { Table } from './table';
+import { WheelTable } from './wheelTable';
 
 export function createTable(layout: TableLayout, lobby: Lobby, now: () => number): Table {
   switch (layout.game) {
@@ -19,5 +20,7 @@ export function createTable(layout: TableLayout, lobby: Lobby, now: () => number
       return new SlotsTable(layout, lobby, now);
     case 'craps':
       return new CrapsTable(layout, lobby, now);
+    case 'wheel':
+      return new WheelTable(layout, lobby, now);
   }
 }

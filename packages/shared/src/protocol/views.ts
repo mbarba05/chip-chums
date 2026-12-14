@@ -11,6 +11,7 @@ import type { Dice, Point, TableBet as CrapsTableBet } from '../craps/craps';
 import type { HoldemConfig, LegalActions, Street } from '../poker/holdem';
 import type { PocketColor, RouletteBet } from '../roulette/roulette';
 import type { SlotResult } from '../slots/slots';
+import type { WheelResult } from '../wheel/wheel';
 
 export type CardText = string;
 
@@ -148,13 +149,21 @@ export interface SlotsView {
   fairness: { nextCommitment: string };
 }
 
+export interface WheelView {
+  occupant: { id: string; name: string | null } | null;
+  limits: Limits;
+  lastResult: (WheelResult & { seed: string; commitment: string }) | null;
+  fairness: { nextCommitment: string };
+}
+
 /** A table's state, tagged by game so `switch (msg.game)` narrows `msg.state`. */
 export type TableView =
   | { game: 'holdem'; state: HoldemView }
   | { game: 'blackjack'; state: BlackjackView }
   | { game: 'roulette'; state: RouletteView }
   | { game: 'slots'; state: SlotsView }
-  | { game: 'craps'; state: CrapsView };
+  | { game: 'craps'; state: CrapsView }
+  | { game: 'wheel'; state: WheelView };
 
 export interface TableViews {
   holdem: HoldemView;
@@ -162,4 +171,5 @@ export interface TableViews {
   roulette: RouletteView;
   slots: SlotsView;
   craps: CrapsView;
+  wheel: WheelView;
 }

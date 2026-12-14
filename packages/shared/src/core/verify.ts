@@ -11,6 +11,7 @@ import * as blackjack from '../blackjack/blackjack';
 import { rollDice } from '../craps/craps';
 import { POCKETS } from '../roulette/roulette';
 import { spinReels } from '../slots/slots';
+import { spinWheel } from '../wheel/wheel';
 import { cardToString, createDeck, parseCard } from './cards';
 import { deckFromSeed } from './fairness';
 import { createRng, shuffle } from './rng';
@@ -110,6 +111,17 @@ export function replayCraps(input: {
   return result(
     same ? [] : [`The dice showed ${input.dice.join(' and ')}, the seed says ${a} and ${b}`],
     `The seed rolls ${a} and ${b}`,
+  );
+}
+
+/** The prize wheel: the seed picks the slice it stops on. */
+export function replayWheel(input: { seed: string; slice: number }): ReplayResult {
+  const expected = spinWheel(createRng(input.seed));
+  return result(
+    expected === input.slice
+      ? []
+      : [`The wheel stopped on slice ${input.slice}, the seed says ${expected}`],
+    `The seed stops the wheel on slice ${expected}`,
   );
 }
 

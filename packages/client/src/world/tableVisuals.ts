@@ -12,6 +12,7 @@ import { cardParts } from '../ui/cards';
 import { DICE_ROLL_MS } from '../ui/crapsLogic';
 import { ROULETTE_SPIN_MS } from '../ui/rouletteLogic';
 import { REEL_STOP_MS, SYMBOL_ICONS } from '../ui/slotsLogic';
+import { angleAt, clickTimes, targetAngle } from '../ui/wheelLogic';
 import { HoldemVisual } from './holdemVisual';
 import { cardMesh, chipStack, type TableModel } from './tables';
 
@@ -68,6 +69,46 @@ export function createVisual(model: TableModel): TableVisual {
       return new SlotsVisual(model);
     case 'craps':
       return new CrapsVisual(model);
+    case 'wheel':
+      return new WheelVisual(model);
+  }
+}
+
+/** The prize wheel turns to the real result, clicking over its pegs as it slows. */
+class WheelVisual implements TableVisual {
+  private seen: string | null = null;
+  private angle = 0;
+  private frame = 0;
+
+  constructor(private readonly model: TableModel) {}
+
+  update(t: TableView): void {
+    if (t.game !== 'wheel' || !t.state.lastResult) return;
+    const r = t.state.lastResult;
+    if (r.commitment === this.seen) return;
+    const animate = this.seen !== null;
+    this.seen = r.commitment;
+    cancelAnimationFrame(this.frame);
+    const from = this.angle;
+    const to = targetAngle(from, r.slice);
+    if (!animate) {
+      this.angle = to;
+      this.model.turnWheel?.(to);
+      return;
+    }
+    sound.play('wheel', { at: placeOf(this.model), ticks: clickTimes(to - from) });
+    const start = performance.now();
+    const step = () => {
+      this.angle = angleAt(from, to, performance.now() - start);
+      this.model.turnWheel?.(this.angle);
+      if (this.angle !== to) this.frame = requestAnimationFrame(step);
+    };
+    step();
+  }
+
+  reset(): void {
+    this.seen = null;
+    cancelAnimationFrame(this.frame);
   }
 }
 

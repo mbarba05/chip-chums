@@ -14,6 +14,7 @@ const GAME_NAMES: Record<GameKind, string> = {
   roulette: 'Roulette spins',
   slots: 'Slot spins',
   craps: 'Craps rolls',
+  wheel: 'Wheel spins',
 };
 
 export class ProfilePanel {
@@ -122,7 +123,7 @@ export class ProfilePanel {
         { className: 'stats' },
         row('Rounds played', fmt(stats.roundsPlayed)),
         ...(Object.keys(GAME_NAMES) as GameKind[]).map((g) =>
-          row(GAME_NAMES[g], fmt(stats.roundsByGame[g])),
+          row(GAME_NAMES[g], fmt(stats.roundsByGame[g] ?? 0)),
         ),
         row('Biggest win', `🪙 ${fmt(stats.biggestWin)}`),
         row('Net winnings', `🪙 ${signed(stats.netWinnings)}`),

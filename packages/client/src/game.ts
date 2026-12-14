@@ -66,6 +66,7 @@ import { InteractPrompt, toast } from './ui/prompt';
 import { CrapsPanel } from './ui/crapsPanel';
 import { RoulettePanel } from './ui/roulettePanel';
 import { SlotsPanel } from './ui/slotsPanel';
+import { WheelPanel } from './ui/wheelPanel';
 import type { FairnessProof, TableScreen } from './ui/tableKit';
 import { VerifyDialog } from './ui/verifyDialog';
 import { SettingsPanel } from './ui/settingsPanel';
@@ -107,6 +108,7 @@ const TABLE_SHOTS: Record<
   roulette: { focus: [-1.45, 1.3, 0], back: 0.4, up: 5.4, lead: 0.7, drop: 0.7 },
   slots: { focus: [0, 1.9, 0], back: 2.4, up: 3.1, lead: 0, drop: 0 },
   craps: { focus: [0.6, 1.2, -0.3], back: 1.6, up: 5.6, lead: 0.5, drop: 0.6 },
+  wheel: { focus: [0, 2.6, 0], back: 6.4, up: 2.9, lead: 0, drop: 0.2 },
 };
 /** Each game's table screen, typed to the view that game's tables send. */
 type Screens = { [G in GameKind]: TableScreen<TableViews[G]> & { readonly spinning?: boolean } };
@@ -334,6 +336,11 @@ export class Game {
       slots: new SlotsPanel(
         uiEl,
         (bet) => this.act({ game: 'slots', action: { type: 'spin', bet } }),
+        verify,
+      ),
+      wheel: new WheelPanel(
+        uiEl,
+        (bet) => this.act({ game: 'wheel', action: { type: 'spin', bet } }),
         verify,
       ),
       craps: new CrapsPanel(
@@ -798,6 +805,8 @@ export class Game {
         return this.screens.slots.render(view.state, this.me, this.wallet);
       case 'craps':
         return this.screens.craps.render(view.state, this.me, this.wallet);
+      case 'wheel':
+        return this.screens.wheel.render(view.state, this.me, this.wallet);
     }
   }
 
@@ -900,6 +909,12 @@ export class Game {
     const shot = TABLE_SHOTS[model.layout.game];
     // What to look at, in the table's own coordinates (e.g. the roulette wheel).
     const focus = model.group.localToWorld(new THREE.Vector3(...shot.focus));
+    // A prize wheel is watched face on, from straight out in front (past the player at its side).
+    if (model.layout.game === 'wheel')
+      return {
+        position: model.group.localToWorld(new THREE.Vector3(0, shot.up, shot.back)),
+        lookAt: focus.clone().setY(focus.y - shot.drop),
+      };
     const toFocus = new THREE.Vector3(focus.x - seat.x, 0, focus.z - seat.z).normalize();
     const floorY = floorHeight(CASINO_FLOOR, levelOf(model.layout));
     const position = new THREE.Vector3(seat.x, floorY + shot.up, seat.z).addScaledVector(

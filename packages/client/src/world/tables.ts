@@ -9,6 +9,7 @@ import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style
 import { DICE_ROLL_MS } from '../ui/crapsLogic';
 import { ROULETTE_SPIN_MS } from '../ui/rouletteLogic';
 import { drawWheelFace, easeOutCubic, pocketLocal } from './rouletteWheel';
+import { drawWheel } from '../ui/wheelLogic';
 
 export interface TableModel {
   layout: TableLayout;
@@ -24,9 +25,14 @@ export interface TableModel {
   rollDice?(dice: readonly [number, number], animate: boolean): void;
   /** Craps: move the ON/OFF puck to the point (null: OFF). */
   setPoint?(point: number | null): void;
+  /** Prize wheel: turn the wheel to this angle (clockwise from the top, see wheelLogic). */
+  turnWheel?(angle: number): void;
 }
 
-type Extras = Pick<TableModel, 'update' | 'spinTo' | 'showLine' | 'rollDice' | 'setPoint'>;
+type Extras = Pick<
+  TableModel,
+  'update' | 'spinTo' | 'showLine' | 'rollDice' | 'setPoint' | 'turnWheel'
+>;
 
 const rounded = (w: number, h: number, d: number, r = 0.1) => new RoundedBoxGeometry(w, h, d, 3, r);
 const mat = {
@@ -61,6 +67,9 @@ export function buildTable(layout: TableLayout): TableModel {
       break;
     case 'craps':
       extras = buildCraps(group, layout.seats, local);
+      break;
+    case 'wheel':
+      extras = buildPrizeWheel(group, layout.stakes.minBet >= 100, local);
       break;
   }
 
@@ -309,6 +318,77 @@ function buildRoulette(g: THREE.Group, seatCount: number, seats: THREE.Vector3[]
       const to = from + Math.PI * 2 * 3;
       const end = pocketAt(number, to, REST_R);
       spin = { start: performance.now(), from, to, endAngle: Math.atan2(end.z, end.x) };
+    },
+  };
+}
+
+/**
+ * A prize wheel on a stand, upright and facing the player: the face drawn
+ * from the same slices as the playing screen, a gold rim of bulbs that chase
+ * round while it turns, and the pointer at the top.
+ */
+function buildPrizeWheel(g: THREE.Group, big: boolean, seats: THREE.Vector3[]): Extras {
+  const radius = big ? 1.75 : 1.5;
+  const hubY = radius + 1.05;
+  // The stand: a base, and an A-frame behind the wheel.
+  addMesh(g, rounded(2.6, 0.3, 1.6, 0.12), mat.woodDark, { y: 0.15, z: -0.3 });
+  for (const s of [-1, 1]) {
+    const leg = addMesh(g, rounded(0.22, hubY + 0.4, 0.22, 0.06), mat.gold, {
+      x: s * 0.55,
+      y: (hubY + 0.4) / 2,
+      z: -0.45,
+    });
+    leg.rotation.z = s * 0.18;
+  }
+  const spinner = new THREE.Group();
+  spinner.position.set(0, hubY, -0.2);
+  g.add(spinner);
+  const face = canvasTexture(1024, 1024, (c, w) => drawWheel(c, w));
+  addMesh(spinner, new THREE.CylinderGeometry(radius, radius, 0.18, 48), mat.gold, {}).rotation.x =
+    Math.PI / 2;
+  // The face, unlit so its colors match the playing screen's key, just in front of the disc.
+  const faceMesh = addMesh(
+    spinner,
+    new THREE.CircleGeometry(radius * 0.98, 64),
+    noOutline(new THREE.MeshBasicMaterial({ map: face })),
+    { z: 0.1 },
+  );
+  faceMesh.castShadow = false;
+  const bulbs: THREE.MeshBasicMaterial[] = [];
+  const bulbOn = new THREE.Color('#fff3b0');
+  const bulbOff = new THREE.Color('#8a6a20');
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    const m = new THREE.MeshBasicMaterial({ color: bulbOff });
+    bulbs.push(m);
+    addMesh(g, new THREE.SphereGeometry(0.07, 8, 6), noOutline(m), {
+      x: Math.sin(a) * (radius + 0.16),
+      y: hubY + Math.cos(a) * (radius + 0.16),
+      z: -0.2,
+    });
+  }
+  addMesh(g, new THREE.TorusGeometry(radius + 0.16, 0.06, 6, 48), mat.gold, { y: hubY, z: -0.2 });
+  // The pointer at the top, pointing down into the wheel.
+  const pointer = addMesh(g, new THREE.ConeGeometry(0.2, 0.5, 4), toon(PALETTE.red), {
+    y: hubY + radius + 0.3,
+    z: 0.0,
+  });
+  pointer.rotation.z = Math.PI;
+  for (const s of localSeats('wheel', 1)) seats.push(new THREE.Vector3(s.x, 0, s.z));
+  let angle = 0;
+  let last = 0;
+  return {
+    turnWheel(to: number) {
+      angle = to;
+      // Clockwise as seen by the player, who looks along -z.
+      spinner.rotation.z = -to;
+    },
+    update(time: number) {
+      // Bulbs chase while it's turning, and twinkle slowly when it's still.
+      const moving = Math.abs(angle - last) > 1e-4;
+      last = angle;
+      const lead = moving ? Math.floor(angle / ((Math.PI * 2) / 24)) : Math.floor(time * 2);
+      bulbs.forEach((m, i) => m.color.copy((i + lead) % (moving ? 3 : 2) === 0 ? bulbOn : bulbOff));
     },
   };
 }

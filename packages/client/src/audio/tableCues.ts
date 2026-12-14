@@ -70,6 +70,7 @@ export function tableCues(prev: TableView | null, next: TableView, me: string): 
       break;
     }
     case 'slots':
+    case 'wheel':
       break;
   }
   return cues;

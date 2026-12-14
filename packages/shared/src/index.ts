@@ -32,6 +32,8 @@ export * as holdem from './poker/holdem';
 export * as blackjack from './blackjack/blackjack';
 export * as roulette from './roulette/roulette';
 export * as slots from './slots/slots';
+export * as wheel from './wheel/wheel';
+export { WHEEL_SPIN_MS } from './wheel/wheel';
 export * as craps from './craps/craps';
 
 export * from './protocol/messages';

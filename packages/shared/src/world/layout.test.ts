@@ -123,7 +123,7 @@ describe('CASINO_FLOOR layout', () => {
 
   it('has a table of every game', () => {
     expect(new Set(CASINO_FLOOR.tables.map((t) => t.game))).toEqual(
-      new Set(['holdem', 'blackjack', 'roulette', 'slots', 'craps']),
+      new Set(['holdem', 'blackjack', 'roulette', 'slots', 'craps', 'wheel']),
     );
   });
 });
@@ -235,10 +235,10 @@ describe('floors and stairs', () => {
 });
 
 describe('dealers', () => {
-  it('puts a dealer behind every table (not the slot machines), facing the seats', () => {
+  it('puts a dealer behind every table (not the slot machines or wheels), facing the seats', () => {
     for (const t of CASINO_FLOOR.tables) {
       const spot = dealerSpot(t);
-      if (t.game === 'slots') {
+      if (t.game === 'slots' || t.game === 'wheel') {
         expect(spot).toBeNull();
         continue;
       }
