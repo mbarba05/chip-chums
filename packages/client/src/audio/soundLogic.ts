@@ -118,9 +118,9 @@ export function musicBar(bar: number): { chord: readonly number[]; bass: number[
 export type TvAudio = 'talk' | 'sports' | 'music' | 'nature' | 'comedy' | 'cartoon' | 'ad';
 
 /** TVs past this distance aren't heard over the room. */
-export const TV_RANGE = 7;
+export const TV_RANGE = 9;
 /** Within this distance a TV is at full volume. */
-export const TV_FULL = 2.5;
+export const TV_FULL = 4;
 
 /**
  * How loud a TV is at your ear (0–1): full right in front of it, fading out
