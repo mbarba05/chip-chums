@@ -14,7 +14,7 @@ import {
 } from './layout';
 import { CAR_OBSTACLES, DRIVE_AREAS } from './cars';
 import { isWalkable } from './movement';
-import { PEDESTRIANS, SIDEWALKS, pedestrianPose } from './pedestrians';
+import { OUTING_SECONDS, PEDESTRIANS, SIDEWALKS, pedestrianPose } from './pedestrians';
 
 const distanceToSegment = (
   p: { x: number; z: number },
@@ -109,15 +109,43 @@ describe('the neighborhoods', () => {
 });
 
 describe('townsfolk', () => {
-  const day = (p: (typeof PEDESTRIANS)[number], step = 0.5) =>
-    Array.from({ length: Math.ceil(p.period / step) }, (_, i) => pedestrianPose(p, i * step));
+  /** Their poses over a few stretches, starting from a real-looking clock. */
+  const START = 1_765_000_000;
+  const day = (p: (typeof PEDESTRIANS)[number], step = 0.5, stretches = 3) =>
+    Array.from({ length: Math.ceil((stretches * OUTING_SECONDS) / step) }, (_, i) =>
+      pedestrianPose(p, START + i * step),
+    );
 
   it('are the same for everyone: where they are depends only on the clock', () => {
     const p = PEDESTRIANS[3]!;
-    expect(pedestrianPose(p, 1234.5)).toEqual(pedestrianPose(p, 1234.5));
-    const later = pedestrianPose(p, 1234.5 + p.period);
-    expect(later.x).toBeCloseTo(pedestrianPose(p, 1234.5).x, 6);
-    expect(later.z).toBeCloseTo(pedestrianPose(p, 1234.5).z, 6);
+    expect(pedestrianPose(p, START + 1234.5)).toEqual(pedestrianPose(p, START + 1234.5));
+    // Asked out of order (another player's clock), still the same.
+    const first = pedestrianPose(p, START + 99);
+    pedestrianPose(p, START + 5000);
+    expect(pedestrianPose(p, START + 99)).toEqual(first);
+  });
+
+  it("don't walk the same loop over and over", () => {
+    // What each one does, stretch by stretch: no one repeats the same stretch every time.
+    for (const p of PEDESTRIANS) {
+      const stretches = new Set<string>();
+      for (let k = 0; k < 6; k++) {
+        const poses = Array.from({ length: OUTING_SECONDS / 5 }, (_, i) =>
+          pedestrianPose(p, START + k * OUTING_SECONDS + i * 5),
+        );
+        stretches.add(poses.map((x) => `${x.x.toFixed(1)},${x.z.toFixed(1)}`).join(' '));
+      }
+      expect(stretches.size, p.id).toBeGreaterThan(3);
+    }
+  });
+
+  it('come and go by their own front door', () => {
+    for (const p of PEDESTRIANS) {
+      const inside = day(p, 2, 6).filter((x) => x.activity === 'inside');
+      const atHome = inside.filter((x) => x.x === p.home.door.x && x.z === p.home.door.z);
+      // Most of their time indoors is at home; some is dropping in on a neighbor.
+      expect(atHome.length / inside.length, p.id).toBeGreaterThan(0.5);
+    }
   });
 
   it('walk smoothly, without jumping from place to place', () => {
@@ -152,7 +180,7 @@ describe('townsfolk', () => {
   it('go out to read the paper, and home again, each on a bench of their own', () => {
     const seats = new Set<string>();
     for (const p of PEDESTRIANS) {
-      const poses = day(p);
+      const poses = day(p, 2, 16);
       const reading = poses.filter((x) => x.activity === 'read');
       expect(reading.length, p.id).toBeGreaterThan(0);
       expect(poses.some((x) => x.activity === 'inside')).toBe(true);

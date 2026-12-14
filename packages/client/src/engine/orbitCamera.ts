@@ -67,6 +67,12 @@ export class OrbitCamera {
   /** 0 = pure orbit camera, 1 = pure fixed shot. */
   private blend = 0;
 
+  /**
+   * While set, how far the camera may go from the focus in a direction (e.g. to stay inside a
+   * shop rather than out through its front wall).
+   */
+  reach: ((from: THREE.Vector3, dir: THREE.Vector3) => number) | null = null;
+
   /** Swoop to a fixed shot (or back to the orbit camera with null). */
   setShot(shot: CameraShot | null): void {
     this.shot = shot;
@@ -95,6 +101,7 @@ export class OrbitCamera {
 
     const dir = orbitOffset(this.state.yaw, this.state.pitch, 1);
     let wanted = this.state.distance;
+    if (this.reach) wanted = Math.max(0.6, Math.min(wanted, this.reach(this.target, dir)));
 
     // Pull the camera in front of any wall between it and the player. Looking
     // down, a floor slab counts as a wall too; looking up, ceilings are handled
@@ -137,6 +144,24 @@ export class OrbitCamera {
 }
 
 /** Visible, and so are all its parents. */
+/**
+ * How far a ray from `from` going `dir` runs before it leaves a box on the ground (x and z),
+ * less some padding: how far back a camera can sit and stay in a room.
+ */
+export function reachInBox(
+  box: { minX: number; maxX: number; minZ: number; maxZ: number },
+  from: { x: number; z: number },
+  dir: { x: number; z: number },
+  padding: number = CAMERA_LIMITS.wallPadding,
+): number {
+  let t = Infinity;
+  if (dir.x > 1e-6) t = Math.min(t, (box.maxX - from.x) / dir.x);
+  if (dir.x < -1e-6) t = Math.min(t, (box.minX - from.x) / dir.x);
+  if (dir.z > 1e-6) t = Math.min(t, (box.maxZ - from.z) / dir.z);
+  if (dir.z < -1e-6) t = Math.min(t, (box.minZ - from.z) / dir.z);
+  return Math.max(0, t - padding);
+}
+
 /** Ceilings (and the floor slabs whose undersides they are) are tagged `userData.ceiling`. */
 function isCeiling(object: THREE.Object3D): boolean {
   return object.userData.ceiling === true;

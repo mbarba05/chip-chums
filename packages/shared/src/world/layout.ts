@@ -439,7 +439,7 @@ export function storefrontAt(i: number): { x: number; doorX: number } {
 }
 
 /** How deep a shop is, front to back. */
-export const SHOP_DEPTH = 9;
+export const SHOP_DEPTH = 13;
 
 /**
  * An open shop you can walk into: the room, the doorway from the sidewalk,

@@ -1,4 +1,5 @@
-import { SPECIES } from '@chip-chums/shared';
+import { SPECIES, TOPS } from '@chip-chums/shared';
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { buildCharacter } from './character';
 import { SPECIES_PARTS, bellyColor } from './parts';
@@ -25,6 +26,41 @@ describe('character parts', () => {
     expect(bellyColor('#000000')).toBe('#b8b8b8');
     expect(bellyColor('#ffffff')).toBe('#ffffff');
     expect(bellyColor('#ff0000')).toMatch(/^#ff[0-9a-f]{4}$/);
+  });
+});
+
+describe('the wardrobe', () => {
+  /** Box3s of a top's details: what's on the body besides the plain torso. */
+  const details = (top: (typeof TOPS)[number]) => {
+    const rig = buildCharacter({ species: 'bear', fur: '#a0703a', outfit: '#4b8bff', top });
+    rig.root.updateMatrixWorld(true);
+    const headBottom = new THREE.Box3().setFromObject(rig.head).min.y;
+    const body = rig.root.getObjectByName('body')!;
+    const boxes: THREE.Box3[] = [];
+    for (const child of body.children)
+      if (child instanceof THREE.Mesh) boxes.push(new THREE.Box3().setFromObject(child));
+    return { boxes, headBottom };
+  };
+
+  it.each(TOPS.filter((t) => t !== 'tank'))(
+    'gives a %s something on the front you can see below the head',
+    (top) => {
+      const { boxes, headBottom } = details(top);
+      // In front (z > 0.3) and below the head's bottom: not hidden under the chin.
+      const shown = boxes.filter((b) => b.max.z > 0.3 && b.min.y < headBottom - 0.1);
+      expect(shown.length).toBeGreaterThan(1);
+    },
+  );
+
+  it('builds a beard from chunks, not one smooth shell', () => {
+    const plain = buildCharacter({ species: 'cat', fur: '#ff9f3a', outfit: '#3cc6c0' });
+    const bearded = buildCharacter({
+      species: 'cat',
+      fur: '#ff9f3a',
+      outfit: '#3cc6c0',
+      facial: 'beard',
+    });
+    expect(bearded.head.children.length - plain.head.children.length).toBeGreaterThan(12);
   });
 });
 

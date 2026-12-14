@@ -110,11 +110,12 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
     front: 0.44 * depth * fit,
     half: 0.44 * 1.05 * width * fit,
   });
-  if (parts.chest) {
-    addMesh(body, new THREE.SphereGeometry(0.28, 14, 10), belly, {
-      y: 1.25 * height,
-      z: 0.34 * (0.3 + 0.7 * width),
-    }).scale.set(0.9, 1.25, 0.45);
+  // A fur bib peeks out of a tank top's neckline; any other top covers it.
+  if (parts.chest && top === 'tank') {
+    addMesh(body, new THREE.SphereGeometry(0.22, 14, 10), belly, {
+      y: 1.42 * height,
+      z: 0.3 * (0.3 + 0.7 * width),
+    }).scale.set(0.9, 1.2, 0.45);
   }
 
   const arms = [-1, 1].map((side) => {

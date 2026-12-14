@@ -61,130 +61,311 @@ export interface Torso {
   half: number;
 }
 
+/**
+ * The torso's front surface, so details can lie on it: the body is a capsule, straight in the
+ * middle and rounding off toward the hips and the shoulders.
+ */
+function torsoSurface(t: Torso) {
+  const h = t.y / 1.05;
+  /** How far out the body is at a height, as a share of its middle (1 there, 0 at the ends). */
+  const round = (y: number) => {
+    const over = Math.max(0, Math.abs((y - t.y) / h) - 0.21) / 0.44;
+    return over >= 1 ? 0 : Math.sqrt(1 - over * over);
+  };
+  /** The front surface's z at (x, y), lifted a little so a detail sits on it, not in it. */
+  const zAt = (x: number, y: number, lift: number) => {
+    const k = round(y);
+    const across = t.half * k;
+    const f = across > 0 ? Math.sqrt(Math.max(0, 1 - (x / across) ** 2)) : 0;
+    return t.front * k * f + lift;
+  };
+  return { round, zAt };
+}
+
 /** The details that make a top a polo, a hoodie, a suit... (the torso itself is already the top's color). */
 export function addTopDetails(body: THREE.Object3D, top: TopStyle, color: string, t: Torso): void {
+  const surface = torsoSurface(t);
+  const flat = (c: string) => noOutline(toon(c));
   const main = toon(color);
-  const dark = toon(shade(color, 0.3));
-  const light = toon(tint(color, 0.35));
-  const shirt = toon(SHIRT);
+  const dark = flat(shade(color, 0.32));
+  const light = flat(tint(color, 0.45));
+  const shirt = flat(SHIRT);
+  const gold = toon(PALETTE.gold);
+  // The head hides the neckline, so a top shows itself on the chest and belly.
   const neckY = t.top - 0.12;
-  const chestY = (t.top + t.y) / 2;
-  const z = t.front;
-  /** A V of shirt down the front (jackets, blazers, suits, vests). */
-  const vFront = (depth: number) => {
-    const v = addMesh(body, new THREE.ConeGeometry(0.17, depth, 3), shirt, {
-      y: neckY - depth / 2 + 0.04,
-      z: z - 0.02,
-    });
-    v.rotation.set(0, Math.PI / 3, Math.PI);
-    v.scale.set(1, 1, 0.28);
-  };
-  const button = (y: number, mat: THREE.Material) =>
-    addMesh(body, new THREE.SphereGeometry(0.03, 8, 6), mat, { y, z: z + 0.005 });
-  const lapels = (mat: THREE.Material) => {
-    for (const side of [-1, 1]) {
-      const l = addMesh(body, new THREE.BoxGeometry(0.09, 0.34, 0.04), mat, {
-        x: side * 0.12,
-        y: neckY - 0.14,
-        z: z - 0.01,
-      });
-      l.rotation.set(-0.15, side * 0.35, side * 0.35);
+  const chestY = t.y + 0.14;
+  const bellyY = t.y - 0.22;
+  const hemY = t.bottom + 0.2;
+
+  /**
+   * A piece lying on the front of the body between two heights, its left and right edges
+   * set for each height (so it can be a stripe, a V, a pocket or a tie).
+   */
+  const patch = (
+    y0: number,
+    y1: number,
+    left: (y: number) => number,
+    right: (y: number) => number,
+    mat: THREE.Material,
+    lift = 0.012,
+  ) => {
+    const rows = 10;
+    const cols = 12;
+    const positions: number[] = [];
+    const index: number[] = [];
+    for (let r = 0; r <= rows; r++) {
+      const y = y0 + ((y1 - y0) * r) / rows;
+      const l = left(y);
+      const w = right(y) - l;
+      for (let c = 0; c <= cols; c++) {
+        const x = l + (w * c) / cols;
+        positions.push(x, y, surface.zAt(x, y, lift));
+      }
     }
+    for (let r = 0; r < rows; r++)
+      for (let c = 0; c < cols; c++) {
+        const i = r * (cols + 1) + c;
+        index.push(i, i + 1, i + cols + 1, i + 1, i + cols + 2, i + cols + 1);
+      }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setIndex(index);
+    geo.computeVertexNormals();
+    const m = addMesh(body, geo, mat);
+    m.castShadow = false;
+    return m;
   };
+  const straight = (x0: number, x1: number) => [() => x0, () => x1] as const;
+  /** A band all the way round (stripes, hems), following the body's curve. */
+  const ring = (y0: number, y1: number, mat: THREE.Material, out = 1.025) => {
+    const m = addMesh(
+      body,
+      new THREE.CylinderGeometry(
+        t.half * surface.round(y1) * out,
+        t.half * surface.round(y0) * out,
+        y1 - y0,
+        28,
+        1,
+        true,
+      ),
+      mat,
+      { y: (y0 + y1) / 2 },
+    );
+    m.scale.z = t.front / t.half;
+    m.castShadow = false;
+  };
+  /** A flat shape (a star, a crest) laid on the front, centered at (x, y). */
+  const badge = (shape: THREE.Shape, x: number, y: number, mat: THREE.Material, lift = 0.02) => {
+    const geo = new THREE.ShapeGeometry(shape, 6);
+    const p = geo.attributes.position!;
+    for (let i = 0; i < p.count; i++) {
+      const px = p.getX(i) + x;
+      const py = p.getY(i) + y;
+      p.setXYZ(i, px, py, surface.zAt(px, py, lift));
+    }
+    geo.computeVertexNormals();
+    addMesh(body, geo, mat).castShadow = false;
+  };
+  const circle = (r: number) => {
+    const c = new THREE.Shape();
+    c.absarc(0, 0, r, 0, TAU, false);
+    return c;
+  };
+  const button = (x: number, y: number, mat: THREE.Material) =>
+    addMesh(body, new THREE.SphereGeometry(0.032, 8, 6), mat, {
+      x,
+      y,
+      z: surface.zAt(x, y, 0.01),
+    });
+  /** An open front: the shirt showing in a V from the neck down to `tip`. */
+  const vFront = (tip: number, width: number) => {
+    const w = (y: number) => (width * (y - tip)) / (neckY - tip);
+    patch(tip, neckY, (y) => -w(y), w, shirt, 0.014);
+    return w;
+  };
+  /** Lapels along both edges of a V. */
+  const lapels = (tip: number, w: (y: number) => number, mat: THREE.Material) => {
+    patch(
+      tip + 0.02,
+      neckY,
+      (y) => -w(y) - 0.09,
+      (y) => -w(y) + 0.005,
+      mat,
+      0.018,
+    );
+    patch(
+      tip + 0.02,
+      neckY,
+      (y) => w(y) - 0.005,
+      (y) => w(y) + 0.09,
+      mat,
+      0.018,
+    );
+  };
+  const pocketSquare = () => {
+    const sq = new THREE.Shape();
+    sq.moveTo(-0.06, 0);
+    sq.lineTo(0.06, 0);
+    sq.lineTo(0.03, 0.07);
+    sq.lineTo(0, 0.03);
+    sq.lineTo(-0.03, 0.08);
+    sq.closePath();
+    badge(sq, t.half * 0.45, chestY + 0.02, shirt);
+  };
+
   switch (top) {
-    case 'tee':
+    case 'tee': {
+      // A big round print on the chest, with a star on it.
+      badge(circle(0.17), 0, chestY - 0.06, light);
+      badge(starShape(0.11, 0.05), 0, chestY - 0.06, flat(PALETTE.gold), 0.026);
+      ring(hemY - 0.03, hemY + 0.03, dark);
+      break;
+    }
     case 'tank':
+      // A sports vest: white trim round the hem and a racing band across the chest.
+      ring(chestY - 0.08, chestY + 0.04, shirt);
+      ring(chestY - 0.12, chestY - 0.08, dark);
+      ring(hemY - 0.05, hemY + 0.04, shirt);
       break;
     case 'polo': {
       for (const side of [-1, 1]) {
-        const c = addMesh(body, new THREE.BoxGeometry(0.16, 0.05, 0.12), light, {
+        const c = addMesh(body, new THREE.BoxGeometry(0.16, 0.05, 0.12), main, {
           x: side * 0.09,
           y: neckY + 0.06,
-          z: z - 0.1,
+          z: t.front - 0.1,
         });
         c.rotation.set(0.5, 0, side * -0.4);
       }
-      for (const dy of [0, 0.09]) button(neckY - 0.06 - dy, toon(SHIRT));
+      // The buttoned placket down the front, and a crest on the chest.
+      patch(chestY - 0.06, neckY, ...straight(-0.05, 0.05), light);
+      for (const dy of [0, 0.1]) button(0, chestY + dy, shirt);
+      const crest = new THREE.Shape();
+      crest.moveTo(-0.06, 0.06);
+      crest.lineTo(0.06, 0.06);
+      crest.lineTo(0.06, -0.01);
+      crest.quadraticCurveTo(0.05, -0.06, 0, -0.08);
+      crest.quadraticCurveTo(-0.05, -0.06, -0.06, -0.01);
+      crest.closePath();
+      badge(crest, t.half * 0.48, chestY - 0.02, dark);
+      ring(hemY - 0.06, hemY - 0.02, light);
       break;
     }
     case 'hoodie': {
-      // The hood bunched behind the neck, a front pocket and drawstrings.
-      const hood = addMesh(body, new THREE.TorusGeometry(0.26, 0.11, 8, 16), main, {
+      // A big hood bunched behind the neck.
+      const hood = addMesh(body, new THREE.TorusGeometry(0.3, 0.14, 8, 18), main, {
         y: neckY + 0.02,
-        z: -0.12,
+        z: -0.14,
       });
       hood.rotation.x = Math.PI / 2 - 0.5;
-      addMesh(body, new THREE.BoxGeometry(t.half * 1.1, 0.2, 0.06), dark, {
-        y: t.bottom + 0.34,
-        z: z - 0.06,
-      });
-      for (const side of [-1, 1])
-        addMesh(body, new THREE.CylinderGeometry(0.012, 0.012, 0.22, 5), toon(SHIRT), {
-          x: side * 0.07,
-          y: neckY - 0.12,
-          z: z + 0.01,
+      // The pouch pocket across the belly, its openings at the sides.
+      const pocket = (y: number) => t.half * (0.62 - (y - (bellyY - 0.14)) * 0.35);
+      patch(bellyY - 0.14, bellyY + 0.14, (y) => -pocket(y), pocket, dark);
+      patch(bellyY - 0.12, bellyY + 0.12, ...straight(-0.012, 0.012), main, 0.02);
+      // Long drawstrings with knotted ends.
+      for (const side of [-1, 1]) {
+        patch(
+          chestY - 0.12,
+          neckY - 0.02,
+          ...straight(side * 0.08 - 0.012, side * 0.08 + 0.012),
+          shirt,
+          0.02,
+        );
+        addMesh(body, new THREE.SphereGeometry(0.03, 8, 6), shirt, {
+          x: side * 0.08,
+          y: chestY - 0.13,
+          z: surface.zAt(side * 0.08, chestY - 0.13, 0.02),
         });
+      }
+      ring(hemY - 0.07, hemY + 0.02, dark);
       break;
     }
     case 'sweater': {
-      const collar = addMesh(body, new THREE.TorusGeometry(0.2, 0.05, 6, 16), light, {
-        y: neckY + 0.05,
-      });
-      collar.rotation.x = Math.PI / 2;
-      const hem = addMesh(
-        body,
-        new THREE.CylinderGeometry(t.half * 0.92, t.half * 0.9, 0.08, 18, 1, true),
-        light,
-        {
-          y: t.bottom + 0.2,
-        },
-      );
-      hem.scale.z = z / t.half;
-      // A stripe across the chest.
-      const stripe = addMesh(
-        body,
-        new THREE.CylinderGeometry(t.half * 1.02, t.half * 1.02, 0.07, 18, 1, true),
-        light,
-        {
-          y: chestY,
-        },
-      );
-      stripe.scale.z = (z / t.half) * 1.02;
+      // A chunky knit: a band of zigzags across the chest between two stripes, and ribbed hems.
+      ring(chestY + 0.07, chestY + 0.11, light);
+      ring(chestY - 0.17, chestY - 0.13, light);
+      const tooth = new THREE.Shape();
+      tooth.moveTo(-0.065, 0);
+      tooth.lineTo(0.065, 0);
+      tooth.lineTo(0, 0.12);
+      tooth.closePath();
+      for (let i = -3; i <= 3; i++) {
+        const x = i * 0.13;
+        if (Math.abs(x) > t.half * 0.8) continue;
+        badge(tooth, x, chestY - 0.12, light);
+      }
+      ring(hemY - 0.08, hemY + 0.04, dark);
+      for (let k = -2; k <= 2; k++)
+        patch(
+          hemY - 0.07,
+          hemY + 0.03,
+          ...straight(k * 0.12 - 0.012, k * 0.12 + 0.012),
+          main,
+          0.03,
+        );
       break;
     }
-    case 'vest':
-      vFront(0.36);
-      for (const dy of [0.2, 0.32, 0.44]) button(neckY - dy, toon(PALETTE.gold));
+    case 'vest': {
+      // Shirt in a deep V, buttons down to the hem, and two welt pockets.
+      const tip = bellyY + 0.05;
+      vFront(tip, 0.2);
+      for (let k = 0; k < 4; k++) button(0, tip - 0.03 - k * 0.1, gold);
+      for (const side of [-1, 1])
+        patch(
+          bellyY - 0.03,
+          bellyY + 0.0,
+          ...straight(side * 0.12 - 0.07, side * 0.12 + 0.07),
+          dark,
+        );
       break;
+    }
     case 'jacket': {
-      vFront(0.3);
-      lapels(dark);
-      // The zip, left open below the collar.
-      addMesh(body, new THREE.BoxGeometry(0.02, 0.4, 0.02), toon('#c9ccd8'), {
-        y: chestY - 0.22,
-        z: z + 0.005,
-      });
+      // Open over a white tee, zipper teeth down both edges, slanted pockets and a hem band.
+      const half = 0.13;
+      patch(hemY + 0.04, neckY, ...straight(-half, half), shirt, 0.014);
+      const zip = flat('#c9ccd8');
+      for (const side of [-1, 1])
+        patch(hemY + 0.04, neckY, ...straight(side * half - 0.015, side * half + 0.015), zip, 0.02);
+      for (const side of [-1, 1])
+        patch(
+          bellyY - 0.08,
+          bellyY + 0.1,
+          (y) => side * 0.24 + (y - bellyY) * side * 0.3 - 0.02,
+          (y) => side * 0.24 + (y - bellyY) * side * 0.3 + 0.02,
+          dark,
+        );
+      ring(hemY - 0.06, hemY + 0.04, dark);
+      lapels(chestY + 0.18, () => half, dark);
       break;
     }
-    case 'blazer':
-      vFront(0.34);
-      lapels(dark);
-      for (const dy of [0.42, 0.54]) button(neckY - dy, toon(PALETTE.gold));
+    case 'blazer': {
+      const tip = t.y - 0.02;
+      const w = vFront(tip, 0.24);
+      lapels(tip, w, dark);
+      for (const dy of [0.1, 0.22]) button(0, tip - dy, gold);
+      pocketSquare();
+      for (const side of [-1, 1])
+        patch(
+          bellyY - 0.04,
+          bellyY - 0.01,
+          ...straight(side * 0.22 - 0.09, side * 0.22 + 0.09),
+          dark,
+        );
       break;
+    }
     case 'suit': {
-      vFront(0.4);
-      lapels(dark);
-      // A tie in a deeper shade (or red, on a dark suit).
+      const tip = t.y - 0.08;
+      const w = vFront(tip, 0.24);
+      lapels(tip, w, dark);
+      // A tie down to the belly (red on a dark suit), and a pocket square.
       const darkSuit = Number.parseInt(color.slice(1), 16) < 0x404040;
-      const tie = toon(darkSuit ? '#d9344a' : shade(color, 0.5));
-      addMesh(body, new THREE.BoxGeometry(0.07, 0.05, 0.03), tie, { y: neckY + 0.0, z: z + 0.01 });
-      const blade = addMesh(body, new THREE.ConeGeometry(0.06, 0.3, 4), tie, {
-        y: neckY - 0.18,
-        z: z + 0.01,
-      });
-      blade.rotation.z = Math.PI;
-      blade.scale.z = 0.3;
-      button(neckY - 0.5, dark);
+      const tie = flat(darkSuit ? '#d9344a' : shade(color, 0.55));
+      const tieW = (y: number) =>
+        y < tip
+          ? 0.07 * Math.max(0, (y - (bellyY - 0.06)) / (tip - (bellyY - 0.06)))
+          : 0.045 + (y - tip) * 0.05;
+      patch(bellyY - 0.06, neckY, (y) => -tieW(y), tieW, tie, 0.022);
+      button(0, bellyY - 0.12, dark);
+      pocketSquare();
       break;
     }
   }
@@ -356,11 +537,11 @@ export function addHat(
   }
 }
 
-function starShape(): THREE.Shape {
+function starShape(outer = 0.17, inner = 0.075): THREE.Shape {
   const s = new THREE.Shape();
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * TAU + Math.PI / 2;
-    const r = i % 2 ? 0.075 : 0.17;
+    const r = i % 2 ? inner : outer;
     const [x, y] = [Math.cos(a) * r, Math.sin(a) * r];
     if (i === 0) s.moveTo(x, y);
     else s.lineTo(x, y);
@@ -492,10 +673,21 @@ const onHead = (theta: number, phi: number, r = 0.58) =>
 export function addHair(head: THREE.Object3D, hair: HairStyle, color: string): void {
   if (hair === 'none') return;
   const mat = toon(color);
+  const mats = [mat, toon(shade(color, 0.14))];
   const soft = noOutline(toon(color, { side: THREE.DoubleSide }));
+  let n = 0;
+  /** A chunk of hair: a lumpy faceted ball, in alternating shades so the chunks read apart. */
+  const chunk = (p: THREE.Vector3, size: number, sx = 1, sy = 1, sz = 1) => {
+    const m = addMesh(head, new THREE.IcosahedronGeometry(size, 0), mats[n % 2]!, {});
+    m.position.copy(p);
+    m.scale.set(sx, sy, sz);
+    m.rotation.set(n * 1.31, n * 0.77, n * 2.03);
+    n++;
+    return m;
+  };
   /** A cone standing out of the head at a point, pointing away from the centre. */
-  const spike = (p: THREE.Vector3, r: number, len: number) => {
-    const m = addMesh(head, new THREE.ConeGeometry(r, len, 8), mat, {});
+  const spike = (p: THREE.Vector3, r: number, len: number, sides = 5) => {
+    const m = addMesh(head, new THREE.ConeGeometry(r, len, sides), mats[n++ % 2]!, {});
     const dir = p.clone().normalize();
     m.position.copy(p.clone().add(dir.clone().multiplyScalar(len * 0.35)));
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
@@ -507,87 +699,108 @@ export function addHair(head: THREE.Object3D, hair: HairStyle, color: string): v
       new THREE.SphereGeometry(r, 24, 14, Math.PI / 2 + 0.8, TAU - 1.6, 0, thetaLength),
       soft,
     );
+  /** A fringe of chunks across the forehead, from one temple to the other. */
+  const fringe = (lat: number, size: number, count = 5) => {
+    for (let i = 0; i < count; i++) {
+      const phi = -0.85 + (1.7 * i) / (count - 1);
+      chunk(onHead(lat, phi, 0.6), size, 1.1, 0.8, 0.8);
+    }
+  };
   switch (hair) {
     case 'tuft':
-      for (const [dx, tilt] of [
-        [-0.07, 0.35],
-        [0, 0],
-        [0.07, -0.35],
-      ] as const) {
-        const t = addMesh(head, new THREE.ConeGeometry(0.06, 0.22, 8), mat, {
-          x: dx,
-          y: 0.66,
-          z: 0.15,
-        });
-        t.rotation.set(0.3, 0, tilt);
-      }
+      // A cowlick: a few fat flicks of hair on top.
+      for (const phi of [-0.5, 0, 0.5, 3.1]) spike(onHead(0.28, phi), 0.085, 0.3);
       break;
     case 'spikes':
-      for (let i = 0; i < 9; i++) {
-        const theta = i === 0 ? 0 : 0.55;
-        const phi = ((i - 1) / 8) * TAU;
-        spike(onHead(theta, phi), 0.1, 0.32);
-      }
+      spike(onHead(0, 0), 0.12, 0.38);
+      for (let i = 0; i < 8; i++) spike(onHead(0.5, (i / 8) * TAU), 0.11, 0.36);
+      for (let i = 0; i < 6; i++) spike(onHead(0.95, (i / 6) * TAU + 0.5 + Math.PI / 6), 0.1, 0.3);
       break;
     case 'mohawk':
-      for (let i = 0; i < 6; i++) {
-        const theta = -0.9 + i * 0.36;
+      for (let i = 0; i < 7; i++) {
+        const theta = -0.95 + i * 0.32;
         const p = new THREE.Vector3(0, Math.cos(theta) * 0.58, Math.sin(theta) * 0.58);
-        const m = addMesh(head, new THREE.ConeGeometry(0.06, 0.34, 4), mat, {});
+        const m = addMesh(head, new THREE.ConeGeometry(0.07, 0.44, 4), mats[i % 2]!, {});
         m.scale.z = 2.2;
         const dir = p.clone().normalize();
-        m.position.copy(p.clone().add(dir.clone().multiplyScalar(0.12)));
+        m.position.copy(p.clone().add(dir.clone().multiplyScalar(0.16)));
         m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
       }
       break;
-    case 'bun':
-      cap(0.75);
-      addMesh(head, new THREE.SphereGeometry(0.2, 14, 10), mat, { y: 0.66, z: -0.12 });
+    case 'bun': {
+      cap(0.8);
+      // A big bun on top, chunks piled up, with a scrunchie round its base.
+      chunk(new THREE.Vector3(0, 0.74, -0.1), 0.2);
+      chunk(new THREE.Vector3(0.09, 0.8, -0.04), 0.14);
+      chunk(new THREE.Vector3(-0.08, 0.82, -0.14), 0.14);
+      const tie = addMesh(head, new THREE.TorusGeometry(0.15, 0.04, 6, 14), toon('#ff7aa8'), {
+        y: 0.62,
+        z: -0.1,
+      });
+      tie.rotation.x = Math.PI / 2;
+      fringe(0.75, 0.09);
       break;
+    }
     case 'ponytail': {
       cap(1.0);
       addMesh(head, new THREE.SphereGeometry(0.1, 10, 8), toon('#ff7aa8'), { y: 0.3, z: -0.58 });
-      const tail = addMesh(head, new THREE.CapsuleGeometry(0.11, 0.4, 4, 10), mat, {
-        y: 0.05,
-        z: -0.72,
-      });
-      tail.rotation.x = 0.35;
+      // The tail: chunks swinging down the back, getting smaller.
+      [0.15, 0.14, 0.12, 0.1].forEach((size, i) =>
+        chunk(new THREE.Vector3(0, 0.18 - i * 0.17, -0.7 - i * 0.05), size, 1, 1.2, 1),
+      );
+      fringe(0.8, 0.09);
       break;
     }
     case 'bob': {
       cap(1.75, 0.63);
-      // Bangs across the forehead.
-      addMesh(head, new THREE.SphereGeometry(0.3, 16, 10), mat, { y: 0.4, z: 0.36 }).scale.set(
-        1.3,
-        0.45,
-        0.6,
-      );
+      // A heavy fringe, and chunks falling past the cheeks.
+      fringe(0.62, 0.12, 6);
+      for (const side of [-1, 1])
+        for (const lat of [1.25, 1.6, 1.95])
+          chunk(onHead(lat, side * 1.25, 0.62), 0.13, 0.8, 1.2, 1);
       break;
     }
     case 'curls':
-      for (let i = 0; i < 16; i++) {
-        const theta = i < 1 ? 0 : i < 7 ? 0.45 : 0.9;
-        const n = i < 1 ? 1 : i < 7 ? 6 : 9;
-        const phi = ((i % n) / n) * TAU + theta;
-        // Leave the face clear.
-        if (theta > 0.8 && Math.cos(phi) > 0.6) continue;
-        addMesh(head, new THREE.SphereGeometry(0.14, 10, 8), mat, {}).position.copy(
-          onHead(theta, phi, 0.6),
-        );
-      }
+      // Ringlets all over: chunky little balls, leaving the face clear.
+      for (const [theta, count] of [
+        [0, 1],
+        [0.42, 6],
+        [0.85, 10],
+        [1.25, 10],
+      ] as const)
+        for (let i = 0; i < count; i++) {
+          const phi = (i / count) * TAU + theta;
+          if (theta > 0.8 && Math.cos(phi) > 0.45) continue;
+          chunk(onHead(theta, phi, 0.6), 0.15);
+        }
       break;
     case 'pompadour': {
       cap(0.9);
-      const roll = addMesh(head, new THREE.CapsuleGeometry(0.17, 0.32, 6, 12), mat, {
-        y: 0.6,
-        z: 0.22,
+      // A tall roll swept up off the forehead.
+      const roll = addMesh(head, new THREE.CapsuleGeometry(0.2, 0.34, 6, 12), mat, {
+        y: 0.64,
+        z: 0.24,
       });
       roll.rotation.z = Math.PI / 2;
       roll.rotation.y = 0.1;
+      chunk(new THREE.Vector3(0.05, 0.84, 0.3), 0.13, 1.2, 0.9, 1);
       break;
     }
     case 'afro':
-      addMesh(head, new THREE.SphereGeometry(0.74, 22, 16), mat, { y: 0.4, z: -0.22 });
+      // A big round cloud, its surface chunks packed together.
+      addMesh(head, new THREE.SphereGeometry(0.68, 18, 14), mat, { y: 0.4, z: -0.22 });
+      for (const [theta, count] of [
+        [0, 1],
+        [0.55, 7],
+        [1.05, 10],
+        [1.55, 10],
+      ] as const)
+        for (let i = 0; i < count; i++) {
+          const phi = (i / count) * TAU + theta;
+          if (theta > 1 && Math.cos(phi) > 0.55) continue;
+          const p = onHead(theta, phi, 0.68).add(new THREE.Vector3(0, 0.4, -0.22));
+          chunk(p, 0.2);
+        }
       break;
   }
 }
@@ -608,50 +821,57 @@ export function addFacialHair(
   snout: SnoutStyle,
 ): void {
   if (facial === 'none') return;
-  const mat = toon(color);
+  // Chunky, faceted pieces packed together (like the town's low-poly trees), in two shades so
+  // the chunks read as separate tufts.
+  const mats = [toon(color), toon(shade(color, 0.14))];
   const at = UNDER_NOSE[snout];
-  const mustache = () => {
+  let n = 0;
+  /** One chunk of hair: a lumpy faceted ball, turned a different way each time. */
+  const chunk = (x: number, y: number, z: number, size: number, sx = 1, sy = 1, sz = 1) => {
+    const m = addMesh(head, new THREE.IcosahedronGeometry(size, 0), mats[n % 2]!, { x, y, z });
+    m.scale.set(sx, sy, sz);
+    m.rotation.set(n * 1.31, n * 0.77, n * 2.03);
+    n++;
+    return m;
+  };
+  /** A point on the face, `lat` below the eyes and `around` from the middle, just off the skin. */
+  const onFace = (lat: number, around: number, r = 0.6) =>
+    [
+      Math.sin(around) * Math.cos(lat) * r,
+      Math.sin(lat) * r,
+      Math.cos(around) * Math.cos(lat) * r,
+    ] as const;
+  const mustache = (big = 1) => {
     for (const side of [-1, 1]) {
-      const m = addMesh(head, new THREE.CapsuleGeometry(0.045, 0.12, 4, 8), mat, {
-        x: side * 0.08,
-        y: at.y,
-        z: at.z,
-      });
-      m.rotation.z = side * 1.25;
+      chunk(side * 0.09, at.y, at.z - 0.02, 0.085 * big, 1.5, 0.8, 0.9);
+      chunk(side * 0.19, at.y - 0.03, at.z - 0.08, 0.07 * big, 1.3, 0.8, 0.9);
     }
   };
   const sideburns = () => {
-    for (const side of [-1, 1]) {
-      const s = addMesh(head, new THREE.CapsuleGeometry(0.07, 0.22, 4, 8), mat, {
-        x: side * 0.52,
-        y: -0.05,
-        z: 0.14,
-      });
-      s.rotation.z = side * 0.15;
-    }
+    for (const side of [-1, 1])
+      for (const [lat, size] of [
+        [0.0, 0.1],
+        [-0.22, 0.11],
+      ] as const)
+        chunk(...onFace(lat, side * 1.25, 0.58), size, 0.8, 1.4, 1);
   };
   switch (facial) {
     case 'soulPatch':
-      addMesh(head, new THREE.SphereGeometry(0.05, 8, 6), mat, {
-        y: at.y - 0.2,
-        z: at.z - 0.14,
-      }).scale.set(0.8, 1.3, 0.6);
+      chunk(0, at.y - 0.2, at.z - 0.14, 0.065, 0.9, 1.3, 0.7);
       break;
     case 'mustache':
-      mustache();
+      mustache(1.15);
       break;
     case 'handlebar':
       mustache();
+      // Tips waxed up into curls.
       for (const side of [-1, 1]) {
+        chunk(side * 0.29, at.y + 0.02, at.z - 0.14, 0.05, 1, 1.3, 1);
         const curl = addMesh(
           head,
-          new THREE.TorusGeometry(0.05, 0.022, 6, 10, Math.PI * 1.3),
-          mat,
-          {
-            x: side * 0.2,
-            y: at.y + 0.03,
-            z: at.z - 0.03,
-          },
+          new THREE.TorusGeometry(0.06, 0.026, 6, 10, Math.PI * 1.3),
+          mats[0]!,
+          { x: side * 0.31, y: at.y + 0.08, z: at.z - 0.15 },
         );
         curl.rotation.z = side > 0 ? -0.6 : Math.PI + 0.6;
       }
@@ -659,25 +879,23 @@ export function addFacialHair(
     case 'sideburns':
       sideburns();
       break;
-    case 'goatee': {
-      const g = addMesh(head, new THREE.ConeGeometry(0.1, 0.24, 10), mat, { y: -0.5, z: 0.36 });
-      g.rotation.x = Math.PI - 0.5;
+    case 'goatee':
       mustache();
+      // A pointed chin tuft, three chunks tapering down.
+      chunk(0, -0.42, 0.42, 0.11, 1.2, 1, 0.9);
+      chunk(0, -0.54, 0.39, 0.09, 1, 1.1, 0.9);
+      chunk(0, -0.64, 0.34, 0.06, 0.9, 1.2, 0.9);
       break;
-    }
     case 'beard':
+      // A full beard, not smooth but chunks packed along the jaw from ear to ear, a fuller
+      // row under the chin, and a mustache on top.
       sideburns();
+      for (const around of [-1.05, -0.62, -0.2, 0.2, 0.62, 1.05])
+        chunk(...onFace(-0.55, around, 0.6), 0.15, 1, 1, 0.8);
+      for (const around of [-0.75, -0.25, 0.25, 0.75])
+        chunk(...onFace(-0.85, around, 0.58), 0.17, 1.05, 1, 0.85);
+      chunk(0, -0.66, 0.34, 0.16, 1.15, 0.95, 0.9);
       mustache();
-      addMesh(
-        head,
-        new THREE.SphereGeometry(0.62, 22, 12, Math.PI / 2 - 1.5, 3.0, 1.75, 1.05),
-        noOutline(toon(color, { side: THREE.DoubleSide })),
-      );
-      addMesh(head, new THREE.SphereGeometry(0.28, 14, 10), mat, { y: -0.45, z: 0.3 }).scale.set(
-        1.2,
-        0.8,
-        0.9,
-      );
       break;
   }
 }

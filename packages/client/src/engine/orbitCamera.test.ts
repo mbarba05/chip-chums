@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CAMERA_LIMITS,
   OrbitCamera,
+  reachInBox,
   SHOT_BLEND_SECONDS,
   applyLook,
   ceilingCap,
@@ -111,5 +112,39 @@ describe('OrbitCamera shots', () => {
     cam.setShot(null);
     for (let i = 0; i < 10; i++) cam.update(focus, 0.1);
     expect(cam.camera.position.distanceTo(orbitPos)).toBeLessThan(1e-3);
+  });
+});
+
+describe('reachInBox', () => {
+  const room = { minX: 0, maxX: 10, minZ: 0, maxZ: 6 };
+  it('runs to the nearest wall the ray meets, less the padding', () => {
+    expect(reachInBox(room, { x: 5, z: 3 }, { x: 1, z: 0 }, 0)).toBeCloseTo(5);
+    expect(reachInBox(room, { x: 5, z: 3 }, { x: 0, z: -1 }, 0.5)).toBeCloseTo(2.5);
+    // Diagonally it meets whichever wall comes first.
+    const d = Math.SQRT1_2;
+    expect(reachInBox(room, { x: 5, z: 3 }, { x: d, z: d }, 0)).toBeCloseTo(3 / d);
+  });
+
+  it('is unlimited straight up and never negative', () => {
+    expect(reachInBox(room, { x: 5, z: 3 }, { x: 0, z: 0 })).toBe(Infinity);
+    expect(reachInBox(room, { x: 9.9, z: 3 }, { x: 1, z: 0 })).toBe(0);
+  });
+});
+
+describe('a camera kept in a room', () => {
+  it('stays inside however far back it is zoomed', () => {
+    const cam = new OrbitCamera(new THREE.PerspectiveCamera(), []);
+    const room = { minX: -5, maxX: 5, minZ: -4, maxZ: 8 };
+    cam.reach = (from, dir) => reachInBox(room, from, dir);
+    const focus = new THREE.Vector3(0, 2.2, 0);
+    for (const yaw of [0, 1, Math.PI, -2]) {
+      cam.state = { yaw, pitch: 0.45, distance: 16 };
+      for (let i = 0; i < 40; i++) cam.update(focus, 0.05);
+      const p = cam.camera.position;
+      expect(p.x).toBeGreaterThan(room.minX);
+      expect(p.x).toBeLessThan(room.maxX);
+      expect(p.z).toBeGreaterThan(room.minZ);
+      expect(p.z).toBeLessThan(room.maxZ);
+    }
   });
 });
