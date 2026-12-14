@@ -279,6 +279,8 @@ describe('Blackjack table', () => {
   it('tells you when your turn opens, right after the last card lands', () => {
     // Deal until the player gets a hand that's not an instant blackjack.
     for (let round = 0; round < 20; round++) {
+      // A fresh table each time, so the last deal's round can't overlap this one.
+      server = new GameServer({ now: () => time, startingChips: 1000 });
       const a = player(`Turn${round}`);
       sit(a, 'blackjack-2');
       act(a, 'blackjack-2', { game: 'blackjack', action: { type: 'bet', amount: 100 } });
@@ -287,11 +289,20 @@ describe('Blackjack table', () => {
       expect(view(a, 'blackjack-2').legal).toBeNull();
       a.clear();
       advance(BLACKJACK_TIMING.dealMs);
-      // Without being asked, the table tells the player it's their turn
-      // (view() throws if nothing new arrived).
-      const v = view(a, 'blackjack-2');
+      // Without being asked, the table tells the player it's their turn. (If
+      // nothing new arrives, the round was settled at the deal, by a natural or
+      // the dealer's blackjack: there's no turn to take, so deal again.)
+      const fresh = a.received('tableState').some((m) => m.tableId === 'blackjack-2');
+      const v = fresh ? view(a, 'blackjack-2') : null;
+      // Get up (after reading: leaving sends a new state of its own), for the next deal.
       a.send({ type: 'stand' });
-      if (v.phase === 'playing' && v.dealer[1] === null) {
+      if (!v) continue;
+      // A natural blackjack has no turn to take: deal again.
+      const hand = v.players.find((p) => p.id === a.session.id)?.hands[0];
+      const natural = hand?.cards.length === 2 && hand.total === 21;
+      // Nor if the dealer, showing an ace or a ten, turns out to hold blackjack.
+      const dealerBlackjack = v.turn === null && /^[AKQJT]/.test(v.dealer[0] ?? '');
+      if (v.phase === 'playing' && v.dealer[1] === null && !natural && !dealerBlackjack) {
         expect(v.legal).not.toBeNull();
         return;
       }

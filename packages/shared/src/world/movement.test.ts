@@ -57,6 +57,8 @@ describe('stepMovement', () => {
     let at: Placement = { ...CASINO_FLOOR.spawn, level: 0 };
     const step = WALK_SPEED / 15;
     const levels = new Set<number>();
+    // Gather any step that ends off the floor and check once (an expect a step is slow).
+    const stray: string[] = [];
     // Drift toward the stairs now and then, so the walk visits both floors.
     for (let i = 0; i < 40_000; i++) {
       const angle = rng.next() * Math.PI * 2;
@@ -68,11 +70,13 @@ describe('stepMovement', () => {
         Math.sin(angle) * step,
         at.level,
       );
-      expect(isWalkable(CASINO_FLOOR, at.x, at.z, at.level)).toBe(true);
+      if (!isWalkable(CASINO_FLOOR, at.x, at.z, at.level))
+        stray.push(`${i}: ${at.x.toFixed(2)},${at.z.toFixed(2)} L${at.level}`);
       levels.add(at.level);
     }
+    expect(stray).toEqual([]);
     expect(levels.has(0)).toBe(true);
-  });
+  }, 20_000);
 });
 
 describe('stairs', () => {
