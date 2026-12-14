@@ -29,6 +29,8 @@ interface Parts {
   /** The driver's eyes, and the steering wheel they look over, in the car's own space. */
   eye: THREE.Vector3;
   wheel: THREE.Vector3;
+  /** Where the driver sits in an open car (a roadster), so they stay in view; null under a roof. */
+  seat: THREE.Vector3 | null;
 }
 
 interface Entry {
@@ -172,7 +174,9 @@ export function buildCarMesh(modelId: CarModelId, color: string): Parts {
       z: -L / 2 - 0.01,
     }).castShadow = false;
   }
-  return { root, door, wheels, lights: [head, tail], tag: null, cabin, eye, wheel: wheelAt };
+  // A roadster's driver sits up behind the wheel (their critter's feet in the footwell).
+  const seat = low ? new THREE.Vector3(driverX, top - 0.55, front - 1.15) : null;
+  return { root, door, wheels, lights: [head, tail], tag: null, cabin, eye, wheel: wheelAt, seat };
 }
 
 /** A floating "Ann's Roadster" label over someone's own car. */
@@ -309,6 +313,14 @@ export class CarFleet {
   poseOf(id: string): { x: number; z: number; rotY: number } | undefined {
     const root = this.cars.get(id)?.parts.root;
     return root && { x: root.position.x, z: root.position.z, rotY: root.rotation.y };
+  }
+
+  /** Where a car's driver sits in the world, if they're in an open car (null under a roof). */
+  seatOf(id: string): { x: number; y: number; z: number; rotY: number } | null {
+    const parts = this.cars.get(id)?.parts;
+    if (!parts?.seat) return null;
+    const at = parts.root.localToWorld(parts.seat.clone());
+    return { x: at.x, y: at.y, z: at.z, rotY: parts.root.rotation.y };
   }
 
   /** The body outline of every car except one (for bumping into them). */
