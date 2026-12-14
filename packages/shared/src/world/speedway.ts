@@ -124,21 +124,28 @@ function ovalPath(): Point[] {
   return pts;
 }
 
-/** The dirt track: a winding loop, run from its long east straight. */
+/**
+ * The dirt track: a winding loop, run from its long east straight. Every bend is at
+ * least 8 m round (the track's 4 m half-width can't fold over itself), and stretches
+ * side by side stay 15 m apart, center to center.
+ */
 const DIRT_POINTS: Point[] = [
-  { x: 128, z: 118 },
-  { x: 128, z: 146 },
-  { x: 122, z: 159 },
-  { x: 110, z: 160 },
-  { x: 104, z: 150 },
-  { x: 112, z: 140 },
-  { x: 106, z: 128 },
-  { x: 100, z: 116 },
-  { x: 104, z: 100 },
-  { x: 102, z: 95 },
-  { x: 112, z: 92 },
-  { x: 124, z: 97 },
-  { x: 128, z: 104 },
+  { x: 128, z: 112 },
+  { x: 128, z: 140 },
+  { x: 125.5, z: 154.5 },
+  { x: 114, z: 161 },
+  { x: 104.5, z: 161 },
+  { x: 99.5, z: 154.5 },
+  { x: 101.5, z: 143 },
+  { x: 107, z: 137 },
+  { x: 112.5, z: 130 },
+  { x: 112, z: 121.5 },
+  { x: 105, z: 114 },
+  { x: 100.5, z: 105.5 },
+  { x: 102.5, z: 96 },
+  { x: 110, z: 91 },
+  { x: 122, z: 90.5 },
+  { x: 129, z: 97 },
 ];
 
 const heading = (a: Point, b: Point) => Math.atan2(b.x - a.x, b.z - a.z);
