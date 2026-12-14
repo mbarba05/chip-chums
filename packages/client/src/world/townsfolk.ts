@@ -74,11 +74,14 @@ export class Townsfolk {
       rig.root.name = p.id;
       rig.root.visible = false;
       const paper = buildPaper();
-      // Held up in front of the face, clear of the snout, eyes just over the top.
-      paper.position.set(0, 1.6, 0.78);
-      paper.rotation.x = -0.15;
+      // Held up on the head (so it sits right for a short bunny and a tall bear alike), out
+      // past the longest snout (a bear's or fox's reaches 0.9 forward; the folded edges come
+      // in a little), the eyes just over the top.
+      paper.position.set(0, -0.3, 1.02);
+      paper.rotation.x = -0.1;
+      paper.scale.setScalar(1.35);
       paper.visible = false;
-      rig.root.add(paper);
+      rig.head.add(paper);
       scene.add(rig.root);
       this.folk.push({ p, rig, paper, activity: null, dodge: null });
     }

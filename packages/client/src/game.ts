@@ -106,7 +106,9 @@ const TABLE_SHOTS: Record<
   { focus: [number, number, number]; back: number; up: number; lead: number; drop: number }
 > = {
   holdem: { focus: [0, 1.0, 0], back: 3.6, up: 5.8, lead: 0.4, drop: 0 },
-  blackjack: { focus: [0, 1.0, 0.3], back: 0.7, up: 6.2, lead: 0.5, drop: 0.5 },
+  // From just past your chair, over the table's edge: your cards in front of your head, not
+  // under it, and the camera under the lamp.
+  blackjack: { focus: [0, 1.0, 0.3], back: -0.5, up: 5.3, lead: 0.2, drop: 0.3 },
   roulette: { focus: [-1.45, 1.3, 0], back: 0.4, up: 5.4, lead: 0.7, drop: 0.7 },
   slots: { focus: [0, 1.9, 0], back: 2.4, up: 3.1, lead: 0, drop: 0 },
   craps: { focus: [0.6, 1.2, -0.3], back: 1.6, up: 5.6, lead: 0.5, drop: 0.6 },
@@ -830,11 +832,7 @@ export class Game {
 
   private updatePlayerCount(): void {
     if (this.lobby) {
-      this.hud.setPlayerCount(
-        this.remotes.humanCount + 1,
-        this.lobby.capacity,
-        this.remotes.npcCount,
-      );
+      this.hud.setPlayerCount(this.remotes.humanCount + 1, this.lobby.capacity);
     }
   }
 
