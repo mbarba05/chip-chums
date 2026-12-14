@@ -72,9 +72,9 @@ export class Hud {
     );
   }
 
-  setPlayerCount(n: number, capacity: number, patrons = 0): void {
-    const extra = patrons ? ` · ${patrons} patron${patrons === 1 ? '' : 's'}` : '';
-    this.players.textContent = `${n} / ${capacity} players${extra}`;
+  /** Real players only: the NPC patrons are just part of the crowd. */
+  setPlayerCount(n: number, capacity: number): void {
+    this.players.textContent = `${n} / ${capacity} players`;
   }
 
   setWallet(chips: number, cash: number): void {

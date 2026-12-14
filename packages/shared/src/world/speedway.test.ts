@@ -31,6 +31,29 @@ describe('Chip Speedway', () => {
     expect(closest).toBeGreaterThan(oval.width / 2 + dirt.width / 2 + 4);
   });
 
+  it('bends no tighter than a track can draw (its inside edge would fold over itself)', () => {
+    for (const id of TRACK_IDS) {
+      const t = TRACKS[id];
+      const n = t.line.length;
+      // The radius of the circle through points 3 m either side of each one.
+      for (let i = 0; i < n; i++) {
+        const a = t.line[(i - 6 + n) % n]!;
+        const b = t.line[i]!;
+        const c = t.line[(i + 6) % n]!;
+        const area2 = Math.abs((b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x));
+        if (area2 < 1e-6) continue; // dead straight
+        const radius =
+          (Math.hypot(b.x - a.x, b.z - a.z) *
+            Math.hypot(c.x - b.x, c.z - b.z) *
+            Math.hypot(a.x - c.x, a.z - c.z)) /
+          (2 * area2);
+        expect(radius, `${id} at (${b.x.toFixed(1)}, ${b.z.toFixed(1)})`).toBeGreaterThan(
+          t.width / 2 + 3,
+        );
+      }
+    }
+  });
+
   it('never runs a track back across itself', () => {
     for (const id of TRACK_IDS) {
       const t = TRACKS[id];

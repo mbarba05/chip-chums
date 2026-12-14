@@ -2566,3 +2566,14 @@ body {
     width: min(420px, 90vw);
   }
 }
+
+/* Craps: each player's chip color on the felt, beside their name. */
+.cr-chip {
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin-right: 0.35em;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  vertical-align: -0.05em;
+}

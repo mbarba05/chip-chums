@@ -64,10 +64,6 @@ export class RemotePlayers {
     return n;
   }
 
-  get npcCount(): number {
-    return this.players.size - this.humanCount;
-  }
-
   /** The avatar object for a player, e.g. to attach a chat bubble. */
   rig(id: string): CharacterRig | undefined {
     return this.players.get(id)?.rig;
@@ -116,6 +112,8 @@ export class RemotePlayers {
     const r = this.players.get(id);
     if (!r) return;
     const rig = buildCharacter(avatar);
+    // Changed look in a chair: the new critter sits there too.
+    if (r.seat) rig.setSitting(true, r.seat.lift);
     rig.root.position.copy(r.rig.root.position);
     rig.root.rotation.copy(r.rig.root.rotation);
     rig.root.visible = r.rig.root.visible;

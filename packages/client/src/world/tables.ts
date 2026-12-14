@@ -6,7 +6,7 @@ import { localSeats, type TableLayout } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
-import { DICE_ROLL_MS } from '../ui/crapsLogic';
+import { DICE_ROLL_MS, pointBox } from '../ui/crapsLogic';
 import { ROULETTE_SPIN_MS } from '../ui/rouletteLogic';
 import { drawWheelFace, easeOutCubic, pocketLocal } from './rouletteWheel';
 import { drawWheel } from '../ui/wheelLogic';
@@ -120,10 +120,13 @@ export function chipStack(
   z: number,
   n: number,
   color: string,
+  /** Smaller chips (e.g. to fit several players' stacks in a craps box). */
+  size = 1,
 ): void {
   let m = chipMats.get(color);
   if (!m) chipMats.set(color, (m = toon(color)));
-  for (let i = 0; i < n; i++) addMesh(parent, chipGeo, m, { x, y: y + 0.03 + i * 0.06, z });
+  for (let i = 0; i < n; i++)
+    addMesh(parent, chipGeo, m, { x, y: y + 0.03 + i * 0.06, z }).scale.set(size, 1, size);
 }
 
 const cardMats = new Map<string, THREE.Material>();
@@ -589,10 +592,7 @@ function dieMesh(): THREE.Mesh {
 }
 
 /** Where each point's number box is on the felt (table space). */
-export function crapsPointBox(point: number): { x: number; z: number } {
-  const i = [4, 5, 6, 8, 9, 10].indexOf(point);
-  return { x: -1.75 + i * 0.7, z: -0.85 };
-}
+export const crapsPointBox = pointBox;
 
 function buildCraps(g: THREE.Group, seatCount: number, seats: THREE.Vector3[]): Extras {
   const W = 6.4;

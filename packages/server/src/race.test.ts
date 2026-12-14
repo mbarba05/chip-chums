@@ -4,6 +4,8 @@ import {
   STREET_CARS,
   THEFT_MIN_MS,
   TRACKS,
+  racePrize,
+  rivalFinish,
   trackPoint,
   type RaceView,
 } from '@chip-chums/shared';
@@ -106,7 +108,9 @@ describe('the speedway', () => {
   it('counts laps only when every checkpoint is passed, and times the finish', () => {
     const a = joined('Ann');
     atTheTrack(a, 0);
+    const before = a.session.account.cash;
     a.send({ type: 'joinRace', track: 'oval' });
+    expect(a.session.account.cash).toBe(before - TRACKS.oval.entry);
     advance(RACE_GATHER_MS);
     advance(RACE_COUNTDOWN_MS);
     const { length, laps } = TRACKS.oval;
@@ -120,6 +124,14 @@ describe('the speedway', () => {
     expect(me.lap).toBe(laps);
     expect(me.finishMs).toBeGreaterThan(0);
     expect(me.finishMs).toBeLessThanOrEqual(time - start + RACE_COUNTDOWN_MS + 10_000);
+    // Placed among the rivals already home, and paid for it on the spot.
+    const t = TRACKS.oval;
+    const rivalsAhead = race(a)!.rivals.filter(
+      (r) => rivalFinish(t, t.rivals[r.index]!, r.slot) * 1000 < me.finishMs!,
+    ).length;
+    expect(me.place).toBe(rivalsAhead + 1);
+    expect(me.prize).toBe(racePrize(t, me.place!));
+    expect(a.session.account.cash).toBe(before - t.entry + me.prize!);
     // Everyone's home: the race is over, with Ann on the board.
     advance(100);
     expect(race(a)).toMatchObject({ phase: 'done' });
@@ -132,10 +144,35 @@ describe('the speedway', () => {
     const a = joined('Ann');
     const b = joined('Bo');
     atTheTrack(a, 0);
+    const before = a.session.account.cash;
     a.send({ type: 'joinRace', track: 'oval' });
     expect(race(b)!.racers).toHaveLength(1);
     a.send({ type: 'exitCar' });
     expect(race(b)).toBeNull();
+    // Out before the countdown: the entry fee comes back.
+    expect(a.session.account.cash).toBe(before);
+  });
+
+  it('turns you away without the entry fee', () => {
+    const a = joined('Ann');
+    atTheTrack(a, 0);
+    a.session.account.cash = TRACKS.oval.entry - 1;
+    a.send({ type: 'joinRace', track: 'oval' });
+    expect(a.last('error')?.message).toMatch(/costs 20 cash/);
+    expect(race(a)).toBeNull();
+    expect(a.session.account.cash).toBe(TRACKS.oval.entry - 1);
+  });
+
+  it('pays 1st, 2nd and 3rd: triple, double and the entry back', () => {
+    for (const id of ['oval', 'dirt'] as const) {
+      const t = TRACKS[id];
+      expect([1, 2, 3, 4].map((p) => racePrize(t, p))).toEqual([
+        t.entry * 3,
+        t.entry * 2,
+        t.entry,
+        0,
+      ]);
+    }
   });
 
   it('only lets a car join from near the start line', () => {

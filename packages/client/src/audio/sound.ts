@@ -455,15 +455,17 @@ class SoundEngine {
       set(this.music, spill, 900);
       set(this.crowd, spill, 700);
       set(this.street, 1, 20000);
-    } else {
-      const room = this.seated ? 0.45 : 1;
+    }
+    // TVs only carry a few steps (and never out through the walls).
+    const tv = this.tv && !this.outdoors ? tvGain(this.tv.at, this.ear) : 0;
+    if (!this.outdoors) {
+      // Up close to a TV the room's music and chatter drop back, so you can follow the show.
+      const room = (this.seated ? 0.45 : 1) * (1 - 0.5 * tv);
       set(this.music, room, 20000);
       set(this.crowd, room, 2200);
       set(this.street, 0.12, 600);
     }
-    // TVs only carry a few steps (and never out through the walls).
-    const tv = this.tv && !this.outdoors ? tvGain(this.tv.at, this.ear) : 0;
-    set(this.tvBus, tv * 0.9, 5000);
+    set(this.tvBus, tv * 2.2, 6000);
   }
 
   /** A short cartoon voice for each emote. */
@@ -724,36 +726,34 @@ class SoundEngine {
     }
   }
 
-  /** The lever, the reels whirring, and a thunk as each one stops. */
+  /**
+   * A slot machine: the lever's ka-chunk, the reels ticking over (thinning out as each one
+   * lands), a little twinkle while they spin, and each stop a thunk with a bell, higher
+   * reel by reel, so three stops climb like a tune.
+   */
   private reels(out: AudioNode, t: number, stops: number[]): void {
-    const ctx = this.ctx!;
-    this.clack(out, t, 0.8, 500);
+    // The lever: down with a clunk, back with a softer one.
+    this.tone(out, t, 0.12, 'triangle', 260, 90, 0.3);
+    this.clack(out, t, 0.7, 420);
+    this.clack(out, t + 0.16, 0.4, 650);
+    const start = t + 0.2;
     const end = t + Math.max(...stops);
-    const osc = ctx.createOscillator();
-    osc.type = 'sawtooth';
-    osc.frequency.value = 70;
-    const trem = ctx.createOscillator();
-    trem.frequency.value = 22;
-    const tremDepth = ctx.createGain();
-    tremDepth.gain.value = 0.04;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 600;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.07, t + 0.1);
-    g.gain.setValueAtTime(0.07, end - 0.05);
-    g.gain.exponentialRampToValueAtTime(0.0001, end);
-    trem.connect(tremDepth).connect(g.gain);
-    osc.connect(filter).connect(g).connect(out);
-    osc.start(t);
-    trem.start(t);
-    osc.stop(end + 0.05);
-    trem.stop(end + 0.05);
-    for (const s of stops) {
-      this.tone(out, t + s, 0.09, 'sine', 160, 70, 0.35);
-      this.clack(out, t + s, 0.6, 900);
+    // The reels ticking past, softer as fewer are still turning.
+    for (let at = start; at < end; at += 0.055) {
+      const spinning = stops.filter((s) => t + s > at).length;
+      if (spinning > 0) this.clack(out, at, 0.12 + 0.08 * spinning, 2300 + Math.random() * 500);
     }
+    // The twinkle: a soft arpeggio round the machine's lights.
+    const notes = [1047, 1319, 1568, 2093, 1568, 1319];
+    for (let at = start, i = 0; at < end - 0.05; at += 0.11, i++)
+      this.tone(out, at, 0.1, 'sine', notes[i % notes.length]!, notes[i % notes.length]!, 0.045);
+    // Each reel lands: a thunk and a bell (G, B, D up the scale).
+    const bells = [784, 988, 1175];
+    stops.forEach((s, i) => {
+      this.tone(out, t + s, 0.12, 'sine', 190, 75, 0.4);
+      this.clack(out, t + s, 0.5, 700);
+      this.chime(out, t + s + 0.01, bells[i % bells.length]!, 0.5);
+    });
   }
 
   /** Shaken in the hand, then thrown: bounces getting closer together. */

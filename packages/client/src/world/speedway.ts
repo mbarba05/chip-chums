@@ -371,13 +371,17 @@ function addBoard(g: THREE.Group, track: RaceTrack, x: number, z: number, turn: 
       x: s * 2.2,
       y: 2.25,
     });
-  const face = addMesh(
-    board,
-    new THREE.PlaneGeometry(4.4, 3.3),
-    noOutline(new THREE.MeshBasicMaterial({ map: texture })),
-    { y: 3.2, z: 0.15 },
-  );
-  face.castShadow = false;
+  // A face on each side: readable from the street and from the track.
+  const material = noOutline(new THREE.MeshBasicMaterial({ map: texture }));
+  for (const side of [1, -1]) {
+    const face = addMesh(board, new THREE.PlaneGeometry(4.4, 3.3), material, {
+      y: 3.2,
+      z: side * 0.15,
+    });
+    if (side < 0) face.rotation.y = Math.PI;
+    face.castShadow = false;
+  }
+  addMesh(board, new THREE.BoxGeometry(4.5, 3.4, 0.2), toon('#2a1838'), { y: 3.2 });
   board.traverse((o) => (o.userData.dynamic = true));
   g.add(board);
   return draw;
@@ -424,7 +428,8 @@ export function buildSpeedway(): SpeedwayScene {
     TRACK_IDS.map((id) => [id, addGantry(g, TRACKS[id])]),
   ) as Record<TrackId, Gantry>;
   const boards: Record<TrackId, (r: Array<{ name: string; ms: number }>) => void> = {
-    oval: addBoard(g, TRACKS.oval, SPEEDWAY.minX - 3, 108, Math.PI / 2),
+    // At the gate's south corner, between it and the stands: you pass it on the way in.
+    oval: addBoard(g, TRACKS.oval, SPEEDWAY_GATE.minX + 3.5, SPEEDWAY_GATE.minZ - 1.7, 0),
     dirt: addBoard(g, TRACKS.dirt, SPEEDWAY.maxX - 6, SPEEDWAY.maxZ + 1.5, Math.PI),
   };
   mergeStatic(g);

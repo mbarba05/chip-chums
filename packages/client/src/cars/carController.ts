@@ -58,6 +58,8 @@ export const DRIVE_HELP = 'W/S drive · A/D steer · Shift boost · H honk · E 
 
 export class CarController {
   readonly fleet: CarFleet;
+  /** Drivers sitting in view in an open car (see seatDrivers). */
+  private inSeat = new Set<string>();
   readonly heist: HeistPanel;
   readonly dealer: DealershipPanel;
   garage: Garage = emptyGarage();
@@ -139,12 +141,15 @@ export class CarController {
     });
   }
 
-  /** Hide other players while they're behind a wheel (their car stands in for them). */
+  /**
+   * Hide other players while they're behind a wheel (their car stands in for them),
+   * unless it's an open car: then you see them sitting in it (seatDrivers).
+   */
   applyDrivers(): void {
     const drivers = new Set<string>();
     for (const id of this.fleet.ids()) {
       const driver = this.fleet.get(id)?.driver;
-      if (driver && driver !== this.host.me) drivers.add(driver);
+      if (driver && driver !== this.host.me && !this.fleet.seatOf(id)) drivers.add(driver);
     }
     for (const id of this.host.remotes.ids()) this.host.remotes.setHidden(id, drivers.has(id));
   }
@@ -350,5 +355,38 @@ export class CarController {
   update(nowMs: number, time: number, dt: number): void {
     this.fleet.update(nowMs, time, dt);
     this.smoke.update(dt);
+    this.seatDrivers();
+  }
+
+  /**
+   * Put everyone driving an open car in its driver's seat, sitting (run after the players
+   * and cars have moved this frame, so the seat wins). Those who got out stand back up.
+   */
+  private seatDrivers(): void {
+    const { me, player, remotes } = this.host;
+    const now = new Set<string>();
+    for (const id of this.fleet.ids()) {
+      const driver = this.fleet.get(id)?.driver;
+      const seat = driver && this.fleet.seatOf(id);
+      if (!driver || !seat) continue;
+      const mine = driver === me;
+      // Hot-wiring, the camera's in your seat: stay out of its way.
+      if (mine && (!this.driving || this.driving.wiring)) continue;
+      const rig = mine ? player.rig : remotes.rig(driver);
+      if (!rig) continue;
+      // Every frame: a fresh rig (a new look) sits down too; it's a no-op otherwise.
+      rig.setSitting(true, 0);
+      now.add(driver);
+      rig.root.visible = true;
+      rig.root.position.set(seat.x, seat.y, seat.z);
+      rig.root.rotation.y = seat.rotY;
+    }
+    for (const id of this.inSeat) {
+      if (now.has(id)) continue;
+      // Out of the car: on your feet (a remote who left the lobby has no rig to fix).
+      const rig = id === me ? player.rig : remotes.rig(id);
+      if (rig && !(id === me && player.seated)) rig.setSitting(false);
+    }
+    this.inSeat = now;
   }
 }

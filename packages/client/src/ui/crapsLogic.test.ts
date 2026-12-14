@@ -1,7 +1,11 @@
-import type { CrapsView } from '@chip-chums/shared';
+import type { CrapsView, craps } from '@chip-chums/shared';
 import { describe, expect, it } from 'vitest';
 import {
+  SEAT_CHIP_COLORS,
   betFor,
+  betSpot,
+  pointBox,
+  stackHeight,
   comeOddsRoom,
   describeBet,
   resultBanner,
@@ -107,5 +111,55 @@ describe('craps screen', () => {
     expect(resultBanner(roll({ me: 20 }, {}), 'me')).toMatchObject({ win: true, back: 20 });
     expect(resultBanner(roll({ me: 20 }, { me: 5 }), 'me').text).toMatch(/20 back · You lost 5/);
     expect(resultBanner(roll({ me: 0 }, { me: 10 }), 'me')).toMatchObject({ win: false });
+  });
+});
+
+describe('chips on the felt', () => {
+  const every: craps.TableBet[] = [
+    { type: 'pass', amount: 10 },
+    { type: 'dontPass', amount: 10 },
+    { type: 'come', amount: 10 },
+    { type: 'come', amount: 10, point: 9 },
+    { type: 'dontCome', amount: 10 },
+    { type: 'dontCome', amount: 10, point: 4 },
+    { type: 'field', amount: 10 },
+    { type: 'odds', on: 'pass', amount: 10 },
+    { type: 'odds', on: 'dontPass', amount: 10 },
+    { type: 'odds', on: 'come', point: 9, amount: 10 },
+    { type: 'place', number: 6, amount: 12 },
+    { type: 'buy', number: 10, amount: 20 },
+    { type: 'lay', number: 4, amount: 40 },
+    { type: 'big', number: 8, amount: 10 },
+    { type: 'hard', number: 8, amount: 5 },
+    { type: 'prop', prop: 'any7', amount: 5 },
+    { type: 'hop', dice: [2, 3], amount: 5 },
+  ];
+
+  it('puts every kind of bet on the felt, for every seat', () => {
+    for (const bet of every)
+      for (let slot = 0; slot < 8; slot++) {
+        const at = betSpot(bet, -2.6 + slot * 0.7, slot);
+        expect(Math.abs(at.x), `${bet.type} slot ${slot}`).toBeLessThan(2.95);
+        expect(Math.abs(at.z), `${bet.type} slot ${slot}`).toBeLessThan(1.25);
+      }
+  });
+
+  it('puts number bets in their own box, players side by side', () => {
+    const six = pointBox(6);
+    const a = betSpot({ type: 'place', number: 6, amount: 12 }, 0, 0);
+    const b = betSpot({ type: 'place', number: 6, amount: 12 }, 0, 1);
+    expect(Math.abs(a.x - six.x)).toBeLessThan(0.33);
+    // A chip is 0.187 across at the felt's size (0.26 × 0.72): neighbors don't overlap.
+    expect(Math.abs(a.x - b.x)).toBeGreaterThanOrEqual(0.189);
+    // A come bet that moved to its number sits in that number's box too.
+    const come = betSpot({ type: 'come', amount: 10, point: 9 }, 0, 0);
+    expect(Math.abs(come.x - pointBox(9).x)).toBeLessThan(0.33);
+  });
+
+  it('gives each seat its own color and keeps stacks short', () => {
+    expect(new Set(SEAT_CHIP_COLORS).size).toBe(SEAT_CHIP_COLORS.length);
+    expect(stackHeight(5)).toBe(1);
+    expect(stackHeight(40)).toBeGreaterThan(stackHeight(10));
+    expect(stackHeight(1_000_000)).toBe(6);
   });
 });

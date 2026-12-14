@@ -9,6 +9,9 @@
  * track, before the finish line counts. Leave your car or the speedway and
  * you're out.
  *
+ * It costs the track's entry fee (back if you pull out before the countdown), and
+ * the podium is paid the moment they cross the line: places count the rivals too.
+ *
  * Rivals aren't simulated here: they drive a fixed line from the green light
  * (shared rivalPose), so everyone draws them in the same place, and when they
  * finish is a sum (rivalFinish).
@@ -24,12 +27,14 @@ import {
   TRACKS,
   TRACK_IDS,
   locateOnTrack,
+  racePrize,
   rivalFinish,
   type ErrorCode,
   type RaceView,
   type ServerMessage,
   type TrackId,
 } from '@chip-chums/shared';
+import type { LedgerKind } from '../accounts/types';
 import type { Session } from '../session';
 
 interface Pose {
@@ -47,6 +52,10 @@ interface Racer {
   checkpoint: number;
   finishMs: number | null;
   out: boolean;
+  /** The entry fee they paid (refunded if they pull out before the countdown). */
+  paid: number;
+  place: number | null;
+  prize: number;
 }
 
 interface Race {
@@ -67,6 +76,8 @@ export interface RaceHost {
   fail(session: Session, code: ErrorCode, message: string): void;
   /** Put this player's car on a spot (and tell them). False if something's in the way. */
   place(session: Session, pose: Pose): boolean;
+  /** Write a cash change to the account's ledger. */
+  log(session: Session, kind: LedgerKind, cashDelta: number): void;
 }
 
 /** How long the results stay up after a race. */
@@ -115,8 +126,17 @@ export class Raceway {
     const taken = new Set(race.racers.filter((r) => !r.out).map((r) => r.slot));
     const slot = [...Array(MAX_RACERS).keys()].find((s) => !taken.has(s));
     if (slot === undefined) return this.host.fail(session, 'illegal_action', 'The grid’s full');
+    const { account } = session;
+    if (account.cash < t.entry)
+      return this.host.fail(
+        session,
+        'insufficient_chips',
+        `${t.name} costs ${t.entry} cash to enter`,
+      );
     if (!this.host.place(session, t.grid[slot]!))
       return this.host.fail(session, 'illegal_action', 'Something’s parked on the grid');
+    account.cash -= t.entry;
+    this.host.log(session, 'race', -t.entry);
     race.racers.push({
       id: session.id,
       name: session.name ?? 'Racer',
@@ -126,6 +146,9 @@ export class Raceway {
       checkpoint: 0,
       finishMs: null,
       out: false,
+      paid: t.entry,
+      place: null,
+      prize: 0,
     });
     // A full grid doesn't wait.
     if (race.racers.filter((r) => !r.out).length >= MAX_RACERS) this.countdown(race, now);
@@ -138,6 +161,12 @@ export class Raceway {
     if (!mine) return;
     mine.racer.out = true;
     const { race } = mine;
+    // Pulled out before the countdown: your entry back.
+    if (race.phase === 'gathering' && mine.racer.paid > 0) {
+      session.account.cash += mine.racer.paid;
+      this.host.log(session, 'race', mine.racer.paid);
+      mine.racer.paid = 0;
+    }
     // Nobody left on the grid before the start: no race.
     if (race.phase === 'gathering' && race.racers.every((r) => r.out)) {
       this.races.delete(race.track);
@@ -178,14 +207,25 @@ export class Raceway {
     } else {
       racer.checkpoint = 0;
       racer.lap++;
-      if (racer.lap >= t.laps) this.finish(race, racer);
+      if (racer.lap >= t.laps) this.finish(race, racer, session);
     }
     this.publish(race);
   }
 
-  private finish(race: Race, racer: Racer): void {
+  private finish(race: Race, racer: Racer, session: Session): void {
     const now = this.host.now();
-    racer.finishMs = now - race.greenAt;
+    const ms = now - race.greenAt;
+    racer.finishMs = ms;
+    // Your place: behind everyone (players and rivals) already home.
+    const ahead =
+      race.racers.filter((r) => r !== racer && r.finishMs !== null && r.finishMs <= ms).length +
+      race.rivals.filter((r) => rivalTime(race.track, r) < ms).length;
+    racer.place = ahead + 1;
+    racer.prize = racePrize(TRACKS[race.track], racer.place);
+    if (racer.prize > 0) {
+      session.account.cash += racer.prize;
+      this.host.log(session, 'race', racer.prize);
+    }
     const records = RECORDS[race.track];
     records.push({ name: racer.name, ms: racer.finishMs });
     records.sort((a, b) => a.ms - b.ms);
@@ -246,7 +286,18 @@ export class Raceway {
       clockMs: race.phase === 'gathering' ? -Infinity : now - race.greenAt,
       gatherMs: race.phase === 'gathering' ? race.gatherUntil - now : 0,
       laps: TRACKS[race.track].laps,
-      racers: race.racers.map((r) => ({ ...r })),
+      racers: race.racers.map((r) => ({
+        id: r.id,
+        name: r.name,
+        carId: r.carId,
+        slot: r.slot,
+        lap: r.lap,
+        checkpoint: r.checkpoint,
+        finishMs: r.finishMs,
+        out: r.out,
+        place: r.place,
+        prize: r.prize,
+      })),
       rivals: race.rivals,
       records: RECORDS[race.track].map((r) => ({ ...r })),
     };

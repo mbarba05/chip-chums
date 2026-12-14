@@ -107,6 +107,7 @@ export class CarLot {
       broadcast: (m) => lobby.broadcast(m),
       fail: (s, code, message) => host.fail(s, code, message),
       place: (session, pose) => this.place(session, pose),
+      log: (session, kind, cashDelta) => host.log(session, kind, cashDelta),
     });
     const now = host.now();
     for (const c of STREET_CARS) {
