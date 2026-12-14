@@ -70,6 +70,7 @@ export function dealerCue(prev: TableView | undefined, next: TableView): DealerC
       return null;
     }
     case 'slots':
+    case 'wheel':
       return null;
   }
 }

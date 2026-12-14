@@ -3,6 +3,8 @@ import {
   replayHoldem,
   replayRoulette,
   replaySlots,
+  replayWheel,
+  WHEEL_SPIN_MS,
   type HoldemHandView,
   type TableViews,
 } from '@chip-chums/shared';
@@ -45,7 +47,9 @@ type ViewOf<T extends string> = T extends `poker-${string}`
     ? TableViews['blackjack']
     : T extends `roulette-${string}`
       ? TableViews['roulette']
-      : TableViews['slots'];
+      : T extends `wheel-${string}`
+        ? TableViews['wheel']
+        : TableViews['slots'];
 
 function view<T extends string>(c: FakeClient, tableId: T): ViewOf<T> {
   const state = c
@@ -275,6 +279,8 @@ describe('Blackjack table', () => {
   it('tells you when your turn opens, right after the last card lands', () => {
     // Deal until the player gets a hand that's not an instant blackjack.
     for (let round = 0; round < 20; round++) {
+      // A fresh table each time, so the last deal's round can't overlap this one.
+      server = new GameServer({ now: () => time, startingChips: 1000 });
       const a = player(`Turn${round}`);
       sit(a, 'blackjack-2');
       act(a, 'blackjack-2', { game: 'blackjack', action: { type: 'bet', amount: 100 } });
@@ -283,11 +289,20 @@ describe('Blackjack table', () => {
       expect(view(a, 'blackjack-2').legal).toBeNull();
       a.clear();
       advance(BLACKJACK_TIMING.dealMs);
-      // Without being asked, the table tells the player it's their turn
-      // (view() throws if nothing new arrived).
-      const v = view(a, 'blackjack-2');
+      // Without being asked, the table tells the player it's their turn. (If
+      // nothing new arrives, the round was settled at the deal, by a natural or
+      // the dealer's blackjack: there's no turn to take, so deal again.)
+      const fresh = a.received('tableState').some((m) => m.tableId === 'blackjack-2');
+      const v = fresh ? view(a, 'blackjack-2') : null;
+      // Get up (after reading: leaving sends a new state of its own), for the next deal.
       a.send({ type: 'stand' });
-      if (v.phase === 'playing' && v.dealer[1] === null) {
+      if (!v) continue;
+      // A natural blackjack has no turn to take: deal again.
+      const hand = v.players.find((p) => p.id === a.session.id)?.hands[0];
+      const natural = hand?.cards.length === 2 && hand.total === 21;
+      // Nor if the dealer, showing an ace or a ten, turns out to hold blackjack.
+      const dealerBlackjack = v.turn === null && /^[AKQJT]/.test(v.dealer[0] ?? '');
+      if (v.phase === 'playing' && v.dealer[1] === null && !natural && !dealerBlackjack) {
         expect(v.legal).not.toBeNull();
         return;
       }
@@ -389,6 +404,41 @@ describe('Slot machine', () => {
     time += 1200;
     act(a, 'slots-1', { game: 'slots', action: { type: 'spin', bet: 10 } });
     expect(view(a, 'slots-1').lastResult).toBeDefined();
+  });
+});
+
+describe('Prize wheel', () => {
+  /** The wheels are upstairs, on the Games Floor. */
+  function atWheel(c: FakeClient, id = 'wheel-1'): void {
+    walkTo(c, id);
+    c.session.x -= 1.5;
+    c.session.level = 1;
+    c.send({ type: 'sit', tableId: id });
+  }
+
+  it('pays bet × the slice it stops on, from a seed committed in advance', () => {
+    const a = player('Ann');
+    atWheel(a);
+    expect(a.session.tableId).toBe('wheel-1');
+    const committed = view(a, 'wheel-1').fairness.nextCommitment;
+    act(a, 'wheel-1', { game: 'wheel', action: { type: 'spin', bet: 50 } });
+    const r = view(a, 'wheel-1').lastResult!;
+    expect(r.payout).toBe(Math.floor(50 * r.multiplier + 1e-9));
+    expect(a.session.chips).toBe(1000 - 50 + r.payout);
+    expect(sha256(r.seed)).toBe(committed);
+    expect(replayWheel({ seed: r.seed, slice: r.slice }).ok).toBe(true);
+    expect(replayWheel({ seed: r.seed, slice: (r.slice + 1) % 24 }).ok).toBe(false);
+  });
+
+  it('lets the wheel stop before it can be spun again, and keeps to the stakes', () => {
+    const a = player('Ann');
+    atWheel(a);
+    act(a, 'wheel-1', { game: 'wheel', action: { type: 'spin', bet: 10 } });
+    act(a, 'wheel-1', { game: 'wheel', action: { type: 'spin', bet: 10 } });
+    expect(a.last('error')?.message).toMatch(/still turning/);
+    time += WHEEL_SPIN_MS;
+    act(a, 'wheel-1', { game: 'wheel', action: { type: 'spin', bet: 5 } });
+    expect(a.last('error')?.message).toMatch(/10 to 250/);
   });
 });
 

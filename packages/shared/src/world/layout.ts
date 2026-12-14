@@ -854,6 +854,19 @@ const TABLES: TableLayout[] = [
     interactRadius: 4.8,
     level: 1,
   },
+  // Prize wheels against the Games Floor's right-hand wall
+  ...[-5, 7].map((z, i): TableLayout => ({
+    id: `wheel-${i + 1}`,
+    game: 'wheel',
+    name: i === 0 ? 'Prize Wheel' : 'Big Prize Wheel',
+    stakes: i === 0 ? { minBet: 10, maxBet: 250 } : { minBet: 100, maxBet: 2500 },
+    x: 16.9,
+    z,
+    rotY: -Math.PI / 2,
+    seats: 1,
+    interactRadius: 3,
+    level: 1,
+  })),
   // The High Roller Room (ids kept from when these were upstairs, so stats carry over)
   {
     id: 'poker-3',
@@ -914,7 +927,7 @@ export function dealerSpot(t: TableLayout): { x: number; z: number; rotY: number
     roulette: [-1.45, -1.75],
     craps: [0, -2.05],
   } as const;
-  if (t.game === 'slots') return null;
+  if (t.game === 'slots' || t.game === 'wheel') return null;
   const [lx, lz] = local[t.game];
   return { ...localPoint(t, lx, lz), rotY: t.rotY };
 }
@@ -986,6 +999,9 @@ export const CASINO_FLOOR: AreaLayout = {
     { x: 4, z: 3, r: 1.6, level: 1 },
     { x: 6, z: 3, r: 1.6, level: 1 },
     { x: 8, z: 3, r: 1.6, level: 1 },
+    // The prize wheels' stands
+    { x: 17.1, z: -5, r: 1.3, level: 1 },
+    { x: 17.1, z: 7, r: 1.3, level: 1 },
     // Roulette: one circle at each end and one in the middle, so there's no notch in the
     // long sides to stand in.
     { x: 9.6, z: -2, r: 1.7 },

@@ -45,6 +45,7 @@ export type SoundName =
   | 'shuffle'
   | 'bell'
   | 'countdown'
+  | 'wheel'
   | 'go'
   | 'yourTurn'
   // Cars
@@ -69,6 +70,8 @@ export interface PlayOptions {
   at?: Place | undefined;
   /** For timed sounds: how long the spin or roll lasts, in ms. */
   duration?: number;
+  /** For the prize wheel: when the pointer clicks over each peg, in ms. */
+  ticks?: readonly number[];
   /** For reels: when each reel stops, in ms. */
   stops?: readonly number[];
   /** For voices (emotes): 1 is a middling voice; higher is squeakier. */
@@ -215,6 +218,9 @@ class SoundEngine {
         break;
       case 'click':
         this.tone(out, t, 0.03, 'triangle', 1300, 1100, 0.08);
+        break;
+      case 'wheel': // The pointer's leather flap clicking over the pegs as the wheel slows
+        for (const ms of options.ticks ?? []) this.clack(out, t + ms / 1000, 0.45, 1300);
         break;
       case 'rouletteSpin':
         this.roulette(out, t, (options.duration ?? 4500) / 1000);

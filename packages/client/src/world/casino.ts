@@ -112,10 +112,13 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
     const model = buildTable(t);
     on(t).add(model.group);
     tables.set(t.id, model);
-    if (t.game !== 'slots') dealers.set(t.id, new Dealer(t, dealers.size, on(t)));
+    if (t.game !== 'slots' && t.game !== 'wheel')
+      dealers.set(t.id, new Dealer(t, dealers.size, on(t)));
     if (t.game !== 'slots') {
-      addLamp(on(t), t.x, t.z, Math.min(6, ceiling(t) - 1.4), ceiling(t));
-      const label = tableLabel(t, t.x, 3.9, t.z, 1);
+      // A wheel stands tall: no lamp hanging in front of it, and its sign goes above it.
+      const wheel = t.game === 'wheel';
+      if (!wheel) addLamp(on(t), t.x, t.z, Math.min(6, ceiling(t) - 1.4), ceiling(t));
+      const label = tableLabel(t, t.x, wheel ? (t.stakes.minBet >= 100 ? 5.65 : 5) : 3.9, t.z, 1);
       labels.set(t.id, label);
       on(t).add(label);
     }
@@ -380,6 +383,7 @@ const LABEL_COLORS: Record<TableLayout['game'], string> = {
   roulette: PALETTE.red,
   slots: '#7b4bd1',
   craps: '#ff8a3d',
+  wheel: '#ffc83d',
 };
 
 export function formatStakes(t: TableLayout): string {

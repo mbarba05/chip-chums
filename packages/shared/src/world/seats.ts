@@ -43,6 +43,10 @@ export function localSeats(game: TableLayout['game'], count: number): LocalSeat[
       case 'slots':
         out.push({ x: 0, z: 1.3, faceX: 0, faceZ: 0 });
         break;
+      case 'wheel':
+        // Standing off to one side, so you don't block your own view of the wheel.
+        out.push({ x: 1.7, z: 1.6, faceX: 0, faceZ: 0 });
+        break;
       case 'craps': {
         // Four along the players' side (the stickman has the far side), one at each end.
         const spots = [

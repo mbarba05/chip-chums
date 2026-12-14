@@ -62,7 +62,12 @@ export function tableInteractions(area: AreaLayout): InteractionPoint[] {
     z: t.z,
     // A little inside the server's radius, so a prompt we show is always accepted.
     radius: t.interactRadius - 0.3,
-    label: t.game === 'slots' ? `play ${t.name}` : `sit at ${t.name}`,
+    label:
+      t.game === 'slots'
+        ? `play ${t.name}`
+        : t.game === 'wheel'
+          ? `spin the ${t.name}`
+          : `sit at ${t.name}`,
     detail: formatStakes(t),
     kind: 'table',
     level: levelOf(t),

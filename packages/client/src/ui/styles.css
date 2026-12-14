@@ -2456,3 +2456,20 @@ body {
     opacity: 0.3;
   }
 }
+
+/* ------------------------------------------------------------ Prize wheel */
+
+/* Where the coins burst from on a win (the wheel itself is the big one in the room). */
+.wh-stage {
+  position: relative;
+  height: 0;
+}
+
+.wh-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+  border-radius: 3px;
+  vertical-align: -1px;
+}

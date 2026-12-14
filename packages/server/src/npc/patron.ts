@@ -20,6 +20,7 @@ import {
   type ServerMessage,
   type TableLayout,
   type TableView,
+  WHEEL_SPIN_MS,
 } from '@chip-chums/shared';
 import type { Lobby } from '../lobby';
 import type { Session } from '../session';
@@ -550,8 +551,11 @@ export class Patron {
     if (now < this.plan.at) return;
     this.plan = null;
     this.send({ type: 'tableAction', tableId: s.tableId, action });
-    if (view.game === 'slots') {
-      this.nextSpinAt = now + this.between(NPC_TIMING.minSpinGapMs, NPC_TIMING.maxSpinGapMs);
+    if (view.game === 'slots' || view.game === 'wheel') {
+      // A wheel turns for a while: watch it stop before paying again.
+      const turning = view.game === 'wheel' ? WHEEL_SPIN_MS : 0;
+      this.nextSpinAt =
+        now + turning + this.between(NPC_TIMING.minSpinGapMs, NPC_TIMING.maxSpinGapMs);
     }
   }
 
@@ -612,6 +616,14 @@ export class Patron {
           action: { type: 'spin', bet: slotsBet(v.limits, chips, this.random) },
         };
       }
+      case 'wheel': {
+        const v = view.state;
+        if (now < this.nextSpinAt || chips < v.limits.min) return null;
+        return {
+          game: 'wheel',
+          action: { type: 'spin', bet: slotsBet(v.limits, chips, this.random) },
+        };
+      }
     }
   }
 
@@ -625,6 +637,7 @@ export class Patron {
       case 'roulette':
         return view.state.lastResult ? `r${view.state.lastResult.commitment}` : '';
       case 'slots':
+      case 'wheel':
         return view.state.lastResult?.commitment ?? '';
       case 'craps':
         return view.state.lastRoll ? `c${view.state.lastRoll.commitment}` : '';
