@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardToString, parseCards } from '../core/cards';
+import { cardToString, parseCards, type Card } from '../core/cards';
 import { createRng } from '../core/rng';
 import {
   IllegalBlackjackActionError,
@@ -7,6 +7,8 @@ import {
   getBlackjackActions,
   handTotal,
   startRound,
+  insuranceOffer,
+  threesKind,
   type BlackjackAction,
   type BlackjackState,
 } from './blackjack';
@@ -17,7 +19,7 @@ import {
  */
 function round(
   shoe: string,
-  players: Array<{ id: string; stack: number; bet: number; pairs?: number }> = [
+  players: Array<{ id: string; stack: number; bet: number; pairs?: number; threes?: number }> = [
     { id: 'A', stack: 100, bet: 10 },
   ],
 ): BlackjackState {
@@ -54,14 +56,15 @@ describe('naturals', () => {
   });
 
   it('a dealer blackjack ends the round immediately', () => {
-    const s = round('Kc Ad Qh Kd');
+    // An ace up: insurance is offered first; turned down, the dealer peeks.
+    const s = act(round('Kc Ad Qh Kd'), ['A', 'noInsurance']);
     expect(s.isComplete).toBe(true);
     expect(s.players[0]!.hands[0]!.outcome).toBe('lose');
     expect(stackOf(s, 'A')).toBe(90);
   });
 
   it('blackjack against dealer blackjack is a push', () => {
-    const s = round('As Ad Kd Kh');
+    const s = act(round('As Ad Kd Kh'), ['A', 'noInsurance']);
     expect(s.players[0]!.hands[0]!.outcome).toBe('push');
     expect(stackOf(s, 'A')).toBe(100);
   });
@@ -87,7 +90,7 @@ describe('playing a hand', () => {
   });
 
   it('the dealer stands on soft 17', () => {
-    const s = act(round('Tc Ad 8h 6c 9s'), ['A', 'stand']);
+    const s = act(round('Tc Ad 8h 6c 9s'), ['A', 'noInsurance'], ['A', 'stand']);
     expect(s.dealer.map(cardToString)).toEqual(['Ad', '6c']);
     expect(s.players[0]!.hands[0]!.outcome).toBe('win');
     expect(stackOf(s, 'A')).toBe(110);
@@ -192,6 +195,11 @@ describe('fuzz: random legal play from real shuffled shoes', () => {
       let s = startRound({ players, seed: `bj-${r}` });
       for (let guard = 0; !s.isComplete; guard++) {
         expect(guard).toBeLessThan(50);
+        if (s.insurance) {
+          const id = s.insurance.pending[0]!;
+          s = applyBlackjackAction(s, id, rng.int(2) ? 'insure' : 'noInsurance');
+          continue;
+        }
         const legal = getBlackjackActions(s)!;
         const options: BlackjackAction[] = ['hit', 'stand'];
         if (legal.canDouble) options.push('double');
@@ -200,6 +208,7 @@ describe('fuzz: random legal play from real shuffled shoes', () => {
       }
       for (const p of s.players) {
         expect(p.stack).toBeGreaterThanOrEqual(0);
+        if (p.insurance) expect([0, p.insurance.bet * 3]).toContain(p.insurance.payout);
         for (const h of p.hands) {
           expect(h.outcome).not.toBeNull();
           expect([0, h.bet, h.bet * 2, h.bet + Math.floor(h.bet * 1.5)]).toContain(h.payout);
@@ -234,7 +243,7 @@ describe('Perfect Pairs', () => {
   });
 
   it('still pays a pair when the dealer has blackjack', () => {
-    const s = round('8c Ad 8h Kd', withPairs(5));
+    const s = act(round('8c Ad 8h Kd', withPairs(5)), ['A', 'noInsurance']);
     expect(s.isComplete).toBe(true);
     expect(stackOf(s, 'A')).toBe(85 + 35);
   });
@@ -244,5 +253,89 @@ describe('Perfect Pairs', () => {
     expect(() => round('8c 9c 8h 7h', [{ id: 'A', stack: 15, bet: 10, pairs: 6 }])).toThrow(
       /cannot cover/,
     );
+  });
+});
+
+describe('insurance', () => {
+  it('is offered with an ace up, before anyone plays, for half the bet', () => {
+    const s = round('9c Ad 7h 6d Tc', [{ id: 'A', stack: 100, bet: 20 }]);
+    expect(s.insurance).toEqual({ pending: ['A'] });
+    expect(insuranceOffer(s, 'A')).toBe(10);
+    expect(getBlackjackActions(s)).toBeNull(); // nobody plays yet
+    expect(() => act(s, ['A', 'hit'])).toThrow(IllegalBlackjackActionError);
+  });
+
+  it('pays 2:1 when the dealer has blackjack', () => {
+    const s = act(round('9c Ad 7h Kd', [{ id: 'A', stack: 100, bet: 20 }]), ['A', 'insure']);
+    expect(s.isComplete).toBe(true);
+    expect(s.players[0]!.insurance).toEqual({ bet: 10, payout: 30 });
+    // Lost the 20, but the insurance made it back: a wash, as it should be.
+    expect(stackOf(s, 'A')).toBe(100);
+  });
+
+  it('is lost when the dealer doesn’t have it, and play goes on', () => {
+    let s = act(round('9c Ad 7h 6d Tc', [{ id: 'A', stack: 100, bet: 20 }]), ['A', 'insure']);
+    expect(s.insurance).toBeNull();
+    expect(s.isComplete).toBe(false);
+    expect(stackOf(s, 'A')).toBe(70);
+    s = act(s, ['A', 'stand']); // 16 against A-6 (soft 17): dealer stands, A loses
+    expect(s.players[0]!.insurance).toEqual({ bet: 10, payout: 0 });
+    expect(stackOf(s, 'A')).toBe(70);
+  });
+
+  it('waits for everyone, and only asks those who can cover it', () => {
+    let s = round('9c 8c Ad 7h 9h 6d Tc', [
+      { id: 'A', stack: 100, bet: 20 },
+      { id: 'B', stack: 24, bet: 20 }, // 4 left: can't cover 10
+    ]);
+    expect(s.insurance).toEqual({ pending: ['A'] });
+    s = act(s, ['A', 'noInsurance']);
+    expect(s.insurance).toBeNull();
+    expect(getBlackjackActions(s)!.playerId).toBe('A');
+    expect(() => act(s, ['B', 'insure'])).toThrow(/no insurance/);
+  });
+
+  it('on your own blackjack is even money', () => {
+    const won = act(round('As Ad Kh Kd', [{ id: 'A', stack: 100, bet: 20 }]), ['A', 'insure']);
+    const lost = act(round('As Ad Kh 6d', [{ id: 'A', stack: 100, bet: 20 }]), ['A', 'insure']);
+    // Either way you end up 20 ahead: the bet's worth paid 1:1.
+    expect(stackOf(won, 'A')).toBe(120);
+    expect(stackOf(lost, 'A')).toBe(120);
+  });
+});
+
+describe('21+3', () => {
+  const card = (s: string) => parseCards(s)[0]!;
+  it.each([
+    ['9h Th Jh', 'straightFlush'],
+    ['7c 7d 7h', 'trips'],
+    ['7d 7d 7d', 'suitedTrips'],
+    ['2c 9c Kc', 'flush'],
+    ['Qd Kc Ah', 'straight'],
+    ['Ad 2c 3h', 'straight'],
+    ['Kd Ac 2h', null],
+    ['2c 9d Kc', null],
+  ] as const)('%s is %s', (cards, kind) => {
+    const [a, b, up] = cards.split(' ').map(card) as [Card, Card, Card];
+    expect(threesKind(a, b, up)).toBe(kind);
+  });
+
+  it('uses the dealer’s up card, and pays when the round settles', () => {
+    // A gets 9h and Th; the dealer shows Jh: a straight flush, 40:1.
+    let s = round('9h Jh Th 6c Tc', [{ id: 'A', stack: 100, bet: 10, threes: 5 }]);
+    expect(s.players[0]!.threes).toMatchObject({ bet: 5, result: 'straightFlush', payout: 0 });
+    expect(stackOf(s, 'A')).toBe(85);
+    s = act(s, ['A', 'stand']); // 19 against 16: the dealer draws a ten and busts
+    expect(s.players[0]!.threes!.payout).toBe(5 * 41);
+    expect(stackOf(s, 'A')).toBe(85 + 20 + 205);
+  });
+
+  it('is at most the main bet, and both side bets have to be covered', () => {
+    expect(() => round('8c 9c 8h 7h', [{ id: 'A', stack: 100, bet: 10, threes: 11 }])).toThrow(
+      /up to the main bet/,
+    );
+    expect(() =>
+      round('8c 9c 8h 7h', [{ id: 'A', stack: 20, bet: 10, pairs: 5, threes: 6 }]),
+    ).toThrow(/cannot cover/);
   });
 });

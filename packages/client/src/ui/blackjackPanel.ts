@@ -24,7 +24,8 @@ import {
 } from './tableKit';
 
 export type BlackjackSend =
-  { type: 'bet'; amount: number; pairs?: number } | { type: 'hit' | 'stand' | 'double' | 'split' };
+  | { type: 'bet'; amount: number; pairs?: number; threes?: number }
+  | { type: 'hit' | 'stand' | 'double' | 'split' | 'insure' | 'noInsurance' };
 
 /** The Perfect Pairs side bet, as a share of the main bet (it can be up to the main bet). */
 const PAIRS_SHARES = [
@@ -39,6 +40,35 @@ const PAIR_NAMES = {
   colored: 'Colored pair',
   perfect: 'Perfect pair',
 } as const;
+
+const THREES_NAMES = {
+  flush: 'Flush',
+  straight: 'Straight',
+  trips: 'Three of a kind',
+  straightFlush: 'Straight flush',
+  suitedTrips: 'Suited trips',
+} as const;
+
+/** What a 21+3 bet shows: the hand (and its winnings), or a miss once it's settled. */
+function threesText(
+  threes: NonNullable<BlackjackView['players'][number]['threes']>,
+  settled: boolean,
+): string {
+  if (threes.result)
+    return `${THREES_NAMES[threes.result]}!${threes.payout ? ` +${fmt(threes.payout - threes.bet)}` : ''}`;
+  return settled ? 'No 21+3' : `21+3 ${fmt(threes.bet)}`;
+}
+
+/** What insurance shows: what it cost, and whether it paid. */
+function insuranceText(
+  insurance: NonNullable<BlackjackView['players'][number]['insurance']>,
+  settled: boolean,
+): string {
+  if (!settled) return `Insured ${fmt(insurance.bet)}`;
+  return insurance.payout
+    ? `Insurance pays +${fmt(insurance.payout - insurance.bet)}`
+    : 'Insurance lost';
+}
 
 /** What a Perfect Pairs bet shows: the pair (and its winnings), or a miss once it's settled. */
 function pairsText(
@@ -72,6 +102,8 @@ export class BlackjackPanel implements TableScreen<BlackjackView> {
   private lastBet = 0;
   /** The Perfect Pairs side bet, as a share of the main bet (0: none). */
   private pairsShare = 0;
+  /** The 21+3 side bet, as a share of the main bet (0: none). */
+  private threesShare = 0;
   private celebrated = '';
 
   constructor(
@@ -118,7 +150,7 @@ export class BlackjackPanel implements TableScreen<BlackjackView> {
     const { min, max } = view.limits;
     this.title.textContent = `Blackjack · Bets ${fmt(min)}–${fmt(max)}`;
     this.help.textContent =
-      'Blackjack pays 3:2 · dealer stands on soft 17 · Perfect Pairs 25:1 / 12:1 / 6:1 · Esc to stand up';
+      'Blackjack pays 3:2 · dealer stands on soft 17 · insurance pays 2:1 · Perfect Pairs up to 25:1 · 21+3 up to 100:1 · Esc to stand up';
 
     // Dealer
     this.dealer.replaceChildren(
@@ -166,8 +198,16 @@ export class BlackjackPanel implements TableScreen<BlackjackView> {
     } else {
       this.banner.classList.remove('win');
       const turnName = view.turn ? this.nameOf(view.turn.playerId) : null;
-      this.banner.textContent =
-        view.turn?.playerId === me ? 'Your turn' : turnName ? `${turnName} is playing…` : '';
+      const deciding = view.insurance?.pending.length ?? 0;
+      this.banner.textContent = view.insurance
+        ? view.insurance.cost !== null
+          ? 'Insurance?'
+          : `Waiting for ${deciding} to decide on insurance…`
+        : view.turn?.playerId === me
+          ? 'Your turn'
+          : turnName
+            ? `${turnName} is playing…`
+            : '';
     }
     this.verify.hidden = !this.proof();
     this.tick();
@@ -279,6 +319,20 @@ export class BlackjackPanel implements TableScreen<BlackjackView> {
                   ` · 🃏 ${pairsText(mine.pairs, view.phase === 'result')}`,
                 )
               : null,
+            i === 0 && mine.threes
+              ? h(
+                  'span',
+                  { className: `bj-pairs${mine.threes.result ? ' hit' : ''}` },
+                  ` · 🎲 ${threesText(mine.threes, view.phase === 'result')}`,
+                )
+              : null,
+            i === 0 && mine.insurance
+              ? h(
+                  'span',
+                  { className: `bj-pairs${mine.insurance.payout ? ' hit' : ''}` },
+                  ` · 🛡 ${insuranceText(mine.insurance, view.phase === 'result')}`,
+                )
+              : null,
           ),
         ),
       ),
@@ -299,42 +353,70 @@ export class BlackjackPanel implements TableScreen<BlackjackView> {
     if (view.phase === 'betting') {
       const placed = view.bets[this.me];
       const amount = this.pending;
-      const sideFor = (n: number) => Math.floor(n * this.pairsShare);
+      const pairsFor = (n: number) => Math.floor(n * this.pairsShare);
+      const threesFor = (n: number) => Math.floor(n * this.threesShare);
+      const sideFor = (n: number) => pairsFor(n) + threesFor(n);
       const canBet = amount >= view.limits.min && amount + sideFor(amount) <= this.wallet;
       const bet = (n: number) => {
         this.lastBet = n;
         this.pending = 0;
-        const pairs = sideFor(n);
-        this.send({ type: 'bet', amount: n, ...(pairs > 0 ? { pairs } : {}) });
+        const pairs = pairsFor(n);
+        const threes = threesFor(n);
+        this.send({
+          type: 'bet',
+          amount: n,
+          ...(pairs > 0 ? { pairs } : {}),
+          ...(threes > 0 ? { threes } : {}),
+        });
       };
-      const placedPairs = view.pairBets?.[this.me];
-      // The Perfect Pairs side bet: off, or a share of the main bet.
-      const pairsRow = h(
-        'div',
-        { className: 'bj-pairs-row' },
-        h('span', { className: 'bj-pairs-label' }, '🃏 Perfect Pairs'),
-        ...PAIRS_SHARES.map(({ share, label }) =>
-          h(
-            'button',
-            {
-              className: `btn pill${this.pairsShare === share ? ' on' : ''}`,
-              onclick: () => {
-                this.pairsShare = share;
-                this.renderActions(view);
-              },
-            },
-            label,
-          ),
-        ),
+      // A side bet: off, or a share of the main bet.
+      const sideRow = (
+        label: string,
+        share: () => number,
+        setShare: (s: number) => void,
+        side: (n: number) => number,
+        placedSide: number | undefined,
+      ) =>
         h(
-          'span',
-          { className: 'bj-pairs-amt' },
-          amount && sideFor(amount)
-            ? `+${fmt(sideFor(amount))}`
-            : placedPairs && !amount
-              ? `on: ${fmt(placedPairs)}`
-              : '',
-        ),
+          'div',
+          { className: 'bj-pairs-row' },
+          h('span', { className: 'bj-pairs-label' }, label),
+          ...PAIRS_SHARES.map(({ share: s, label: l }) =>
+            h(
+              'button',
+              {
+                className: `btn pill${share() === s ? ' on' : ''}`,
+                onclick: () => {
+                  setShare(s);
+                  this.renderActions(view);
+                },
+              },
+              l,
+            ),
+          ),
+          h(
+            'span',
+            { className: 'bj-pairs-amt' },
+            amount && side(amount)
+              ? `+${fmt(side(amount))}`
+              : placedSide && !amount
+                ? `on: ${fmt(placedSide)}`
+                : '',
+          ),
+        );
+      const pairsRow = sideRow(
+        '🃏 Perfect Pairs',
+        () => this.pairsShare,
+        (s) => (this.pairsShare = s),
+        pairsFor,
+        view.pairBets?.[this.me],
+      );
+      const threesRow = sideRow(
+        '🎲 21+3',
+        () => this.threesShare,
+        (s) => (this.threesShare = s),
+        threesFor,
+        view.threesBets?.[this.me],
       );
       const row = h(
         'div',
@@ -364,11 +446,26 @@ export class BlackjackPanel implements TableScreen<BlackjackView> {
           : null,
       );
       this.actions.replaceChildren(
-        h('div', { className: 'bj-betting' }, this.picker.el, row, pairsRow),
+        h('div', { className: 'bj-betting' }, this.picker.el, row, pairsRow, threesRow),
       );
       return;
     }
 
+    // The dealer shows an ace: insurance, for half your bet, before anyone plays.
+    const cost = view.insurance?.cost;
+    if (cost != null) {
+      this.actions.replaceChildren(
+        h('div', { className: 'bj-insurance' }, '🛡 Dealer shows an ace. Insurance pays 2:1.'),
+        btn(
+          `Insure (${fmt(cost)})`,
+          'raise',
+          () => this.send({ type: 'insure' }),
+          cost > this.wallet,
+        ),
+        btn('No insurance', 'fold', () => this.send({ type: 'noInsurance' })),
+      );
+      return;
+    }
     const legal = view.legal;
     if (!legal) {
       this.actions.replaceChildren();

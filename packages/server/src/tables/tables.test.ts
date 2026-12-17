@@ -1,10 +1,13 @@
 import {
+  blackjack,
+  parseCards,
   replayBlackjack,
   replayHoldem,
   replayRoulette,
   replaySlots,
   replayWheel,
   WHEEL_SPIN_MS,
+  type BlackjackView,
   type HoldemHandView,
   type TableViews,
 } from '@chip-chums/shared';
@@ -231,6 +234,13 @@ describe("Hold'em table", () => {
   });
 });
 
+/** With an ace up, turn insurance down (if it's yours to decide), and return the view. */
+function declineInsurance(c: FakeClient, table: 'blackjack-1'): BlackjackView {
+  if (view(c, table).insurance?.pending.includes(c.session.id))
+    act(c, table, { game: 'blackjack', action: { type: 'noInsurance' } });
+  return view(c, table);
+}
+
 describe('Blackjack table', () => {
   it('starts as soon as every seated player has bet, and settles chips', () => {
     const a = player('Ann');
@@ -252,6 +262,7 @@ describe('Blackjack table', () => {
     expect(v.dealer).toHaveLength(2);
     expect(v.dealer[1]).toBeNull(); // hole card hidden
     expect(a.session.chips).toBe(950);
+    v = declineInsurance(a, 'blackjack-1');
     if (v.legal) {
       act(a, 'blackjack-1', { game: 'blackjack', action: { type: 'stand' } });
       // The dealer plays out the hand before anything's paid.
@@ -287,6 +298,7 @@ describe('Blackjack table', () => {
     expect(a.session.chips).toBe(930); // both bets on the felt
     expect(v.players[0]!.pairs).toMatchObject({ bet: 20, result: null, payout: 0 });
     advance(BLACKJACK_TIMING.dealMs * 4);
+    declineInsurance(a, 'blackjack-1');
     for (let i = 0; i < 10 && view(a, 'blackjack-1').legal; i++)
       act(a, 'blackjack-1', { game: 'blackjack', action: { type: 'stand' } });
     for (let i = 0; i < 12 && view(a, 'blackjack-1').phase === 'playing'; i++)
@@ -301,6 +313,80 @@ describe('Blackjack table', () => {
       paired ? 20 * ({ mixed: 7, colored: 13, perfect: 26 } as const)[me.pairs!.result!] : 0,
     );
     expect(a.session.chips).toBe(930 + me.hands[0]!.payout + me.pairs!.payout);
+  });
+
+  it('takes a 21+3 side bet, settled on your two cards and the dealer’s up card', () => {
+    const a = player('Tri');
+    sit(a, 'blackjack-1');
+    act(a, 'blackjack-1', { game: 'blackjack', action: { type: 'bet', amount: 50, threes: 51 } });
+    expect(a.last('error')?.message).toMatch(/up to your main bet/);
+    act(a, 'blackjack-1', {
+      game: 'blackjack',
+      action: { type: 'bet', amount: 50, pairs: 10, threes: 20 },
+    });
+    expect(a.session.chips).toBe(920); // all three on the felt
+    advance(BLACKJACK_TIMING.dealMs * 4);
+    declineInsurance(a, 'blackjack-1');
+    for (let i = 0; i < 10 && view(a, 'blackjack-1').legal; i++)
+      act(a, 'blackjack-1', { game: 'blackjack', action: { type: 'stand' } });
+    for (let i = 0; i < 12 && view(a, 'blackjack-1').phase === 'playing'; i++)
+      advance(BLACKJACK_TIMING.drawMs);
+    const v = view(a, 'blackjack-1');
+    expect(v.phase).toBe('result');
+    const me = v.players[0]!;
+    const [c1, c2] = me.hands[0]!.cards.map((c) => parseCards(c)[0]!);
+    const kind = blackjack.threesKind(c1!, c2!, parseCards(v.dealer[0]!)[0]!);
+    expect(me.threes!.result).toBe(kind);
+    expect(me.threes!.payout).toBe(kind ? 20 * (blackjack.THREES_PAYS[kind] + 1) : 0);
+    expect(a.session.chips).toBe(920 + me.hands[0]!.payout + me.pairs!.payout + me.threes!.payout);
+  });
+
+  it('offers insurance with an ace up, for half the bet, and pays it 2:1 on a dealer blackjack', () => {
+    // Deal until the dealer shows an ace.
+    for (let round = 0; round < 300; round++) {
+      server = new GameServer({ now: () => time, startingChips: 1000 });
+      const a = player(`Ins${round}`);
+      sit(a, 'blackjack-1');
+      act(a, 'blackjack-1', { game: 'blackjack', action: { type: 'bet', amount: 50 } });
+      advance(BLACKJACK_TIMING.dealMs * 4);
+      let v = view(a, 'blackjack-1');
+      if (!v.dealer[0]?.startsWith('A')) continue;
+      // Nobody plays until it's decided; it costs half the bet.
+      expect(v.insurance).toEqual({ pending: [a.session.id], cost: 25 });
+      expect(v.legal).toBeNull();
+      act(a, 'blackjack-1', { game: 'blackjack', action: { type: 'insure' } });
+      expect(a.session.chips).toBe(925);
+      for (let i = 0; i < 10 && view(a, 'blackjack-1').legal; i++)
+        act(a, 'blackjack-1', { game: 'blackjack', action: { type: 'stand' } });
+      for (let i = 0; i < 12 && view(a, 'blackjack-1').phase === 'playing'; i++)
+        advance(BLACKJACK_TIMING.drawMs);
+      v = view(a, 'blackjack-1');
+      expect(v.phase).toBe('result');
+      const me = v.players[0]!;
+      const dealerBlackjack = v.dealer.length === 2 && v.dealerTotal === 21;
+      expect(me.insurance).toEqual({ bet: 25, payout: dealerBlackjack ? 75 : 0 });
+      expect(a.session.chips).toBe(925 + me.hands[0]!.payout + me.insurance!.payout);
+      return;
+    }
+    throw new Error('never dealt an ace up');
+  });
+
+  it('turns insurance down for you if you let the clock run out', () => {
+    for (let round = 0; round < 300; round++) {
+      server = new GameServer({ now: () => time, startingChips: 1000 });
+      const a = player(`Slow${round}`);
+      sit(a, 'blackjack-1');
+      act(a, 'blackjack-1', { game: 'blackjack', action: { type: 'bet', amount: 50 } });
+      advance(BLACKJACK_TIMING.dealMs * 4);
+      if (!view(a, 'blackjack-1').insurance) continue;
+      advance(BLACKJACK_TIMING.turnMs);
+      const v = view(a, 'blackjack-1');
+      expect(v.insurance).toBeNull();
+      expect(v.players[0]!.insurance).toBeNull();
+      expect(a.session.chips).toBeLessThanOrEqual(950 + 125); // only the main bet in play
+      return;
+    }
+    throw new Error('never dealt an ace up');
   });
 
   it('tells you when your turn opens, right after the last card lands', () => {

@@ -251,7 +251,15 @@ class BlackjackVisual implements TableVisual {
   update(t: TableView): void {
     if (t.game !== 'blackjack') return;
     const view: BlackjackView = t.state;
-    const key = JSON.stringify([view.phase, view.dealer, view.players, view.bets, view.pairBets]);
+    const key = JSON.stringify([
+      view.phase,
+      view.dealer,
+      view.players,
+      view.bets,
+      view.pairBets,
+      view.threesBets,
+      view.insurance,
+    ]);
     if (key === this.lastKey) return;
     this.lastKey = key;
     this.layer.clear();
@@ -290,8 +298,21 @@ class BlackjackVisual implements TableVisual {
         if (bet) chips(at.bet, bet);
         const pairs = view.pairBets?.[seat.id];
         if (pairs) chips(at.pairs, pairs);
+        const threes = view.threesBets?.[seat.id];
+        if (threes) chips(at.threes, threes);
         return;
       }
+      // 21+3 the same way, and insurance on the insurance line (paid beside it).
+      if (p.threes && (p.threes.result !== null || view.phase !== 'result'))
+        chips(at.threes, p.threes.bet);
+      if (p.threes && p.threes.payout > 0)
+        chips(at.threes, p.threes.payout - p.threes.bet, 0.26, facing);
+      // The dealer collects insurance as soon as they've peeked and play goes on: it shows while
+      // the offer's open, and again when it paid.
+      if (p.insurance && (view.insurance || p.insurance.payout > 0))
+        chips(at.insurance, p.insurance.bet);
+      if (p.insurance && p.insurance.payout > 0)
+        chips(at.insurance, p.insurance.payout - p.insurance.bet, 0.26, facing);
       // Perfect Pairs: the chips sit in their circle till it's settled; a pair is paid beside them.
       if (p.pairs && (p.pairs.result !== null || view.phase !== 'result'))
         chips(at.pairs, p.pairs.bet);

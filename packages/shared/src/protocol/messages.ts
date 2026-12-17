@@ -128,9 +128,15 @@ export const tableActionSchema = z.discriminatedUnion('game', [
   z.object({
     game: z.literal('blackjack'),
     action: z.discriminatedUnion('type', [
-      // `pairs`: an optional Perfect Pairs side bet, up to the main bet.
-      z.object({ type: z.literal('bet'), amount: chips, pairs: chips.optional() }),
-      z.object({ type: z.enum(['hit', 'stand', 'double', 'split']) }),
+      // `pairs`, `threes`: optional Perfect Pairs and 21+3 side bets, each up to the main bet.
+      z.object({
+        type: z.literal('bet'),
+        amount: chips,
+        pairs: chips.optional(),
+        threes: chips.optional(),
+      }),
+      // insure / noInsurance: answering the insurance offer when the dealer shows an ace.
+      z.object({ type: z.enum(['hit', 'stand', 'double', 'split', 'insure', 'noInsurance']) }),
     ]),
   }),
   z.object({
