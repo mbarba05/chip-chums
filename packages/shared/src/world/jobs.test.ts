@@ -50,6 +50,22 @@ describe('the valet lot', () => {
     expect(atValetCurb({ ...VALET_CURBS[0]!, rotY: 0 })).toBe(false);
     expect(atValetCurb({ ...VALET_CURBS[0]!, x: VALET_CURBS[0]!.x + 20 })).toBe(false);
   });
+
+  it('also takes a car left at the curb on Main Street, facing west with the traffic', () => {
+    const street = { x: -10, z: ROAD.minZ + 1.6, rotY: -Math.PI / 2 };
+    expect(onRoad(street, longest)).toBe(true);
+    expect(atValetCurb(street)).toBe(true);
+    expect(atValetCurb({ ...street, rotY: Math.PI / 2 })).toBe(false); // wrong side of the road
+    expect(atValetCurb({ ...street, x: 14 })).toBe(false); // where arriving guests turn in
+    // The guest drives straight off west from there, staying on the road.
+    const route = departureRoute(street);
+    for (let d = 0; ; d += 0.5) {
+      const p = alongRoute(route, d);
+      expect(onRoad(p, longest)).toBe(true);
+      expect(Math.sin(p.rotY)).toBeLessThan(0);
+      if (p.done) break;
+    }
+  });
 });
 
 describe('the valet drive', () => {

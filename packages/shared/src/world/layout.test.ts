@@ -8,6 +8,7 @@ import {
   PARK,
   POND,
   ROAD,
+  STOREFRONT_Z,
   TOWN_EDGE,
   extentOfLevel,
   SEAT_REACH,
@@ -77,13 +78,15 @@ describe('CASINO_FLOOR layout', () => {
     expect(openingsIn(CASINO_FLOOR, 1)).toHaveLength(1);
   });
 
-  it('spawns players out on the street, facing the front doors', () => {
+  it('spawns players across the street, facing the front doors', () => {
     const { x, z, rotY } = CASINO_FLOOR.spawn;
     expect(roomOf(CASINO_FLOOR, x, z)).toBeNull();
     expect(isWalkable(CASINO_FLOOR, x, z)).toBe(true);
     const door = CASINO_FLOOR.frontDoor!;
     expect(Math.abs(x - door.x)).toBeLessThan(door.width / 2);
-    expect(z).toBeLessThan(ROAD.minZ); // on the sidewalk, not in the road
+    expect(z).toBeGreaterThan((ROAD.minZ + ROAD.maxZ) / 2); // the far side of the street
+    // The camera, at its usual distance behind, stays out of the shops across the street.
+    expect(z + 9 * Math.cos(0.45)).toBeLessThan(STOREFRONT_Z - 0.5);
     expect(Math.cos(rotY)).toBeCloseTo(-1); // facing -z, toward the building
   });
 

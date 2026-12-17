@@ -108,6 +108,18 @@ export const VALET_CURB_ZONE = {
   maxZ: ROAD.minZ + 0.5,
 };
 
+/**
+ * The other place a fetched car can be left for its guest: at the curb on the casino's side
+ * of Main Street, facing west with the traffic, short of where arriving guests turn in (so
+ * nobody has to squeeze in beside the cars waiting at the doors).
+ */
+export const VALET_STREET_ZONE = {
+  minX: -26,
+  maxX: 8,
+  minZ: ROAD.minZ - 0.3,
+  maxZ: ROAD.minZ + 4,
+};
+
 /** Where a guest waits for their car: beside the valet stand. */
 export const VALET_WAIT_SPOT = { x: VALET_STAND.x + 1.2, z: VALET_STAND.z + 0.6 };
 
@@ -135,6 +147,13 @@ export function arrivalRoute(curb: Pose): Pose[] {
  * right-hand lane.
  */
 export function departureRoute(from: Pose): Pose[] {
+  // Left at the curb on Main Street: straight on west from there.
+  if (from.z >= ROAD.minZ - 0.5)
+    return withHeadings([
+      { x: from.x, z: from.z },
+      { x: from.x - 8, z: LANE_Z },
+      { x: -70, z: LANE_Z },
+    ]);
   const out = { x: from.x - 2.5, z: VALET_CURBS[0]!.z + 2.3 };
   const round = { x: Math.min(out.x - 1, -10), z: out.z + 0.3 };
   const merge = { x: Math.min(round.x - 4, -16), z: LANE_Z - 1 };
@@ -186,8 +205,25 @@ export function bayAt(pose: Pose): ValetBay | undefined {
   return VALET_BAYS.find((b) => Math.abs(pose.x - b.x) <= 0.9 && Math.abs(pose.z - b.z) <= 1.3);
 }
 
-/** A car brought round to the front doors, lined up with the drive. */
+/** A car brought round for its guest: lined up at the doors, or at the curb on Main Street facing west. */
 export function atValetCurb(pose: Pose): boolean {
+  return atValetDoors(pose) || atValetStreet(pose);
+}
+
+/** At the curb on the casino's side of Main Street, pointing west with the traffic. */
+export function atValetStreet(pose: Pose): boolean {
+  const c = VALET_STREET_ZONE;
+  return (
+    Math.sin(pose.rotY) < -0.94 &&
+    pose.x >= c.minX &&
+    pose.x <= c.maxX &&
+    pose.z >= c.minZ &&
+    pose.z <= c.maxZ
+  );
+}
+
+/** Lined up with the drive in front of the doors. */
+function atValetDoors(pose: Pose): boolean {
   const c = VALET_CURB_ZONE;
   return (
     along(pose.rotY, 'x') &&

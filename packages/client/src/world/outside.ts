@@ -53,6 +53,8 @@ const PARAPET = 1.8;
 /** How tall the doorways out to the balcony are. */
 const BALCONY_DOOR_HEIGHT = 3.4;
 const WALL_THICKNESS = 0.5;
+/** How wide the gold posts either side of the front doors are. */
+const DOOR_POST = 0.3;
 /** People this close to the doors make them slide open. */
 const DOOR_SENSOR = 3.4;
 
@@ -224,12 +226,14 @@ function buildLowerFacade(
 
   // Inside: the same baseboard and neon as the other walls.
   const trim = toon('#24163a');
-  // Clear of the wall's outer face and the doorway edges, or they flicker.
+  // Clear of the wall's outer face and the doorway edges, or they flicker. It stops short of
+  // the gold door posts too: their inner faces are in the same plane as its inner face.
   const inner = wallZ - 0.2;
+  const post = DOOR_POST / 2 + 0.03;
   for (const [x0, x1] of door.width > 0
     ? [
-        [left, d0],
-        [d1, right],
+        [left, d0 - post],
+        [d1 + post, right],
       ]
     : [[left, right]]) {
     addMesh(wall, new THREE.BoxGeometry(x1! - x0! - 0.04, 1.6, 0.3), trim, {
@@ -290,16 +294,22 @@ function buildLowerFacade(
   const panels: Array<{ mesh: THREE.Object3D; closedX: number; dir: number }> = [];
   if (door.width > 0) {
     for (const x of [d0, d1])
-      addMesh(wall, new THREE.BoxGeometry(0.3, DOOR_HEIGHT, WALL_THICKNESS + 0.2), gold, {
+      addMesh(wall, new THREE.BoxGeometry(DOOR_POST, DOOR_HEIGHT, WALL_THICKNESS + 0.2), gold, {
         x,
         y: DOOR_HEIGHT / 2,
         z: wallZ,
       });
-    addMesh(wall, new THREE.BoxGeometry(door.width + 0.3, 0.3, WALL_THICKNESS + 0.2), gold, {
-      x: door.x,
-      y: DOOR_HEIGHT,
-      z: wallZ,
-    });
+    // The lintel overhangs the posts a touch, front, back and sides: no shared faces to flicker.
+    addMesh(
+      wall,
+      new THREE.BoxGeometry(door.width + DOOR_POST + 0.08, 0.3, WALL_THICKNESS + 0.26),
+      gold,
+      {
+        x: door.x,
+        y: DOOR_HEIGHT,
+        z: wallZ,
+      },
+    );
     const glass = noOutline(
       toon('#9fe3ff', { transparent: true, opacity: 0.35, depthWrite: false }),
     );
@@ -746,8 +756,9 @@ function addLampPost(g: THREE.Group, x: number, z: number, ax: number, az: numbe
   const iron = toon('#2a1838');
   addMesh(g, new THREE.CylinderGeometry(0.3, 0.38, 0.5, 12), iron, { x, y: 0.25, z });
   addMesh(g, new THREE.CylinderGeometry(0.1, 0.13, 5.4, 10), iron, { x, y: 2.9, z });
-  addMesh(g, new THREE.BoxGeometry(ax ? 1.4 : 0.12, 0.12, az ? 1.4 : 0.12), iron, {
-    x: x + ax * 0.6,
+  // The arm starts inside the pole (an end flush with its surface flickers).
+  addMesh(g, new THREE.BoxGeometry(ax ? 1.5 : 0.12, 0.12, az ? 1.5 : 0.12), iron, {
+    x: x + ax * 0.55,
     y: 5.5,
     z: z + az * 0.6,
   });
