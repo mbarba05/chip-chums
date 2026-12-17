@@ -194,6 +194,8 @@ export class Game {
   private readonly tableViews = new Map<string, TableView>();
   /** A chip update arrived while a wheel or reels were still turning. */
   private chipsDirty = false;
+  /** While looking round on foot: the camera yaw walking is steered by (frozen at the press). */
+  private moveYaw: number | null = null;
   /** The total last shown in the HUD. */
   private shownChips = 0;
   /**
@@ -1281,7 +1283,8 @@ export class Game {
 
     const drunkAmount = this.drunkFrame(inLobby, time, dt);
     // Behind the wheel the car moves you; during a break-in you stay put.
-    const driving = inLobby && this.cars.driveFrame(dt, look.dx !== 0 || look.dy !== 0);
+    // Holding the mouse down to look round: the car camera stays where you point it.
+    const driving = inLobby && this.cars.driveFrame(dt, this.input.looking);
     if (inLobby) {
       this.races.frame(this.input);
       this.fans.update(
@@ -1298,7 +1301,11 @@ export class Game {
     }
     if (inLobby) this.jobs.frame(time);
     this.player.frozen = !inLobby || driving || this.cars.heist.open || this.fitting.active;
-    this.player.update(this.input, this.orbit.state.yaw, time, dt);
+    // Looking round while walking (mouse held) only looks: you keep walking the way you were
+    // headed when you pressed. Let go and "forward" is the way the camera faces again.
+    if (this.input.looking) this.moveYaw ??= this.orbit.state.yaw;
+    else this.moveYaw = null;
+    this.player.update(this.input, this.moveYaw ?? this.orbit.state.yaw, time, dt);
     if (this.fitting.active) {
       // Trying things on: drag or A/D turn your critter round on its spot.
       const key = (...codes: string[]) => (codes.some((c) => this.input.isDown(c)) ? 1 : 0);

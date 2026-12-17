@@ -166,10 +166,12 @@ export class BlackjackPanel implements TableScreen<BlackjackView> {
     this.renderMyHands(view);
 
     // Actions: rebuild only when the situation changes, so a click isn't lost mid-render.
-    const key = `${view.phase}|${view.turn?.playerId}|${view.turn?.hand}|${JSON.stringify(view.legal)}|${view.bets[me]}`;
-    const prevKey = prev
-      ? `${prev.phase}|${prev.turn?.playerId}|${prev.turn?.hand}|${JSON.stringify(prev.legal)}|${prev.bets[me]}`
-      : '';
+    // The insurance offer counts: it can arrive with nothing else changing, and its buttons
+    // have to appear (and go once you've answered).
+    const actionKey = (v: BlackjackView) =>
+      `${v.phase}|${v.turn?.playerId}|${v.turn?.hand}|${JSON.stringify(v.legal)}|${v.bets[me]}|${v.insurance?.cost ?? '-'}`;
+    const key = actionKey(view);
+    const prevKey = prev ? actionKey(prev) : '';
     if (key !== prevKey) this.renderActions(view);
     this.picker.update(view.limits, wallet);
     this.timer.set(view.legal ? view.turnDeadline : null);

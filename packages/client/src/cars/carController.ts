@@ -244,7 +244,7 @@ export class CarController {
     return this.driving ? { carId: this.driving.carId, ...this.driving.pose } : null;
   }
 
-  driveFrame(dt: number, dragged: boolean): boolean {
+  driveFrame(dt: number, looking: boolean): boolean {
     const d = this.driving;
     if (!d) return false;
     const car = this.fleet.get(d.carId);
@@ -274,8 +274,9 @@ export class CarController {
     }
     player.teleport(d.pose.x, d.pose.z, d.pose.rotY, 0);
     sound.setEngine(d.pose.speed, model.maxSpeed);
-    // The camera swings round behind the car as it moves (unless you're looking around).
-    if (!dragged && Math.abs(d.pose.speed) > 1.5) {
+    // The camera swings round behind the car as it moves, unless you're holding the mouse
+    // down to look round: then it stays where you point it.
+    if (!looking && Math.abs(d.pose.speed) > 1.5) {
       const behind = d.pose.rotY + Math.PI;
       const diff = Math.atan2(
         Math.sin(behind - orbit.state.yaw),
