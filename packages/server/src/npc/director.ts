@@ -59,6 +59,8 @@ export function targetPopulation(humans: number): number {
 }
 
 export const NPC_SPAWN_GAP_MS = 2500;
+/** After a nudge, how long until the player sits (the patron's out of the chair by then). */
+export const NUDGE_SEAT_MS = 1200;
 
 export interface DirectorHost extends PatronHost {
   /**
@@ -80,7 +82,9 @@ export interface DirectorHost extends PatronHost {
 
 export class NpcDirector {
   readonly patrons: Patron[] = [];
-  private readonly crowd: Crowd = { patrons: this.patrons, claims: new Set() };
+  private readonly crowd: Crowd = { patrons: this.patrons, claims: new Set(), held: new Map() };
+  /** Players waiting to sit where a patron just got up for them. */
+  private readonly waiting: Array<{ playerId: string; tableId: string; at: number }> = [];
   private nextSpawnAt = 0;
   private disposed = false;
 
@@ -108,7 +112,7 @@ export class NpcDirector {
         this.patrons.find((p) => !p.seatedAt && !p.session.perchId) ?? this.patrons[0]!;
       this.remove(leaving);
     }
-    this.yieldSeats();
+    this.seatWaiting(now);
     for (const p of [...this.patrons]) p.tick(now);
   }
 
@@ -119,17 +123,36 @@ export class NpcDirector {
     for (const p of [...this.patrons]) this.remove(p);
   }
 
-  /** If a real player is waiting at a table with no free seat, an NPC there stands up. */
-  private yieldSeats(): void {
-    for (const table of this.lobby.tables.values()) {
-      if (table.seats.includes(null)) continue;
-      const npcSession = table.seats.find((s) => s?.isNpc);
-      if (!npcSession) continue;
-      const { x, z, interactRadius } = table.layout;
-      const someoneWaiting = [...this.lobby.members.values()].some(
-        (m) => !m.isNpc && !m.tableId && Math.hypot(m.x - x, m.z - z) <= interactRadius + 1,
-      );
-      if (someoneWaiting) this.patrons.find((p) => p.session === npcSession)?.standUp();
+  /**
+   * A player nudged a patron for their seat at a full table: the patron says something,
+   * gets up and walks off, and a moment later (once they're out of the chair) the player
+   * sits down. The seat is kept from other patrons meanwhile. False if no patron sits there.
+   */
+  nudge(player: Session, tableId: string): boolean {
+    const table = this.lobby.tables.get(tableId);
+    if (!table) return false;
+    const now = this.host.now();
+    if ((this.crowd.held?.get(tableId) ?? 0) > now) return true; // someone's already getting up
+    // The patron who's played longest… or simply the first one there.
+    const npc = table.seats.find((s) => s?.isNpc);
+    const patron = npc && this.patrons.find((p) => p.session === npc);
+    if (!patron) return false;
+    patron.makeWay();
+    this.crowd.held?.set(tableId, now + NUDGE_SEAT_MS + 2000);
+    this.waiting.push({ playerId: player.id, tableId, at: now + NUDGE_SEAT_MS });
+    return true;
+  }
+
+  private seatWaiting(now: number): void {
+    for (let i = this.waiting.length - 1; i >= 0; i--) {
+      const w = this.waiting[i]!;
+      if (now < w.at) continue;
+      this.waiting.splice(i, 1);
+      this.crowd.held?.delete(w.tableId);
+      const player = this.lobby.members.get(w.playerId);
+      // Still here, still standing: take the seat (through the usual checks).
+      if (player && !player.tableId && !player.carId)
+        this.host.receive(player, { type: 'sit', tableId: w.tableId });
     }
   }
 

@@ -78,6 +78,7 @@ const IN_CAR_BLOCKED = new Set<ClientMessage['type']>([
   'move',
   'jump',
   'sit',
+  'nudge',
   'perch',
   'buyDrink',
   'restyle',
@@ -384,6 +385,11 @@ export class GameServer {
           return this.fail(session, 'illegal_action', 'You’re napping');
         if (session.perchId) return this.fail(session, 'illegal_action', 'Stand up first');
         return this.onSit(session, message.tableId);
+      case 'nudge':
+        if (session.asleep(this.now()))
+          return this.fail(session, 'illegal_action', 'You’re napping');
+        if (session.perchId) return this.fail(session, 'illegal_action', 'Stand up first');
+        return this.onNudge(session, message.tableId);
       case 'buyDrink':
         return this.onBuyDrink(session, message.drink);
       case 'sip':
@@ -741,6 +747,22 @@ export class GameServer {
     if (error) return this.fail(session, error.code, error.message);
     session.tableId = table.id;
     lobby.broadcast({ type: 'tableUpdate', table: table.info() });
+  }
+
+  /** At a full table, ask a patron to give up their seat for you. */
+  private onNudge(session: Session, tableId: string): void {
+    const lobby = this.lobbyOf(session);
+    if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
+    const table = lobby.tables.get(tableId);
+    if (!table) return this.fail(session, 'table_not_found', 'No such table');
+    if (session.tableId)
+      return this.fail(session, 'illegal_action', 'Stand up from your current table first');
+    if (!this.within(session, table.layout, table.layout.interactRadius))
+      return this.fail(session, 'illegal_action', 'Walk closer to the table first');
+    // A free seat after all: just sit.
+    if (table.seats.includes(null)) return this.onSit(session, tableId);
+    if (!this.npcsEnabled || !this.directorFor(lobby).nudge(session, tableId))
+      return this.fail(session, 'table_full', 'Every seat is taken by players');
   }
 
   protected standUp(session: Session): void {

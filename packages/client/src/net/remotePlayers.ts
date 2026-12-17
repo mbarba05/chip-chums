@@ -57,6 +57,11 @@ export class RemotePlayers {
     private readonly area: AreaLayout,
   ) {}
 
+  /** An NPC patron (run by the server), not a real player. */
+  isNpc(id: string): boolean {
+    return this.players.get(id)?.npc ?? false;
+  }
+
   /** Other real players (not NPC patrons). */
   get humanCount(): number {
     let n = 0;
