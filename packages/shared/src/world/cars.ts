@@ -21,7 +21,15 @@ import {
   type Circle,
   type Rect,
 } from './layout';
-import { SPEEDWAY, SPEEDWAY_GATE, SURFACE_PACE, TRACKS, TRACK_IDS, surfaceAt } from './speedway';
+import {
+  BOARD_POSTS,
+  SPEEDWAY,
+  SPEEDWAY_GATE,
+  SURFACE_PACE,
+  TRACKS,
+  TRACK_IDS,
+  surfaceAt,
+} from './speedway';
 
 export const CAR_MODEL_IDS = ['bubble', 'sedan', 'pickup', 'roadster'] as const;
 export type CarModelId = (typeof CAR_MODEL_IDS)[number];
@@ -121,6 +129,7 @@ export const DRIVE_AREAS: Rect[] = [
 export const CAR_OBSTACLES: Circle[] = [
   ...STREET_LAMPS,
   ...TRACK_IDS.flatMap((t) => TRACKS[t].bales),
+  ...BOARD_POSTS,
   ...TOWN_BENCHES.flatMap((b) => b.obstacles).filter((o) =>
     DRIVE_AREAS.some((r) => o.x >= r.minX && o.x <= r.maxX && o.z >= r.minZ && o.z <= r.maxZ),
   ),

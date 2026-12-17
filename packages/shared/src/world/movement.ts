@@ -16,6 +16,7 @@ import {
   type Rect,
   type Stairs,
 } from './layout';
+import { terrainHeight } from './speedway';
 
 /** Walking speed in world units per second. Below the server's limit, with headroom for jitter. */
 export const WALK_SPEED = 6;
@@ -57,10 +58,16 @@ export function floorHeight(area: AreaLayout, level: number): number {
   return area.floors.find((f) => f.level === level)?.y ?? 0;
 }
 
-/** How high someone standing here is: a floor's height, or partway up the stairs. */
+/**
+ * How high someone standing here is: a floor's height, partway up the stairs, or (out of
+ * doors, on the ground) on a hill at the speedway.
+ */
 export function heightAt(area: AreaLayout, x: number, z: number, level: number): number {
   const on = stairsAt(area, x, z);
-  if (!on) return floorHeight(area, level);
+  if (!on) {
+    const floor = floorHeight(area, level);
+    return level === 0 && area.outdoors ? floor + terrainHeight(x, z) : floor;
+  }
   const bottom = floorHeight(area, on.stairs.from);
   return bottom + (floorHeight(area, on.stairs.to) - bottom) * on.progress;
 }

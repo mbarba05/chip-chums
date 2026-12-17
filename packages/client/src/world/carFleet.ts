@@ -15,6 +15,7 @@ import {
   type Circle,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
+import { setOnGround } from '../cars/onGround';
 import { SnapshotBuffer } from '../net/interpolation';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 
@@ -395,13 +396,11 @@ export class CarFleet {
     for (const [id, e] of this.cars) {
       const root = e.parts.root;
       if (this.mine?.id === id) {
-        root.position.set(this.mine.x, 0, this.mine.z);
-        root.rotation.y = this.mine.rotY;
+        setOnGround(root, this.mine.x, this.mine.z, this.mine.rotY);
       } else {
         const s = e.buffer.sample(nowMs);
         if (s) {
-          root.position.set(s.x, 0, s.z);
-          root.rotation.y = s.rotY;
+          setOnGround(root, s.x, s.z, s.rotY);
         }
       }
       // Spin the wheels by how far it rolled (backwards in reverse).

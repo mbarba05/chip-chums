@@ -1,7 +1,11 @@
 /**
- * Chip Speedway, past the east end of Oak Street: an asphalt oval and a
- * twisty dirt track side by side inside one fenced lot, with a pit lane by
- * the gate.
+ * Chip Speedway, past the east end of Oak Street: an asphalt oval, a twisty
+ * dirt track, and out east Ridge Run, a long road course over hills, all
+ * inside one fenced lot, with a pit lane by the gate.
+ *
+ * The lot is flat except round Ridge Run: its road climbs and drops along a
+ * height profile, and the grass either side banks down to the flat
+ * (terrainHeight), so cars, critters and the camera ride over the hills.
  *
  * Each track is a closed center line, resampled every half meter, so "how
  * far round" and "how far off the line" are quick to look up. Racing on a
@@ -20,12 +24,12 @@ interface Point {
 }
 
 /** The fenced lot the tracks are in. You can drive (slowly, on grass) anywhere inside. */
-export const SPEEDWAY: Rect = { minX: 52, maxX: 136, minZ: 84, maxZ: 168 };
+export const SPEEDWAY: Rect = { minX: 52, maxX: 262, minZ: 82, maxZ: 230 };
 /** The gate from the end of Oak Street into the pit lane. */
 export const SPEEDWAY_GATE: Rect = { minX: 44, maxX: 54, minZ: 104, maxZ: 116 };
 
-export type TrackId = 'oval' | 'dirt';
-export const TRACK_IDS: readonly TrackId[] = ['oval', 'dirt'];
+export type TrackId = 'oval' | 'dirt' | 'ridge';
+export const TRACK_IDS: readonly TrackId[] = ['oval', 'dirt', 'ridge'];
 
 export interface Rival {
   name: string;
@@ -53,11 +57,20 @@ export interface RaceTrack {
   rivals: Rival[];
   /** Hay bales on the outside of the tight corners (solid). */
   bales: Circle[];
+  /** How high the road is at each point of `line` (all 0 on a flat track). */
+  heights: number[];
+  /** The two sides of the grid, this far either side of the center line. */
+  gridLane: number;
   /** Cash to enter a race (back if you pull out before the countdown). */
   entry: number;
   /** Cash for finishing 1st, 2nd and 3rd, counting the computer's rivals too. */
   prizes: number[];
 }
+
+/** Cars on a grid: players take the front, the computer's rivals fill the rest. */
+export const GRID_SLOTS = 8;
+/** How far behind the start line a grid slot is (negative: before the line). */
+const gridAlong = (slot: number) => -(5 + 7 * Math.floor(slot / 2));
 
 /** What a race pays: 1st triples your entry, 2nd doubles it, 3rd gets it back. */
 const prizesFor = (entry: number) => [entry * 3, entry * 2, entry];
@@ -114,8 +127,8 @@ function resample(path: Point[]): Point[] {
 
 /** The oval: two straights joined by half circles, run anticlockwise (left turns). */
 function ovalPath(): Point[] {
-  const cx = 74;
-  const r = 12;
+  const cx = 72;
+  const r = 11;
   const south = 104;
   const north = 148;
   const pts: Point[] = [];
@@ -160,7 +173,74 @@ const DIRT_POINTS: Point[] = [
   { x: 129, z: 97 },
 ];
 
+/**
+ * Ridge Run: a long road course out east. Up the west straight from the start, over the
+ * top and down the far side, then in from the bottom corner for a climb up a hill to a
+ * hairpin and a plunge back down. Stretches side by side stay 25 m apart, so the banks
+ * either side of one never reach another.
+ */
+const RIDGE_POINTS: Point[] = [
+  { x: 150, z: 134 },
+  { x: 150, z: 154 },
+  { x: 151, z: 174 },
+  { x: 157, z: 199 },
+  { x: 173, z: 213 },
+  { x: 200, z: 216 },
+  { x: 227, z: 214 },
+  { x: 244, z: 201 },
+  { x: 249, z: 176 },
+  { x: 249, z: 140 },
+  { x: 247.5, z: 114 },
+  { x: 242.5, z: 101.5 },
+  { x: 230.5, z: 96.5 },
+  { x: 218.5, z: 101.5 },
+  { x: 213.5, z: 114 },
+  { x: 214, z: 140 },
+  { x: 213.5, z: 160 },
+  { x: 210, z: 171.5 },
+  { x: 200.75, z: 176 },
+  { x: 191.5, z: 171.5 },
+  { x: 188, z: 160 },
+  { x: 188, z: 132 },
+  { x: 185, z: 113 },
+  { x: 175, z: 101.5 },
+  { x: 162, z: 96.5 },
+  { x: 153, z: 101 },
+  { x: 150, z: 114 },
+];
+/**
+ * How high Ridge Run's road is (meters), by how far round it is (a share of a lap).
+ * Flat round the start and its grid, then the rises and falls.
+ */
+const RIDGE_HILLS: Array<[number, number]> = [
+  [0, 0],
+  [0.06, 0],
+  [0.2, 6],
+  [0.29, 7],
+  [0.37, 3.5],
+  [0.45, 5.5],
+  [0.55, 0.5],
+  [0.62, 3],
+  [0.72, 7.5],
+  [0.8, 4],
+  [0.88, 0],
+  [1, 0],
+];
+
 const heading = (a: Point, b: Point) => Math.atan2(b.x - a.x, b.z - a.z);
+
+/** Height along a profile at a share `f` of the lap, eased between its points. */
+function profileAt(profile: Array<[number, number]>, f: number): number {
+  for (let i = 0; i + 1 < profile.length; i++) {
+    const [f0, h0] = profile[i]!;
+    const [f1, h1] = profile[i + 1]!;
+    if (f >= f0 && f <= f1) {
+      const t = (f - f0) / (f1 - f0);
+      return h0 + (h1 - h0) * (0.5 - Math.cos(t * Math.PI) / 2);
+    }
+  }
+  return 0;
+}
 
 function build(
   id: TrackId,
@@ -171,9 +251,11 @@ function build(
   entry: number,
   path: Point[],
   rivals: Rival[],
+  hills: Array<[number, number]> = [],
 ): RaceTrack {
   const line = resample(path);
   const length = line.length * STEP;
+  const gridLane = Math.min(3, width / 4);
   const track: RaceTrack = {
     id,
     name,
@@ -186,12 +268,14 @@ function build(
     checkpoints: [length / 4, length / 2, (3 * length) / 4],
     rivals,
     bales: [],
+    heights: line.map((_, i) => (hills.length ? profileAt(hills, i / line.length) : 0)),
+    gridLane,
     entry,
     prizes: prizesFor(entry),
   };
   // The grid: rows every 7 m behind the line, two abreast.
-  for (let k = 0; k < 6; k++) {
-    const p = trackPoint(track, -(5 + 7 * Math.floor(k / 2)), k % 2 ? 2 : -2);
+  for (let k = 0; k < GRID_SLOTS; k++) {
+    const p = trackPoint(track, gridAlong(k), k % 2 ? gridLane : -gridLane);
     track.grid.push(p);
   }
   if (surface === 'dirt') {
@@ -213,17 +297,130 @@ function build(
   return track;
 }
 
+/*
+ * Rivals: enough to fill the grid behind one player, each keeping to its own lane, two
+ * meters from the next, so they never drive through each other.
+ */
 export const TRACKS: Record<TrackId, RaceTrack> = {
-  oval: build('oval', 'The Oval', 'asphalt', 9, 4, 20, ovalPath(), [
-    { name: 'Turbo Tabby', model: 'roadster', color: '#e8414b', speed: 21, lane: 2.2 },
-    { name: 'Mama Moose', model: 'pickup', color: '#2fae64', speed: 17, lane: -2.2 },
+  oval: build('oval', 'The Oval', 'asphalt', 13, 4, 20, ovalPath(), [
+    { name: 'Turbo Tabby', model: 'roadster', color: '#e8414b', speed: 21, lane: 4 },
+    { name: 'Mama Moose', model: 'pickup', color: '#2fae64', speed: 17, lane: -4 },
     { name: 'Zippy Zed', model: 'sedan', color: '#7b4bd1', speed: 18.5, lane: 0 },
+    { name: 'Hot Rod Hank', model: 'roadster', color: '#ff9f1a', speed: 19.5, lane: 2 },
+    { name: 'Penny Pedal', model: 'bubble', color: '#ff6fb5', speed: 16, lane: -2 },
   ]),
-  dirt: build('dirt', 'Mud Run', 'dirt', 8, 3, 30, smooth(DIRT_POINTS), [
-    { name: 'Dusty', model: 'pickup', color: '#9a5530', speed: 15, lane: 1.6 },
-    { name: 'Gravel Gus', model: 'bubble', color: '#ffc83d', speed: 13.5, lane: -1.6 },
-    { name: 'Rally Roo', model: 'roadster', color: '#3cc6c0', speed: 17, lane: 0 },
+  dirt: build('dirt', 'Mud Run', 'dirt', 10, 3, 30, smooth(DIRT_POINTS), [
+    { name: 'Dusty', model: 'pickup', color: '#9a5530', speed: 15, lane: 3 },
+    { name: 'Gravel Gus', model: 'bubble', color: '#ffc83d', speed: 13.5, lane: -3 },
+    { name: 'Rally Roo', model: 'roadster', color: '#3cc6c0', speed: 17, lane: 1 },
+    { name: 'Mudflap Molly', model: 'sedan', color: '#5b8c3a', speed: 14.5, lane: -1 },
   ]),
+  ridge: build(
+    'ridge',
+    'Ridge Run',
+    'asphalt',
+    13,
+    2,
+    40,
+    smooth(RIDGE_POINTS),
+    [
+      { name: 'Peak Pete', model: 'roadster', color: '#e8414b', speed: 20.5, lane: 4 },
+      { name: 'Switchback Sal', model: 'sedan', color: '#4b8bff', speed: 18, lane: -4 },
+      { name: 'Summit Sue', model: 'roadster', color: '#ffc83d', speed: 19.5, lane: 0 },
+      { name: 'Boulder Bo', model: 'pickup', color: '#9a5530', speed: 16.5, lane: 2 },
+      { name: 'Cliffside Kit', model: 'bubble', color: '#2ec4b6', speed: 17, lane: -2 },
+    ],
+    RIDGE_HILLS,
+  ),
+};
+
+/**
+ * Where each track's board of best times stands (turned to face `rotY`). The oval's is out
+ * by the gate; the others stand in the lot, so their two posts are solid.
+ */
+export const RECORD_BOARDS: Record<TrackId, { x: number; z: number; rotY: number }> = {
+  oval: { x: SPEEDWAY_GATE.minX + 3.5, z: SPEEDWAY_GATE.minZ - 1.7, rotY: 0 },
+  dirt: { x: 118, z: 172, rotY: Math.PI },
+  ridge: { x: 140.5, z: 140, rotY: -Math.PI / 2 },
+};
+/** A board's posts stand this far either side of its middle. */
+export const BOARD_POST_SPREAD = 2.2;
+export const BOARD_POSTS: Circle[] = (TRACK_IDS.filter((t) => t !== 'oval') as TrackId[]).flatMap(
+  (t) => {
+    const b = RECORD_BOARDS[t];
+    return [-1, 1].map((s) => ({
+      x: b.x + Math.cos(b.rotY) * s * BOARD_POST_SPREAD,
+      z: b.z - Math.sin(b.rotY) * s * BOARD_POST_SPREAD,
+      r: 0.3,
+    }));
+  },
+);
+
+/** How high a track's road is `along` it (wrapping round). */
+export function trackHeight(track: RaceTrack, along: number): number {
+  const n = track.line.length;
+  const f = (((along / STEP) % n) + n) % n;
+  const i = Math.floor(f);
+  const k = f - i;
+  return track.heights[i]! * (1 - k) + track.heights[(i + 1) % n]! * k;
+}
+
+/** The road is at full height this far past its edge; the bank then eases down over BANK. */
+const SHOULDER = 1.2;
+const BANK = 10;
+/** The tracks with hills, and the box round each that its banks stay inside. */
+const HILLY = TRACK_IDS.map((id) => TRACKS[id]).filter((t) => t.heights.some((h) => h > 0));
+const HILL_BOXES = HILLY.map((t) => {
+  const reach = t.width / 2 + SHOULDER + BANK;
+  return {
+    track: t,
+    minX: Math.min(...t.line.map((p) => p.x)) - reach,
+    maxX: Math.max(...t.line.map((p) => p.x)) + reach,
+    minZ: Math.min(...t.line.map((p) => p.z)) - reach,
+    maxZ: Math.max(...t.line.map((p) => p.z)) + reach,
+  };
+});
+
+/**
+ * How high the ground is here: 0 on the flat, the road's height on a hilly track and its
+ * shoulders, banking smoothly down to the flat beyond them.
+ *
+ * The height is the road's nearby heights averaged, the nearest counting most (so on a
+ * slope you're at the slope's height where you are, and where two stretches meet the
+ * ground runs smoothly from one to the other), eased down by how far the road is.
+ */
+export function terrainHeight(x: number, z: number): number {
+  let best = 0;
+  for (const box of HILL_BOXES) {
+    if (x < box.minX || x > box.maxX || z < box.minZ || z > box.maxZ) continue;
+    const t = box.track;
+    const inner = t.width / 2 + SHOULDER;
+    const reach2 = (inner + BANK) ** 2;
+    let sum = 0;
+    let weights = 0;
+    let nearD2 = Infinity;
+    for (let i = 0; i < t.line.length; i++) {
+      const p = t.line[i]!;
+      const d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
+      if (d2 >= reach2) continue;
+      if (d2 < nearD2) nearD2 = d2;
+      const w = Math.exp(-d2 / SPREAD2);
+      sum += w * t.heights[i]!;
+      weights += w;
+    }
+    if (weights === 0) continue;
+    const d = Math.sqrt(nearD2);
+    const bank = d <= inner ? 1 : 1 - smoothstep((d - inner) / BANK);
+    best = Math.max(best, (sum / weights) * bank);
+  }
+  return best;
+}
+/** How widely the road's heights are averaged (meters, squared). */
+const SPREAD2 = 16;
+
+const smoothstep = (t: number) => {
+  const c = Math.min(1, Math.max(0, t));
+  return c * c * (3 - 2 * c);
 };
 
 /** A point `along` the track (wrapping round), `across` from its center line (+: left), and the way it runs there. */
@@ -305,7 +502,7 @@ export function rivalProgress(
   slot: number,
   seconds: number,
 ): number {
-  return -(5 + 7 * Math.floor(slot / 2)) + rivalDistance(track, rival, seconds);
+  return gridAlong(slot) + rivalDistance(track, rival, seconds);
 }
 
 /** Where a rival starting from grid slot `slot` is, `seconds` after the green light. */
@@ -315,8 +512,8 @@ export function rivalPose(
   slot: number,
   seconds: number,
 ): { x: number; z: number; rotY: number; speed: number } {
-  const start = -(5 + 7 * Math.floor(slot / 2));
-  const lane = slot % 2 ? 2 : -2;
+  const start = gridAlong(slot);
+  const lane = slot % 2 ? track.gridLane : -track.gridLane;
   const d = rivalDistance(track, rival, seconds);
   // Ease from the grid slot's lane into its racing lane over the first 30 m.
   const k = Math.min(1, d / 30);
@@ -327,7 +524,7 @@ export function rivalPose(
 
 /** When a rival from grid slot `slot` crosses the line for the last time (seconds after the start). */
 export function rivalFinish(track: RaceTrack, rival: Rival, slot: number): number {
-  const start = -(5 + 7 * Math.floor(slot / 2));
+  const start = gridAlong(slot);
   const target = track.laps * track.length - start;
   let lo = 0;
   let hi = 3600;
@@ -340,7 +537,7 @@ export function rivalFinish(track: RaceTrack, rival: Rival, slot: number): numbe
 }
 
 /** Up to this many players race at once; rivals fill the rest of the grid. */
-export const MAX_RACERS = 4;
+export const MAX_RACERS = 6;
 /** How long the grid stays open for others to join after the first car pulls up (ms). */
 export const RACE_GATHER_MS = 8000;
 /** The countdown: 3, 2, 1, go (ms). */

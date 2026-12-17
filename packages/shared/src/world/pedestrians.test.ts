@@ -78,7 +78,7 @@ describe('the neighborhoods', () => {
     expect(isWalkable(CASINO_FLOOR, -100, 110)).toBe(false);
     expect(isWalkable(CASINO_FLOOR, 50, 110)).toBe(true);
     expect(isWalkable(CASINO_FLOOR, 50, 120)).toBe(false);
-    expect(isWalkable(CASINO_FLOOR, 140, 120)).toBe(false);
+    expect(isWalkable(CASINO_FLOOR, 270, 120)).toBe(false); // past the fence out east
     expect(isWalkable(CASINO_FLOOR, 8, 170)).toBe(false);
   });
 
