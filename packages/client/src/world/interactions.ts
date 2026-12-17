@@ -27,6 +27,7 @@ export interface InteractionPoint {
     | 'mart'
     | 'dealership'
     | 'food'
+    | 'jobs'
     | 'car'
     | 'seat'
     | 'tv';
@@ -92,6 +93,10 @@ const STATION_TEXT: Record<
   mart: {
     label: () => 'shop at the Corner Mart',
     detail: 'Snacks · caps & shades · scratch-off tickets · paid in cash',
+  },
+  jobs: {
+    label: () => 'look at the job board',
+    detail: 'Pick a job, switch, or clock off · paid in cash',
   },
   food: {
     label: (name) => `order at ${name}`,

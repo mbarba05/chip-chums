@@ -50,6 +50,8 @@ import { createOutlineEffect } from './style/toon';
 import { BarPanel } from './ui/barPanel';
 import { FoodPanel } from './ui/foodPanel';
 import { MartPanel } from './ui/martPanel';
+import { JobsPanel } from './ui/jobsPanel';
+import { JobClient } from './jobs/jobClient';
 import { Townsfolk } from './world/townsfolk';
 import { RaceClient } from './cars/raceClient';
 import { ScratchCard } from './ui/scratchCard';
@@ -140,6 +142,8 @@ export class Game {
   private readonly barPanel: BarPanel;
   private readonly foodPanel: FoodPanel;
   private readonly martPanel: MartPanel;
+  private readonly jobsPanel: JobsPanel;
+  private readonly jobs: JobClient;
   private readonly scratchCard: ScratchCard;
   private readonly shopPanel: ShopPanel;
   private readonly cars: CarController;
@@ -291,6 +295,16 @@ export class Game {
       driving: () => this.cars.drivingPose(),
     });
     this.cars.extraHulls = () => this.races.hulls();
+    this.jobsPanel = new JobsPanel(
+      uiEl,
+      (job) => this.conn?.send({ type: 'startJob', job }),
+      () => this.conn?.send({ type: 'quitJob' }),
+    );
+    this.jobs = new JobClient(this.scene, uiEl, {
+      drivingId: () => this.cars.drivingPose()?.carId ?? null,
+      carAt: (carId) => this.cars.fleet.poseOf(carId),
+      toast: (text) => toast(uiEl, text),
+    });
     this.shopPanel = new ShopPanel(
       uiEl,
       // The shop only offers values from the catalog, which the server checks again.
@@ -540,6 +554,8 @@ export class Game {
     this.shopPanel.close();
     this.foodPanel.close();
     this.martPanel.close();
+    this.jobsPanel.close();
+    this.jobs.reset();
     this.scratchCard.reset();
     this.cars.reset();
     this.races.reset();
@@ -561,6 +577,11 @@ export class Game {
     this.conn = conn;
     this.cars.listen(conn);
     conn.on('race', (m) => this.races.onRace(m.track, m.race));
+    conn.on('job', (m) => {
+      this.jobs.onJob(m.job);
+      if (this.jobsPanel.open) this.jobsPanel.update(m.job);
+    });
+    conn.on('jobPaid', (m) => this.jobs.onPaid(m.fee, m.tip));
     conn.onClose = (reason) => {
       if (this.conn !== conn) return;
       this.disconnect();
@@ -991,6 +1012,7 @@ export class Game {
     // Behind the wheel the car moves you; during a break-in you stay put.
     const driving = inLobby && this.cars.driveFrame(dt, look.dx !== 0 || look.dy !== 0);
     if (inLobby) this.races.frame(this.input);
+    if (inLobby) this.jobs.frame(time);
     this.player.frozen = !inLobby || driving || this.cars.heist.open;
     this.player.update(this.input, this.orbit.state.yaw, time, dt);
     if (inLobby) this.cars.keepOut();
@@ -1161,6 +1183,9 @@ export class Game {
     } else if (this.cars.dealer.open) {
       this.prompt.show(undefined);
       if (near?.kind !== 'dealership' || this.input.wasPressed('Escape')) this.cars.dealer.close();
+    } else if (this.jobsPanel.open) {
+      this.prompt.show(undefined);
+      if (near?.kind !== 'jobs' || this.input.wasPressed('Escape')) this.jobsPanel.close();
     } else if (this.shopPanel.open) {
       this.prompt.show(undefined);
       const at = this.shopPanel.which;
@@ -1199,6 +1224,8 @@ export class Game {
             const line = FOOD_STALLS.find((s) => s.id === stall)?.greeting;
             if (line) showBubble(cook.root, { text: line });
           }
+        } else if (near.kind === 'jobs') {
+          this.jobsPanel.show(this.jobs.current);
         } else if (near.kind === 'dealership') {
           this.cars.dealer.show(this.cash, this.cars.garage);
         } else if (near.kind === 'car') {
