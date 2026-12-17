@@ -6,6 +6,7 @@
  * see always match. Add a table to the layout and it appears here.
  */
 import {
+  LOUNGE_X,
   DOWNS_DOOR,
   floorHeight,
   levelOf,
@@ -400,11 +401,11 @@ function addRoom(root: THREE.Group, layout: AreaLayout, bulbs: MarqueeBulbs): TH
     root,
     new THREE.PlaneGeometry(9, 2.25),
     noOutline(new THREE.MeshBasicMaterial({ map: signTex, transparent: true })),
-    { x: -8.5, y: 7.75, z: back + 0.3 },
+    { x: LOUNGE_X, y: 7.75, z: back + 0.3 },
   );
   sign.castShadow = false;
   // Framed in chasing bulbs, just proud of the wall.
-  const [sx, sy, sz, hw, hh] = [-8.5, 7.75, back + 0.42, 4.75, 1.4];
+  const [sx, sy, sz, hw, hh] = [LOUNGE_X, 7.75, back + 0.42, 4.75, 1.4];
   const corner = (dx: number, dy: number) => new THREE.Vector3(sx + dx * hw, sy + dy * hh, sz);
   bulbs.line(root, corner(-1, -1), corner(1, -1), 0.55);
   bulbs.line(root, corner(1, -1), corner(1, 1), 0.55);

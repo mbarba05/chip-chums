@@ -255,8 +255,14 @@ function couch(
   };
 }
 
-/** The lounge: two couches facing the TV on the back wall. */
-const COUCHES = [-10.2, -6.8].map((x, i) => couch(i + 1, { x, z: -10.8, rotY: Math.PI }));
+/**
+ * The lounge: two couches facing the TV on the back wall, along from the stairs' foot
+ * (x −4) so there's room to walk round them onto the stairs.
+ */
+export const LOUNGE_X = -10.1;
+const COUCHES = [LOUNGE_X - 1.7, LOUNGE_X + 1.7].map((x, i) =>
+  couch(i + 1, { x, z: -10.8, rotY: Math.PI }),
+);
 
 /** Upstairs: two couches facing a TV on the left wall. */
 const VIP_COUCHES = [4.6, 7.6].map((z, i) => couch(i + 3, { x: -14, z, rotY: -Math.PI / 2 }, 1));
@@ -1139,7 +1145,7 @@ export const CASINO_FLOOR: AreaLayout = {
     ...STAND_SEATS,
   ],
   tvs: [
-    { id: 'tv-lounge', x: -8.5, y: 4.6, z: -14.62, rotY: 0, width: 5.2 },
+    { id: 'tv-lounge', x: LOUNGE_X, y: 4.6, z: -14.62, rotY: 0, width: 5.2 },
     { id: 'tv-bar', x: -18.6, y: 6.1, z: -8, rotY: Math.PI / 2, width: 4 },
     { id: 'tv-right', x: 18.6, y: 4.6, z: -8, rotY: -Math.PI / 2, width: 4.6 },
     { id: 'tv-vip', x: -18.6, y: 3.6, z: 6.1, rotY: Math.PI / 2, width: 4.6, ...UP },
@@ -1150,7 +1156,9 @@ export const CASINO_FLOOR: AreaLayout = {
   ],
   watchSpots: [
     // Behind the lounge couches
-    ...[-11.6, -8.5, -5.4].map((x) => ({ tvId: 'tv-lounge', x, z: -9.1, rotY: Math.PI })),
+    ...[-3.1, 0, 3.1]
+      .map((dx) => LOUNGE_X + dx)
+      .map((x) => ({ tvId: 'tv-lounge', x, z: -9.1, rotY: Math.PI })),
     // In front of the right-hand TV
     ...[-9.8, -8.2, -6.6].map((z) => ({ tvId: 'tv-right', x: 15, z, rotY: Math.PI / 2 })),
     ...[-9, -7.2].map((z) => ({ tvId: 'tv-right', x: 13.4, z, rotY: Math.PI / 2 })),

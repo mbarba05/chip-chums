@@ -118,7 +118,8 @@ export class RoulettePanel implements TableScreen<RouletteView> {
     this.me = me;
     this.wallet = wallet;
     this.title.textContent = `Roulette · Bets ${fmt(view.limits.min)}–${fmt(view.limits.max)}`;
-    this.help.textContent = 'Click the board to place chips · single zero · Esc to stand up';
+    this.help.textContent =
+      'Click the board to place chips · a yellow dot: someone else has a bet there · single zero · Esc to stand up';
 
     const r = view.lastResult;
     if (r && r.commitment !== this.seenResult) {
@@ -213,6 +214,7 @@ export class RoulettePanel implements TableScreen<RouletteView> {
       el.classList.toggle('won', winners.has(key));
       el.classList.toggle('hit', !!showResult && key === `n${view.lastResult!.number}`);
       el.classList.toggle('others', others.has(key));
+      el.title = others.has(key) ? 'Another player has a bet here' : '';
       el.querySelector('.rl-chips')?.remove();
       if (mine || next) {
         el.append(

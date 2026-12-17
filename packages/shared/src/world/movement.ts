@@ -16,6 +16,7 @@ import {
   type Rect,
   type Stairs,
 } from './layout';
+import { onDownsRail } from './downs';
 import { standHeight, terrainHeight } from './speedway';
 
 /** Walking speed in world units per second. Below the server's limit, with headroom for jitter. */
@@ -88,6 +89,8 @@ export function isWalkable(area: AreaLayout, x: number, z: number, level = 0): b
   if (stairsAt(area, x, z)) return true;
   if (!onGround(area, x, z, level)) return false;
   if (railingZones(area, level).some((r) => inRect(r, x, z))) return false;
+  // Chip Downs' rails, out of doors.
+  if (level === 0 && area.outdoors && onDownsRail(x, z)) return false;
   return area.obstacles.every((o) => levelOf(o) !== level || Math.hypot(x - o.x, z - o.z) >= o.r);
 }
 
@@ -225,6 +228,7 @@ function throughWall(area: AreaLayout, from: Placement, x: number, z: number): b
     const px = from.x + (x - from.x) * t;
     const pz = from.z + (z - from.z) * t;
     if (!onGround(area, px, pz, from.level, CORNER_SLACK)) return true;
+    if (from.level === 0 && area.outdoors && onDownsRail(px, pz)) return true;
   }
   return false;
 }
