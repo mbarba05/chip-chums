@@ -6,7 +6,7 @@
  * round the half-circle valet drive to the front doors, and waits by their
  * car: take their keys, and park it in a bay in the valet lot (west of the
  * food court). Every so often a guest comes out and waits at the valet
- * pick-up (its own stretch of curb on Main Street, west of the drive) for
+ * pick-up (its own stretch of curb across Main Street, west of the drive) for
  * theirs: fetch it from its bay and leave it there, and they drive off. The work is shared by every valet on shift: whoever takes the
  * keys (or gets in to fetch a car) does that car, and is paid for it: a flat
  * fee, plus a tip that shrinks the longer the guest waits and with every dent.
@@ -110,25 +110,28 @@ export const VALET_CURB_ZONE = {
 
 /**
  * The valet pick-up: where a fetched car is left for its guest. Its own marked stretch of
- * curb on Main Street, west of the drive (on the way from the lot), well away from the doors
- * where guests pull in to be valeted, so a returning car never squeezes in beside them.
- * Cars wait in it facing west with the traffic, room for two.
+ * curb across Main Street from the casino, west of the drive. A valet bringing a car round
+ * from the lot comes out heading east, in the far lane (traffic keeps right): they pull
+ * straight in, facing east with the traffic, no turning round or backing in. Well away
+ * from the doors where guests pull in to be valeted. Room for two.
  */
 export const VALET_PICKUP = {
   minX: -27.2,
   maxX: VALET_DRIVE.x - VALET_DRIVE.rx - 0.8,
-  minZ: ROAD.minZ - 0.3,
-  maxZ: ROAD.minZ + 3.2,
+  minZ: ROAD.maxZ - 3.2,
+  maxZ: ROAD.maxZ + 0.3,
 };
 
-/** Where a guest waits for their car: on the sidewalk beside the pick-up. */
+/** Where a guest waits for their car: on the far sidewalk beside the pick-up. */
 export const VALET_WAIT_SPOT = {
   x: (VALET_PICKUP.minX + VALET_PICKUP.maxX) / 2 + 2,
-  z: ROAD.minZ - 1.6,
+  z: ROAD.maxZ + 1.6,
 };
 
 /** Main Street's near lane (clear of cars parked at the curb), where guests drive in and away. */
 const LANE_Z = ROAD.minZ + 3.4;
+/** Its far lane, heading east: where guests drive off from the pick-up. */
+const FAR_LANE_Z = ROAD.maxZ - 3.4;
 
 /**
  * A guest's way in: west along Main Street in the casino-side lane (the right-hand side,
@@ -151,7 +154,14 @@ export function arrivalRoute(curb: Pose): Pose[] {
  * right-hand lane.
  */
 export function departureRoute(from: Pose): Pose[] {
-  // Left at the curb on Main Street: straight on west from there.
+  // Left in the pick-up across Main Street: straight on east from there, with the traffic.
+  if (from.z >= ROAD.maxZ - 4)
+    return withHeadings([
+      { x: from.x, z: from.z },
+      { x: from.x + 8, z: FAR_LANE_Z },
+      { x: 70, z: FAR_LANE_Z },
+    ]);
+  // Left at the curb on the casino's side of Main Street: straight on west from there.
   if (from.z >= ROAD.minZ - 0.5)
     return withHeadings([
       { x: from.x, z: from.z },
@@ -209,11 +219,11 @@ export function bayAt(pose: Pose): ValetBay | undefined {
   return VALET_BAYS.find((b) => Math.abs(pose.x - b.x) <= 0.9 && Math.abs(pose.z - b.z) <= 1.3);
 }
 
-/** A fetched car left in the valet pick-up for its guest, pointing west with the traffic. */
+/** A fetched car left in the valet pick-up for its guest, pointing east with the traffic. */
 export function atValetPickup(pose: Pose): boolean {
   const c = VALET_PICKUP;
   return (
-    Math.sin(pose.rotY) < -0.94 &&
+    Math.sin(pose.rotY) > 0.94 &&
     pose.x >= c.minX &&
     pose.x <= c.maxX &&
     pose.z >= c.minZ &&
