@@ -39,6 +39,23 @@ export const JOBS: Record<JobId, JobInfo> = {
   },
 };
 
+/**
+ * What a job puts you in while you work: these parts of the look are swapped
+ * for the shift and put back after it. Everything else (species, fur, hair,
+ * glasses) stays yours, so you still look like you in uniform.
+ */
+export type Uniform = Pick<Avatar, 'outfit' | 'top' | 'fit' | 'hat' | 'hatColor'>;
+
+export const JOB_UNIFORMS: Record<JobId, Uniform> = {
+  // A red valet vest and a black cap.
+  valet: { outfit: '#c0263a', top: 'vest', fit: 'slim', hat: 'cap', hatColor: '#1d1d2b' },
+};
+
+/** How someone looks on a shift: their own look in the job's uniform (or just their look, off shift). */
+export function wornLook(avatar: Avatar, job: JobId | null | undefined): Avatar {
+  return job ? { ...avatar, ...JOB_UNIFORMS[job] } : avatar;
+}
+
 // ------------------------------------------------------------------ valet
 
 /** A bay in the valet lot: where a parked car's middle goes, nose to the back of the lot. */

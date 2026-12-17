@@ -16,7 +16,11 @@ import {
   valetGap,
   bayAt,
   valetTip,
+  wornLook,
+  JOB_IDS,
+  JOB_UNIFORMS,
 } from './jobs';
+import { avatarSchema, type Avatar } from '../protocol/messages';
 
 const longest = Math.max(...Object.values(CAR_MODELS).map((m) => m.length));
 
@@ -107,5 +111,34 @@ describe('valet tips', () => {
     expect(valetTip('park', VALET_PAR_MS.park + 5000, 0)).toBe(VALET_MAX_TIP - 5);
     expect(valetTip('fetch', 1000, 1)).toBe(VALET_MAX_TIP - VALET_DENT);
     expect(valetTip('fetch', 999_999, 3)).toBe(0);
+  });
+});
+
+describe('job uniforms', () => {
+  const mine: Avatar = {
+    species: 'fox',
+    fur: '#ff9f3a',
+    outfit: '#2fae64',
+    top: 'hoodie',
+    hat: 'beanie',
+    hair: 'curls',
+    eyewear: 'round',
+  };
+
+  it('dresses you in the job’s uniform but keeps you looking like you', () => {
+    const worn = wornLook(mine, 'valet');
+    expect(worn).toMatchObject(JOB_UNIFORMS.valet);
+    expect(worn).toMatchObject({ species: 'fox', fur: '#ff9f3a', hair: 'curls', eyewear: 'round' });
+    expect(mine.top).toBe('hoodie'); // your own look isn't changed
+  });
+
+  it('is just your own look off shift', () => {
+    expect(wornLook(mine, null)).toBe(mine);
+    expect(wornLook(mine, undefined)).toBe(mine);
+  });
+
+  it('every job’s uniform is a valid look', () => {
+    for (const job of JOB_IDS)
+      expect(avatarSchema.safeParse(wornLook(mine, job)).success).toBe(true);
   });
 });

@@ -81,6 +81,7 @@ export class Lobby {
       drink: session.drinkStatus,
       perch: session.perchId,
       level: session.level,
+      job: session.job,
     };
   }
 }

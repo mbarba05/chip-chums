@@ -139,6 +139,7 @@ export class JobCenter {
       this.nextCallAt = now + valetGap('fetch', 1, random());
     }
     this.shifts.set(session.id, { job, earned: 0, done: 0 });
+    this.dress(session, job);
     this.sendJob(session);
     this.sendDesk();
   }
@@ -159,6 +160,7 @@ export class JobCenter {
   /** Off shift: hand back the keys to whatever they were doing (the keys stay in the car). */
   private release(session: Session): void {
     this.shifts.delete(session.id);
+    this.dress(session, null);
     for (const g of this.guests.values()) {
       if (g.valet !== session.id) continue;
       g.valet = null;
@@ -170,6 +172,13 @@ export class JobCenter {
       }
     }
     this.sendDesk();
+  }
+
+  /** Into the uniform (or back out of it): everyone in the lobby sees the change. */
+  private dress(session: Session, job: JobId | null): void {
+    if (session.job === job) return;
+    session.job = job;
+    this.lobby.broadcast({ type: 'onShift', playerId: session.id, job });
   }
 
   private atBoard(session: Session): boolean {

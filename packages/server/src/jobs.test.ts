@@ -122,6 +122,33 @@ describe('the valet job', () => {
     expect(job(c)).toBeNull();
   });
 
+  it('puts a valet in uniform for everyone to see, and back in their own clothes after', () => {
+    const friend = joined('Pal');
+    const val = onShift('Val');
+    expect(val.session.job).toBe('valet');
+    expect(friend.last('onShift')).toEqual({
+      type: 'onShift',
+      playerId: val.session.id,
+      job: 'valet',
+    });
+    // Whoever turns up later sees the uniform too.
+    const late = joined('Late');
+    const seen = late.last('lobbyJoined')!.players.find((p) => p.id === val.session.id);
+    expect(seen?.job).toBe('valet');
+    // Their saved look is untouched: the uniform is only worn.
+    expect(val.session.avatar?.top).not.toBe('vest');
+
+    val.send({ type: 'quitJob' });
+    expect(friend.last('onShift')).toMatchObject({ playerId: val.session.id, job: null });
+    expect(val.session.job).toBeNull();
+
+    // Leaving mid-shift takes the uniform off too.
+    Object.assign(val.session, { x: board.x, z: board.z, level: 0 });
+    val.send({ type: 'startJob', job: 'valet' });
+    val.send({ type: 'leaveLobby' });
+    expect(friend.last('onShift')).toMatchObject({ playerId: val.session.id, job: null });
+  });
+
   it('a guest drives in round the drive to the doors, and hands their keys to a valet', () => {
     const c = onShift();
     run(3000);
