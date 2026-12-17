@@ -16,6 +16,7 @@ import {
   DOWNS_PATH,
   DOWNS_LAP,
   DOWNS_OBSTACLES,
+  DOWNS_RAILS,
   DOWNS_STAND,
   DOWNS_TRACK,
   downsPoint,
@@ -25,7 +26,7 @@ import {
   laneOffset,
 } from './downs';
 import { CASINO_FLOOR, HOUSES, HOUSE_DEPTH, HOUSE_WIDTH } from './layout';
-import { heightAt, isWalkable } from './movement';
+import { heightAt, isWalkable, stepMovement } from './movement';
 import { STAND_SEATS, standRect } from './speedway';
 
 const area = CASINO_FLOOR;
@@ -64,11 +65,31 @@ describe('Chip Downs', () => {
 
   it('keeps the whole track, rails and all, inside the lot, with the lot walkable', () => {
     for (let s = 0; s < DOWNS_LAP; s += 1)
-      for (const off of [-DOWNS_TRACK.width / 2 - 0.5, DOWNS_TRACK.width / 2 + 0.5]) {
+      for (const off of [-DOWNS_TRACK.width / 2 - 1, 0, DOWNS_TRACK.width / 2 + 1]) {
         const p = downsPoint(s, off);
         expect(inside(CHIP_DOWNS, p.x, p.z), `${s}, ${off}`).toBe(true);
-        expect(isWalkable(area, p.x, p.z)).toBe(true);
+        expect(isWalkable(area, p.x, p.z), `${s}, ${off}`).toBe(true);
       }
+  });
+
+  it('has solid rails, open only at the starting gate and the barn path', () => {
+    // Past the line either way, as far as the gate gap (well inside it, or well clear of it).
+    const fromLine = (s: number) => Math.min(s, DOWNS_LAP - s);
+    for (let s = 0; s < DOWNS_LAP; s += 0.5) {
+      const inner = downsPoint(s, DOWNS_RAILS.inner);
+      const g = fromLine(s) - DOWNS_RAILS.gateGap;
+      if (Math.abs(g) > 0.5) expect(isWalkable(area, inner.x, inner.z), `inner ${s}`).toBe(g < 0);
+      const outer = downsPoint(s, DOWNS_RAILS.outer);
+      const b = Math.abs(s - BARN_JOIN) - DOWNS_RAILS.barnGap;
+      if (Math.abs(b) > 0.5) expect(isWalkable(area, outer.x, outer.z), `outer ${s}`).toBe(b < 0);
+    }
+    // Walking straight at the rail from the stand stops at it.
+    const from = downsPoint(DOWNS_LAP / 4, DOWNS_RAILS.outer + 1.5);
+    const to = downsPoint(DOWNS_LAP / 4, 0);
+    let at = { x: from.x, z: from.z, level: 0 };
+    for (let i = 0; i < 40; i++)
+      at = stepMovement(area, at.x, at.z, (to.x - from.x) / 20, (to.z - from.z) / 20, 0);
+    expect(Math.hypot(at.x - to.x, at.z - to.z)).toBeGreaterThan(1);
   });
 
   it('puts the grandstand behind the home straight, inside the lot, with seats to sit on', () => {

@@ -74,10 +74,18 @@ export const DOWNS_BARN = {
  * The tote board in the infield, facing the grandstand (east of where the starting gate is
  * rolled to during a race): its posts are solid.
  */
-export const DOWNS_BOARD = { x: T.x + 11, z: T.z + 1, width: 11, height: 5, lift: 2.4 };
+/** The tote board; its two legs stand behind it (postBack: how far), not through its screen. */
+export const DOWNS_BOARD = {
+  x: T.x + 11,
+  z: T.z + 1,
+  width: 11,
+  height: 5,
+  lift: 2.4,
+  postBack: 0.5,
+};
 export const DOWNS_OBSTACLES: Circle[] = [-1, 1].map((side) => ({
   x: DOWNS_BOARD.x + side * (DOWNS_BOARD.width / 2 - 1),
-  z: DOWNS_BOARD.z,
+  z: DOWNS_BOARD.z - DOWNS_BOARD.postBack,
   r: 0.5,
 }));
 
@@ -134,6 +142,45 @@ export function downsPoint(s: number, off = 0): TrackPoint {
   }
   d -= TURN;
   return { x: east - d, z: north + off, rotY: -Math.PI / 2 };
+}
+
+/**
+ * The white rails either side of the dirt: how far out from the center line (negative:
+ * the inside one), and the gaps in them. The inside rail is open either side of the line,
+ * where the starting gate rolls through; the outside one where the barn's path joins.
+ */
+export const DOWNS_RAILS = {
+  inner: -T.width / 2 - 0.3,
+  outer: T.width / 2 + 0.3,
+  /** Half the inside rail's gap, along the home straight. */
+  gateGap: 2.8,
+  /** Half the outside rail's gap, round the west turn. */
+  barnGap: 2.4,
+} as const;
+/** How close to a rail a critter can stand: a body's width, and the rail's. */
+const RAIL_CLEARANCE = 0.45;
+
+/**
+ * Whether a point is up against one of the rails (and so can't be walked to): the rails
+ * are solid, so you watch from outside them and get onto the track only where they open.
+ */
+export function onDownsRail(x: number, z: number): boolean {
+  // How far out from the oval's center line: the distance to the straight joining the
+  // turns' centers, less the turns' radius.
+  const along = Math.max(T.x - T.halfStraight, Math.min(T.x + T.halfStraight, x));
+  const out = Math.hypot(x - along, z - T.z) - T.radius;
+  const R = DOWNS_RAILS;
+  if (Math.abs(out - R.inner) < RAIL_CLEARANCE) {
+    const atGate = z > T.z && Math.abs(x - T.finishX) < R.gateGap;
+    return !atGate;
+  }
+  if (Math.abs(out - R.outer) < RAIL_CLEARANCE) {
+    // The gap is measured along the center line; out at the rail the turn is wider.
+    const atBarn =
+      x < T.x - T.halfStraight && Math.abs(z - T.z) < (R.barnGap * (T.radius + R.outer)) / T.radius;
+    return !atBarn;
+  }
+  return false;
 }
 
 /** How far round the west turn's middle is: where the barn's path joins the track. */

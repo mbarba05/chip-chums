@@ -1003,9 +1003,9 @@ export class Game {
     const myPerch = this.me ? this.perchSeat(this.me) : null;
     if (!!(mine ?? myPerch) !== this.player.seated) {
       this.player.seatAt(mine?.seat ?? myPerch);
-      this.orbit.setShot(
-        mine ? this.tableShot(mine.table.id, mine.seat) : this.standShot(this.myPerch),
-      );
+      // Always through standShot, which also ends a stand's view (and shows you again).
+      const fromStand = this.standShot(mine ? null : this.myPerch);
+      this.orbit.setShot(mine ? this.tableShot(mine.table.id, mine.seat) : fromStand);
     }
     this.hint.textContent = myPerch ? PERCHED_HINT : HINT;
     const wasAt = this.myTable?.id;
@@ -1044,7 +1044,14 @@ export class Game {
    * Sitting in the stands: the view over your shoulder, across the middle of the track it
    * looks over (the orbit camera would sit behind the stand).
    */
+  /**
+   * Sitting in the stands: your own eyes, first person, facing the middle of the track the
+   * stand looks over. Drag to look round (see lookFromStand); your critter is hidden so its
+   * head isn't in the way.
+   */
   private standShot(perch: string | null): CameraShot | null {
+    this.standView = null;
+    this.player.rig.root.visible = true;
     const seat = perch ? CASINO_FLOOR.seats.find((s) => s.id === perch) : undefined;
     if (seat?.kind !== 'bleacher' && seat?.kind !== 'log') return null;
     const stand = GRANDSTANDS.find((s) => standRow(s, seat.x, seat.z) >= 0);
@@ -1052,20 +1059,42 @@ export class Game {
     const line = stand.track === 'downs' ? [DOWNS_TRACK] : TRACKS[stand.track].line;
     const mid = line.reduce(
       (m, p) => ({ x: m.x + p.x / line.length, z: m.z + p.z / line.length }),
-      {
-        x: 0,
-        z: 0,
-      },
+      { x: 0, z: 0 },
     );
-    const ahead = { x: Math.sin(seat.rotY), z: Math.cos(seat.rotY) };
-    return {
-      position: new THREE.Vector3(
-        seat.x - ahead.x * 1.3,
-        seat.height + 3.1,
-        seat.z - ahead.z * 1.3,
-      ),
-      lookAt: new THREE.Vector3(mid.x, 0, mid.z),
-    };
+    const eye = new THREE.Vector3(seat.x, seat.height + 0.95, seat.z);
+    const yaw = Math.atan2(mid.x - seat.x, mid.z - seat.z);
+    const pitch = -Math.atan2(eye.y, Math.hypot(mid.x - seat.x, mid.z - seat.z));
+    this.standView = { eye, yaw, pitch, facing: seat.rotY };
+    this.player.rig.root.visible = false;
+    return this.standViewShot();
+  }
+
+  /** The first-person view from a seat in the stands, while you're in one. */
+  private standView: { eye: THREE.Vector3; yaw: number; pitch: number; facing: number } | null =
+    null;
+
+  private standViewShot(): CameraShot | null {
+    const v = this.standView;
+    if (!v) return null;
+    const dir = new THREE.Vector3(
+      Math.sin(v.yaw) * Math.cos(v.pitch),
+      Math.sin(v.pitch),
+      Math.cos(v.yaw) * Math.cos(v.pitch),
+    );
+    return { position: v.eye.clone(), lookAt: v.eye.clone().add(dir) };
+  }
+
+  /** Drag to look round from your seat: well round to either side, up and down a little. */
+  private lookFromStand(dx: number, dy: number): void {
+    const v = this.standView!;
+    const sens = 0.004;
+    const turn = Math.atan2(
+      Math.sin(v.yaw - dx * sens - v.facing),
+      Math.cos(v.yaw - dx * sens - v.facing),
+    );
+    v.yaw = v.facing + Math.max(-2, Math.min(2, turn));
+    v.pitch = Math.max(-0.9, Math.min(0.6, v.pitch - dy * sens));
+    this.orbit.setShot(this.standViewShot());
   }
 
   private get myPerch(): string | null {
@@ -1129,8 +1158,9 @@ export class Game {
     const inLobby = this.lobby !== null;
 
     const look = this.input.consumeLook();
-    if (inLobby && !this.orbit.inShot) this.orbit.look(look.dx, look.dy, look.wheel);
-    else this.orbit.state.yaw += dt * 0.15; // slow showcase spin behind the menu
+    if (inLobby && this.standView) this.lookFromStand(look.dx, look.dy);
+    else if (inLobby && !this.orbit.inShot) this.orbit.look(look.dx, look.dy, look.wheel);
+    else if (!inLobby) this.orbit.state.yaw += dt * 0.15; // slow showcase spin behind the menu
 
     const drunkAmount = this.drunkFrame(inLobby, time, dt);
     // Behind the wheel the car moves you; during a break-in you stay put.

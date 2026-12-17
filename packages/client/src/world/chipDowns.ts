@@ -14,6 +14,7 @@ import {
   CHIP_DOWNS,
   DOWNS_BARN,
   DOWNS_BOARD,
+  DOWNS_RAILS,
   CASINO_BACK,
   DOWNS_DOOR,
   WALL_GAP,
@@ -44,10 +45,9 @@ const LOT_MIDDLE = {
   z: (CHIP_DOWNS.minZ + CHIP_DOWNS.maxZ) / 2,
 };
 const NORTH = DOWNS_TRACK.z + DOWNS_TRACK.radius;
-const INNER = -DOWNS_TRACK.width / 2 - 0.3;
-const OUTER = DOWNS_TRACK.width / 2 + 0.3;
-/** The inside rail is open either side of the line, where the gate rolls through. */
-const GATE_GAP = 2.8;
+const INNER = DOWNS_RAILS.inner;
+const OUTER = DOWNS_RAILS.outer;
+const GATE_GAP = DOWNS_RAILS.gateGap;
 
 export interface ChipDownsScene {
   root: THREE.Group;
@@ -493,7 +493,7 @@ function addRails(g: THREE.Group): void {
   for (const [off, gap] of [
     [INNER, (s: number) => s < GATE_GAP || s > DOWNS_LAP - GATE_GAP],
     // The outside rail opens where the path to the barn leaves the track.
-    [OUTER, (s: number) => Math.abs(s - BARN_JOIN) < 2.4],
+    [OUTER, (s: number) => Math.abs(s - BARN_JOIN) < DOWNS_RAILS.barnGap],
   ] as const) {
     const step = 1.5;
     for (let s = 0; s < DOWNS_LAP; s += step) {
@@ -570,18 +570,21 @@ function addGateSign(g: THREE.Group): void {
   const z = CHIP_DOWNS.maxZ + 0.5;
   const x = DOWNS_DOOR.x;
   const width = DOWNS_DOOR.width + 0.6;
+  // Two posts, a crossbeam on them, and the sign sitting on the beam, above it all.
+  const top = 3.2;
   for (const side of [-1, 1])
-    addMesh(g, new THREE.BoxGeometry(0.3, 4.2, 0.3), wood, {
+    addMesh(g, new THREE.BoxGeometry(0.3, top, 0.3), wood, {
       x: x + (side * width) / 2,
-      y: 2.1,
+      y: top / 2,
       z,
     });
+  addMesh(g, new THREE.BoxGeometry(width + 0.5, 0.25, 0.35), wood, { x, y: top + 0.12, z });
   for (const turn of [Math.PI, 0]) {
     const plate = addMesh(
       g,
       new THREE.PlaneGeometry(width, width / 4),
       noOutline(new THREE.MeshBasicMaterial({ map: sign, transparent: true })),
-      { x, y: 3.7, z: z + (turn ? -0.03 : 0.03) },
+      { x, y: top + 0.25 + width / 8, z: z + (turn ? -0.2 : 0.2) },
     );
     plate.rotation.y = turn;
     plate.castShadow = false;
@@ -743,13 +746,14 @@ function addFinishPost(g: THREE.Group): void {
 function addToteBoard(g: THREE.Group): {
   draw(view: typeof raceFeed.view, now: number): void;
 } {
-  const { x, z, width, height, lift } = DOWNS_BOARD;
+  const { x, z, width, height, lift, postBack } = DOWNS_BOARD;
   const ink = toon(PALETTE.ink);
+  // The legs stand behind the board (its back is 0.2 behind z), up to just below its top.
   for (const side of [-1, 1])
-    addMesh(g, new THREE.BoxGeometry(0.5, lift + height, 0.5), ink, {
+    addMesh(g, new THREE.BoxGeometry(0.5, lift + height - 0.4, 0.5), ink, {
       x: x + side * (width / 2 - 1),
-      y: (lift + height) / 2,
-      z,
+      y: (lift + height - 0.4) / 2,
+      z: z - postBack,
     });
   addMesh(g, new THREE.BoxGeometry(width + 0.4, height + 0.4, 0.3), ink, {
     x,
