@@ -14,6 +14,7 @@ import {
   MAPLE_LANE,
   DEALERSHIP,
   SHOP_DEPTH,
+  SPEEDWAY,
   SHOP_INTERIORS,
   STOREFRONTS,
   STOREFRONT_WIDTH,
@@ -1009,14 +1010,26 @@ function addHedgesAndTrees(g: THREE.Group, front: number, layout: AreaLayout): v
   }
 }
 
+/** Whether a point is within `margin` of the speedway's grounds. */
+function nearSpeedway(x: number, z: number, margin: number): boolean {
+  return (
+    x > SPEEDWAY.minX - margin &&
+    x < SPEEDWAY.maxX + margin &&
+    z > SPEEDWAY.minZ - margin &&
+    z < SPEEDWAY.maxZ + margin
+  );
+}
+
 /** Far-off city towers in a ring: dark shapes against the sky, lost in the haze. */
 function addSkyline(g: THREE.Group): void {
   const material = noOutline(toon('#2a1a40'));
   for (let i = 0; i < 40; i++) {
     const angle = (i / 40) * Math.PI * 2;
-    const r = 165 + ((i * 53) % 20);
     const h = 18 + ((i * 29) % 30);
     const w = 8 + ((i * 17) % 8);
+    // Out past the edge of town: a tower that would stand on the speedway goes further back.
+    let r = 165 + ((i * 53) % 20);
+    while (nearSpeedway(Math.sin(angle) * r, 45 + Math.cos(angle) * r, w / 2 + 12)) r += 10;
     const tower = addMesh(g, new THREE.BoxGeometry(w, h, w), material, {
       x: Math.sin(angle) * r,
       y: h / 2,

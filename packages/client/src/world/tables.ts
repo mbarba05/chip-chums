@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { DICE_ROLL_MS, pointBox } from '../ui/crapsLogic';
-import { ROULETTE_SPIN_MS } from '../ui/rouletteLogic';
+import { BOARD, FELT, ROULETTE_SPIN_MS, feltRect, type FeltRect } from '../ui/rouletteLogic';
 import { drawWheelFace, easeOutCubic, pocketLocal } from './rouletteWheel';
 import { drawWheel } from '../ui/wheelLogic';
 import { drawRace, raceFeed } from '../ui/horsesLogic';
@@ -213,40 +213,61 @@ function buildBlackjack(g: THREE.Group, seatCount: number, seats: THREE.Vector3[
   addSeats(g, 'blackjack', seatCount, seats);
 }
 
+/** The roulette felt's height: chips for bets sit on it. */
+export const ROULETTE_FELT_Y = 1.13;
+
 function buildRoulette(g: THREE.Group, seatCount: number, seats: THREE.Vector3[]): Extras {
   addMesh(g, rounded(4.6, 0.9, 2.4), mat.woodDark, { y: 0.45 });
   addMesh(g, rounded(4.8, 0.25, 2.6), mat.wood, { y: 1.0 });
-  const layoutTex = canvasTexture(512, 256, (c, w, h) => {
+  const layoutTex = canvasTexture(FELT.w, FELT.h, (c, w, h) => {
     c.fillStyle = PALETTE.felt;
     c.fillRect(0, 0, w, h);
-    const cols = 12;
-    const rows = 3;
-    const cw = (w - 60) / cols;
-    const rh = (h - 40) / rows;
-    c.font = `bold 22px ${FONT}`;
     c.textAlign = 'center';
-    for (let col = 0; col < cols; col++) {
-      for (let r = 0; r < rows; r++) {
-        const n = col * 3 + (3 - r);
-        c.fillStyle = RED_NUMBERS.has(n) ? PALETTE.red : PALETTE.ink;
-        c.fillRect(50 + col * cw + 2, 20 + r * rh + 2, cw - 4, rh - 4);
-        c.fillStyle = '#fff';
-        c.fillText(String(n), 50 + col * cw + cw / 2, 20 + r * rh + rh / 2 + 8);
+    c.textBaseline = 'middle';
+    c.lineWidth = 3;
+    c.strokeStyle = '#fff';
+    const label = (r: FeltRect, text: string, size: number) => {
+      c.fillStyle = '#fff';
+      c.font = `bold ${size}px ${FONT}`;
+      c.fillText(text, r.x + r.w / 2, r.y + r.h / 2 + 2);
+    };
+    for (const cell of BOARD) {
+      const r = feltRect(cell.spot);
+      const spot = cell.spot;
+      if (spot.type === 'straight') {
+        // Numbers on their own red or black; zero on the green.
+        if (spot.number > 0) {
+          c.fillStyle = RED_NUMBERS.has(spot.number) ? PALETTE.red : PALETTE.ink;
+          c.fillRect(r.x + 6, r.y + 6, r.w - 12, r.h - 12);
+        }
+        c.strokeRect(r.x, r.y, r.w, r.h);
+        label(r, String(spot.number), 34);
+      } else if (spot.type === 'red' || spot.type === 'black') {
+        // A big diamond in the color.
+        c.strokeRect(r.x, r.y, r.w, r.h);
+        const [mx, my] = [r.x + r.w / 2, r.y + r.h / 2];
+        c.fillStyle = spot.type === 'red' ? PALETTE.red : PALETTE.ink;
+        c.beginPath();
+        c.moveTo(mx, r.y + 14);
+        c.lineTo(r.x + r.w - 18, my);
+        c.lineTo(mx, r.y + r.h - 14);
+        c.lineTo(r.x + 18, my);
+        c.closePath();
+        c.fill();
+        c.stroke();
+      } else {
+        c.strokeRect(r.x, r.y, r.w, r.h);
+        label(r, cell.label, spot.type === 'column' ? 30 : 36);
       }
     }
-    c.strokeStyle = '#fff';
-    c.lineWidth = 3;
-    c.strokeRect(10, 20, 36, h - 40);
-    c.fillStyle = '#fff';
-    c.fillText('0', 28, h / 2 + 8);
   });
   const felt = addMesh(
     g,
-    new THREE.PlaneGeometry(2.6, 1.5),
+    new THREE.PlaneGeometry(FELT.width, FELT.depth),
     noOutline(toon('#ffffff', { map: layoutTex })),
     {
-      x: 0.8,
-      y: 1.13,
+      x: FELT.x,
+      y: ROULETTE_FELT_Y,
     },
   );
   felt.rotation.x = -Math.PI / 2;
@@ -274,8 +295,6 @@ function buildRoulette(g: THREE.Group, seatCount: number, seats: THREE.Vector3[]
   );
   addMesh(wheel, new THREE.ConeGeometry(0.12, 0.35, 8), mat.gold, { y: 0.2 });
   const ball = addMesh(g, new THREE.SphereGeometry(0.06, 12, 8), toon('#ffffff'));
-  chipStack(g, 0.2, 1.12, -0.2, 3, PALETTE.red);
-  chipStack(g, 1.4, 1.12, 0.35, 4, PALETTE.blue);
   addSeats(g, 'roulette', seatCount, seats);
 
   // The ball rests in a pocket and turns with the wheel. A spin turns the wheel
@@ -439,7 +458,8 @@ function buildPrizeWheel(g: THREE.Group, big: boolean, seats: THREE.Vector3[]): 
     z: 0.0,
   });
   pointer.rotation.z = Math.PI;
-  for (const s of localSeats('wheel', 1)) seats.push(new THREE.Vector3(s.x, 0, s.z));
+  // A chair off to one side, so you don't block your own view of the wheel.
+  addSeats(g, 'wheel', 1, seats);
   let angle = 0;
   let last = 0;
   return {

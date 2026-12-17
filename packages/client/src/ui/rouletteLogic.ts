@@ -160,3 +160,92 @@ export function resultBanner(
         : ` · You lose ${fmt(staked - returned)}`;
   return { text: `${r.number} ${color}${outcome}`, win: profit > 0, profit, staked };
 }
+
+// ------------------------------------------------------------------ the 3D table's felt
+
+/** The felt's picture, in canvas pixels, and the size it's drawn at on the table (m). */
+export const FELT = {
+  w: 1024,
+  h: 592,
+  /** Width (x) and depth (z) of the felt on the table, and its middle's x. */
+  width: 2.6,
+  depth: 1.5,
+  x: 0.8,
+  /** The zero column, the 12 × 3 numbers, the 2:1 column bets, and the rows under them. */
+  zeroX: 16,
+  gridX: 86,
+  cellW: 70,
+  gridY: 16,
+  cellH: 120,
+  dozenH: 90,
+  outsideH: 110,
+} as const;
+
+export interface FeltRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** The outside bets along the bottom row, left to right, two number columns wide each. */
+export const OUTSIDE_ROW = ['low', 'even', 'red', 'black', 'odd', 'high'] as const;
+
+/** Where a spot is drawn on the felt's canvas. */
+export function feltRect(spot: BetSpot): FeltRect {
+  const F = FELT;
+  const gridW = 12 * F.cellW;
+  const gridH = 3 * F.cellH;
+  switch (spot.type) {
+    case 'straight': {
+      if (spot.number === 0) return { x: F.zeroX, y: F.gridY, w: F.gridX - F.zeroX, h: gridH };
+      const col = Math.floor((spot.number - 1) / 3);
+      const row = 2 - ((spot.number - 1) % 3);
+      return { x: F.gridX + col * F.cellW, y: F.gridY + row * F.cellH, w: F.cellW, h: F.cellH };
+    }
+    case 'column':
+      // Column 1 (1, 4, 7...) is the bottom row of numbers.
+      return { x: F.gridX + gridW, y: F.gridY + (3 - spot.index) * F.cellH, w: 82, h: F.cellH };
+    case 'dozen':
+      return {
+        x: F.gridX + (spot.index - 1) * 4 * F.cellW,
+        y: F.gridY + gridH,
+        w: 4 * F.cellW,
+        h: F.dozenH,
+      };
+    default: {
+      const i = OUTSIDE_ROW.indexOf(spot.type);
+      return {
+        x: F.gridX + i * 2 * F.cellW,
+        y: F.gridY + gridH + F.dozenH,
+        w: 2 * F.cellW,
+        h: F.outsideH,
+      };
+    }
+  }
+}
+
+/** How far each player's stack on a shared spot sits from its middle: a chip's width apart. */
+const SLOT_NUDGE = [
+  [0, 0],
+  [0.075, 0],
+  [-0.075, 0],
+  [0, 0.075],
+  [0.075, 0.075],
+  [-0.075, 0.075],
+] as const;
+
+/**
+ * Where on the table (in its own x/z) a player's chips go on a spot: the middle of the spot,
+ * nudged over for the second, third... player betting there so the stacks sit side by side.
+ */
+export function feltSpot(spot: BetSpot, slot: number): { x: number; z: number } {
+  const r = feltRect(spot);
+  const u = r.x + r.w / 2;
+  const v = r.y + r.h / 2;
+  const [dx, dz] = SLOT_NUDGE[slot % SLOT_NUDGE.length]!;
+  return {
+    x: FELT.x + (u / FELT.w - 0.5) * FELT.width + dx,
+    z: (v / FELT.h - 0.5) * FELT.depth + dz,
+  };
+}

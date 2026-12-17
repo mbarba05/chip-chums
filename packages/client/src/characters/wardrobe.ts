@@ -381,6 +381,19 @@ const HAIR_HEIGHT: Partial<Record<HairStyle, number>> = {
   curls: 0.05,
 };
 
+/**
+ * How far down each hat sits from where it's drawn. A straight-sided crown is wider than the
+ * top of the head where it's drawn, so it'd hover with a gap all round; this brings its rim
+ * down to meet the head (a sphere of radius 0.58), and a touch into it.
+ */
+const HAT_SINK: Partial<Record<HatStyle, number>> = {
+  crown: 0.11,
+  topHat: 0.08,
+  fedora: 0.1,
+  cowboy: 0.1,
+  bucket: 0.08,
+};
+
 export const HAT_COLORS: Record<Exclude<HatStyle, 'none'>, string> = {
   cap: '#d9344a',
   beanie: '#4b8bff',
@@ -408,7 +421,7 @@ export function addHat(
   const main = toon(c);
   const band = toon(hat === 'fedora' || hat === 'topHat' ? '#d9344a' : shade(c, 0.45));
   const g = new THREE.Group();
-  g.position.y = HAIR_HEIGHT[hair] ?? 0;
+  g.position.y = (HAIR_HEIGHT[hair] ?? 0) - (HAT_SINK[hat] ?? 0);
   head.add(g);
   switch (hat) {
     case 'cap': {

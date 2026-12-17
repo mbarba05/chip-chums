@@ -3,7 +3,13 @@
  * blackjack cards on the felt, the roulette wheel spinning to the real result,
  * a slot machine's last pay line on its screen, and the craps dice and puck.
  */
-import type { BlackjackView, CrapsView, SlotsView, TableView } from '@chip-chums/shared';
+import type {
+  BlackjackView,
+  CrapsView,
+  RouletteView,
+  SlotsView,
+  TableView,
+} from '@chip-chums/shared';
 import * as THREE from 'three';
 import { PALETTE } from '../style/toon';
 import { sound } from '../audio/sound';
@@ -17,12 +23,12 @@ import {
   feltSpotKey,
   stackHeight,
 } from '../ui/crapsLogic';
-import { ROULETTE_SPIN_MS } from '../ui/rouletteLogic';
+import { ROULETTE_SPIN_MS, feltSpot, spotKey } from '../ui/rouletteLogic';
 import { REEL_STOP_MS, SYMBOL_ICONS } from '../ui/slotsLogic';
 import { angleAt, clickTimes, targetAngle } from '../ui/wheelLogic';
 import { raceFeed } from '../ui/horsesLogic';
 import { HoldemVisual } from './holdemVisual';
-import { cardMesh, chipStack, type TableModel } from './tables';
+import { ROULETTE_FELT_Y, cardMesh, chipStack, type TableModel } from './tables';
 
 export interface TableVisual {
   update(view: TableView): void;
@@ -120,7 +126,12 @@ class WheelVisual implements TableVisual {
   constructor(private readonly model: TableModel) {}
 
   update(t: TableView): void {
-    if (t.game !== 'wheel' || !t.state.lastResult) return;
+    if (t.game !== 'wheel') return;
+    // Watching a table with no result yet: its first result happens in front of us.
+    if (!t.state.lastResult) {
+      this.seen ??= '';
+      return;
+    }
     const r = t.state.lastResult;
     if (r.commitment === this.seen) return;
     const animate = this.seen !== null;
@@ -203,7 +214,7 @@ class CrapsVisual implements TableVisual {
       if (this.seen !== null)
         sound.play('dice', { at: placeOf(this.model), duration: DICE_ROLL_MS });
       this.seen = r.commitment;
-    }
+    } else if (!r) this.seen ??= '';
     this.model.setPoint?.(t.state.point);
   }
 
@@ -303,11 +314,47 @@ class BlackjackVisual implements TableVisual {
 
 class RouletteVisual implements TableVisual {
   private seen: string | null = null;
+  /** Everyone's chips on the felt, in their seat's color. */
+  private readonly chips = new THREE.Group();
+  private chipsKey = '';
 
-  constructor(private readonly model: TableModel) {}
+  constructor(private readonly model: TableModel) {
+    model.group.add(this.chips);
+  }
+
+  /** Lay out every bet on the felt, rebuilt only when the bets change. */
+  private placeChips(view: RouletteView): void {
+    const key = JSON.stringify([view.bets, view.seats.map((s) => s?.id ?? null)]);
+    if (key === this.chipsKey) return;
+    this.chipsKey = key;
+    this.chips.clear();
+    const seatOf = new Map(view.seats.flatMap((s, i) => (s ? [[s.id, i] as const] : [])));
+    const away = Object.keys(view.bets).filter((id) => !seatOf.has(id));
+    const order = (id: string) => seatOf.get(id) ?? view.seats.length + away.indexOf(id);
+    // Players take turns on each spot (in seat order), so their stacks sit side by side.
+    const onSpot = new Map<string, number>();
+    for (const id of Object.keys(view.bets).sort((a, b) => order(a) - order(b))) {
+      const seat = seatOf.get(id);
+      const color =
+        seat === undefined ? AWAY_CHIP_COLOR : SEAT_CHIP_COLORS[seat % SEAT_CHIP_COLORS.length]!;
+      for (const bet of view.bets[id]!) {
+        const k = spotKey(bet);
+        const slot = onSpot.get(k) ?? 0;
+        onSpot.set(k, slot + 1);
+        const at = feltSpot(bet, slot);
+        chipStack(this.chips, at.x, ROULETTE_FELT_Y, at.z, stackHeight(bet.amount), color, 0.55);
+      }
+    }
+  }
 
   update(t: TableView): void {
-    if (t.game !== 'roulette' || !t.state.lastResult) return;
+    if (t.game !== 'roulette') return;
+    this.placeChips(t.state);
+    // Watching a table with no result yet: its first result happens in front of us.
+    if (!t.state.lastResult) {
+      this.seen ??= '';
+      return;
+    }
     const r = t.state.lastResult;
     if (r.commitment === this.seen) return;
     // Spins we saw happen animate; a result from before we arrived just sits there.
@@ -329,7 +376,12 @@ class SlotsVisual implements TableVisual {
   constructor(private readonly model: TableModel) {}
 
   update(t: TableView): void {
-    if (t.game !== 'slots' || !t.state.lastResult) return;
+    if (t.game !== 'slots') return;
+    // Watching a table with no result yet: its first result happens in front of us.
+    if (!t.state.lastResult) {
+      this.seen ??= '';
+      return;
+    }
     const r: NonNullable<SlotsView['lastResult']> = t.state.lastResult;
     if (r.commitment === this.seen) return;
     const delay = this.seen === null ? 0 : REEL_STOP_MS[2];
