@@ -8,8 +8,13 @@
  */
 import * as THREE from 'three';
 
-/** How see-through a wall in the way gets (0 is invisible). */
-export const FADED_OPACITY = 0.15;
+/**
+ * How see-through a wall in the way gets (0 is invisible). All the way: a wall
+ * made of several pieces (the wall, its baseboard, neon, pillars) left half
+ * there stacks into a dark ghost, and its see-through pieces swap drawing order
+ * as the camera moves, so it flickers. Gone, it's simply out of the way.
+ */
+export const FADED_OPACITY = 0;
 /** Anything this close to the camera fades too, so it doesn't fill the screen. */
 const NEAR_CAMERA = 4;
 /** How fast walls fade, per second (exponential). */
@@ -97,11 +102,14 @@ export class WallFader {
 }
 
 function apply(item: Fadeable): void {
+  // Faded away: not drawn at all (no ghost, nothing to sort).
+  const drawn = item.opacity > 0.01;
   // Only see-through while fading, so a solid wall still sorts and writes depth normally.
   const solid = item.opacity >= 0.999;
   for (const f of item.materials) {
     const m = f.material;
     m.opacity = f.opacity * item.opacity;
+    m.visible = drawn;
     m.depthWrite = solid && f.depthWrite;
     const transparent = f.transparent || !solid;
     if (m.transparent !== transparent) {

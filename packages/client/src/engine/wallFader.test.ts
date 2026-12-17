@@ -33,14 +33,16 @@ describe('WallFader', () => {
     return { fader, material, mesh };
   }
 
-  it('fades a wall in the way, then brings it back solid', () => {
+  it('fades a wall in the way right out (no ghost), then brings it back solid', () => {
     const { fader, material } = scene();
     for (let i = 0; i < 60; i++) fader.update(v(0, 2, 10), v(0, 2, -5), 1 / 30);
     expect(material.opacity).toBeCloseTo(FADED_OPACITY, 2);
+    expect(material.visible).toBe(false);
     expect(material.transparent).toBe(true);
     expect(material.depthWrite).toBe(false);
     for (let i = 0; i < 60; i++) fader.update(v(0, 2, 20), v(0, 2, 10), 1 / 30);
     expect(material.opacity).toBe(1);
+    expect(material.visible).toBe(true);
     expect(material.transparent).toBe(false);
     expect(material.depthWrite).toBe(true);
   });
