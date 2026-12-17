@@ -1,6 +1,17 @@
 import { roulette, type RouletteView } from '@chip-chums/shared';
 import { describe, expect, it } from 'vitest';
-import { BOARD, addChip, resultBanner, spotKey, totalOf, winningSpots } from './rouletteLogic';
+import {
+  BOARD,
+  FELT,
+  addChip,
+  feltRect,
+  feltSpot,
+  resultBanner,
+  spotKey,
+  totalOf,
+  winningSpots,
+  type FeltRect,
+} from './rouletteLogic';
 
 const limits = { min: 10, max: 100 };
 
@@ -69,5 +80,46 @@ describe('results', () => {
     expect(resultBanner(view, 'a')).toMatchObject({ text: '17 Black · You win 60!', win: true });
     expect(resultBanner(view, 'b').text).toBe('17 Black · You lose 10');
     expect(resultBanner(view, 'c').text).toBe('17 Black');
+  });
+});
+
+describe('the felt on the 3D table', () => {
+  const inside = (a: FeltRect, b: FeltRect) =>
+    a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+  const overlap = (a: FeltRect, b: FeltRect) =>
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+  it('has a place for every spot on the board, all on the canvas, none overlapping', () => {
+    const canvas = { x: 0, y: 0, w: FELT.w, h: FELT.h };
+    const rects = BOARD.map((c) => ({ key: spotKey(c.spot), r: feltRect(c.spot) }));
+    for (const { key, r } of rects) expect(inside(r, canvas), key).toBe(true);
+    for (let i = 0; i < rects.length; i++)
+      for (let j = i + 1; j < rects.length; j++)
+        expect(overlap(rects[i]!.r, rects[j]!.r), `${rects[i]!.key} ${rects[j]!.key}`).toBe(false);
+  });
+
+  it('lays the numbers out like the real thing: 1 bottom-left, 3 above it, 36 top-right', () => {
+    const at = (n: number) => feltRect({ type: 'straight', number: n });
+    expect(at(3).y).toBeLessThan(at(2).y);
+    expect(at(2).y).toBeLessThan(at(1).y);
+    expect(at(4).x).toBeGreaterThan(at(1).x);
+    expect(at(36).x).toBeGreaterThan(at(33).x);
+    // Column 1 lines up with 1, 4, 7...
+    expect(feltRect({ type: 'column', index: 1 }).y).toBe(at(1).y);
+  });
+
+  it("puts players' stacks on a shared spot side by side, and on the felt", () => {
+    const spot = { type: 'red' } as const;
+    const stacks = [0, 1, 2, 3].map((slot) => feltSpot(spot, slot));
+    for (let i = 0; i < stacks.length; i++)
+      for (let j = i + 1; j < stacks.length; j++)
+        expect(
+          Math.hypot(stacks[i]!.x - stacks[j]!.x, stacks[i]!.z - stacks[j]!.z),
+        ).toBeGreaterThan(0.07);
+    for (const c of BOARD) {
+      const p = feltSpot(c.spot, 0);
+      expect(Math.abs(p.x - FELT.x)).toBeLessThan(FELT.width / 2);
+      expect(Math.abs(p.z)).toBeLessThan(FELT.depth / 2);
+    }
   });
 });
