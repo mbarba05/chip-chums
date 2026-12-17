@@ -16,6 +16,7 @@ import {
   findFood,
   CASINO_FLOOR,
   floorHeight,
+  heightAt,
   levelOf,
   drunkStage,
   PROTOCOL_VERSION,
@@ -1045,31 +1046,64 @@ export class Game {
    * looks over (the orbit camera would sit behind the stand).
    */
   /**
-   * Sitting in the stands: your own eyes, first person, facing the middle of the track the
-   * stand looks over. Drag to look round (see lookFromStand); your critter is hidden so its
-   * head isn't in the way.
+   * Sat on a seat that isn't at a table (a couch, a bench, a bar stool, the stands): your own
+   * eyes, first person, facing the way the seat faces (in the stands, the middle of the track
+   * it looks over). Drag to look round (see lookFromStand); your critter is hidden so its head
+   * isn't in the way.
    */
   private standShot(perch: string | null): CameraShot | null {
     this.standView = null;
     this.player.rig.root.visible = true;
     const seat = perch ? CASINO_FLOOR.seats.find((s) => s.id === perch) : undefined;
-    if (seat?.kind !== 'bleacher' && seat?.kind !== 'log') return null;
+    if (!seat) return null;
     const stand = GRANDSTANDS.find((s) => standRow(s, seat.x, seat.z) >= 0);
-    if (!stand) return null;
-    const line = stand.track === 'downs' ? [DOWNS_TRACK] : TRACKS[stand.track].line;
-    const mid = line.reduce(
-      (m, p) => ({ x: m.x + p.x / line.length, z: m.z + p.z / line.length }),
-      { x: 0, z: 0 },
-    );
-    const eye = new THREE.Vector3(seat.x, seat.height + 0.95, seat.z);
-    const yaw = Math.atan2(mid.x - seat.x, mid.z - seat.z);
-    const pitch = -Math.atan2(eye.y, Math.hypot(mid.x - seat.x, mid.z - seat.z));
+    let yaw = seat.rotY;
+    let pitch = -0.08;
+    let eye: THREE.Vector3;
+    if ((seat.kind === 'bleacher' || seat.kind === 'log') && stand) {
+      // A stand's seats are at their height above the ground already.
+      eye = new THREE.Vector3(seat.x, seat.height + 0.95, seat.z);
+      const line = stand.track === 'downs' ? [DOWNS_TRACK] : TRACKS[stand.track].line;
+      const mid = line.reduce(
+        (m, p) => ({ x: m.x + p.x / line.length, z: m.z + p.z / line.length }),
+        { x: 0, z: 0 },
+      );
+      yaw = Math.atan2(mid.x - seat.x, mid.z - seat.z);
+      pitch = -Math.atan2(eye.y, Math.hypot(mid.x - seat.x, mid.z - seat.z));
+    } else {
+      const ground = heightAt(CASINO_FLOOR, seat.x, seat.z, levelOf(seat));
+      // The head sits over the back of the seat, a little behind its middle.
+      eye = new THREE.Vector3(
+        seat.x - Math.sin(seat.rotY) * 0.3,
+        ground + seat.height + 0.95,
+        seat.z - Math.cos(seat.rotY) * 0.3,
+      );
+      // On a couch facing a TV: look at the TV (it hangs high on the wall).
+      const level = levelOf(seat);
+      const tv = CASINO_FLOOR.tvs.find((t) => {
+        const dx = t.x - seat.x;
+        const dz = t.z - seat.z;
+        const d = Math.hypot(dx, dz);
+        return (
+          levelOf(t) === level &&
+          d < 12 &&
+          (dx * Math.sin(seat.rotY) + dz * Math.cos(seat.rotY)) / d > 0.6
+        );
+      });
+      if (tv) {
+        const y = floorHeight(CASINO_FLOOR, level) + tv.y;
+        yaw = Math.atan2(tv.x - seat.x, tv.z - seat.z);
+        // Not straight up at it: tilted that far the picture looks skewed. Most of the TV
+        // shows in the top of the view, and dragging looks up the rest of the way.
+        pitch = Math.min(0.25, Math.atan2(y - eye.y, Math.hypot(tv.x - seat.x, tv.z - seat.z)));
+      }
+    }
     this.standView = { eye, yaw, pitch, facing: seat.rotY };
     this.player.rig.root.visible = false;
     return this.standViewShot();
   }
 
-  /** The first-person view from a seat in the stands, while you're in one. */
+  /** The first-person view from a seat (not at a table), while you're on one. */
   private standView: { eye: THREE.Vector3; yaw: number; pitch: number; facing: number } | null =
     null;
 
@@ -1093,7 +1127,7 @@ export class Game {
       Math.cos(v.yaw - dx * sens - v.facing),
     );
     v.yaw = v.facing + Math.max(-2, Math.min(2, turn));
-    v.pitch = Math.max(-0.9, Math.min(0.6, v.pitch - dy * sens));
+    v.pitch = Math.max(-0.9, Math.min(0.9, v.pitch - dy * sens));
     this.orbit.setShot(this.standViewShot());
   }
 
