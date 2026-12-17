@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CAR_MODELS, hitsObstacle, onRoad } from './cars';
-import { CASINO_FLOOR, ROAD, VALET_DRIVE } from './layout';
+import { CAR_MODELS, STREET_CARS, hitsObstacle, onRoad } from './cars';
+import { CASINO_FLOOR, ROAD, VALET_DRIVE, VALET_LOT } from './layout';
 import { isWalkable } from './movement';
 import {
   VALET_BAYS,
@@ -46,28 +46,47 @@ describe('the valet lot', () => {
     expect(bayAt({ ...b, x: b.x + 1.6 })).toBeUndefined();
   });
 
-  it('takes a fetched car in the valet pick-up, facing west with the traffic, and nowhere else', () => {
+  it('takes a fetched car in the valet pick-up across the road, facing east with the traffic, and nowhere else', () => {
     const street = {
       x: (VALET_PICKUP.minX + VALET_PICKUP.maxX) / 2,
-      z: ROAD.minZ + 1.6,
-      rotY: -Math.PI / 2,
+      z: ROAD.maxZ - 1.6,
+      rotY: Math.PI / 2,
     };
     expect(onRoad(street, longest)).toBe(true);
     expect(hitsObstacle(street, longest)).toBe(false);
     expect(atValetPickup(street)).toBe(true);
-    expect(atValetPickup({ ...street, rotY: Math.PI / 2 })).toBe(false); // wrong side of the road
+    expect(atValetPickup({ ...street, rotY: -Math.PI / 2 })).toBe(false); // against the traffic
+    // Nothing parked in it.
+    for (const car of STREET_CARS)
+      expect(
+        car.x < VALET_PICKUP.minX - 3 ||
+          car.x > VALET_PICKUP.maxX + 3 ||
+          car.z < VALET_PICKUP.minZ - 1,
+        car.id,
+      ).toBe(true);
+    // A valet out of the lot heading east, in the far lane, just drives straight in.
+    for (let x = VALET_LOT.maxX; x <= street.x; x += 0.5) {
+      const p = {
+        x,
+        z: Math.min(ROAD.maxZ - 3.4 + Math.max(0, x - (street.x - 8)) * 0.2, street.z),
+        rotY: Math.PI / 2,
+      };
+      expect(onRoad(p, longest)).toBe(true);
+      expect(hitsObstacle(p, longest), `at ${x}`).toBe(false);
+    }
     // Not at the doors, where guests pull in to be valeted.
     for (const curb of VALET_CURBS) expect(atValetPickup(curb)).toBe(false);
     // Clear of the drive's mouths: arriving and departing guests never pass through it.
     expect(VALET_PICKUP.maxX).toBeLessThan(VALET_DRIVE.x - VALET_DRIVE.rx);
     // Room for two cars.
     expect(VALET_PICKUP.maxX - VALET_PICKUP.minX).toBeGreaterThan(2 * longest);
-    // The guest drives straight off west from there, staying on the road.
+    // The guest drives straight off east from there, staying on the road.
     const route = departureRoute(street);
     for (let d = 0; ; d += 0.5) {
       const p = alongRoute(route, d);
       expect(onRoad(p, longest)).toBe(true);
-      expect(Math.sin(p.rotY)).toBeLessThan(0);
+      expect(hitsObstacle(p, longest)).toBe(false);
+      expect(Math.sin(p.rotY)).toBeGreaterThan(0);
       if (p.done) break;
     }
   });

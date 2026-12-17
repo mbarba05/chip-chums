@@ -300,8 +300,9 @@ export const STREET_CARS: Array<{
     id: 'street-1',
     model: 'sedan',
     color: '#4b8bff',
-    // Across the road: the near curb west of the casino is the valet's way to the lot.
-    x: -22,
+    // Across the road (the near curb west of the casino is the valet's way to the lot), west of
+    // the valet pick-up.
+    x: -40,
     z: ROAD.maxZ - 1.3,
     rotY: Math.PI / 2,
   },

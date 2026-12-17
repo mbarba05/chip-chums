@@ -104,7 +104,7 @@ const freeBay = () =>
 /** A space in the valet pick-up nothing's waiting in. */
 const pickupSpot = () =>
   [VALET_PICKUP.maxX - 2.6, VALET_PICKUP.minX + 2.6]
-    .map((x) => ({ x, z: ROAD.minZ + 1.6, rotY: -Math.PI / 2 }))
+    .map((x) => ({ x, z: ROAD.maxZ - 1.6, rotY: Math.PI / 2 }))
     .find((p) => guestCars().every((car) => Math.hypot(car.x - p.x, car.z - p.z) > 4));
 
 /** Take the next arrival's keys and park it. */
@@ -265,13 +265,13 @@ describe('the valet job', () => {
     deliver(c, carId, { x: -6, z: 21, rotY: -Math.PI / 2 });
     expect(c.last('error')?.message).toMatch(/valet pick-up/);
     expect(c.received('jobPaid').some((m) => m.fee === VALET_FEE.fetch)).toBe(false);
-    // In the pick-up: paid, and the guest drives off west.
+    // In the pick-up: paid, and the guest drives off east, with the traffic.
     const spot = pickupSpot()!;
     deliver(c, carId, spot);
     expect(c.last('jobPaid')).toMatchObject({ fee: VALET_FEE.fetch });
     expect(lot().get(carId)!.guest).toMatchObject({ where: 'driving' });
     run(1000);
-    expect(lot().get(carId)!.x).toBeLessThan(spot.x);
+    expect(lot().get(carId)!.x).toBeGreaterThan(spot.x);
   });
 
   it('hands a half-done car back to the desk when its valet quits, for another to finish', () => {

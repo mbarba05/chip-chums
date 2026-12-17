@@ -367,7 +367,7 @@ export class JobCenter {
         return this.host.fail(
           session,
           'illegal_action',
-          'Leave it in the valet pick-up on Main Street, facing west',
+          'Leave it in the valet pick-up across Main Street, facing east',
         );
       this.pay(session, 'fetch', g);
       // The guest gets in and drives off.

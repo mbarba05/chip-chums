@@ -168,7 +168,7 @@ export class JobClient {
             : `A guest’s waiting at the front doors: take the keys to their ${car}`;
       else
         line = driving
-          ? `Bring the ${car} to the valet pick-up (on Main Street, west of the drive)`
+          ? `Bring the ${car} to the valet pick-up (across Main Street, west of the drive)`
           : `Fetch the ${car} from bay ${task.bay} in the valet lot`;
       tipLine = `Fee ${VALET_FEE[task.kind]} · tip ${this.tip(task)}${task.dents ? ` · ${task.dents} dent${task.dents > 1 ? 's' : ''}!` : ''}`;
     }

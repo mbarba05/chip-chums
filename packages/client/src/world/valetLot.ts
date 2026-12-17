@@ -34,13 +34,13 @@ export function buildValetLot(): THREE.Group {
 }
 
 /**
- * The valet pick-up: a red box painted along the curb west of the drive, lettered, with a
+ * The valet pick-up: a red box painted along the far curb of Main Street, lettered, with a
  * sign on the sidewalk, where fetched cars wait for their guests.
  */
 function addPickup(g: THREE.Group): void {
   const P = VALET_PICKUP;
   const w = P.maxX - P.minX;
-  const d = ROAD.minZ + 2.9 - ROAD.minZ;
+  const d = 2.9;
   const paint = canvasTexture(w * PX, d * PX, (c, cw, ch) => {
     c.strokeStyle = '#e8414b';
     c.lineWidth = 8;
@@ -67,12 +67,12 @@ function addPickup(g: THREE.Group): void {
     d,
     noOutline(toon('#ffffff', { map: paint, transparent: true, depthWrite: false })),
     (P.minX + P.maxX) / 2,
-    ROAD.minZ + d / 2,
+    ROAD.maxZ - d / 2,
     0.018,
-  );
-  // A sign on the sidewalk at the east end, where you pull in.
+  ).rotation.z = Math.PI; // read from the road, as it was on the near curb
+  // A sign on the sidewalk at the east end, the front of the box (you pull in heading east).
   const x = P.maxX - 0.8;
-  const z = ROAD.minZ - 0.7;
+  const z = ROAD.maxZ + 0.7;
   addMesh(g, new THREE.CylinderGeometry(0.06, 0.06, 2.4, 8), toon('#2a1838'), { x, y: 1.2, z });
   const sign = canvasTexture(256, 160, (c, sw, sh) => {
     c.fillStyle = '#e8414b';
