@@ -162,6 +162,14 @@ class WheelVisual implements TableVisual {
 
 class CrapsVisual implements TableVisual {
   private seen: string | null = null;
+  /**
+   * The chips on the felt change when the dice land, not when the server rolls them (a
+   * moment earlier): a bet that lost disappears, and one that won is paid, once you can
+   * see why.
+   */
+  private holdUntil = 0;
+  private latest: CrapsView | null = null;
+  private landing: ReturnType<typeof setTimeout> | null = null;
   /** Everyone's chips on the felt, in their seat's color. */
   private readonly chips = new THREE.Group();
   private chipsKey = '';
@@ -205,19 +213,32 @@ class CrapsVisual implements TableVisual {
 
   update(t: TableView): void {
     if (t.game !== 'craps') return;
-    this.placeChips(t.state);
+    this.latest = t.state;
     const r = t.state.lastRoll;
     if (r && r.commitment !== this.seen) {
       // Rolls we saw happen are thrown; one from before we arrived just lies there.
-      this.model.rollDice?.(r.dice, this.seen !== null);
-      if (this.seen !== null)
+      const thrown = this.seen !== null;
+      this.model.rollDice?.(r.dice, thrown);
+      if (thrown) {
         sound.play('dice', { at: placeOf(this.model), duration: DICE_ROLL_MS });
+        this.holdUntil = performance.now() + DICE_ROLL_MS;
+        if (this.landing) clearTimeout(this.landing);
+        this.landing = setTimeout(() => {
+          this.landing = null;
+          if (this.latest) this.placeChips(this.latest);
+        }, DICE_ROLL_MS);
+      }
       this.seen = r.commitment;
     } else if (!r) this.seen ??= '';
+    if (performance.now() >= this.holdUntil) this.placeChips(t.state);
     this.model.setPoint?.(t.state.point);
   }
 
   reset(): void {
+    if (this.landing) clearTimeout(this.landing);
+    this.landing = null;
+    this.holdUntil = 0;
+    this.latest = null;
     this.seen = null;
     this.chips.clear();
     this.chipsKey = '';
