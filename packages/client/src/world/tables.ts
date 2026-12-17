@@ -13,6 +13,7 @@ import { DICE_ROLL_MS, pointBox } from '../ui/crapsLogic';
 import { BOARD, FELT, ROULETTE_SPIN_MS, feltRect, type FeltRect } from '../ui/rouletteLogic';
 import { drawWheelFace, easeOutCubic, pocketLocal } from './rouletteWheel';
 import { drawWheel } from '../ui/wheelLogic';
+import { BOARD as PLINKO_BOARD, FALL_MS, chipAt, drawBoard, toFraction } from '../ui/plinkoLogic';
 import { drawRace, raceFeed } from '../ui/horsesLogic';
 
 export interface TableModel {
@@ -31,11 +32,13 @@ export interface TableModel {
   setPoint?(point: number | null): void;
   /** Prize wheel: turn the wheel to this angle (clockwise from the top, see wheelLogic). */
   turnWheel?(angle: number): void;
+  /** Plinko: drop a chip down the board along this path (0 left, 1 right at each row). */
+  dropChip?(path: readonly number[]): void;
 }
 
 type Extras = Pick<
   TableModel,
-  'update' | 'spinTo' | 'showLine' | 'rollDice' | 'setPoint' | 'turnWheel'
+  'update' | 'spinTo' | 'showLine' | 'rollDice' | 'setPoint' | 'turnWheel' | 'dropChip'
 >;
 
 const rounded = (w: number, h: number, d: number, r = 0.1) => new RoundedBoxGeometry(w, h, d, 3, r);
@@ -74,6 +77,9 @@ export function buildTable(layout: TableLayout): TableModel {
       break;
     case 'wheel':
       extras = buildPrizeWheel(group, layout.stakes.minBet >= 100, local);
+      break;
+    case 'plinko':
+      extras = buildPlinkoBoard(group, layout.stakes.minBet >= 25, local);
       break;
     case 'horses':
       extras = buildRaceBook(group, layout.seats, local, layout.z < CASINO_BACK);
@@ -954,6 +960,134 @@ function buildPrizeWheel(g: THREE.Group, big: boolean, seats: THREE.Vector3[]): 
       last = angle;
       const lead = moving ? Math.floor(angle / ((Math.PI * 2) / 24)) : Math.floor(time * 2);
       bulbs.forEach((m, i) => m.color.copy((i + lead) % (moving ? 3 : 2) === 0 ? bulbOn : bulbOff));
+    },
+  };
+}
+
+/** How wide a plinko board's face is (m); its height follows from the board's shape. */
+const PLINKO_W = 2.3;
+const PLINKO_H = (PLINKO_W * PLINKO_BOARD.height) / PLINKO_BOARD.width;
+const PLINKO_BOTTOM = 0.75;
+
+/**
+ * A plinko board standing against the wall: a tall panel of pegs in a gold frame, lights
+ * along the top. Chips dropped on it fall down the face, peg to peg, into their pockets.
+ */
+function buildPlinkoBoard(g: THREE.Group, big: boolean, seats: THREE.Vector3[]): Extras {
+  const W = PLINKO_W;
+  const H = PLINKO_H;
+  const y0 = PLINKO_BOTTOM;
+  // The cabinet behind the face, its base, and a gold frame round the face.
+  addMesh(g, rounded(W + 0.5, H + 0.7, 0.45, 0.1), toon(big ? '#7b4bd1' : '#e8414b'), {
+    y: y0 + H / 2 + 0.1,
+    z: -0.35,
+  });
+  addMesh(g, rounded(W + 0.8, y0, 1.1, 0.1), mat.woodDark, { y: y0 / 2, z: -0.25 });
+  for (const sx of [-1, 1])
+    addMesh(g, rounded(0.12, H + 0.2, 0.14, 0.04), mat.gold, {
+      x: (sx * (W + 0.12)) / 2,
+      y: y0 + H / 2,
+      z: -0.06,
+    });
+  for (const sy of [0, 1])
+    addMesh(g, rounded(W + 0.24, 0.12, 0.14, 0.04), mat.gold, { y: y0 + sy * H, z: -0.06 });
+  const face = canvasTexture(
+    512,
+    Math.round((512 * PLINKO_BOARD.height) / PLINKO_BOARD.width),
+    (c, w, h) => drawBoard(c, w, h),
+  );
+  const faceMesh = addMesh(
+    g,
+    new THREE.PlaneGeometry(W, H),
+    noOutline(new THREE.MeshBasicMaterial({ map: face })),
+    { y: y0 + H / 2, z: -0.1 },
+  );
+  faceMesh.castShadow = false;
+  // A marquee on top: PLINKO in lights.
+  const sign = canvasTexture(512, 128, (c, w, h) => {
+    c.fillStyle = '#1d1238';
+    c.beginPath();
+    c.roundRect(0, 0, w, h, 28);
+    c.fill();
+    c.font = `900 84px ${FONT}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = PALETTE.gold;
+    c.fillText('PLINKO', w / 2, h / 2 + 4);
+  });
+  const marquee = addMesh(
+    g,
+    new THREE.PlaneGeometry(W * 0.8, W * 0.2),
+    noOutline(new THREE.MeshBasicMaterial({ map: sign, transparent: true })),
+    { y: y0 + H + 0.55, z: -0.1 },
+  );
+  marquee.castShadow = false;
+  const bulbs: THREE.MeshBasicMaterial[] = [];
+  const bulbOn = new THREE.Color('#fff3b0');
+  const bulbOff = new THREE.Color('#8a6a20');
+  for (let i = 0; i < 12; i++) {
+    const m = new THREE.MeshBasicMaterial({ color: bulbOff });
+    bulbs.push(m);
+    addMesh(g, new THREE.SphereGeometry(0.06, 8, 6), noOutline(m), {
+      x: -W / 2 + (i + 0.5) * (W / 12),
+      y: y0 + H + 0.2,
+      z: -0.08,
+    });
+  }
+  addSeats(g, 'plinko', 1, seats);
+
+  // The chips falling now, each a red disc facing out; spares kept for the next drops.
+  const unit = W / PLINKO_BOARD.width;
+  const chipGeo = new THREE.CylinderGeometry(unit * 0.34, unit * 0.34, 0.05, 20);
+  const chipMat = toon(PALETTE.red);
+  const falling: Array<{
+    mesh: THREE.Mesh;
+    path: readonly number[];
+    start: number;
+    landed: boolean;
+  }> = [];
+  const spare: THREE.Mesh[] = [];
+  const place = (mesh: THREE.Object3D, p: { u: number; v: number }) => {
+    const { fx, fy } = toFraction(p);
+    mesh.position.set((fx - 0.5) * W, y0 + (1 - fy) * H, -0.04);
+  };
+  // A glow over the pocket a chip lands in.
+  const glowMat = new THREE.MeshBasicMaterial({ color: '#fff3b0', transparent: true, opacity: 0 });
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(unit * 0.95, unit * 1.6), noOutline(glowMat));
+  g.add(glow);
+  let glowAt = -Infinity;
+  return {
+    dropChip(path) {
+      const mesh = spare.pop() ?? new THREE.Mesh(chipGeo, chipMat);
+      mesh.rotation.x = Math.PI / 2;
+      mesh.visible = true;
+      g.add(mesh);
+      falling.push({ mesh, path, start: performance.now(), landed: false });
+    },
+    update(time: number) {
+      const now = performance.now();
+      for (let i = falling.length - 1; i >= 0; i--) {
+        const c = falling[i]!;
+        const t = (now - c.start) / FALL_MS;
+        place(c.mesh, chipAt(c.path, t));
+        if (t >= 1 && !c.landed) {
+          // In its pocket: light it up.
+          c.landed = true;
+          glowAt = now;
+          place(glow, chipAt(c.path, 1));
+          glow.position.z = -0.02;
+        }
+        if (t < 1.25) continue;
+        c.mesh.visible = false;
+        spare.push(c.mesh);
+        falling.splice(i, 1);
+      }
+      glowMat.opacity = Math.max(0, 0.55 - (now - glowAt) / 1200);
+      // The bulbs chase while chips fall, and twinkle when the board's quiet.
+      const lit = falling.length ? Math.floor(time * 12) : Math.floor(time * 2);
+      bulbs.forEach((m, i) =>
+        m.color.copy((i + lit) % (falling.length ? 3 : 2) === 0 ? bulbOn : bulbOff),
+      );
     },
   };
 }

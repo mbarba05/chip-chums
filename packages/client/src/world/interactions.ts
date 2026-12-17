@@ -70,7 +70,9 @@ export function tableInteractions(area: AreaLayout): InteractionPoint[] {
         ? `play ${t.name}`
         : t.game === 'wheel'
           ? `spin the ${t.name}`
-          : `sit at ${t.name}`,
+          : t.game === 'plinko'
+            ? `play ${t.name}`
+            : `sit at ${t.name}`,
     detail: formatStakes(t),
     kind: 'table',
     level: levelOf(t),

@@ -929,6 +929,19 @@ const TABLES: TableLayout[] = [
     interactRadius: 3,
     level: 1,
   })),
+  // Plinko boards on the same wall: one between the wheels, one toward the back
+  ...[1, -10.2].map((z, i): TableLayout => ({
+    id: `plinko-${i + 1}`,
+    game: 'plinko',
+    name: i === 0 ? 'Plinko' : 'High Roller Plinko',
+    stakes: i === 0 ? { minBet: 1, maxBet: 100 } : { minBet: 25, maxBet: 1000 },
+    x: 16.9,
+    z,
+    rotY: -Math.PI / 2,
+    seats: 1,
+    interactRadius: 3,
+    level: 1,
+  })),
   // The High Roller Room (ids kept from when these were upstairs, so stats carry over)
   {
     id: 'poker-3',
@@ -990,7 +1003,7 @@ export function dealerSpot(t: TableLayout): { x: number; z: number; rotY: number
     craps: [0, -2.05],
     horses: [0, -0.95],
   } as const;
-  if (t.game === 'slots' || t.game === 'wheel') return null;
+  if (t.game === 'slots' || t.game === 'wheel' || t.game === 'plinko') return null;
   const [lx, lz] = local[t.game];
   return { ...localPoint(t, lx, lz), rotY: t.rotY };
 }
@@ -1098,6 +1111,9 @@ export const CASINO_FLOOR: AreaLayout = {
     // The prize wheels' stands
     { x: 17.1, z: -5, r: 1.3, level: 1 },
     { x: 17.1, z: 7, r: 1.3, level: 1 },
+    // The plinko boards' stands
+    { x: 17.3, z: 1, r: 1.2, level: 1 },
+    { x: 17.3, z: -10.2, r: 1.2, level: 1 },
     // Roulette: one circle at each end and one in the middle, so there's no notch in the
     // long sides to stand in.
     { x: 9.6, z: -2, r: 1.7 },

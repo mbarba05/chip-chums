@@ -34,6 +34,7 @@ export * as roulette from './roulette/roulette';
 export * as slots from './slots/slots';
 export * as wheel from './wheel/wheel';
 export { WHEEL_SPIN_MS } from './wheel/wheel';
+export * as plinko from './plinko/plinko';
 export * as horses from './horses/horses';
 export * as craps from './craps/craps';
 

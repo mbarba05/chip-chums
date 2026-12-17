@@ -17,6 +17,7 @@ import type { HoldemConfig, LegalActions, Street } from '../poker/holdem';
 import type { PocketColor, RouletteBet } from '../roulette/roulette';
 import type { SlotResult } from '../slots/slots';
 import type { WheelResult } from '../wheel/wheel';
+import type { PlinkoResult } from '../plinko/plinko';
 import type { HorseBet, RaceRun, Runner } from '../horses/horses';
 
 export type CardText = string;
@@ -180,6 +181,17 @@ export interface WheelView {
   fairness: { nextCommitment: string };
 }
 
+/** A drop on a plinko board, with the seed that decided it (and its commitment). */
+export type PlinkoDrop = PlinkoResult & { seed: string; commitment: string };
+
+export interface PlinkoView {
+  occupant: { id: string; name: string | null } | null;
+  limits: Limits;
+  /** The latest drops, newest last: chips still falling are among them. */
+  drops: PlinkoDrop[];
+  fairness: { nextCommitment: string };
+}
+
 export interface HorsesView {
   /** The race on now (see horses.raceAt: its times all follow from the number). */
   race: number;
@@ -208,6 +220,7 @@ export type TableView =
   | { game: 'slots'; state: SlotsView }
   | { game: 'craps'; state: CrapsView }
   | { game: 'wheel'; state: WheelView }
+  | { game: 'plinko'; state: PlinkoView }
   | { game: 'horses'; state: HorsesView };
 
 export interface TableViews {
@@ -217,5 +230,6 @@ export interface TableViews {
   slots: SlotsView;
   craps: CrapsView;
   wheel: WheelView;
+  plinko: PlinkoView;
   horses: HorsesView;
 }

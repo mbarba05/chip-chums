@@ -81,6 +81,7 @@ export function dealerCue(prev: TableView | undefined, next: TableView): DealerC
     }
     case 'slots':
     case 'wheel':
+    case 'plinko':
       return null;
   }
 }

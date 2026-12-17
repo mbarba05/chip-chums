@@ -575,7 +575,7 @@ export class Patron {
     if (now < this.plan.at) return;
     this.plan = null;
     this.send({ type: 'tableAction', tableId: s.tableId, action });
-    if (view.game === 'slots' || view.game === 'wheel') {
+    if (view.game === 'slots' || view.game === 'wheel' || view.game === 'plinko') {
       // A wheel turns for a while: watch it stop before paying again.
       const turning = view.game === 'wheel' ? WHEEL_SPIN_MS : 0;
       this.nextSpinAt =
@@ -663,6 +663,14 @@ export class Patron {
           action: { type: 'spin', bet: slotsBet(v.limits, chips, this.random) },
         };
       }
+      case 'plinko': {
+        const v = view.state;
+        if (now < this.nextSpinAt || chips < v.limits.min) return null;
+        return {
+          game: 'plinko',
+          action: { type: 'drop', bet: slotsBet(v.limits, chips, this.random) },
+        };
+      }
     }
   }
 
@@ -678,6 +686,8 @@ export class Patron {
       case 'slots':
       case 'wheel':
         return view.state.lastResult?.commitment ?? '';
+      case 'plinko':
+        return view.state.drops.at(-1)?.commitment ?? '';
       case 'horses':
         return view.state.returned ? `h${view.state.race}` : '';
       case 'craps':

@@ -6,6 +6,8 @@ import {
   replayRoulette,
   replaySlots,
   replayWheel,
+  replayPlinko,
+  plinko,
   WHEEL_SPIN_MS,
   type BlackjackView,
   type HoldemHandView,
@@ -52,7 +54,9 @@ type ViewOf<T extends string> = T extends `poker-${string}`
       ? TableViews['roulette']
       : T extends `wheel-${string}`
         ? TableViews['wheel']
-        : TableViews['slots'];
+        : T extends `plinko-${string}`
+          ? TableViews['plinko']
+          : TableViews['slots'];
 
 function view<T extends string>(c: FakeClient, tableId: T): ViewOf<T> {
   const state = c
@@ -552,6 +556,49 @@ describe('Prize wheel', () => {
     time += WHEEL_SPIN_MS;
     act(a, 'wheel-1', { game: 'wheel', action: { type: 'spin', bet: 5 } });
     expect(a.last('error')?.message).toMatch(/10 to 250/);
+  });
+});
+
+describe('Plinko', () => {
+  function atBoard(c: FakeClient, id = 'plinko-1'): void {
+    walkTo(c, id);
+    c.session.x -= 1.5;
+    c.session.level = 1;
+    c.send({ type: 'sit', tableId: id });
+  }
+
+  it('pays bet × the pocket its bounces lead to, from a seed committed in advance', () => {
+    const a = player('Ann');
+    atBoard(a);
+    expect(a.session.tableId).toBe('plinko-1');
+    const committed = view(a, 'plinko-1').fairness.nextCommitment;
+    act(a, 'plinko-1', { game: 'plinko', action: { type: 'drop', bet: 40 } });
+    const r = view(a, 'plinko-1').drops.at(-1)!;
+    expect(r.pocket).toBe(r.path.filter((b) => b === 1).length);
+    expect(r.payout).toBe(Math.floor(40 * r.multiplier + 1e-9));
+    expect(a.session.chips).toBe(1000 - 40 + r.payout);
+    expect(sha256(r.seed)).toBe(committed);
+    expect(replayPlinko({ seed: r.seed, path: r.path }).ok).toBe(true);
+    const bent = r.path.map((b, i) => (i === 0 ? 1 - b : b));
+    expect(replayPlinko({ seed: r.seed, path: bent }).ok).toBe(false);
+  });
+
+  it('drops a few chips a second, each with its own seed, keeping the last ten', () => {
+    const a = player('Ann');
+    atBoard(a);
+    act(a, 'plinko-1', { game: 'plinko', action: { type: 'drop', bet: 1 } });
+    act(a, 'plinko-1', { game: 'plinko', action: { type: 'drop', bet: 1 } });
+    expect(a.last('error')?.message).toMatch(/One chip at a time/);
+    for (let i = 0; i < 12; i++) {
+      time += plinko.PLINKO_GAP_MS;
+      act(a, 'plinko-1', { game: 'plinko', action: { type: 'drop', bet: 1 } });
+    }
+    const drops = view(a, 'plinko-1').drops;
+    expect(drops).toHaveLength(plinko.PLINKO_RECENT);
+    expect(new Set(drops.map((d) => d.seed)).size).toBe(plinko.PLINKO_RECENT);
+    time += plinko.PLINKO_GAP_MS;
+    act(a, 'plinko-1', { game: 'plinko', action: { type: 'drop', bet: 500 } });
+    expect(a.last('error')?.message).toMatch(/1 to 100/);
   });
 });
 

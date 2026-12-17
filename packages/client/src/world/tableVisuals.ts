@@ -18,6 +18,7 @@ import { DICE_ROLL_MS, betSpot, feltSpotKey } from '../ui/crapsLogic';
 import { ROULETTE_SPIN_MS, feltSpot, spotKey } from '../ui/rouletteLogic';
 import { REEL_STOP_MS, SYMBOL_ICONS } from '../ui/slotsLogic';
 import { angleAt, clickTimes, targetAngle } from '../ui/wheelLogic';
+import { pegTimes } from '../ui/plinkoLogic';
 import { raceFeed } from '../ui/horsesLogic';
 import { HoldemVisual } from './holdemVisual';
 import {
@@ -85,6 +86,8 @@ export function createVisual(model: TableModel): TableVisual {
       return new CrapsVisual(model);
     case 'wheel':
       return new WheelVisual(model);
+    case 'plinko':
+      return new PlinkoVisual(model);
     case 'horses':
       return new HorsesVisual(model);
   }
@@ -114,6 +117,33 @@ class HorsesVisual implements TableVisual {
   reset(): void {
     this.seen = null;
     raceFeed.view = null;
+  }
+}
+
+/** Each new plinko drop falls down the board, clicking on its pegs. */
+class PlinkoVisual implements TableVisual {
+  /** Drops already shown (null: none seen yet, so what's there now is old news). */
+  private seen: Set<string> | null = null;
+
+  constructor(private readonly model: TableModel) {}
+
+  update(t: TableView): void {
+    if (t.game !== 'plinko') return;
+    const first = this.seen === null;
+    const seen = (this.seen ??= new Set());
+    for (const d of t.state.drops) {
+      if (seen.has(d.commitment)) continue;
+      seen.add(d.commitment);
+      if (first) continue;
+      this.model.dropChip?.(d.path);
+      sound.play('plinko', { at: placeOf(this.model), ticks: pegTimes(d.path) });
+    }
+    // Forget drops that have scrolled off the board's list.
+    if (seen.size > 40) this.seen = new Set(t.state.drops.map((d) => d.commitment));
+  }
+
+  reset(): void {
+    this.seen = null;
   }
 }
 
