@@ -57,10 +57,21 @@ export function nameTag(name: string): THREE.Sprite {
 export class RemotePlayers {
   private readonly players = new Map<string, Remote>();
 
+  /** Everyone else, in one group (so they can all be hidden at once). */
+  private readonly layer = new THREE.Group();
+
   constructor(
-    private readonly scene: THREE.Object3D,
+    scene: THREE.Object3D,
     private readonly area: AreaLayout,
-  ) {}
+  ) {
+    this.layer.name = 'remote-players';
+    scene.add(this.layer);
+  }
+
+  /** Hide everyone else (you're in a shop's fitting room, on your own). */
+  setAllHidden(hidden: boolean): void {
+    this.layer.visible = !hidden;
+  }
 
   /** An NPC patron (run by the server), not a real player. */
   isNpc(id: string): boolean {
@@ -118,7 +129,7 @@ export class RemotePlayers {
       avatar: p.avatar,
       job,
     });
-    this.scene.add(rig.root);
+    this.layer.add(rig.root);
   }
 
   /** Hide someone (they're driving: their car stands in for them). */
@@ -153,15 +164,15 @@ export class RemotePlayers {
     rig.root.visible = r.rig.root.visible;
     const tag = r.rig.root.getObjectByName('nametag');
     if (tag) rig.root.add(tag);
-    this.scene.remove(r.rig.root);
-    this.scene.add(rig.root);
+    this.layer.remove(r.rig.root);
+    this.layer.add(rig.root);
     r.rig = rig;
   }
 
   remove(id: string): void {
     const r = this.players.get(id);
     if (!r) return;
-    this.scene.remove(r.rig.root);
+    this.layer.remove(r.rig.root);
     this.players.delete(id);
   }
 

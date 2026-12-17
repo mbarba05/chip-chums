@@ -2678,3 +2678,31 @@ body {
 .jobs .bar-name small {
   display: block;
 }
+
+/* Trying things on at a shop: turn and zoom, under your critter. */
+.fitting-bar {
+  position: absolute;
+  bottom: 78px;
+  left: 32%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(26, 16, 38, 0.82);
+  border: 2px solid var(--gold);
+  z-index: 15;
+  pointer-events: auto;
+}
+
+.fitting-bar[hidden] {
+  display: none;
+}
+
+.fitting-hint {
+  color: var(--cream);
+  font-size: 13px;
+  opacity: 0.85;
+  white-space: nowrap;
+}
