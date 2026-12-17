@@ -28,6 +28,7 @@ import {
   STREET,
   TOWN_EDGE,
   TRACKS,
+  SPEEDWAY_ROADS,
   TRACK_IDS,
   VALET_LOT,
   downsPoint,
@@ -111,6 +112,8 @@ export function drawTownPicture(): HTMLCanvasElement {
 
   // The speedway's grounds and its three tracks.
   rect(c, SPEEDWAY, '#356b44');
+  // Its roads between the gate and the tracks, under the tracks.
+  for (const r of SPEEDWAY_ROADS) path(c, [r.a, r.b], r.width, MAP_COLORS.asphalt);
   for (const id of TRACK_IDS) {
     const t = TRACKS[id];
     path(c, t.line, t.width, t.surface === 'dirt' ? MAP_COLORS.dirt : MAP_COLORS.asphalt, true);

@@ -14,9 +14,6 @@ import {
   MAPLE_LANE,
   DEALERSHIP,
   SHOP_DEPTH,
-  CHIP_DOWNS,
-  DOWNS_BARN,
-  SPEEDWAY,
   VALET_DRIVE,
   VALET_LOT,
   SHOP_INTERIORS,
@@ -753,7 +750,6 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
   g.userData.houses = town.blockers;
   addRoadblocks(g);
   addHedgesAndTrees(g, front, layout);
-  addSkyline(g);
   return g;
 }
 
@@ -1054,47 +1050,115 @@ function addHedgesAndTrees(g: THREE.Group, front: number, layout: AreaLayout): v
   }
 }
 
-/** Whether a point is within `margin` of the speedway's grounds. */
-function nearSpeedway(x: number, z: number, margin: number): boolean {
-  return (
-    x > SPEEDWAY.minX - margin &&
-    x < SPEEDWAY.maxX + margin &&
-    z > SPEEDWAY.minZ - margin &&
-    z < SPEEDWAY.maxZ + margin
-  );
-}
+/** The far-off city's band: its radius (inside the sky's), and how far it runs below and above eye level. */
+const CITY_RADIUS = 140;
+const CITY_BELOW = 18;
+const CITY_ABOVE = 34;
+/** How many times the band's picture goes round. */
+const CITY_REPEAT = 3;
 
-/** Whether a point is within `margin` of Chip Downs (its barn too). */
-function nearDowns(x: number, z: number, margin: number): boolean {
-  return (
-    x > DOWNS_BARN.minX - margin &&
-    x < CHIP_DOWNS.maxX + margin &&
-    z > CHIP_DOWNS.minZ - margin &&
-    z < CHIP_DOWNS.maxZ + margin
+/**
+ * The city beyond the town: a painted band of towers round the horizon, lit windows and
+ * all, nearer ones dark against farther ones in the haze. It moves with the sky (always
+ * the same distance away), so it never fades into the fog, sits in the way, or blinks out
+ * past the camera's reach the way solid towers out there would. One draw call.
+ */
+function buildCityBand(): THREE.Mesh {
+  const W = 2048;
+  const H = 320;
+  const tex = canvasTexture(W, H, (c, w, h) => {
+    const horizon = Math.round((h * CITY_ABOVE) / (CITY_ABOVE + CITY_BELOW));
+    let seed = 99;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    // Draw a box, wrapped round the seam so the band joins up.
+    const wrapRect = (x: number, y: number, bw: number, bh: number) => {
+      c.fillRect(x, y, bw, bh);
+      if (x + bw > w) c.fillRect(x - w, y, bw, bh);
+      if (x < 0) c.fillRect(x + w, y, bw, bh);
+    };
+    // A row of towers: [color, how tall they get, how often windows are lit, window color].
+    const row = (
+      color: string,
+      minH: number,
+      maxH: number,
+      lit: number,
+      windowColors: string[],
+      roofs: boolean,
+    ) => {
+      let x = rand() * 30;
+      while (x < w) {
+        const bw = 26 + rand() * 60;
+        const bh = minH + rand() * (maxH - minH);
+        const top = horizon - bh;
+        c.fillStyle = color;
+        wrapRect(x, top, bw, bh + 2);
+        // A setback on some: a narrower block on top.
+        if (rand() < 0.35) {
+          const sw = bw * (0.4 + rand() * 0.3);
+          const sh = 8 + rand() * 22;
+          wrapRect(x + (bw - sw) / 2, top - sh, sw, sh + 1);
+          if (roofs && rand() < 0.6) {
+            // An antenna, with a red light on top.
+            wrapRect(x + bw / 2 - 1, top - sh - 16, 2, 16);
+            c.fillStyle = '#ff4a5a';
+            wrapRect(x + bw / 2 - 2, top - sh - 19, 4, 4);
+          }
+        } else if (roofs && rand() < 0.25) {
+          // A water tower.
+          wrapRect(x + bw * 0.2, top - 10, 12, 8);
+          wrapRect(x + bw * 0.2 + 2, top - 2, 2, 3);
+          wrapRect(x + bw * 0.2 + 8, top - 2, 2, 3);
+        }
+        // Windows: a grid, some lit.
+        for (let wy = top + 6; wy < horizon - 4; wy += 9)
+          for (let wx = x + 5; wx < x + bw - 6; wx += 8) {
+            if (rand() > lit) continue;
+            c.fillStyle = windowColors[Math.floor(rand() * windowColors.length)]!;
+            wrapRect(wx, wy, 4, 5);
+          }
+        x += bw + 2 + rand() * 18;
+      }
+    };
+    // The far row, pale in the haze; then the near row, darker, with more windows lit.
+    row('#3d2659', 60, 150, 0.12, ['#7a5a96', '#8e6aa8'], false);
+    row('#23153a', 25, 105, 0.28, ['#ffd98a', '#ffe9b8', '#ff8ac8', '#8fe3ff'], true);
+    // Haze along the horizon, and the ground below it the fog's color.
+    const haze = c.createLinearGradient(0, horizon - 40, 0, horizon);
+    haze.addColorStop(0, 'rgba(196, 87, 122, 0)');
+    haze.addColorStop(1, 'rgba(196, 87, 122, 0.35)');
+    c.fillStyle = haze;
+    c.fillRect(0, horizon - 40, w, 40);
+    c.fillStyle = '#1a1026';
+    c.fillRect(0, horizon, w, h - horizon);
+  });
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.repeat.set(CITY_REPEAT, 1);
+  const band = new THREE.Mesh(
+    new THREE.CylinderGeometry(
+      CITY_RADIUS,
+      CITY_RADIUS,
+      CITY_BELOW + CITY_ABOVE,
+      96,
+      1,
+      true,
+    ).translate(0, (CITY_ABOVE - CITY_BELOW) / 2, 0),
+    noOutline(
+      new THREE.MeshBasicMaterial({
+        map: tex,
+        side: THREE.BackSide,
+        fog: false,
+        depthWrite: false,
+        alphaTest: 0.5,
+      }),
+    ),
   );
-}
-
-/** Far-off city towers in a ring: dark shapes against the sky, lost in the haze. */
-function addSkyline(g: THREE.Group): void {
-  const material = noOutline(toon('#2a1a40'));
-  for (let i = 0; i < 40; i++) {
-    const angle = (i / 40) * Math.PI * 2;
-    const h = 18 + ((i * 29) % 30);
-    const w = 8 + ((i * 17) % 8);
-    // Out past the edge of town: a tower that would stand on the speedway goes further back.
-    let r = 165 + ((i * 53) % 20);
-    while (
-      nearSpeedway(Math.sin(angle) * r, 45 + Math.cos(angle) * r, w / 2 + 12) ||
-      nearDowns(Math.sin(angle) * r, 45 + Math.cos(angle) * r, w / 2 + 45)
-    )
-      r += 10;
-    const tower = addMesh(g, new THREE.BoxGeometry(w, h, w), material, {
-      x: Math.sin(angle) * r,
-      y: h / 2,
-      z: 45 + Math.cos(angle) * r,
-    });
-    tower.castShadow = tower.receiveShadow = false;
-  }
+  band.name = 'city';
+  // After the sky, before everything else (which draws over it).
+  band.renderOrder = -0.5;
+  band.castShadow = band.receiveShadow = false;
+  // It's drawn with everything else culled or not: it's all round you.
+  band.frustumCulled = false;
+  return band;
 }
 
 /** The night sky: a big dome with a sunset glow at the horizon, stars and a moon. */
@@ -1150,5 +1214,7 @@ function buildSky(): THREE.Mesh {
   );
   sky.name = 'sky';
   sky.renderOrder = -1;
+  // The city round the horizon, moving with the sky.
+  sky.add(buildCityBand());
   return sky;
 }

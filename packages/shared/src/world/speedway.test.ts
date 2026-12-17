@@ -20,6 +20,7 @@ import {
   rivalFinish,
   rivalPose,
   surfaceAt,
+  SPEEDWAY_ROADS,
   terrainHeight,
   trackHeight,
   trackPoint,
@@ -104,6 +105,34 @@ describe('Chip Speedway', () => {
     expect(surfaceAt(dirt.line[0]!.x, dirt.line[0]!.z)).toBe('dirt');
     expect(surfaceAt(74, 126)).toBe('grass'); // the oval's infield
     expect(surfaceAt(0, 26)).toBe('road'); // Main Street
+  });
+
+  it("paves a road from the gate to every track, so cars needn't cross the grass", () => {
+    for (const { a, b, width } of SPEEDWAY_ROADS) {
+      // All along it, and right across it, it's road (or a track, where it meets one).
+      for (let t = 0; t <= 1; t += 0.05)
+        for (const across of [-width / 2 + 0.2, 0, width / 2 - 0.2]) {
+          const dx = b.x - a.x;
+          const dz = b.z - a.z;
+          const len = Math.hypot(dx, dz);
+          const x = a.x + dx * t - (dz / len) * across;
+          const z = a.z + dz * t + (dx / len) * across;
+          expect(surfaceAt(x, z), `${x}, ${z}`).not.toBe('grass');
+        }
+    }
+    // Each road's ends are on tracks (or at the gate): it joins them up.
+    const ends = SPEEDWAY_ROADS.flatMap(({ a, b }) => [a, b]);
+    const tracks = new Set(ends.map((p) => surfaceAt(p.x, p.z)));
+    expect(tracks).toContain('asphalt');
+    expect(tracks).toContain('dirt');
+    // And every track is reached.
+    for (const id of TRACK_IDS) {
+      const t = TRACKS[id];
+      expect(
+        ends.some((p) => locateOnTrack(t, p.x, p.z).off <= t.width / 2),
+        id,
+      ).toBe(true);
+    }
   });
 
   it('holds a car back on the grass', () => {
