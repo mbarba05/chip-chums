@@ -228,7 +228,7 @@ describe('craps table', () => {
       // Keep all four hardways up, and a pass line so the game goes on.
       const v0 = view(a);
       const add: object[] = [4, 6, 8, 10]
-        .filter((n) => !hardsOf(v0).includes(n))
+        .filter((n) => !(hardsOf(v0) as number[]).includes(n))
         .map((n) => ({ type: 'hard', number: n, amount: 5 }));
       if (v0.point === null && !(v0.bets[me] ?? []).some((b) => b.type === 'pass'))
         add.push({ type: 'pass', amount: 10 });
