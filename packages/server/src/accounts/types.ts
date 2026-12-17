@@ -49,5 +49,12 @@ export interface AccountStore {
   ledger(accountId: string): LedgerEntry[];
   /** Richest accounts by chips + cash, oldest first on ties. */
   leaderboard(limit: number): Array<{ id: string; name: string; worth: number }>;
+  /**
+   * A race finished in `ms` on a track: kept only if it beats this account's best there
+   * (each racer has one time per track, their best).
+   */
+  recordRaceTime(track: string, accountId: string, ms: number, at: number): void;
+  /** A track's fastest racers, one best time each, fastest first (earliest on ties). */
+  raceBests(track: string, limit: number): Array<{ id: string; name: string; ms: number }>;
   close(): void;
 }

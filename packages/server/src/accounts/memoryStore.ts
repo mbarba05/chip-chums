@@ -19,6 +19,15 @@ export interface MemorySnapshot {
   version: 1;
   accounts: StoredAccount[];
   ledger: Array<LedgerEntry & { accountId: string; at: number }>;
+  /** Each racer's best time per track (missing in saves from before the boards kept them). */
+  raceBests?: RaceBest[];
+}
+
+interface RaceBest {
+  track: string;
+  accountId: string;
+  ms: number;
+  at: number;
 }
 
 /** Ledger entries kept in a snapshot (offline saves shouldn't grow forever). */
@@ -30,6 +39,8 @@ export class MemoryAccountStore implements AccountStore {
   private readonly accounts = new Map<string, StoredAccount>();
   private readonly byToken = new Map<string, string>();
   private ledgerRows: MemorySnapshot['ledger'] = [];
+  /** "track:account" → that racer's best there. */
+  private readonly bests = new Map<string, RaceBest>();
 
   constructor(
     snapshot?: MemorySnapshot | null,
@@ -42,6 +53,7 @@ export class MemoryAccountStore implements AccountStore {
       for (const t of a.devices ?? []) this.byToken.set(t, a.row.id);
     }
     this.ledgerRows = clone(snapshot.ledger);
+    for (const b of snapshot.raceBests ?? []) this.bests.set(`${b.track}:${b.accountId}`, { ...b });
   }
 
   create(row: AccountRow, tokenHash: string, now: number): void {
@@ -113,11 +125,28 @@ export class MemoryAccountStore implements AccountStore {
       .map((a) => ({ id: a.row.id, name: a.row.name, worth: a.row.chips + a.row.cash }));
   }
 
+  recordRaceTime(track: string, accountId: string, ms: number, at: number): void {
+    const key = `${track}:${accountId}`;
+    const best = this.bests.get(key);
+    if (best && best.ms <= ms) return;
+    this.bests.set(key, { track, accountId, ms: Math.round(ms), at });
+    this.changed();
+  }
+
+  raceBests(track: string, limit: number): Array<{ id: string; name: string; ms: number }> {
+    return [...this.bests.values()]
+      .filter((b) => b.track === track && this.accounts.has(b.accountId))
+      .sort((a, b) => a.ms - b.ms || a.at - b.at)
+      .slice(0, limit)
+      .map((b) => ({ id: b.accountId, name: this.accounts.get(b.accountId)!.row.name, ms: b.ms }));
+  }
+
   snapshot(): MemorySnapshot {
     return {
       version: 1,
       accounts: clone([...this.accounts.values()]),
       ledger: clone(this.ledgerRows),
+      raceBests: [...this.bests.values()].map((b) => ({ ...b })),
     };
   }
 

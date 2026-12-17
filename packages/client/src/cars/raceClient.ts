@@ -14,7 +14,9 @@ import {
   TRACKS,
   TRACK_IDS,
   carHull,
+  createRng,
   locateOnTrack,
+  lookFor,
   rivalFinish,
   rivalPose,
   rivalProgress,
@@ -27,6 +29,7 @@ import type * as THREE from 'three';
 import { sound } from '../audio/sound';
 import { setOnGround } from './onGround';
 import { h } from '../ui/dom';
+import { buildCharacter } from '../characters/character';
 import { buildCarMesh } from '../world/carFleet';
 import { formatRaceTime, type SpeedwayScene } from '../world/speedway';
 
@@ -78,6 +81,11 @@ export class RaceClient {
     parent.append(this.hud, this.big);
   }
 
+  /** A track's board of best times. */
+  onRecords(track: TrackId, records: Array<{ name: string; ms: number }>): void {
+    this.speedway?.setRecords(track, records);
+  }
+
   /** A race started, moved on or ended. */
   onRace(track: TrackId, view: RaceView | null): void {
     if (!view) {
@@ -105,7 +113,16 @@ export class RaceClient {
         const key = `${track}:${r.index}`;
         if (this.rivals.has(key)) return;
         const rival = TRACKS[track].rivals[r.index]!;
-        const mesh = buildCarMesh(rival.model, rival.color).root;
+        const parts = buildCarMesh(rival.model, rival.color);
+        const mesh = parts.root;
+        // Someone at the wheel: the same critter every race (their look comes from their name).
+        if (parts.seat) {
+          const driver = buildCharacter(lookFor(createRng(`rival:${rival.name}`).next));
+          driver.setSitting(true, 0);
+          driver.root.position.copy(parts.seat);
+          driver.root.scale.setScalar(parts.seatScale);
+          mesh.add(driver.root);
+        }
         this.scene.add(mesh);
         this.rivals.set(key, mesh);
       });

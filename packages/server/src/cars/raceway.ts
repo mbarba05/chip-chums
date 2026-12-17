@@ -78,19 +78,21 @@ export interface RaceHost {
   place(session: Session, pose: Pose): boolean;
   /** Write a cash change to the account's ledger. */
   log(session: Session, kind: LedgerKind, cashDelta: number): void;
+  /** Save a finishing time (kept only if it's this racer's best on the track). */
+  recordTime(session: Session, track: TrackId, ms: number): void;
+  /** A track's board: its fastest racers, one best time each. */
+  bests(track: TrackId, limit: number): Array<{ name: string; ms: number }>;
 }
 
 /** How long the results stay up after a race. */
 const RESULTS_MS = 15000;
-/** Best times kept per track, for every lobby on this server. */
-const RECORDS: Record<TrackId, Array<{ name: string; ms: number }>> = {
-  oval: [],
-  dirt: [],
-  ridge: [],
-};
+/** How many best times a track's board shows. */
+const BOARD_SIZE = 5;
 
 export class Raceway {
   private readonly races = new Map<TrackId, Race>();
+  /** Each track's board, read from the accounts store the first time it's needed. */
+  private readonly boards = new Map<TrackId, Array<{ name: string; ms: number }>>();
 
   constructor(private readonly host: RaceHost) {}
 
@@ -230,10 +232,14 @@ export class Raceway {
       session.account.cash += racer.prize;
       this.host.log(session, 'race', racer.prize);
     }
-    const records = RECORDS[race.track];
-    records.push({ name: racer.name, ms: racer.finishMs });
-    records.sort((a, b) => a.ms - b.ms);
-    records.splice(5);
+    // Saved to the account: a better time replaces your old best, a slower one doesn't count.
+    this.host.recordTime(session, race.track, ms);
+    this.boards.set(race.track, this.host.bests(race.track, BOARD_SIZE));
+    this.host.broadcast({
+      type: 'raceRecords',
+      track: race.track,
+      records: this.records(race.track),
+    });
     // The first one home starts the clock on everyone else.
     race.callAt = Math.min(race.callAt, now + RACE_FINISH_GRACE_MS);
   }
@@ -275,6 +281,13 @@ export class Raceway {
   }
 
   /** Every race going on, for someone who just arrived. */
+  /** A track's board of best times. */
+  records(track: TrackId): Array<{ name: string; ms: number }> {
+    let board = this.boards.get(track);
+    if (!board) this.boards.set(track, (board = this.host.bests(track, BOARD_SIZE)));
+    return board.map((r) => ({ ...r }));
+  }
+
   views(): Array<{ track: TrackId; race: RaceView }> {
     return TRACK_IDS.flatMap((t) => {
       const race = this.races.get(t);
@@ -303,7 +316,7 @@ export class Raceway {
         prize: r.prize,
       })),
       rivals: race.rivals,
-      records: RECORDS[race.track].map((r) => ({ ...r })),
+      records: this.records(race.track),
     };
   }
 

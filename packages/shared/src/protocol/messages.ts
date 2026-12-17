@@ -491,6 +491,8 @@ export type ServerMessage =
   | { type: 'carCrashed'; carId: string }
   /** A race at the speedway started, moved on or ended (null: no race there now). */
   | { type: 'race'; track: TrackId; race: RaceView | null }
+  /** A track's board of best times (each racer's best), on arrival and after every finish. */
+  | { type: 'raceRecords'; track: TrackId; records: Array<{ name: string; ms: number }> }
   | { type: 'garage'; garage: Garage }
   /** Your job, and what it wants doing now (null: not working). */
   | { type: 'job'; job: JobView | null }

@@ -164,6 +164,43 @@ describe('the speedway', () => {
     expect(race(a)).toBeNull();
   });
 
+  it('keeps each racer’s best time on the board: faster replaces it, slower doesn’t', () => {
+    const a = joined('Ann');
+    const carId = atTheTrack(a, 0);
+    /** One race round the oval, after dawdling at the line for `wait` ms. */
+    const once = (wait: number): number => {
+      const start = trackPoint(TRACKS.oval, -12, 4);
+      Object.assign(serverCar(carId), start);
+      Object.assign(a.session, { x: start.x, z: start.z });
+      a.send({ type: 'joinRace', track: 'oval' });
+      advance(RACE_GATHER_MS);
+      advance(RACE_COUNTDOWN_MS);
+      time += wait;
+      const { length, laps } = TRACKS.oval;
+      for (let lap = 0; lap < laps; lap++) drive(a, lap * length + 4, (lap + 1) * length + 3);
+      const ms = race(a)!.racers[0]!.finishMs!;
+      advance(20_000); // results down, the track's free again
+      return ms;
+    };
+    const board = () =>
+      a
+        .received('raceRecords')
+        .filter((m) => m.track === 'oval')
+        .at(-1)!.records;
+    const slow = once(8000);
+    expect(board()).toEqual([{ name: 'Ann', ms: slow }]);
+    const fast = once(0);
+    expect(fast).toBeLessThan(slow);
+    expect(board()).toEqual([{ name: 'Ann', ms: fast }]);
+    once(12_000); // slower than her best: no change, and still one line for Ann
+    expect(board()).toEqual([{ name: 'Ann', ms: fast }]);
+    // Someone arriving later sees the board before any race is on.
+    const b = joined('Bo');
+    expect(b.received('raceRecords').find((m) => m.track === 'oval')!.records).toEqual([
+      { name: 'Ann', ms: fast },
+    ]);
+  });
+
   it('puts you out if you get out of your car, and calls off a race nobody is left in', () => {
     const a = joined('Ann');
     const b = joined('Bo');

@@ -220,6 +220,13 @@ export class GameServer {
           const id = session.account.id;
           if (id) this.accounts.store.log(id, kind, 0, cashDelta, this.now());
         },
+        recordTime: (session, track, ms) => {
+          // Guests and the computer's players aren't saved, so they don't make the boards.
+          const id = session.account.id;
+          if (id) this.accounts.store.recordRaceTime(track, id, ms, this.now());
+        },
+        bests: (track, limit) =>
+          this.accounts.store.raceBests(track, limit).map(({ name, ms }) => ({ name, ms })),
       });
       this.carLots.set(lobby.id, lot);
     }
