@@ -12,6 +12,10 @@ export class Input {
   private dragY = 0;
   private wheel = 0;
   private dragging = false;
+  /** A mouse button held down on the view (looking around). */
+  get looking(): boolean {
+    return this.dragging;
+  }
   /** While false (e.g. typing in a menu), game keys are ignored. */
   enabled = true;
 
