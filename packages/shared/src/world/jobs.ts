@@ -2,7 +2,9 @@
  * Jobs: work a shift for cash. Pick one at the job board beside the casino's
  * front doors, switch to another or quit any time there.
  *
- * The first job is valet. Every so often a guest drives in off Main Street,
+ * There are two: valet, and mail carrier (see mail.ts).
+ *
+ * Valet: Every so often a guest drives in off Main Street,
  * round the half-circle valet drive to the front doors, and waits by their
  * car: take their keys, and park it in a bay in the valet lot (west of the
  * food court). Every so often a guest comes out and waits at the valet
@@ -14,8 +16,9 @@
 import type { Avatar } from '../protocol/messages';
 import type { CarModelId } from './cars';
 import { ROAD, VALET_DRIVE, VALET_LOT } from './layout';
+import type { MailRoundView } from './mail';
 
-export const JOB_IDS = ['valet'] as const;
+export const JOB_IDS = ['valet', 'mail'] as const;
 export type JobId = (typeof JOB_IDS)[number];
 
 export interface JobInfo {
@@ -37,6 +40,14 @@ export const JOBS: Record<JobId, JobInfo> = {
       'Take guests’ keys at the front doors and park their cars in the valet lot; bring them back when they leave.',
     pay: '12–15 cash a car, plus tips for speed (dents cost you)',
   },
+  mail: {
+    id: 'mail',
+    name: 'Mail Carrier',
+    emoji: '📬',
+    blurb:
+      'Post a round of letters in the mailboxes of houses round town; your map pins the next one.',
+    pay: '8 cash a letter, plus up to 30 for a round done fast',
+  },
 };
 
 /**
@@ -49,6 +60,8 @@ export type Uniform = Pick<Avatar, 'outfit' | 'top' | 'fit' | 'hat' | 'hatColor'
 export const JOB_UNIFORMS: Record<JobId, Uniform> = {
   // A red valet vest and a black cap.
   valet: { outfit: '#c0263a', top: 'vest', fit: 'slim', hat: 'cap', hatColor: '#1d1d2b' },
+  // A blue mail carrier's polo and cap.
+  mail: { outfit: '#3a6fd8', top: 'polo', fit: 'regular', hat: 'cap', hatColor: '#1f3f8a' },
 };
 
 /** How someone looks on a shift: their own look in the job's uniform (or just their look, off shift). */
@@ -277,6 +290,8 @@ export interface JobView {
   /** Cash earned, and cars handled, this shift. */
   earned: number;
   done: number;
+  /** A mail carrier's round. */
+  mail?: MailRoundView;
 }
 
 /** A car that needs a valet, on the valet desk's list (every valet sees the same list). */

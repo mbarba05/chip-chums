@@ -1,5 +1,9 @@
 import {
   CASINO_FLOOR,
+  MAIL_FEE,
+  MAIL_MAX_BONUS,
+  MAIL_ROUND,
+  mailboxFor,
   ROAD,
   VALET_PICKUP,
   VALET_BAYS,
@@ -347,5 +351,96 @@ describe('the valet job', () => {
     expect(valets.some((c) => c.received('jobPaid').some((m) => m.fee === VALET_FEE.fetch))).toBe(
       true,
     );
+  });
+});
+
+describe('the mail carrier job', () => {
+  function carrier(name = 'Pat'): FakeClient {
+    const c = joined(name);
+    Object.assign(c.session, { x: board.x, z: board.z, level: 0 });
+    c.send({ type: 'startJob', job: 'mail' });
+    return c;
+  }
+  const myJob = (c: FakeClient): JobView => c.received('job').at(-1)!.job!;
+  const post = (c: FakeClient, houseId: string) => {
+    const box = mailboxFor(houseId)!;
+    Object.assign(c.session, { x: box.x + 1.5, z: box.z, level: 0 });
+    c.send({ type: 'deliverMail', houseId });
+  };
+
+  it('hands a carrier in uniform a round of letters for houses round town', () => {
+    const c = carrier();
+    expect(c.session.job).toBe('mail');
+    const round = myJob(c).mail!;
+    expect(round.left).toHaveLength(MAIL_ROUND);
+    expect(round.total).toBe(MAIL_ROUND);
+    expect(round.parMs).toBeGreaterThan(15_000);
+    for (const id of round.left) expect(mailboxFor(id)).toBeDefined();
+  });
+
+  it('posts a letter only at its own mailbox, and only on your round', () => {
+    const c = carrier();
+    const [first] = myJob(c).mail!.left;
+    const cash = c.session.account.cash;
+    // From the job board: too far.
+    c.send({ type: 'deliverMail', houseId: first! });
+    expect(c.last('error')?.code).toBe('too_far');
+    // A house that isn't on the round.
+    const other = ['house-1', 'house-2', 'house-3', 'house-4', 'house-5'].find(
+      (id) => !myJob(c).mail!.left.includes(id),
+    )!;
+    post(c, other);
+    expect(c.last('error')?.message).toMatch(/no letter/);
+    expect(c.session.account.cash).toBe(cash);
+    // Someone not on the job can't post anything.
+    const v = onShift('Val');
+    post(v, first!);
+    expect(v.last('error')?.message).toMatch(/mail carrier/);
+    // At the right box: paid, and it's off the list.
+    post(c, first!);
+    expect(c.session.account.cash).toBe(cash + MAIL_FEE);
+    expect(myJob(c).mail!.left).not.toContain(first);
+    expect(myJob(c)).toMatchObject({ done: 1, earned: MAIL_FEE });
+    // Not twice.
+    post(c, first!);
+    expect(c.session.account.cash).toBe(cash + MAIL_FEE);
+  });
+
+  it('pays the round bonus for a quick round, then starts the next one from there', () => {
+    const c = carrier();
+    const cash = c.session.account.cash;
+    const round = [...myJob(c).mail!.left];
+    for (const id of round) post(c, id);
+    expect(c.session.account.cash).toBe(cash + MAIL_FEE * MAIL_ROUND + MAIL_MAX_BONUS);
+    expect(c.received('jobPaid').at(-1)).toMatchObject({ tip: MAIL_MAX_BONUS, roundDone: true });
+    const next = myJob(c).mail!;
+    expect(next.left).toHaveLength(MAIL_ROUND);
+    expect(next.left).not.toContain(round.at(-1));
+  });
+
+  it('pays less bonus for a slow round, and none at all for a very slow one', () => {
+    const c = carrier();
+    const { left, parMs } = myJob(c).mail!;
+    const cash = c.session.account.cash;
+    for (const id of left.slice(0, -1)) post(c, id);
+    time += parMs + 10_000;
+    post(c, left.at(-1)!);
+    expect(c.session.account.cash).toBe(cash + MAIL_FEE * MAIL_ROUND + MAIL_MAX_BONUS - 5);
+    const slow = myJob(c).mail!;
+    for (const id of slow.left.slice(0, -1)) post(c, id);
+    time += slow.parMs + 600_000;
+    const before = c.session.account.cash;
+    post(c, slow.left.at(-1)!);
+    expect(c.session.account.cash).toBe(before + MAIL_FEE);
+  });
+
+  it('ends the round when you quit or switch jobs', () => {
+    const c = carrier();
+    c.send({ type: 'quitJob' });
+    expect(c.received('job').at(-1)!.job).toBeNull();
+    expect(c.session.job).toBeNull();
+    Object.assign(c.session, { x: board.x, z: board.z, level: 0 });
+    c.send({ type: 'startJob', job: 'valet' });
+    expect(myJob(c).mail).toBeUndefined();
   });
 });

@@ -280,7 +280,7 @@ function addJobBoard(g: THREE.Group): void {
       c.restore();
     };
     note(70, 100, -0.06, '#fff4b8', ['VALET', 'NOW HIRING!', '🅿️ 🚗']);
-    note(186, 102, 0.05, '#c8f0ff', ['MORE JOBS', 'COMING', 'SOON']);
+    note(186, 102, 0.05, '#c8f0ff', ['MAIL', 'CARRIERS', 'WANTED 📬']);
   });
   addMesh(g, new THREE.PlaneGeometry(2.3, 1.4), noOutline(toon('#ffffff', { map: cork })), {
     x,

@@ -259,6 +259,8 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('quitJob') }),
   /** Valet: take a guest's keys, at their car by the front doors. */
   z.object({ type: z.literal('takeKeys'), carId: z.string().max(32) }),
+  /** A mail carrier at a mailbox: post the letter for that house. */
+  z.object({ type: z.literal('deliverMail'), houseId: z.string().max(32) }),
   z.object({ type: z.literal('stealCar'), carId: z.string().max(32) }),
   z.object({ type: z.literal('theftResult'), carId: z.string().max(32), ok: z.boolean() }),
   z.object({ type: z.literal('buyCar'), model: z.enum(CAR_MODEL_IDS), color: hexColor }),
@@ -513,7 +515,7 @@ export type ServerMessage =
   /** Your job, and what it wants doing now (null: not working). */
   | { type: 'job'; job: JobView | null }
   /** A job just paid you: the fee, and the tip. */
-  | { type: 'jobPaid'; fee: number; tip: number }
+  | { type: 'jobPaid'; fee: number; tip: number; roundDone?: boolean }
   /** The cars that need a valet (sent to every valet on shift when it changes). */
   | { type: 'valetDesk'; tasks: ValetTask[] }
   /** A player's drink or drunkenness changed (sent to everyone in the lobby). */

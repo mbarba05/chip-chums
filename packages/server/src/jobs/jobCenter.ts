@@ -12,6 +12,10 @@
  *   valet to get in their parked car is fetching it; bring it round to the
  *   doors and the guest drives off: fee and tip again.
  *
+ * A mail carrier works alone: a round of letters for houses round town (see
+ * mail.ts), each posted by walking up to its mailbox. Each letter pays a fee,
+ * and the round's last a bonus for speed; the next round starts there.
+ *
  * Tips shrink the longer the guest waits, and with every dent (a crash at
  * speed). Where the car ends up is all this checks: driving there is already
  * checked like any other driving. A valet who quits or leaves hands their car
@@ -21,6 +25,8 @@ import {
   CAR_MODELS,
   CAR_REACH,
   JOBS,
+  MAILBOX_REACH,
+  MAIL_FEE,
   VALET_BAYS,
   VALET_CURBS,
   VALET_FEE,
@@ -31,6 +37,10 @@ import {
   atValetPickup,
   bayAt,
   departureRoute,
+  mailBonus,
+  mailPar,
+  mailboxFor,
+  pickRound,
   valetGap,
   valetTip,
   type Avatar,
@@ -59,6 +69,8 @@ interface Shift {
   job: JobId;
   earned: number;
   done: number;
+  /** A mail carrier's round: the houses left, how many it had, when it started, and par. */
+  round?: { left: string[]; total: number; since: number; parMs: number };
 }
 
 interface Pose {
@@ -138,7 +150,9 @@ export class JobCenter {
       this.nextArrivalAt = now + 4000;
       this.nextCallAt = now + valetGap('fetch', 1, random());
     }
-    this.shifts.set(session.id, { job, earned: 0, done: 0 });
+    const shift: Shift = { job, earned: 0, done: 0 };
+    this.shifts.set(session.id, shift);
+    if (job === 'mail') this.newRound(shift, session, now);
     this.dress(session, job);
     this.sendJob(session);
     this.sendDesk();
@@ -392,16 +406,58 @@ export class JobCenter {
   }
 
   private pay(session: Session, kind: ValetTaskKind, g: Guest): void {
-    const shift = this.shifts.get(session.id);
     const fee = VALET_FEE[kind];
     const tip = valetTip(kind, this.host.now() - g.since, g.dents);
+    this.payOut(session, this.shifts.get(session.id), fee, tip);
+    this.sendJob(session);
+  }
+
+  /** Cash for a piece of work: into your pocket, the ledger and the shift's tally. */
+  private payOut(
+    session: Session,
+    shift: Shift | undefined,
+    fee: number,
+    tip: number,
+    roundDone?: boolean,
+  ): void {
     session.account.cash += fee + tip;
     this.host.log(session, 'job', fee + tip);
     if (shift) {
       shift.earned += fee + tip;
       shift.done++;
     }
-    session.send({ type: 'jobPaid', fee, tip });
+    session.send({ type: 'jobPaid', fee, tip, ...(roundDone ? { roundDone } : {}) });
+  }
+
+  // ---------------------------------------------------------------- the mail
+
+  /** A fresh round of letters, its par timed from where you are. */
+  private newRound(shift: Shift, from: { x: number; z: number }, now: number, not?: string): void {
+    const left = pickRound(randomInt, undefined, not);
+    const stops = left.map((id) => mailboxFor(id)!);
+    shift.round = { left, total: left.length, since: now, parMs: mailPar(from, stops) };
+  }
+
+  /** At a mailbox on your round: post its letter. The round's last one pays the bonus too. */
+  deliverMail(session: Session, houseId: string): void {
+    const shift = this.shifts.get(session.id);
+    const round = shift?.job === 'mail' ? shift.round : undefined;
+    if (!shift || !round)
+      return this.host.fail(session, 'illegal_action', 'Only a mail carrier can post letters');
+    const box = mailboxFor(houseId);
+    if (!box || !round.left.includes(houseId))
+      return this.host.fail(session, 'illegal_action', 'You’ve no letter for that house');
+    if (
+      session.level !== 0 ||
+      Math.hypot(session.x - box.x, session.z - box.z) > MAILBOX_REACH + SERVER_CONFIG.moveTolerance
+    )
+      return this.host.fail(session, 'too_far', 'Walk up to the mailbox');
+    round.left = round.left.filter((id) => id !== houseId);
+    const now = this.host.now();
+    const done = round.left.length === 0;
+    const bonus = done ? mailBonus(now - round.since, round.parMs) : 0;
+    this.payOut(session, shift, MAIL_FEE, bonus, done);
+    if (done) this.newRound(shift, box, now, houseId);
     this.sendJob(session);
   }
 
@@ -409,8 +465,21 @@ export class JobCenter {
 
   private sendJob(session: Session): void {
     const shift = this.shifts.get(session.id);
+    const round = shift?.round;
     const job: JobView | null = shift
-      ? { job: shift.job, earned: shift.earned, done: shift.done }
+      ? {
+          job: shift.job,
+          earned: shift.earned,
+          done: shift.done,
+          ...(round && {
+            mail: {
+              left: [...round.left],
+              total: round.total,
+              parMs: round.parMs,
+              elapsedMs: this.host.now() - round.since,
+            },
+          }),
+        }
       : null;
     session.send({ type: 'job', job });
   }
