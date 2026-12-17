@@ -150,7 +150,7 @@ export class BlackjackPanel implements TableScreen<BlackjackView> {
     const { min, max } = view.limits;
     this.title.textContent = `Blackjack · Bets ${fmt(min)}–${fmt(max)}`;
     this.help.textContent =
-      'Blackjack pays 3:2 · dealer stands on soft 17 · insurance pays 2:1 · Perfect Pairs up to 25:1 · 21+3 up to 100:1 · Esc to stand up';
+      'Blackjack pays 3:2 · dealer stands on soft 17 · insurance pays 2:1 · Perfect Pairs up to 25:1 · 21+3 up to 100:1 · drag to look round · Esc to stand up';
 
     // Dealer
     this.dealer.replaceChildren(

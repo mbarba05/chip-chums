@@ -119,7 +119,7 @@ export class RoulettePanel implements TableScreen<RouletteView> {
     this.wallet = wallet;
     this.title.textContent = `Roulette · Bets ${fmt(view.limits.min)}–${fmt(view.limits.max)}`;
     this.help.textContent =
-      'Click the board to place chips · a yellow dot: someone else has a bet there · single zero · Esc to stand up';
+      'Click the board to place chips · a yellow dot: someone else has a bet there · single zero · drag to look round · Esc to stand up';
 
     const r = view.lastResult;
     if (r && r.commitment !== this.seenResult) {

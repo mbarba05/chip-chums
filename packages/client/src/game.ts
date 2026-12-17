@@ -838,7 +838,8 @@ export class Game {
       if (this.profilePanel.open) this.profilePanel.render(m.name, m.stats, m.leaderboard);
     });
     conn.on('chat', (m) => {
-      this.chat.add(m.name, m.text);
+      // The NPC patrons' chatter shows over their heads, not in the chat log.
+      if (!this.remotes.isNpc(m.from)) this.chat.add(m.name, m.text);
       const rig = this.rigOf(m.from);
       if (rig) showBubble(rig.root, { text: m.text });
     });
@@ -1006,7 +1007,9 @@ export class Game {
       this.player.seatAt(mine?.seat ?? myPerch);
       // Always through standShot, which also ends a stand's view (and shows you again).
       const fromStand = this.standShot(mine ? null : this.myPerch);
-      this.orbit.setShot(mine ? this.tableShot(mine.table.id, mine.seat) : fromStand);
+      const atTable = mine ? this.tableShot(mine.table.id, mine.seat) : null;
+      this.tableView = atTable ? { base: atTable, yaw: 0, pitch: 0, zoom: 1 } : null;
+      this.orbit.setShot(mine ? atTable : fromStand);
     }
     this.hint.textContent = myPerch ? PERCHED_HINT : HINT;
     const wasAt = this.myTable?.id;
@@ -1103,6 +1106,38 @@ export class Game {
     return this.standViewShot();
   }
 
+  /** Sat at a game table: its shot, and how far you've turned the camera round from it. */
+  private tableView: { base: CameraShot; yaw: number; pitch: number; zoom: number } | null = null;
+
+  /**
+   * At a table, drag to swing the camera round the table (and up or down), and scroll to
+   * move in or out; it stays on the table, so the game is always in view.
+   */
+  private lookAtTable(dx: number, dy: number, wheel: number): void {
+    const v = this.tableView!;
+    if (!dx && !dy && !wheel) return;
+    const sens = 0.004;
+    v.yaw = Math.max(-1.4, Math.min(1.4, v.yaw - dx * sens));
+    v.zoom = Math.max(0.6, Math.min(1.8, v.zoom * 1.1 ** wheel));
+    const off = v.base.position.clone().sub(v.base.lookAt);
+    const r = off.length();
+    const elevation = Math.asin(off.y / r);
+    v.pitch = Math.max(0.12 - elevation, Math.min(1.35 - elevation, v.pitch + dy * sens));
+    const heading = Math.atan2(off.x, off.z) + v.yaw;
+    const up = elevation + v.pitch;
+    const dist = r * v.zoom;
+    const position = v.base.lookAt
+      .clone()
+      .add(
+        new THREE.Vector3(
+          Math.sin(heading) * Math.cos(up) * dist,
+          Math.sin(up) * dist,
+          Math.cos(heading) * Math.cos(up) * dist,
+        ),
+      );
+    this.orbit.setShot({ position, lookAt: v.base.lookAt.clone() });
+  }
+
   /** The first-person view from a seat (not at a table), while you're on one. */
   private standView: { eye: THREE.Vector3; yaw: number; pitch: number; facing: number } | null =
     null;
@@ -1193,6 +1228,7 @@ export class Game {
 
     const look = this.input.consumeLook();
     if (inLobby && this.standView) this.lookFromStand(look.dx, look.dy);
+    else if (inLobby && this.tableView) this.lookAtTable(look.dx, look.dy, look.wheel);
     else if (inLobby && !this.orbit.inShot) this.orbit.look(look.dx, look.dy, look.wheel);
     else if (!inLobby) this.orbit.state.yaw += dt * 0.15; // slow showcase spin behind the menu
 

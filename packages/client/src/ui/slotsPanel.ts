@@ -131,7 +131,8 @@ export class SlotsPanel implements TableScreen<SlotsView> {
     this.view = view;
     this.wallet = wallet;
     this.title.textContent = `Slots · Bets ${fmt(view.limits.min)}–${fmt(view.limits.max)}`;
-    this.help.textContent = 'Line up three on the middle row · Space to spin · Esc to stand up';
+    this.help.textContent =
+      'Line up three on the middle row · Space to spin · drag to look round · Esc to stand up';
     this.picker.update(view.limits, wallet);
 
     const r = view.lastResult;

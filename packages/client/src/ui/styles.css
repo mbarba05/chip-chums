@@ -366,21 +366,65 @@ body {
   pointer-events: auto;
 }
 
+.chat-panel {
+  background: rgba(26, 16, 38, 0.62);
+  border: 2px solid rgba(255, 216, 77, 0.55);
+  border-radius: 12px;
+  padding: 4px 8px 6px;
+}
+
+.chat-panel[hidden],
+.chat-restore[hidden] {
+  display: none;
+}
+
+.chat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--gold);
+  margin-bottom: 2px;
+}
+
+.chat-toggle,
+.chat-restore {
+  font: inherit;
+  font-weight: 900;
+  cursor: pointer;
+  border-radius: 10px;
+  border: 2px solid var(--ink);
+  background: var(--cream);
+  color: var(--ink);
+}
+
+.chat-toggle {
+  width: 24px;
+  height: 20px;
+  line-height: 1;
+  padding: 0;
+}
+
+.chat-restore {
+  align-self: flex-start;
+  height: 36px;
+  padding: 0 12px;
+  font-size: 16px;
+}
+
 .chat-log {
-  max-height: 200px;
+  height: 150px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  pointer-events: none;
   scrollbar-width: thin;
 }
 
-.chat.open .chat-log {
-  pointer-events: auto;
-  background: rgba(26, 16, 38, 0.7);
-  border-radius: 12px;
-  padding: 6px;
+/* The first line sits at the bottom until the log fills up. */
+.chat-log > :first-child {
+  margin-top: auto;
 }
 
 .chat-log .line {
@@ -398,10 +442,6 @@ body {
   color: var(--cream);
   font-style: italic;
   opacity: 0.85;
-}
-
-.chat:not(.open) .chat-log .line.old {
-  opacity: 0;
 }
 
 .chat-input {

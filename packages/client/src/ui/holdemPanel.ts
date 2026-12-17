@@ -80,7 +80,7 @@ export class HoldemPanel implements TableScreen<HoldemView> {
     this.view = view;
     this.me = me;
     const nameOf = (id: string) => view.seats.find((s) => s?.id === id)?.name ?? 'Someone';
-    this.help.textContent = `Blinds ${fmt(view.blinds.smallBlind)}/${fmt(view.blinds.bigBlind)} · max buy-in ${fmt(view.maxBuyIn)} · Esc to stand up`;
+    this.help.textContent = `Blinds ${fmt(view.blinds.smallBlind)}/${fmt(view.blinds.bigBlind)} · max buy-in ${fmt(view.maxBuyIn)} · drag to look round · Esc to stand up`;
 
     if (view.phase === 'waiting') {
       this.street.textContent = "Texas Hold'em";

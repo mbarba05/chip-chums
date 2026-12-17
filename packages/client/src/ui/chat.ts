@@ -1,15 +1,24 @@
-/** Chat log + input (Enter to type, Enter to send, Esc to cancel) and the emote bar (keys 1–6). */
+/**
+ * Chat: the log, always showing (scroll it for older lines), which you can put away with
+ * its – button and bring back with 💬; the input (Enter to type, Enter to send, Esc to
+ * cancel); and the emote bar (keys 1–6).
+ */
 import { EMOTES, MAX_CHAT_LENGTH, type Emote } from '@chip-chums/shared';
 import { EMOTE_ICONS } from '../characters/bubble';
 import { h } from './dom';
 
-const VISIBLE_MS = 12_000;
-const MAX_LINES = 40;
+const MAX_LINES = 100;
+/** Whether the log is put away, kept for next time. */
+const MINIMIZED_KEY = 'chipchums.chatMinimized';
 
 export class ChatBox {
   readonly el: HTMLElement;
   private readonly log = h('div', { className: 'chat-log' });
+  private readonly panel: HTMLElement;
+  private readonly restore: HTMLButtonElement;
   private readonly input: HTMLInputElement;
+  /** Lines since the log was put away. */
+  private unread = 0;
 
   constructor(
     parent: HTMLElement,
@@ -45,7 +54,43 @@ export class ChatBox {
       );
     });
 
-    this.el = h('div', { className: 'chat', hidden: true }, this.log, this.input, emotes);
+    this.panel = h(
+      'div',
+      { className: 'chat-panel' },
+      h(
+        'div',
+        { className: 'chat-head' },
+        h('span', {}, '💬 Chat'),
+        h(
+          'button',
+          {
+            className: 'chat-toggle',
+            title: 'Put the chat away',
+            onclick: () => this.setMinimized(true),
+          },
+          '–',
+        ),
+      ),
+      this.log,
+    );
+    this.restore = h(
+      'button',
+      {
+        className: 'chat-restore',
+        title: 'Show the chat',
+        onclick: () => this.setMinimized(false),
+      },
+      '💬',
+    );
+    this.el = h(
+      'div',
+      { className: 'chat', hidden: true },
+      this.panel,
+      this.restore,
+      this.input,
+      emotes,
+    );
+    this.setMinimized(localStorage.getItem(MINIMIZED_KEY) === '1');
     parent.append(this.el);
 
     window.addEventListener('keydown', (e) => {
@@ -78,10 +123,29 @@ export class ChatBox {
       system ? null : h('b', {}, `${name}: `),
       text,
     );
+    // Keep following the newest lines, unless you've scrolled up to read older ones.
+    const atBottom = this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 24;
     this.log.append(line);
     while (this.log.childElementCount > MAX_LINES) this.log.firstElementChild?.remove();
-    setTimeout(() => line.classList.add('old'), VISIBLE_MS);
-    this.log.scrollTop = this.log.scrollHeight;
+    if (atBottom) this.log.scrollTop = this.log.scrollHeight;
+    if (this.minimized) {
+      this.unread++;
+      this.restore.textContent = `💬 ${this.unread}`;
+    }
+  }
+
+  get minimized(): boolean {
+    return this.panel.hidden === true;
+  }
+
+  /** Put the log away (just the 💬 button showing), or bring it back as it was. */
+  setMinimized(minimized: boolean): void {
+    this.panel.hidden = minimized;
+    this.restore.hidden = !minimized;
+    this.unread = 0;
+    this.restore.textContent = '💬';
+    localStorage.setItem(MINIMIZED_KEY, minimized ? '1' : '0');
+    if (!minimized) this.log.scrollTop = this.log.scrollHeight;
   }
 
   private open(): void {
