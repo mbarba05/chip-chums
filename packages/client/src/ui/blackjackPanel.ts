@@ -24,7 +24,31 @@ import {
 } from './tableKit';
 
 export type BlackjackSend =
-  { type: 'bet'; amount: number } | { type: 'hit' | 'stand' | 'double' | 'split' };
+  { type: 'bet'; amount: number; pairs?: number } | { type: 'hit' | 'stand' | 'double' | 'split' };
+
+/** The Perfect Pairs side bet, as a share of the main bet (it can be up to the main bet). */
+const PAIRS_SHARES = [
+  { share: 0, label: 'Off' },
+  { share: 0.25, label: '¼' },
+  { share: 0.5, label: '½' },
+  { share: 1, label: 'Match' },
+] as const;
+
+const PAIR_NAMES = {
+  mixed: 'Mixed pair',
+  colored: 'Colored pair',
+  perfect: 'Perfect pair',
+} as const;
+
+/** What a Perfect Pairs bet shows: the pair (and its winnings), or a miss once it's settled. */
+function pairsText(
+  pairs: NonNullable<BlackjackView['players'][number]['pairs']>,
+  settled: boolean,
+): string {
+  if (pairs.result)
+    return `${PAIR_NAMES[pairs.result]}!${pairs.payout ? ` +${fmt(pairs.payout - pairs.bet)}` : ''}`;
+  return settled ? 'No pair' : `Pairs ${fmt(pairs.bet)}`;
+}
 
 export class BlackjackPanel implements TableScreen<BlackjackView> {
   readonly el: HTMLElement;
@@ -46,6 +70,8 @@ export class BlackjackPanel implements TableScreen<BlackjackView> {
   private wallet = 0;
   private pending = 0;
   private lastBet = 0;
+  /** The Perfect Pairs side bet, as a share of the main bet (0: none). */
+  private pairsShare = 0;
   private celebrated = '';
 
   constructor(
@@ -91,7 +117,8 @@ export class BlackjackPanel implements TableScreen<BlackjackView> {
     this.wallet = wallet;
     const { min, max } = view.limits;
     this.title.textContent = `Blackjack · Bets ${fmt(min)}–${fmt(max)}`;
-    this.help.textContent = 'Blackjack pays 3:2 · dealer stands on soft 17 · Esc to stand up';
+    this.help.textContent =
+      'Blackjack pays 3:2 · dealer stands on soft 17 · Perfect Pairs 25:1 / 12:1 / 6:1 · Esc to stand up';
 
     // Dealer
     this.dealer.replaceChildren(
@@ -212,6 +239,13 @@ export class BlackjackPanel implements TableScreen<BlackjackView> {
                 ),
               ),
             ),
+            p?.pairs?.result
+              ? h(
+                  'div',
+                  { className: 'hd-status bj-pairs hit' },
+                  `🃏 ${PAIR_NAMES[p.pairs.result]}!`,
+                )
+              : null,
           ),
         ];
       }),
@@ -238,6 +272,13 @@ export class BlackjackPanel implements TableScreen<BlackjackView> {
             h('span', { className: 'bj-total' }, String(hand.total)),
             ` bet ${fmt(hand.bet)} `,
             hand.outcome ? h('b', {}, handOutcomeText(hand)) : null,
+            i === 0 && mine.pairs
+              ? h(
+                  'span',
+                  { className: `bj-pairs${mine.pairs.result ? ' hit' : ''}` },
+                  ` · 🃏 ${pairsText(mine.pairs, view.phase === 'result')}`,
+                )
+              : null,
           ),
         ),
       ),
@@ -258,12 +299,43 @@ export class BlackjackPanel implements TableScreen<BlackjackView> {
     if (view.phase === 'betting') {
       const placed = view.bets[this.me];
       const amount = this.pending;
-      const canBet = amount >= view.limits.min && amount <= this.wallet;
+      const sideFor = (n: number) => Math.floor(n * this.pairsShare);
+      const canBet = amount >= view.limits.min && amount + sideFor(amount) <= this.wallet;
       const bet = (n: number) => {
         this.lastBet = n;
         this.pending = 0;
-        this.send({ type: 'bet', amount: n });
+        const pairs = sideFor(n);
+        this.send({ type: 'bet', amount: n, ...(pairs > 0 ? { pairs } : {}) });
       };
+      const placedPairs = view.pairBets?.[this.me];
+      // The Perfect Pairs side bet: off, or a share of the main bet.
+      const pairsRow = h(
+        'div',
+        { className: 'bj-pairs-row' },
+        h('span', { className: 'bj-pairs-label' }, '🃏 Perfect Pairs'),
+        ...PAIRS_SHARES.map(({ share, label }) =>
+          h(
+            'button',
+            {
+              className: `btn pill${this.pairsShare === share ? ' on' : ''}`,
+              onclick: () => {
+                this.pairsShare = share;
+                this.renderActions(view);
+              },
+            },
+            label,
+          ),
+        ),
+        h(
+          'span',
+          { className: 'bj-pairs-amt' },
+          amount && sideFor(amount)
+            ? `+${fmt(sideFor(amount))}`
+            : placedPairs && !amount
+              ? `on: ${fmt(placedPairs)}`
+              : '',
+        ),
+      );
       const row = h(
         'div',
         { className: 'bj-bet-row' },
@@ -287,11 +359,13 @@ export class BlackjackPanel implements TableScreen<BlackjackView> {
               `Rebet ${fmt(this.lastBet)}`,
               'raise',
               () => bet(this.lastBet),
-              this.lastBet > this.wallet,
+              this.lastBet + sideFor(this.lastBet) > this.wallet,
             )
           : null,
       );
-      this.actions.replaceChildren(h('div', { className: 'bj-betting' }, this.picker.el, row));
+      this.actions.replaceChildren(
+        h('div', { className: 'bj-betting' }, this.picker.el, row, pairsRow),
+      );
       return;
     }
 

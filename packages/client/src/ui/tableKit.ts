@@ -4,7 +4,10 @@
  */
 import type { Limits, ReplayResult } from '@chip-chums/shared';
 import type { ServerClock } from '../net/clock';
+import { DENOMINATIONS, chipColor } from './chips';
 import { h } from './dom';
+
+export { chipColor };
 
 export const fmt = (n: number) => n.toLocaleString('en-US');
 
@@ -25,8 +28,6 @@ export interface TableScreen<V> {
   tick(): void;
 }
 
-const DENOMINATIONS = [1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000];
-
 /**
  * Chip values to offer at a table: the standard denominations inside the
  * table's limits, always including the minimum, at most 6 of them.
@@ -39,20 +40,11 @@ export function chipValues(limits: Limits): number[] {
   return Array.from({ length: 6 }, (_, i) => values[Math.round((i * (values.length - 1)) / 5)]!);
 }
 
-/** Chip colors by size, like real casino chips. */
-export function chipColor(value: number): string {
-  if (value >= 1000) return '#ffc83d';
-  if (value >= 500) return '#8e5bd6';
-  if (value >= 100) return '#2a1838';
-  if (value >= 25) return '#2fae64';
-  if (value >= 5) return '#e8404f';
-  return '#f2f2f2';
-}
-
 /** A round chip element showing a value. */
 export function chipEl(value: number, extra = ''): HTMLElement {
   const short = value >= 1000 ? `${value / 1000}k` : String(value);
-  const light = value < 5 ? ' light' : '';
+  // Light chips (white, yellow) take dark lettering.
+  const light = value < 5 || (value >= 1000 && value < 2500) ? ' light' : '';
   return h(
     'span',
     { className: `chip${light} ${extra}`, style: `--chip:${chipColor(value)}` },

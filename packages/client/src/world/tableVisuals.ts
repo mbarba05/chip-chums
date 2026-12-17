@@ -28,11 +28,13 @@ import { angleAt, clickTimes, targetAngle } from '../ui/wheelLogic';
 import { raceFeed } from '../ui/horsesLogic';
 import { HoldemVisual } from './holdemVisual';
 import {
+  BLACKJACK_DEALER_Z,
   BLACKJACK_FELT_Y,
   ROULETTE_FELT_Y,
   blackjackSpots,
   cardMesh,
   chipStack,
+  valueStack,
   type TableModel,
 } from './tables';
 
@@ -258,7 +260,7 @@ class BlackjackVisual implements TableVisual {
   update(t: TableView): void {
     if (t.game !== 'blackjack') return;
     const view: BlackjackView = t.state;
-    const key = JSON.stringify([view.phase, view.dealer, view.players, view.bets]);
+    const key = JSON.stringify([view.phase, view.dealer, view.players, view.bets, view.pairBets]);
     if (key === this.lastKey) return;
     this.lastKey = key;
     this.layer.clear();
@@ -268,20 +270,20 @@ class BlackjackVisual implements TableVisual {
     if (this.cards >= 0 && cards > this.cards) dealSounds(this.model, cards - this.cards);
     this.cards = cards;
 
-    // The dealer's cards, in front of the chip tray.
+    // The dealer's cards, fanned a little overlapped just in front of the chip tray (clear
+    // of the rules printed on the felt).
     view.dealer.forEach((c, i) =>
-      cardAt(this.layer, c, (i - (view.dealer.length - 1) / 2) * 0.34, -0.1, 0, i),
+      cardAt(this.layer, c, (i - (view.dealer.length - 1) / 2) * 0.26, BLACKJACK_DEALER_Z, 0, i),
     );
     const spots = blackjackSpots(view.seats.length);
-    /** A stack of chips on the felt, in this seat's color. */
-    const chips = (seat: number, at: THREE.Vector3, amount: number, nudge = 0, facing = 0) =>
-      chipStack(
+    /** An amount on the felt in real chips, each colored by its value. */
+    const chips = (at: THREE.Vector3, amount: number, nudge = 0, facing = 0) =>
+      valueStack(
         this.layer,
         at.x + Math.cos(facing) * nudge,
         BLACKJACK_FELT_Y - 0.02,
         at.z - Math.sin(facing) * nudge,
-        stackHeight(amount),
-        SEAT_CHIP_COLORS[seat % SEAT_CHIP_COLORS.length]!,
+        amount,
         0.8,
       );
 
@@ -294,17 +296,23 @@ class BlackjackVisual implements TableVisual {
       if (!p) {
         // Bet down, waiting for the deal: the chips sit in the betting circle.
         const bet = view.bets[seat.id];
-        if (bet) chips(i, at.bet, bet);
+        if (bet) chips(at.bet, bet);
+        const pairs = view.pairBets?.[seat.id];
+        if (pairs) chips(at.pairs, pairs);
         return;
       }
+      // Perfect Pairs: the chips sit in their circle till it's settled; a pair is paid beside them.
+      if (p.pairs && (p.pairs.result !== null || view.phase !== 'result'))
+        chips(at.pairs, p.pairs.bet);
+      if (p.pairs && p.pairs.payout > 0)
+        chips(at.pairs, p.pairs.payout - p.pairs.bet, -0.26, facing);
       p.hands.forEach((hand, h) => {
         // The chips stay in the circle till the hand is settled: a win is paid beside them,
         // a loss is taken away, a push stays put.
         const handOffset = (h - (p.hands.length - 1) / 2) * 0.32;
-        if (hand.outcome === null || hand.payout > 0)
-          chips(i, at.bet, hand.bet, handOffset, facing);
+        if (hand.outcome === null || hand.payout > 0) chips(at.bet, hand.bet, handOffset, facing);
         if (hand.outcome !== null && hand.payout > hand.bet)
-          chips(i, at.bet, hand.payout - hand.bet, handOffset + 0.2, facing);
+          chips(at.bet, hand.payout - hand.bet, handOffset + 0.24, facing);
       });
       p.hands.forEach((hand, h) => {
         const handOffset = (h - (p.hands.length - 1) / 2) * 0.5;

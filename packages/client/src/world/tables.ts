@@ -6,6 +6,7 @@ import { localSeats, type TableLayout } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
+import { CHIP_COLORS, DENOMINATIONS, chipBreakdown, chipColor } from '../ui/chips';
 import { DICE_ROLL_MS, pointBox } from '../ui/crapsLogic';
 import { BOARD, FELT, ROULETTE_SPIN_MS, feltRect, type FeltRect } from '../ui/rouletteLogic';
 import { drawWheelFace, easeOutCubic, pocketLocal } from './rouletteWheel';
@@ -110,7 +111,27 @@ function addSeats(
 
 const chipGeo = new THREE.CylinderGeometry(0.13, 0.13, 0.055, 18);
 // Shared by every chip and card on every table, so redrawing a hand allocates no GPU resources.
-const chipMats = new Map<string, THREE.Material>();
+const chipMats = new Map<string, THREE.Material[]>();
+
+/**
+ * A chip's look: its color with white edge spots round the side, like a real casino chip
+ * (dark spots on a white chip). The cylinder's side, top and bottom take one material each.
+ */
+function chipMaterials(color: string): THREE.Material[] {
+  let m = chipMats.get(color);
+  if (m) return m;
+  const light = color === CHIP_COLORS[1];
+  const edge = canvasTexture(128, 16, (c, w, hh) => {
+    c.fillStyle = color;
+    c.fillRect(0, 0, w, hh);
+    c.fillStyle = light ? '#4b8bff' : '#ffffff';
+    for (let i = 0; i < 8; i++) c.fillRect(i * (w / 8) + 4, 0, w / 16, hh);
+  });
+  const face = toon(color);
+  m = [toon('#ffffff', { map: edge }), face, face];
+  chipMats.set(color, m);
+  return m;
+}
 const cardGeo = new THREE.PlaneGeometry(0.34, 0.48);
 
 export function chipStack(
@@ -123,14 +144,34 @@ export function chipStack(
   /** Smaller chips (e.g. to fit several players' stacks in a craps box). */
   size = 1,
 ): void {
-  let m = chipMats.get(color);
-  if (!m) chipMats.set(color, (m = toon(color)));
+  const m = chipMaterials(color);
   for (let i = 0; i < n; i++)
     addMesh(parent, chipGeo, m, { x, y: y + 0.03 + i * 0.06, z }).scale.set(size, 1, size);
 }
 
+/**
+ * An amount on the felt as the chips a dealer would use: each chip its denomination's
+ * color, the big ones at the bottom, so you can read a bet from across the room.
+ */
+export function valueStack(
+  parent: THREE.Object3D,
+  x: number,
+  y: number,
+  z: number,
+  amount: number,
+  size = 1,
+): void {
+  chipBreakdown(amount, 10).forEach((value, i) =>
+    addMesh(parent, chipGeo, chipMaterials(chipColor(value)), {
+      x,
+      y: y + 0.03 + i * 0.06,
+      z,
+    }).scale.set(size, 1, size),
+  );
+}
+
 /** The dealer's chip tray: rows of stacks in every color, like a real table (just for show). */
-const TRAY_COLORS = [PALETTE.red, PALETTE.blue, '#2fae64', PALETTE.ink, PALETTE.gold, '#b58cff'];
+const TRAY_COLORS = DENOMINATIONS.filter((d) => d >= 5 && d <= 1000).map(chipColor);
 export function chipTray(
   parent: THREE.Object3D,
   x: number,
@@ -227,97 +268,181 @@ function buildHoldem(g: THREE.Group, seatCount: number, seats: THREE.Vector3[]):
   addSeats(g, 'holdem', seatCount, seats);
 }
 
+/** The blackjack felt: a half-oval this wide (from the middle) and deep (from the straight edge). */
+const BJ_FELT_R = 2.15;
+const BJ_FELT_DEPTH = BJ_FELT_R * 0.95;
+/** The straight edge, where the dealer stands. */
+const BJ_EDGE_Z = -0.6;
+
 function buildBlackjack(g: THREE.Group, seatCount: number, seats: THREE.Vector3[]): void {
   addMesh(g, new THREE.CylinderGeometry(0.45, 0.7, 0.9, 16), mat.woodDark, { y: 0.45 });
   const half = (r: number, h: number) =>
     new THREE.CylinderGeometry(r, r, h, 40, 1, false, -Math.PI / 2, Math.PI);
-  addMesh(g, half(2.4, 0.28), mat.wood, { y: 1.0, z: -0.6 }).scale.z = 0.8;
-  addMesh(g, half(2.15, 0.3), toon(PALETTE.feltBlue), { y: 1.03, z: -0.6 }).scale.z = 0.78;
+  addMesh(g, half(2.4, 0.28), mat.wood, { y: 1.0, z: BJ_EDGE_Z }).scale.z = 0.98;
+  addMesh(g, half(BJ_FELT_R, 0.3), toon(PALETTE.feltBlue), { y: 1.03, z: BJ_EDGE_Z }).scale.z =
+    BJ_FELT_DEPTH / BJ_FELT_R;
   addBlackjackLayout(g, seatCount);
-  chipTray(g, 0, BLACKJACK_FELT_Y - 0.01, -0.47, 1.0);
+  chipTray(g, 0, BLACKJACK_FELT_Y - 0.01, -0.5, 1.0);
+  addPairsPlacard(g, 1.85, -0.5);
   addSeats(g, 'blackjack', seatCount, seats);
 }
 
 /** The blackjack felt's top. */
 export const BLACKJACK_FELT_Y = 1.18;
 
+/** A little stand-up sign at the dealer's corner with the Perfect Pairs pay table. */
+function addPairsPlacard(g: THREE.Group, x: number, z: number): void {
+  const tex = canvasTexture(320, 200, (c, w, h) => {
+    c.fillStyle = PALETTE.night;
+    c.beginPath();
+    c.roundRect(4, 4, w - 8, h - 8, 22);
+    c.fill();
+    c.lineWidth = 6;
+    c.strokeStyle = PALETTE.gold;
+    c.stroke();
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = PALETTE.gold;
+    c.font = `900 34px ${FONT}`;
+    c.fillText('PERFECT PAIRS', w / 2, 40);
+    c.fillStyle = PALETTE.cream;
+    c.font = `800 27px ${FONT}`;
+    c.fillText('Perfect pair  25:1', w / 2, 92);
+    c.fillText('Colored pair  12:1', w / 2, 128);
+    c.fillText('Mixed pair  6:1', w / 2, 164);
+  });
+  const stand = new THREE.Group();
+  stand.position.set(x, BLACKJACK_FELT_Y, z);
+  // Leaning back a little, facing the players.
+  const face = addMesh(
+    stand,
+    new THREE.PlaneGeometry(0.48, 0.3),
+    noOutline(new THREE.MeshBasicMaterial({ map: tex, transparent: true })),
+    { y: 0.17, z: 0.03 },
+  );
+  face.rotation.x = -0.2;
+  face.castShadow = false;
+  const back = addMesh(stand, new THREE.BoxGeometry(0.5, 0.32, 0.02), toon(PALETTE.gold), {
+    y: 0.17,
+  });
+  back.rotation.x = -0.2;
+  stand.rotation.y = -0.35;
+  g.add(stand);
+}
+
+/** Where the dealer's cards go: just in front of the chip tray. */
+export const BLACKJACK_DEALER_Z = -0.08;
+
+/** A point on the felt `f` of the way out from the dealer to the rail, toward angle `a`. */
+const feltAt = (a: number, f: number) =>
+  new THREE.Vector3(Math.cos(a) * BJ_FELT_R * f, 0, BJ_EDGE_Z + Math.sin(a) * BJ_FELT_DEPTH * f);
+
 /**
- * Where a blackjack seat's cards and bet go, in the table's own x/z: on a line from the chair
- * to the dealer, the bet nearer the player and the cards just beyond it.
+ * Where a blackjack seat's cards and bets go, in the table's own x/z, in rows out from the
+ * dealer toward its chair: the card box, then the betting circle, with the Perfect Pairs
+ * circle beside it. All well inside the rail, so nothing's hidden under it.
  */
-export function blackjackSpots(
-  seatCount: number,
-): Array<{ bet: THREE.Vector3; cards: THREE.Vector3; facing: number }> {
+export function blackjackSpots(seatCount: number): Array<{
+  bet: THREE.Vector3;
+  pairs: THREE.Vector3;
+  cards: THREE.Vector3;
+  facing: number;
+}> {
   return localSeats('blackjack', seatCount).map((s) => {
-    const toward = (f: number) => new THREE.Vector3(s.x * f, 0, -0.6 + (s.z + 0.6) * f);
-    const cards = toward(0.6);
-    return { bet: toward(0.79), cards, facing: Math.atan2(cards.x, cards.z + 0.6) };
+    const a = Math.atan2(s.z - BJ_EDGE_Z, s.x);
+    const cards = feltAt(a, 0.69);
+    const bet = feltAt(a, 0.882);
+    const facing = Math.atan2(cards.x, cards.z - BJ_EDGE_Z);
+    // Beside the betting circle, to the player's right (chips won stack on the other side).
+    const pairs = bet
+      .clone()
+      .add(new THREE.Vector3(-Math.cos(facing), 0, Math.sin(facing)).multiplyScalar(0.38));
+    return { bet, pairs, cards, facing };
   });
 }
 
 /**
- * The print on the blackjack felt: a betting circle and a card box at every seat, and the
- * house rules in an arc across the middle.
+ * The print on the blackjack felt: a card box, betting circle and Perfect Pairs circle at
+ * every seat, and the house rules in arcs between them and the dealer's cards.
  */
 function addBlackjackLayout(g: THREE.Group, seatCount: number): void {
-  const R = 2.15;
-  const D = R * 0.78; // the felt's depth from the straight edge
+  const R = BJ_FELT_R;
+  const D = BJ_FELT_DEPTH;
   const PX = 240; // canvas pixels per meter
   const W = R * 2;
-  const tex = canvasTexture(W * PX, D * PX, (c, w, h) => {
+  const tex = canvasTexture(W * PX, D * PX, (c) => {
     // Canvas x runs with the table's x; canvas y with z (the straight edge at the top).
     const px = (x: number) => (x + R) * PX;
-    const pz = (z: number) => (z + 0.6) * PX;
-    c.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-    c.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    const pz = (z: number) => (z - BJ_EDGE_Z) * PX;
+    const white = 'rgba(255, 255, 255, 0.85)';
+    const gold = 'rgba(255, 216, 77, 0.95)';
+    c.strokeStyle = white;
+    c.fillStyle = white;
     c.lineWidth = 5;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    // The rules, in an arc round the middle.
-    const arc = (text: string, radius: number, size: number) => {
+    // Text in an arc round the middle, `f` of the way out to the rail.
+    const arc = (text: string, f: number, size: number) => {
       c.font = `900 ${size}px ${FONT}`;
-      const total = c.measureText(text).width / (radius * PX * 0.78);
+      const rx = R * f * PX;
+      const total = c.measureText(text).width / rx;
       let a = Math.PI / 2 + total / 2;
       for (const ch of text) {
-        const step = c.measureText(ch).width / (radius * PX * 0.78);
+        const step = c.measureText(ch).width / rx;
         a -= step / 2;
+        const p = feltAt(a, f);
         c.save();
-        c.translate(px(Math.cos(a) * radius), pz(-0.6 + Math.sin(a) * radius * 0.78));
+        c.translate(px(p.x), pz(p.z));
         c.rotate(a - Math.PI / 2);
         c.fillText(ch, 0, 0);
         c.restore();
         a -= step / 2;
       }
     };
-    c.fillStyle = 'rgba(255, 216, 77, 0.95)';
-    arc('BLACKJACK PAYS 3 TO 2', 1.12, 44);
-    c.fillStyle = 'rgba(255, 255, 255, 0.85)';
-    arc('DEALER STANDS ON ALL 17s', 0.94, 24);
+    c.fillStyle = gold;
+    arc('BLACKJACK PAYS 3 TO 2', 0.465, 34);
+    c.fillStyle = white;
+    arc('DEALER STANDS ON ALL 17s', 0.54, 20);
     // A line round the inside of the rail.
     c.beginPath();
-    c.ellipse(px(0), pz(-0.6), (R - 0.12) * PX, (D - 0.1) * PX, 0, 0, Math.PI);
+    c.ellipse(px(0), pz(BJ_EDGE_Z), (R - 0.1) * PX, (D - 0.1) * PX, 0, 0, Math.PI);
     c.stroke();
     for (const spot of blackjackSpots(seatCount)) {
       // The betting circle.
+      c.strokeStyle = white;
+      c.lineWidth = 5;
       c.beginPath();
-      c.arc(px(spot.bet.x), pz(spot.bet.z), 0.16 * PX, 0, Math.PI * 2);
+      c.arc(px(spot.bet.x), pz(spot.bet.z), 0.13 * PX, 0, Math.PI * 2);
       c.stroke();
-      // The card box, turned to face its chair.
+      // The Perfect Pairs circle, smaller, in gold.
+      c.strokeStyle = gold;
+      c.lineWidth = 4;
+      c.beginPath();
+      c.arc(px(spot.pairs.x), pz(spot.pairs.z), 0.1 * PX, 0, Math.PI * 2);
+      c.stroke();
+      c.save();
+      c.translate(px(spot.pairs.x), pz(spot.pairs.z));
+      c.rotate(-spot.facing);
+      c.font = `900 15px ${FONT}`;
+      c.fillStyle = gold;
+      c.fillText('PAIRS', 0, 1);
+      c.restore();
+      // The card box, turned to face its chair: upright, the shape of the cards dealt in it.
+      c.strokeStyle = white;
+      c.lineWidth = 5;
       c.save();
       c.translate(px(spot.cards.x), pz(spot.cards.z));
       c.rotate(-spot.facing);
-      c.strokeRect(-0.24 * PX, -0.17 * PX, 0.48 * PX, 0.34 * PX);
+      c.strokeRect(-0.2 * PX, -0.26 * PX, 0.4 * PX, 0.52 * PX);
       c.restore();
     }
-    void w;
-    void h;
   });
   // A flat sheet just above the felt; clear of it, so the two never flicker.
   const sheet = addMesh(
     g,
     new THREE.PlaneGeometry(W, D),
     noOutline(toon('#ffffff', { map: tex, transparent: true, depthWrite: false })),
-    { y: BLACKJACK_FELT_Y + 0.004, z: -0.6 + D / 2 },
+    { y: BLACKJACK_FELT_Y + 0.004, z: BJ_EDGE_Z + D / 2 },
   );
   sheet.rotation.x = -Math.PI / 2;
   sheet.castShadow = false;

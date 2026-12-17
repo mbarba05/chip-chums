@@ -901,6 +901,47 @@ body {
   gap: 6px;
 }
 
+/* The Perfect Pairs side bet: off or a share of the main bet. */
+.bj-pairs-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(26, 16, 38, 0.85);
+}
+
+.bj-pairs-label {
+  color: var(--gold, #ffc83d);
+  font-weight: 900;
+  font-size: 13px;
+}
+
+.bj-pairs-row .btn.pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 900;
+  background: rgba(255, 255, 255, 0.12);
+  color: #f3f0ff;
+}
+
+.bj-pairs-row .btn.pill.on {
+  background: #ffc83d;
+  color: #1a1026;
+}
+
+.bj-pairs-amt {
+  min-width: 52px;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.bj-pairs.hit {
+  color: #ffc83d;
+  font-weight: 900;
+}
+
 /* ---------------------------------------------------------------- roulette */
 
 .rl-history {

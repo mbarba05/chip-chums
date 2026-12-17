@@ -265,7 +265,7 @@ describe('table tops', () => {
         const [u, v] = [i / 10, j / 10];
         if (t.game === 'holdem' && u * u + v * v <= 1) points.push([u * 2.5, v * 1.55]);
         if (t.game === 'blackjack' && u * u + v * v <= 1 && v >= 0)
-          points.push([u * 2.4, -0.6 + v * 1.92]);
+          points.push([u * 2.4, -0.6 + v * 2.35]);
         if (t.game === 'roulette') points.push([u * 2.4, v * 1.3]);
       }
     return points;

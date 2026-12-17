@@ -31,7 +31,7 @@ export function localSeats(game: TableLayout['game'], count: number): LocalSeat[
       case 'blackjack': {
         // Around the curved side, facing the dealer's straight edge.
         const a = Math.PI * 0.1 + spread(i) * Math.PI * 0.8;
-        out.push({ x: Math.cos(a) * 2.6, z: -0.6 + Math.sin(a) * 2.2, faceX: 0, faceZ: -0.6 });
+        out.push({ x: Math.cos(a) * 2.6, z: -0.6 + Math.sin(a) * 2.75, faceX: 0, faceZ: -0.6 });
         break;
       }
       case 'roulette': {

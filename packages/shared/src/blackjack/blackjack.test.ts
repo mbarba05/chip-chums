@@ -15,7 +15,12 @@ import {
  * Deal from a stacked shoe. Deal order: each player's 1st card, dealer's 1st,
  * each player's 2nd, dealer's 2nd (the hole card), then hits in order.
  */
-function round(shoe: string, players = [{ id: 'A', stack: 100, bet: 10 }]): BlackjackState {
+function round(
+  shoe: string,
+  players: Array<{ id: string; stack: number; bet: number; pairs?: number }> = [
+    { id: 'A', stack: 100, bet: 10 },
+  ],
+): BlackjackState {
   return startRound({ players, seed: 'unused', shoeOverride: parseCards(shoe) });
 }
 
@@ -201,5 +206,43 @@ describe('fuzz: random legal play from real shuffled shoes', () => {
         }
       }
     }
+  });
+});
+
+describe('Perfect Pairs', () => {
+  const withPairs = (pairs: number) => [{ id: 'A', stack: 100, bet: 10, pairs }];
+
+  it.each([
+    ['8c 9c 8h 7h Td', 'mixed', 6],
+    ['8h 9c 8d 7h Td', 'colored', 12],
+    ['8s 9c 8s 7h Td', 'perfect', 25],
+  ] as const)('%s is a %s pair, paying %i:1 when the round settles', (shoe, kind, pays) => {
+    let s = round(shoe, withPairs(5));
+    expect(s.players[0]!.pairs).toMatchObject({ bet: 5, result: kind, payout: 0 });
+    expect(stackOf(s, 'A')).toBe(85); // both bets are on the felt
+    s = act(s, ['A', 'stand']); // 16 against the dealer's 16: they draw a 10 and bust
+    expect(s.players[0]!.pairs!.payout).toBe(5 * (pays + 1));
+    expect(stackOf(s, 'A')).toBe(85 + 20 + 5 * (pays + 1));
+  });
+
+  it('loses the side bet without a pair, whatever the hand does', () => {
+    let s = round('8c 9c 7h 7h Td', withPairs(5));
+    expect(s.players[0]!.pairs!.result).toBeNull();
+    s = act(s, ['A', 'stand']);
+    expect(s.players[0]!.pairs!.payout).toBe(0);
+    expect(stackOf(s, 'A')).toBe(85 + 20); // the main bet won, the side bet didn't
+  });
+
+  it('still pays a pair when the dealer has blackjack', () => {
+    const s = round('8c Ad 8h Kd', withPairs(5));
+    expect(s.isComplete).toBe(true);
+    expect(stackOf(s, 'A')).toBe(85 + 35);
+  });
+
+  it('is at most the main bet, and has to be covered too', () => {
+    expect(() => round('8c 9c 8h 7h', withPairs(11))).toThrow(/up to the main bet/);
+    expect(() => round('8c 9c 8h 7h', [{ id: 'A', stack: 15, bet: 10, pairs: 6 }])).toThrow(
+      /cannot cover/,
+    );
   });
 });

@@ -54,6 +54,17 @@ describe('roundBanner', () => {
     expect(roundBanner(v, 'a')).toEqual({ text: 'Dealer busts · You win 50!', win: true });
   });
 
+  it('counts the Perfect Pairs side bet in the result', () => {
+    const lost = hand('lose', 10, 0);
+    const pair = { bet: 5, result: 'colored' as const, payout: 65 };
+    const v = view({ players: [{ id: 'a', hands: [lost], pairs: pair }] });
+    expect(roundBanner(v, 'a')).toEqual({ text: 'Dealer has 17 · You win 50!', win: true });
+    const miss = view({
+      players: [{ id: 'a', hands: [lost], pairs: { bet: 5, result: null, payout: 0 } }],
+    });
+    expect(roundBanner(miss, 'a').text).toBe('Dealer has 17 · You lose 15');
+  });
+
   it('works for a spectator', () => {
     expect(roundBanner(view({}), 'zed').text).toBe('Dealer has 17');
   });

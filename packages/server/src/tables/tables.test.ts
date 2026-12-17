@@ -276,6 +276,33 @@ describe('Blackjack table', () => {
     expect(replayBlackjack({ seed: v.fairness.seed!, cards }).ok).toBe(true);
   });
 
+  it('takes a Perfect Pairs side bet with the main bet, and settles both', () => {
+    const a = player('Pip');
+    sit(a, 'blackjack-1');
+    act(a, 'blackjack-1', { game: 'blackjack', action: { type: 'bet', amount: 50, pairs: 60 } });
+    expect(a.last('error')?.message).toMatch(/up to your main bet/);
+    act(a, 'blackjack-1', { game: 'blackjack', action: { type: 'bet', amount: 50, pairs: 20 } });
+    let v = view(a, 'blackjack-1');
+    expect(v.phase).toBe('playing');
+    expect(a.session.chips).toBe(930); // both bets on the felt
+    expect(v.players[0]!.pairs).toMatchObject({ bet: 20, result: null, payout: 0 });
+    advance(BLACKJACK_TIMING.dealMs * 4);
+    for (let i = 0; i < 10 && view(a, 'blackjack-1').legal; i++)
+      act(a, 'blackjack-1', { game: 'blackjack', action: { type: 'stand' } });
+    for (let i = 0; i < 12 && view(a, 'blackjack-1').phase === 'playing'; i++)
+      advance(BLACKJACK_TIMING.drawMs);
+    v = view(a, 'blackjack-1');
+    expect(v.phase).toBe('result');
+    const me = v.players[0]!;
+    const [c1, c2] = me.hands[0]!.cards;
+    const paired = c1![0] === c2![0];
+    expect(me.pairs!.result !== null).toBe(paired);
+    expect(me.pairs!.payout).toBe(
+      paired ? 20 * ({ mixed: 7, colored: 13, perfect: 26 } as const)[me.pairs!.result!] : 0,
+    );
+    expect(a.session.chips).toBe(930 + me.hands[0]!.payout + me.pairs!.payout);
+  });
+
   it('tells you when your turn opens, right after the last card lands', () => {
     // Deal until the player gets a hand that's not an instant blackjack.
     for (let round = 0; round < 20; round++) {

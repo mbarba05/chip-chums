@@ -12,6 +12,10 @@
  * - split one pair per player (equal value, so K-Q can split); split aces
  *   get one card each, and 21 after a split counts as 21, not blackjack
  * - no insurance or surrender, to keep the table quick and friendly
+ * - Perfect Pairs side bet (up to the main bet), on your first two cards:
+ *   a mixed pair (red and black) pays 6:1, a colored pair (same color) 12:1,
+ *   and a perfect pair (the same card twice, from the 6-deck shoe) 25:1.
+ *   It's decided on the deal and paid when the round settles.
  */
 import { createDeck, type Card } from '../core/cards';
 import { createRng, shuffle } from '../core/rng';
@@ -38,10 +42,27 @@ export interface BlackjackHand {
   payout: number;
 }
 
+/** What a Perfect Pairs side bet can land. */
+export type PairKind = 'mixed' | 'colored' | 'perfect';
+
+/** Perfect Pairs pays this many to one. */
+export const PAIR_PAYS: Record<PairKind, number> = { mixed: 6, colored: 12, perfect: 25 };
+
+/** A Perfect Pairs side bet: decided on the deal, paid when the round settles. */
+export interface PairsBet {
+  bet: number;
+  /** The pair the first two cards made, or null for none (the bet loses). */
+  result: PairKind | null;
+  /** Chips returned (stake included) once settled; 0 until then, or if it lost. */
+  payout: number;
+}
+
 export interface BlackjackPlayer {
   readonly id: string;
   stack: number;
   hands: BlackjackHand[];
+  /** The Perfect Pairs side bet, if they made one. */
+  pairs: PairsBet | null;
 }
 
 export interface BlackjackState {
@@ -71,7 +92,8 @@ export class IllegalBlackjackActionError extends Error {
 }
 
 export interface StartRoundOptions {
-  players: ReadonlyArray<{ id: string; stack: number; bet: number }>;
+  /** `pairs`: an optional Perfect Pairs side bet, up to the main bet. */
+  players: ReadonlyArray<{ id: string; stack: number; bet: number; pairs?: number }>;
   seed: string;
   config?: BlackjackConfig;
   /**
@@ -106,6 +128,14 @@ export function handTotal(cards: readonly Card[]): HandTotal {
   return { total, soft: softAces > 0 };
 }
 
+/** The pair two cards make for Perfect Pairs, if any. */
+export function pairKind(a: Card, b: Card): PairKind | null {
+  if (a.rank !== b.rank) return null;
+  if (a.suit === b.suit) return 'perfect';
+  const red = (c: Card) => c.suit === 'd' || c.suit === 'h';
+  return red(a) === red(b) ? 'colored' : 'mixed';
+}
+
 export function isNaturalBlackjack(hand: Pick<BlackjackHand, 'cards' | 'fromSplit'>): boolean {
   return hand.cards.length === 2 && !hand.fromSplit && handTotal(hand.cards).total === 21;
 }
@@ -129,7 +159,10 @@ export function startRound(options: StartRoundOptions): BlackjackState {
     if (!Number.isInteger(p.bet) || p.bet < config.minBet || p.bet > config.maxBet) {
       throw new Error(`Bets must be whole chips between ${config.minBet} and ${config.maxBet}`);
     }
-    if (p.bet > p.stack) throw new Error(`${p.id} cannot cover a bet of ${p.bet}`);
+    const pairs = p.pairs ?? 0;
+    if (!Number.isInteger(pairs) || pairs < 0 || pairs > p.bet)
+      throw new Error('A Perfect Pairs bet is whole chips, up to the main bet');
+    if (p.bet + pairs > p.stack) throw new Error(`${p.id} cannot cover a bet of ${p.bet + pairs}`);
   }
 
   const fullShoe = Array.from({ length: config.decks }, createDeck).flat();
@@ -137,7 +170,8 @@ export function startRound(options: StartRoundOptions): BlackjackState {
     config,
     players: players.map((p) => ({
       id: p.id,
-      stack: p.stack - p.bet,
+      stack: p.stack - p.bet - (p.pairs ?? 0),
+      pairs: p.pairs ? { bet: p.pairs, result: null, payout: 0 } : null,
       hands: [
         {
           cards: [],
@@ -160,6 +194,12 @@ export function startRound(options: StartRoundOptions): BlackjackState {
   for (let round = 0; round < 2; round++) {
     for (const p of state.players) p.hands[0]!.cards.push(draw(state));
     state.dealer.push(draw(state));
+  }
+  // Perfect Pairs is decided on the deal (and paid when the round settles).
+  for (const p of state.players) {
+    if (!p.pairs) continue;
+    const [a, b] = p.hands[0]!.cards as [Card, Card];
+    p.pairs.result = pairKind(a, b);
   }
 
   // Dealer peek: a dealer blackjack ends the round before anyone acts.
@@ -291,6 +331,10 @@ function settle(state: BlackjackState): void {
   const dealerBlackjack = state.dealer.length === 2 && dealer === 21;
 
   for (const p of state.players) {
+    if (p.pairs?.result) {
+      p.pairs.payout = p.pairs.bet * (PAIR_PAYS[p.pairs.result] + 1);
+      p.stack += p.pairs.payout;
+    }
     for (const h of p.hands) {
       const total = handTotal(h.cards).total;
       let outcome: HandOutcome;
