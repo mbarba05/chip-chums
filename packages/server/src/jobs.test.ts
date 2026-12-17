@@ -1,5 +1,6 @@
 import {
   CASINO_FLOOR,
+  ROAD,
   VALET_BAYS,
   VALET_CURBS,
   VALET_FEE,
@@ -252,6 +253,18 @@ describe('the valet job', () => {
     run(20_000);
     expect(lot().has(carId)).toBe(false);
     expect(c.received('carGone').some((m) => m.carId === carId)).toBe(true);
+  });
+
+  it('takes a fetched car left at the curb on Main Street, and the guest drives off west', () => {
+    const c = onShift();
+    const carId = parkNext(c);
+    nextTask(c, 'fetch');
+    walkTo(c, lot().get(carId)!);
+    deliver(c, carId, { x: -10, z: ROAD.minZ + 1.6, rotY: -Math.PI / 2 });
+    expect(c.last('jobPaid')).toMatchObject({ fee: VALET_FEE.fetch });
+    expect(lot().get(carId)!.guest).toMatchObject({ where: 'driving' });
+    run(1000);
+    expect(lot().get(carId)!.x).toBeLessThan(-10);
   });
 
   it('hands a half-done car back to the desk when its valet quits, for another to finish', () => {

@@ -230,13 +230,15 @@ function addGateArch(g: THREE.Group): void {
   for (const z of [SPEEDWAY_GATE.minZ - 0.6, SPEEDWAY_GATE.maxZ + 0.6])
     addMesh(g, new THREE.BoxGeometry(0.6, 6.5, 0.6), post, { x, y: 3.25, z });
   const width = SPEEDWAY_GATE.maxZ - SPEEDWAY_GATE.minZ + 1.8;
-  addMesh(g, new THREE.BoxGeometry(0.5, 0.5, width), post, { x, y: 6.3, z: 110 });
+  // Faces in the same plane flicker: the beam runs a touch past the posts' outsides, and
+  // the boards hang clear of the posts' faces and stop short of them.
+  addMesh(g, new THREE.BoxGeometry(0.5, 0.5, width + 0.1), post, { x, y: 6.3, z: 110 });
   const material = noOutline(
     new THREE.MeshBasicMaterial({ map: sign('🏁 CHIP SPEEDWAY', '#1a1026'), transparent: true }),
   );
   for (const turn of [-Math.PI / 2, Math.PI / 2]) {
-    const board = addMesh(g, new THREE.PlaneGeometry(width - 1, 2.1), material, {
-      x: x + (turn > 0 ? 0.3 : -0.3),
+    const board = addMesh(g, new THREE.PlaneGeometry(width - 1.5, 2.1), material, {
+      x: x + (turn > 0 ? 0.36 : -0.36),
       y: 5,
       z: 110,
     });
@@ -297,12 +299,13 @@ function addGantry(g: THREE.Group, track: RaceTrack): Gantry {
   const steel = toon('#d8d4e6');
   for (const s of [-1, 1])
     addMesh(gantry, new THREE.BoxGeometry(0.4, 5.6, 0.4), steel, { x: (s * span) / 2, y: 2.8 });
-  addMesh(gantry, new THREE.BoxGeometry(span + 0.4, 0.9, 0.5), toon('#1a1026'), { y: 5.4 });
+  // The beam runs a touch past the posts' outsides (shared faces flicker).
+  addMesh(gantry, new THREE.BoxGeometry(span + 0.5, 0.9, 0.5), toon('#1a1026'), { y: 5.4 });
   const reds: THREE.MeshBasicMaterial[] = [];
   for (let i = 0; i < 3; i++) {
     const m = new THREE.MeshBasicMaterial({ color: '#3a1010' });
     reds.push(m);
-    for (const face of [-0.27, 0.27])
+    for (const face of [-0.31, 0.31])
       addMesh(gantry, new THREE.CircleGeometry(0.28, 16), noOutline(m), {
         x: -1.5 + i,
         y: 5.4,
@@ -310,7 +313,7 @@ function addGantry(g: THREE.Group, track: RaceTrack): Gantry {
       }).rotation.y = face < 0 ? Math.PI : 0;
   }
   const green = new THREE.MeshBasicMaterial({ color: '#103a18' });
-  for (const face of [-0.27, 0.27])
+  for (const face of [-0.31, 0.31])
     addMesh(gantry, new THREE.CircleGeometry(0.28, 16), noOutline(green), {
       x: 1.6,
       y: 5.4,
@@ -323,7 +326,7 @@ function addGantry(g: THREE.Group, track: RaceTrack): Gantry {
       transparent: true,
     }),
   );
-  for (const face of [-0.28, 0.28]) {
+  for (const face of [-0.31, 0.31]) {
     const board = addMesh(gantry, new THREE.PlaneGeometry(3.2, 0.8), label, { y: 6.4, z: face });
     board.rotation.y = face < 0 ? Math.PI : 0;
     board.castShadow = false;
@@ -373,10 +376,11 @@ function addBoard(g: THREE.Group, track: RaceTrack, x: number, z: number, turn: 
     });
   // A face on each side: readable from the street and from the track.
   const material = noOutline(new THREE.MeshBasicMaterial({ map: texture }));
+  // Between the posts and well clear of the backing, or the faces flicker where they meet.
   for (const side of [1, -1]) {
-    const face = addMesh(board, new THREE.PlaneGeometry(4.4, 3.3), material, {
+    const face = addMesh(board, new THREE.PlaneGeometry(3.8, 2.85), material, {
       y: 3.2,
-      z: side * 0.15,
+      z: side * 0.16,
     });
     if (side < 0) face.rotation.y = Math.PI;
     face.castShadow = false;

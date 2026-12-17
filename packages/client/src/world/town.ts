@@ -346,11 +346,20 @@ function addStreetSign(g: THREE.Group, name: string, x: number, z: number, turn:
   const board = addMesh(g, new THREE.BoxGeometry(2.04, 0.54, 0.05), post, { x, z, y: 3.42 });
   board.rotation.y = turn;
   // Two faces back to back on the board, so it reads the right way round from either side.
-  const material = noOutline(toon('#ffffff', { map: sign }));
+  // Clear of the board's faces (5 mm flickered from down the street), and pulled toward
+  // the camera in the depth test as well.
+  const material = noOutline(
+    toon('#ffffff', {
+      map: sign,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    }),
+  );
   for (const back of [0, Math.PI]) {
     const plate = addMesh(g, new THREE.PlaneGeometry(2, 0.5), material, {
-      x: x + Math.sin(turn + back) * 0.03,
-      z: z + Math.cos(turn + back) * 0.03,
+      x: x + Math.sin(turn + back) * 0.045,
+      z: z + Math.cos(turn + back) * 0.045,
       y: 3.42,
     });
     plate.rotation.y = turn + back;

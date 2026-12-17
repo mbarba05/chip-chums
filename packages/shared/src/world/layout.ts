@@ -974,8 +974,10 @@ export const CASINO_FLOOR: AreaLayout = {
   id: 'casino-floor',
   name: 'Casino Floor',
   bounds: BUILDING,
-  // Out on the street, facing the front doors: you walk in.
-  spawn: { x: 0, z: 17.2, rotY: Math.PI },
+  // On the far half of the crosswalk across Main Street, facing the casino: the whole front
+  // in view (the camera never starts up against its front wall), and you cross over to walk
+  // in. Not on the far sidewalk: that's too shallow, and the camera would end up in a shop.
+  spawn: { x: 0, z: ROAD.maxZ - 3, rotY: Math.PI },
   tables: TABLES,
   stations: [
     {

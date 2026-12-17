@@ -364,7 +364,11 @@ export class JobCenter {
       g.phase = 'parked';
     } else if (g.phase === 'fetching') {
       if (!atValetCurb(car))
-        return this.host.fail(session, 'illegal_action', 'Bring it round to the front doors');
+        return this.host.fail(
+          session,
+          'illegal_action',
+          'Bring it round to the doors, or to the curb on Main Street facing west',
+        );
       this.pay(session, 'fetch', g);
       // The guest gets in and drives off.
       g.phase = 'departing';
