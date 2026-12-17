@@ -128,7 +128,7 @@ export function seatInteractions(area: AreaLayout): InteractionPoint[] {
     x: s.x,
     z: s.z,
     radius: s.kind === 'stool' ? 1.3 : 1.8,
-    label: `sit on the ${s.kind === 'stool' ? 'bar stool' : s.kind}`,
+    label: `sit on the ${s.kind === 'stool' ? 'bar stool' : s.kind === 'log' ? 'log bench' : s.kind}`,
     kind: 'seat',
     level: levelOf(s),
   }));

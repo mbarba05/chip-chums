@@ -6,7 +6,9 @@
  */
 import {
   BAR,
+  GRANDSTANDS,
   TRACKS,
+  standRow,
   BITE_COOLDOWN_MS,
   FOOD_STALLS,
   MART_STALL,
@@ -1001,22 +1003,29 @@ export class Game {
   }
 
   /**
-   * Sitting in the grandstands: the view over your shoulder, across the oval's middle (the
-   * orbit camera would sit behind the stand).
+   * Sitting in the stands: the view over your shoulder, across the middle of the track it
+   * looks over (the orbit camera would sit behind the stand).
    */
   private standShot(perch: string | null): CameraShot | null {
     const seat = perch ? CASINO_FLOOR.seats.find((s) => s.id === perch) : undefined;
-    if (seat?.kind !== 'bleacher') return null;
-    const oval = TRACKS.oval.line;
-    const mid = oval.reduce(
-      (m, p) => ({ x: m.x + p.x / oval.length, z: m.z + p.z / oval.length }),
+    if (seat?.kind !== 'bleacher' && seat?.kind !== 'log') return null;
+    const stand = GRANDSTANDS.find((s) => standRow(s, seat.x, seat.z) >= 0);
+    if (!stand) return null;
+    const line = TRACKS[stand.track].line;
+    const mid = line.reduce(
+      (m, p) => ({ x: m.x + p.x / line.length, z: m.z + p.z / line.length }),
       {
         x: 0,
         z: 0,
       },
     );
+    const ahead = { x: Math.sin(seat.rotY), z: Math.cos(seat.rotY) };
     return {
-      position: new THREE.Vector3(seat.x - 1.3, seat.height + 3.1, seat.z),
+      position: new THREE.Vector3(
+        seat.x - ahead.x * 1.3,
+        seat.height + 3.1,
+        seat.z - ahead.z * 1.3,
+      ),
       lookAt: new THREE.Vector3(mid.x, 0, mid.z),
     };
   }
@@ -1090,7 +1099,12 @@ export class Game {
     const driving = inLobby && this.cars.driveFrame(dt, look.dx !== 0 || look.dy !== 0);
     if (inLobby) {
       this.races.frame(this.input);
-      this.fans.update(time, this.player, this.races.crowd(), new Set(this.perches.values()));
+      this.fans.update(
+        time,
+        this.player,
+        (track) => this.races.crowd(track),
+        new Set(this.perches.values()),
+      );
     }
     if (inLobby) this.jobs.frame(time);
     this.player.frozen = !inLobby || driving || this.cars.heist.open;
