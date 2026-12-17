@@ -51,7 +51,6 @@ can be added without rewriting what exists. See the "Designed for extension" sec
 
 ## Asked for in play-testing (next up)
 
-- **A better-looking casino:** a glow-up of the main floor and its front.
 - **Characters:** smoother, better-looking hair and facial hair; keep the animal critters but
   make them look even better.
 - **Moving job:** help NPCs carry boxes into a house, once there are more houses in town.

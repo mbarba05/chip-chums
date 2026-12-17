@@ -38,6 +38,7 @@ import { buildSpeedway, type SpeedwayScene } from './speedway';
 import { buildTown } from './town';
 import { buildValetLot } from './valetLot';
 import { UPPER_WALL_HEIGHT } from './upstairs';
+import { Searchlight, addBladeSign } from './frontGlow';
 import {
   casinoWallpaper,
   ceilingMaterial,
@@ -111,8 +112,17 @@ export function buildOutside(
     upper.add(wall);
     fadeables.push(wall);
   }
-  const roof = buildRoof(left, right, minZ - WALL_GAP - WALL_THICKNESS / 2, front, top);
+  // "CASINO" down both front corners.
+  for (const x of [left + 0.65, right - 0.65]) addBladeSign(lower.wall, x, front, bulbs[0]);
+  const back = minZ - WALL_GAP - WALL_THICKNESS / 2;
+  const roof = buildRoof(left, right, back, front, top);
   root.add(roof);
+  // Searchlights sweeping the sky from the back of the roof.
+  const searchlights = [
+    new Searchlight(left + 2.5, top + 0.3, back + 2.5, 0),
+    new Searchlight(right - 2.5, top + 0.3, back + 2.5, Math.PI * 0.9),
+  ];
+  for (const s of searchlights) roof.add(s.root);
 
   const street = buildStreet(front, door.x, layout);
   root.add(street);
@@ -135,6 +145,7 @@ export function buildOutside(
     update(time, dt, camera, people) {
       for (const shop of shops) shop.update(time);
       for (const b of bulbs) b.update(time);
+      for (const s of searchlights) s.update(time);
       lower.doors.update(dt, people);
       sky.position.copy(camera);
     },
@@ -144,7 +155,7 @@ export function buildOutside(
 // ------------------------------------------------------------------ the front wall
 
 /** Glowing bulbs that chase around the signs: every third one lights at a time. */
-class MarqueeBulbs {
+export class MarqueeBulbs {
   private readonly materials = [0, 1, 2].map(() =>
     noOutline(new THREE.MeshBasicMaterial({ color: '#fff6c8' })),
   );
