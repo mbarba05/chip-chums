@@ -14,6 +14,7 @@ import {
   FOOD_STALLS,
   MART_STALL,
   findFood,
+  CASINO_BACK,
   CASINO_FLOOR,
   floorHeight,
   heightAt,
@@ -131,6 +132,8 @@ const TABLE_SHOTS: Record<
   // Looking down at the counter: the race itself is on the betting screen.
   horses: { focus: [0, 0.9, -0.2], back: 2.4, up: 4.6, lead: 0, drop: 0 },
 };
+/** Sat at the Track Window: your own eyes (you're hidden), looking over the counter at the race. */
+const TRACK_WINDOW_SHOT = { focus: [0, 0.6, -14], back: 0.5, up: 1.9, lead: 0, drop: 0 } as const;
 /** Each game's table screen, typed to the view that game's tables send. */
 type Screens = { [G in GameKind]: TableScreen<TableViews[G]> & { readonly spinning?: boolean } };
 
@@ -1010,11 +1013,27 @@ export class Game {
       const atTable = mine ? this.tableShot(mine.table.id, mine.seat) : null;
       this.tableView = atTable ? { base: atTable, yaw: 0, pitch: 0, zoom: 1 } : null;
       this.orbit.setShot(mine ? atTable : fromStand);
+      // At the Track Window you see from your own eyes, as in the stands: your critter
+      // hidden, and dragging turns your head (not round the table).
+      if (mine?.table.id === 'horses-2' && atTable) {
+        this.player.rig.root.visible = false;
+        const d = atTable.lookAt.clone().sub(atTable.position);
+        const yaw = Math.atan2(d.x, d.z);
+        this.standView = {
+          eye: atTable.position.clone(),
+          yaw,
+          pitch: Math.atan2(d.y, Math.hypot(d.x, d.z)),
+          facing: yaw,
+        };
+        this.tableView = null;
+      }
     }
     this.hint.textContent = myPerch ? PERCHED_HINT : HINT;
     const wasAt = this.myTable?.id;
     this.myTable = mine?.table ?? null;
     sound.setSeated(this.myTable !== null);
+    // A smaller chat while a game's controls fill the bottom of the screen.
+    this.chat.setCompact(this.myTable !== null);
     if (this.myTable?.id !== wasAt) {
       for (const [game, screen] of Object.entries(this.screens)) {
         screen.show(game === this.myTable?.game);
@@ -1195,7 +1214,11 @@ export class Game {
   /** Over-the-shoulder view of a table from a seat, looking at the felt. */
   private tableShot(tableId: string, seat: Seat): CameraShot {
     const model = this.casino.tables.get(tableId)!;
-    const shot = TABLE_SHOTS[model.layout.game];
+    // The Track Window: out over the counter at the track, not down at a screen.
+    const shot =
+      model.layout.game === 'horses' && model.layout.z < CASINO_BACK
+        ? TRACK_WINDOW_SHOT
+        : TABLE_SHOTS[model.layout.game];
     // What to look at, in the table's own coordinates (e.g. the roulette wheel).
     const focus = model.group.localToWorld(new THREE.Vector3(...shot.focus));
     // A prize wheel is watched face on, from straight out in front (past the player at its side).

@@ -11,6 +11,7 @@
 import {
   DEALERSHIP,
   DOWNS_TRACK,
+  DOWNS_WINDOW,
   FOUNTAIN,
   JOB_BOARD,
   SHOP_INTERIORS,
@@ -99,6 +100,7 @@ export const LANDMARKS: Landmark[] = [
   // In the middle of the building, clear of the job board by the front doors.
   { icon: '🎰', name: 'Chip Chums Casino', x: 0, z: 0 },
   { icon: '🏇', name: 'Chip Downs', x: DOWNS_TRACK.x, z: DOWNS_TRACK.z },
+  { icon: '🎟️', name: 'Track Window', x: DOWNS_WINDOW.x, z: DOWNS_WINDOW.z },
   {
     icon: '🏁',
     name: 'Chip Speedway',

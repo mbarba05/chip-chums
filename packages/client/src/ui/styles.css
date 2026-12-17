@@ -366,6 +366,14 @@ body {
   pointer-events: auto;
 }
 
+.chat.compact {
+  width: min(300px, 23vw);
+}
+
+.chat.compact .chat-log {
+  height: 84px;
+}
+
 .chat-panel {
   background: rgba(26, 16, 38, 0.62);
   border: 2px solid rgba(255, 216, 77, 0.55);

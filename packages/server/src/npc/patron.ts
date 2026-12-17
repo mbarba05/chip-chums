@@ -8,6 +8,7 @@
  * distance, table rules, even rate limits.
  */
 import {
+  CASINO_BACK,
   DRINKS,
   WALK_SPEED,
   isWalkable,
@@ -280,6 +281,8 @@ export class Patron {
   mayTakeSeat(t: TableLayout): boolean {
     const table = this.lobby.tables.get(t.id);
     if (!table || this.session.chips < t.stakes.minBet) return false;
+    // The patrons keep to the casino: not out to the window at the track.
+    if (t.z < CASINO_BACK) return false;
     if ((this.crowd.held?.get(t.id) ?? 0) > this.host.now()) return false;
     const free = table.seats.filter((x) => x === null).length;
     const npcs = table.seats.filter((x) => x?.isNpc).length;
