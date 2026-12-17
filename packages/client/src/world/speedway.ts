@@ -11,8 +11,14 @@
 import {
   BOARD_POST_SPREAD,
   GRANDSTANDS,
+  BANK_BOULDERS,
   STAND_RISE,
   STAND_RUN,
+  standLocal,
+  standRow,
+  standStep,
+  standWorld,
+  type Grandstand,
   STAND_WALKS,
   RECORD_BOARDS,
   SPEEDWAY,
@@ -309,16 +315,18 @@ function addGateArch(g: THREE.Group): void {
 /**
  * The grandstands outside the west fence: solid steps you can climb, each topped with a
  * seat plank, a wall behind with flags along it, and paved walkways along the front and
- * over to the gate.
+ * over to the gate. And the grassy banks by the other tracks.
  */
 function addGrandstands(g: THREE.Group): void {
   const step = toon('#d8d4e6');
   const seats = [toon('#4b8bff'), toon('#3a6fd8')];
   const paving = noOutline(toon('#7d7896'));
   const flagColors = ['#e8414b', '#ffc83d', '#4b8bff', '#2fae64'];
-  for (const stand of GRANDSTANDS) {
-    const length = stand.maxZ - stand.minZ;
-    const z = (stand.minZ + stand.maxZ) / 2;
+  const bleachers = GRANDSTANDS.filter((s) => s.style === 'bleachers');
+  for (const stand of GRANDSTANDS.filter((s) => s.style === 'bank')) addBank(g, stand);
+  for (const stand of bleachers) {
+    const length = stand.to - stand.from;
+    const z = (stand.from + stand.to) / 2;
     for (let row = 0; row < stand.rows; row++) {
       const top = (row + 1) * STAND_RISE;
       const x = stand.front - (row + 0.5) * STAND_RUN;
@@ -343,7 +351,7 @@ function addGrandstands(g: THREE.Group): void {
       y: wallH / 2,
       z,
     });
-    for (let fz = stand.minZ + 1; fz <= stand.maxZ - 1; fz += 4) {
+    for (let fz = stand.from + 1; fz <= stand.to - 1; fz += 4) {
       addMesh(g, new THREE.CylinderGeometry(0.05, 0.05, 2.4, 6), toon('#2a1838'), {
         x: back,
         y: wallH + 1.2,
@@ -356,13 +364,13 @@ function addGrandstands(g: THREE.Group): void {
       });
     }
   }
-  // Paving: along the front of each stand and over to the gate.
-  for (const r of STAND_WALKS.slice(GRANDSTANDS.length).concat(
-    GRANDSTANDS.map((s) => ({
+  // Paving: along the front of each set of bleachers and over to the gate.
+  for (const r of STAND_WALKS.slice(bleachers.length).concat(
+    bleachers.map((s) => ({
       minX: s.front,
       maxX: STAND_WALKS[0]!.maxX,
-      minZ: s.minZ,
-      maxZ: s.maxZ,
+      minZ: s.from,
+      maxZ: s.to,
     })),
   )) {
     const p = addMesh(g, new THREE.PlaneGeometry(r.maxX - r.minX, r.maxZ - r.minZ), paving, {
@@ -373,6 +381,151 @@ function addGrandstands(g: THREE.Group): void {
     p.rotation.x = -Math.PI / 2;
     p.castShadow = false;
   }
+}
+
+/** How far behind a bank its hillside runs down to the ground. */
+const BANK_SLOPE = 2.6;
+/** How long each piece of a bank's terraces is, so they follow the ground's rise and fall. */
+const BANK_PIECE = 3;
+
+/**
+ * A grassy bank cut into terraces: earth risers with grass on top, a log bench along every
+ * terrace, boulders along the front, bushes at the ends, and trees behind.
+ */
+function addBank(g: THREE.Group, stand: Grandstand): void {
+  const { run, rise } = standStep(stand);
+  const grass = toon('#5fae4a');
+  const earth = toon('#8a5a3a');
+  const terrace = [earth, earth, grass, earth, earth, earth];
+  const bark = toon('#7a4a2a');
+  const cut = toon('#e0b77a');
+  const stone = toon('#9c97ad');
+  const leaf = toon('#3fbf6e');
+  const dark = toon('#2f9a57');
+  const turn = stand.faces === 'east' ? Math.PI / 2 : 0;
+  const length = stand.to - stand.from;
+  // A box laid along the stand: `along` x `back` in the stand's terms.
+  const box = (
+    material: THREE.Material | THREE.Material[],
+    along: number,
+    back: number,
+    alongLen: number,
+    backLen: number,
+    y0: number,
+    y1: number,
+  ) => {
+    const at = standWorld(stand, along, back);
+    addMesh(g, new THREE.BoxGeometry(alongLen, y1 - y0, backLen), material, {
+      ...at,
+      y: (y0 + y1) / 2,
+    }).rotation.y = turn;
+  };
+  const pieces = Math.ceil(length / BANK_PIECE);
+  for (let i = 0; i < pieces; i++) {
+    const a0 = stand.from + (i * length) / pieces;
+    const a1 = stand.from + ((i + 1) * length) / pieces;
+    const mid = (a0 + a1) / 2;
+    for (let row = 0; row < stand.rows; row++) {
+      const p = standWorld(stand, mid, (row + 0.5) * run);
+      const top = terrainHeight(p.x, p.z) + (row + 1) * rise;
+      // Overlapping its neighbours a touch (matching faces flicker); each row starts a bit
+      // further back than the last ends, so the tops don't meet in one plane.
+      box(terrace, mid, (row + 0.5) * run + 0.01, a1 - a0 + 0.02 * ((i + row) % 2), run, -0.3, top);
+    }
+  }
+  // The hillside sloping down behind the top terrace, a piece at a time like the terraces.
+  const slope = BANK_SLOPE;
+  for (let i = 0; i < pieces; i++) {
+    const a0 = stand.from + (i * length) / pieces;
+    const a1 = stand.from + ((i + 1) * length) / pieces;
+    const backEdge = stand.rows * run;
+    const p = standWorld(stand, (a0 + a1) / 2, backEdge + slope / 2);
+    const ground = terrainHeight(p.x, p.z);
+    const top = stand.rows * rise + 0.3;
+    // Its axes: along the bank, up the slope, and out of it (up and back).
+    const along = new THREE.Vector3(
+      ...((stand.faces === 'east' ? [0, 0, 1] : [1, 0, 0]) as [number, number, number]),
+    );
+    const backDir = new THREE.Vector3(
+      ...((stand.faces === 'east' ? [-1, 0, 0] : [0, 0, 1]) as [number, number, number]),
+    );
+    const up = backDir
+      .clone()
+      .multiplyScalar(-slope)
+      .add(new THREE.Vector3(0, top, 0));
+    const length2 = up.length();
+    up.normalize();
+    const hill = addMesh(g, new THREE.PlaneGeometry(a1 - a0 + 0.02, length2), grass, {
+      ...p,
+      y: ground - 0.3 + top / 2,
+    });
+    hill.quaternion.setFromRotationMatrix(
+      new THREE.Matrix4().makeBasis(along, up, along.clone().cross(up)),
+    );
+  }
+  // A log bench along each terrace, in lengths with a little gap between.
+  const log = new THREE.CylinderGeometry(0.15, 0.17, 1, 9);
+  for (let row = 0; row < stand.rows; row++) {
+    const logs = Math.ceil(length / 5);
+    for (let k = 0; k < logs; k++) {
+      const a0 = stand.from + (k * length) / logs + 0.15;
+      const a1 = stand.from + ((k + 1) * length) / logs - 0.15;
+      const at = standWorld(stand, (a0 + a1) / 2, row * run + 0.35);
+      const y = terrainHeight(at.x, at.z) + (row + 1) * rise - 0.04;
+      const mesh = addMesh(g, log, bark, { ...at, y });
+      mesh.scale.y = a1 - a0;
+      // Lying along the row.
+      mesh.rotation.set(0, turn, Math.PI / 2);
+      for (const end of [a0, a1]) {
+        const e = standWorld(stand, end + (end === a0 ? -0.005 : 0.005), row * run + 0.35);
+        const ring = addMesh(g, new THREE.CircleGeometry(0.15, 9), cut, { ...e, y });
+        ring.rotation.y = turn + (end === a0 ? -Math.PI / 2 : Math.PI / 2);
+        ring.castShadow = false;
+      }
+    }
+  }
+  // Boulders along the front (the cars' obstacles: see BANK_BOULDERS).
+  for (const b of BANK_BOULDERS.filter(
+    (b) => standRow(stand, b.x, b.z) < 0 && nearStand(stand, b),
+  )) {
+    const rock = addMesh(g, new THREE.DodecahedronGeometry(b.r, 0), stone, {
+      x: b.x,
+      y: terrainHeight(b.x, b.z) + b.r * 0.45,
+      z: b.z,
+    });
+    rock.scale.y = 0.7;
+    rock.rotation.y = (b.x * 3 + b.z * 7) % Math.PI;
+  }
+  // Bushes at both ends, and trees along the back.
+  for (const end of [stand.from - 1.2, stand.to + 1.2])
+    for (let row = 0; row < stand.rows; row++) {
+      const at = standWorld(stand, end, (row + 0.5) * run);
+      addMesh(g, new THREE.IcosahedronGeometry(0.8 + 0.15 * (row % 2), 0), row % 2 ? dark : leaf, {
+        ...at,
+        y: terrainHeight(at.x, at.z) + (row + 1) * rise * 0.6,
+      });
+    }
+  const backAt = stand.rows * run + BANK_SLOPE + 1.2;
+  for (let a = stand.from + 1.5; a <= stand.to - 1; a += 5.5) {
+    const at = standWorld(stand, a + ((a * 7) % 2), backAt + ((a * 3) % 1.5));
+    const y0 = terrainHeight(at.x, at.z);
+    addMesh(g, new THREE.CylinderGeometry(0.3, 0.42, 3.4, 8), toon(PALETTE.woodDark), {
+      ...at,
+      y: y0 + 1.7,
+    });
+    addMesh(g, new THREE.IcosahedronGeometry(2.3, 0), leaf, { ...at, y: y0 + 4.4 });
+    addMesh(g, new THREE.IcosahedronGeometry(1.4, 0), dark, {
+      x: at.x + 0.6,
+      y: y0 + 5.8,
+      z: at.z - 0.3,
+    });
+  }
+}
+
+/** Is a boulder one of this bank's (along its front)? */
+function nearStand(stand: Grandstand, b: { x: number; z: number }): boolean {
+  const { along, back } = standLocal(stand, b.x, b.z);
+  return along >= stand.from - 1.5 && along <= stand.to + 1.5 && back > -1.5 && back < 0;
 }
 
 interface Gantry {

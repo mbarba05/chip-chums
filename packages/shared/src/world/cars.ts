@@ -22,6 +22,7 @@ import {
   type Rect,
 } from './layout';
 import {
+  BANK_BOULDERS,
   BOARD_POSTS,
   SPEEDWAY,
   SPEEDWAY_GATE,
@@ -130,6 +131,7 @@ export const CAR_OBSTACLES: Circle[] = [
   ...STREET_LAMPS,
   ...TRACK_IDS.flatMap((t) => TRACKS[t].bales),
   ...BOARD_POSTS,
+  ...BANK_BOULDERS,
   ...TOWN_BENCHES.flatMap((b) => b.obstacles).filter((o) =>
     DRIVE_AREAS.some((r) => o.x >= r.minX && o.x <= r.maxX && o.z >= r.minZ && o.z <= r.maxZ),
   ),

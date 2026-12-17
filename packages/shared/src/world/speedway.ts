@@ -550,53 +550,137 @@ export const RACE_JOIN_RANGE = 22;
 export const CHECKPOINT_REACH = 7;
 
 /**
- * The grandstands: two banks of bleachers outside the west fence, looking over the oval,
- * either side of the gate. Each row is a step up from the one in front; walk up them and
- * sit anywhere. A walkway runs along the front of each, and on to the gate.
+ * Places to watch the races from. By the oval, two banks of bleachers outside the west
+ * fence, either side of the gate, with a walkway along the front of each and on to the
+ * gate. By the dirt track and Ridge Run, grassy banks cut into terraces with log benches,
+ * inside the fence (the speedway's open ground is walkable). Each row is a step up from
+ * the one in front; walk up them and sit anywhere.
  */
 export interface Grandstand {
   id: string;
-  minZ: number;
-  maxZ: number;
-  /** The x of the front row's front edge; the rows step back (west) from it. */
+  /** The track it looks over. */
+  track: TrackId;
+  /** Which way it looks: east (the rows step back west) or south (they step back north). */
+  faces: 'east' | 'south';
+  /** Where it runs along its front: a z range facing east, an x range facing south. */
+  from: number;
+  to: number;
+  /** Its front edge: an x facing east, a z facing south. */
   front: number;
   rows: number;
+  style: 'bleachers' | 'bank';
 }
-/** How deep a row is, and how much higher than the one in front. */
+/** How deep a row of bleachers is, and how much higher than the one in front. */
 export const STAND_RUN = 1;
 export const STAND_RISE = 0.55;
+/** A grassy bank's terraces: wider and lower, like steps cut in a hillside. */
+export const BANK_RUN = 1.4;
+export const BANK_RISE = 0.45;
 const STAND_FRONT = SPEEDWAY.minX - 2.2;
 /** The walkway between the front row and the tire wall. */
 const STAND_WALKWAY = 1;
 export const GRANDSTANDS: Grandstand[] = [
-  { id: 'north', minZ: 120, maxZ: 160, front: STAND_FRONT, rows: 5 },
-  { id: 'south', minZ: 86, maxZ: 100, front: STAND_FRONT, rows: 5 },
+  {
+    id: 'north',
+    track: 'oval',
+    faces: 'east',
+    from: 120,
+    to: 160,
+    front: STAND_FRONT,
+    rows: 5,
+    style: 'bleachers',
+  },
+  {
+    id: 'south',
+    track: 'oval',
+    faces: 'east',
+    from: 86,
+    to: 100,
+    front: STAND_FRONT,
+    rows: 5,
+    style: 'bleachers',
+  },
+  // North of the dirt track, looking down over all of it (west of its board of best times).
+  {
+    id: 'dirt',
+    track: 'dirt',
+    faces: 'south',
+    from: 89,
+    to: 113,
+    front: 173,
+    rows: 4,
+    style: 'bank',
+  },
+  // West of Ridge Run's back straight, where it climbs into the hills.
+  {
+    id: 'ridge',
+    track: 'ridge',
+    faces: 'east',
+    from: 176,
+    to: 206,
+    front: 137,
+    rows: 4,
+    style: 'bank',
+  },
 ];
 
-const standBack = (s: Grandstand) => s.front - s.rows * STAND_RUN;
+/** How deep a stand's rows are, and how much each climbs. */
+export function standStep(s: Grandstand): { run: number; rise: number } {
+  return s.style === 'bank'
+    ? { run: BANK_RUN, rise: BANK_RISE }
+    : { run: STAND_RUN, rise: STAND_RISE };
+}
+
+/** A point in a stand's own terms: how far along its front, and how far back from it. */
+export function standLocal(s: Grandstand, x: number, z: number): { along: number; back: number } {
+  return s.faces === 'east' ? { along: z, back: s.front - x } : { along: x, back: z - s.front };
+}
+
+/** A stand's own terms back to the world. */
+export function standWorld(s: Grandstand, along: number, back: number): { x: number; z: number } {
+  return s.faces === 'east' ? { x: s.front - back, z: along } : { x: along, z: s.front + back };
+}
 
 /** Which row of a stand a point is on (0 the front), or -1 if it isn't on one. */
 export function standRow(s: Grandstand, x: number, z: number): number {
-  if (z < s.minZ || z > s.maxZ || x > s.front || x < standBack(s)) return -1;
-  return Math.min(s.rows - 1, Math.floor((s.front - x) / STAND_RUN));
+  const { along, back } = standLocal(s, x, z);
+  const { run } = standStep(s);
+  if (along < s.from || along > s.to || back < 0 || back > s.rows * run) return -1;
+  return Math.min(s.rows - 1, Math.floor(back / run));
 }
 
-/** How high you stand on the grandstands here (0 off them). */
+/** How high the stands lift you here (0 off them); on a bank, above the ground under it. */
 export function standHeight(x: number, z: number): number {
   for (const s of GRANDSTANDS) {
     const row = standRow(s, x, z);
-    if (row >= 0) return (row + 1) * STAND_RISE;
+    if (row >= 0) return (row + 1) * standStep(s).rise;
   }
   return 0;
 }
 
-/** Where you can walk round the stands: on them, along their fronts, and over to the gate. */
+/** A stand's footprint, as a rectangle. */
+export function standRect(s: Grandstand): Rect {
+  const a = standWorld(s, s.from, 0);
+  const b = standWorld(s, s.to, s.rows * standStep(s).run);
+  return {
+    minX: Math.min(a.x, b.x),
+    maxX: Math.max(a.x, b.x),
+    minZ: Math.min(a.z, b.z),
+    maxZ: Math.max(a.z, b.z),
+  };
+}
+
+const OVAL_STANDS = GRANDSTANDS.filter((s) => s.style === 'bleachers');
+
+/**
+ * Where you can walk round the bleachers (outside the fence): on them, along their fronts,
+ * and over to the gate. The banks are inside, where it's all walkable already.
+ */
 export const STAND_WALKS: Rect[] = [
-  ...GRANDSTANDS.map((s) => ({
-    minX: standBack(s) + 0.3,
+  ...OVAL_STANDS.map((s) => ({
+    ...standRect(s),
+    minX: standRect(s).minX + 0.3,
     maxX: s.front + STAND_WALKWAY,
-    minZ: s.minZ,
-    maxZ: s.maxZ,
   })),
   // From the north stand's south end, and the south stand's north end, to the gate.
   { minX: 44, maxX: STAND_FRONT + STAND_WALKWAY, minZ: SPEEDWAY_GATE.maxZ - 0.5, maxZ: 120.5 },
@@ -604,22 +688,39 @@ export const STAND_WALKS: Rect[] = [
 ];
 
 /**
+ * Boulders along the front of each bank, so a car driving round the speedway's open
+ * ground can't drive up into the crowd.
+ */
+export const BANK_BOULDERS: Circle[] = GRANDSTANDS.filter((s) => s.style === 'bank').flatMap(
+  (s) => {
+    const n = Math.round((s.to - s.from + 2) / 1.7);
+    return Array.from({ length: n + 1 }, (_, i) => ({
+      ...standWorld(s, s.from - 1 + (i * (s.to - s.from + 2)) / n, -0.7),
+      r: 0.75,
+    }));
+  },
+);
+
+/**
  * A place to sit every 1.3 m along each row, at its front edge, facing the track. The
- * seat's height is the row's top; your feet rest on the row in front.
+ * seat's height is the row's top (and, on a bank, the ground under it); your feet rest on
+ * the row in front. Bleachers have planks, banks have log benches.
  */
 export const STAND_SEATS: LoungeSeat[] = GRANDSTANDS.flatMap((s) => {
   const seats: LoungeSeat[] = [];
-  const across = Math.floor((s.maxZ - s.minZ - 0.6) / 1.3);
-  const first = s.minZ + (s.maxZ - s.minZ - (across - 1) * 1.3) / 2;
+  const { run, rise } = standStep(s);
+  const across = Math.floor((s.to - s.from - 0.6) / 1.3);
+  const first = s.from + (s.to - s.from - (across - 1) * 1.3) / 2;
   for (let row = 0; row < s.rows; row++)
-    for (let k = 0; k < across; k++)
+    for (let k = 0; k < across; k++) {
+      const at = standWorld(s, first + k * 1.3, row * run + 0.35);
       seats.push({
         id: `stand-${s.id}-${row + 1}-${k + 1}`,
-        kind: 'bleacher',
-        x: s.front - row * STAND_RUN - 0.35,
-        z: first + k * 1.3,
-        rotY: Math.PI / 2,
-        height: (row + 1) * STAND_RISE,
+        kind: s.style === 'bank' ? 'log' : 'bleacher',
+        ...at,
+        rotY: s.faces === 'east' ? Math.PI / 2 : Math.PI,
+        height: terrainHeight(at.x, at.z) + (row + 1) * rise,
       });
+    }
   return seats;
 });

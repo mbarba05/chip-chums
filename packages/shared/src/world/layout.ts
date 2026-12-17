@@ -131,7 +131,7 @@ export interface StationLayout extends OnLevel {
 /** A seat that isn't at a game table: a bar stool or a lounge couch. Anyone can sit. */
 export interface LoungeSeat extends OnLevel {
   id: string;
-  kind: 'stool' | 'couch' | 'bench' | 'chair' | 'bleacher';
+  kind: 'stool' | 'couch' | 'bench' | 'chair' | 'bleacher' | 'log';
   /** Where a seated critter sits, and which way it faces. */
   x: number;
   z: number;
