@@ -7,7 +7,13 @@
  * layout, not rewriting either side.
  */
 import type { GameKind, TableStakes } from '../protocol/messages';
-import { CHIP_DOWNS, DOWNS_OBSTACLES, DOWNS_PATH } from './downs';
+import {
+  CHIP_DOWNS,
+  DOWNS_OBSTACLES,
+  DOWNS_PATH,
+  DOWNS_WINDOW,
+  DOWNS_WINDOW_OBSTACLES,
+} from './downs';
 import { SPEEDWAY, SPEEDWAY_GATE, STAND_SEATS, STAND_WALKS } from './speedway';
 import { FOOD_STALLS } from '../core/food';
 
@@ -898,6 +904,18 @@ const TABLES: TableLayout[] = [
     interactRadius: 4.2,
     level: 1,
   },
+  // The betting window at Chip Downs, by the track: the same races as the race book.
+  {
+    id: 'horses-2',
+    game: 'horses',
+    name: 'Track Window',
+    stakes: { minBet: 5, maxBet: 1000 },
+    x: DOWNS_WINDOW.x,
+    z: DOWNS_WINDOW.z,
+    rotY: 0,
+    seats: 4,
+    interactRadius: 4.2,
+  },
   // Prize wheels against the Games Floor's right-hand wall
   ...[-5, 7].map((z, i): TableLayout => ({
     id: `wheel-${i + 1}`,
@@ -1069,6 +1087,8 @@ export const CASINO_FLOOR: AreaLayout = {
     { x: 4, z: 3, r: 1.6, level: 1 },
     { x: 6, z: 3, r: 1.6, level: 1 },
     { x: 8, z: 3, r: 1.6, level: 1 },
+    // The betting window's counter, out at Chip Downs
+    ...DOWNS_WINDOW_OBSTACLES,
     // The race book's counter
     { x: -13, z: -12.6, r: 1, level: 1 },
     // The sportsbook counter.

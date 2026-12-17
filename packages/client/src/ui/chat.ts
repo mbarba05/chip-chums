@@ -134,6 +134,12 @@ export class ChatBox {
     }
   }
 
+  /** Smaller (narrower, fewer lines), clear of a game's controls at the bottom of the screen. */
+  setCompact(compact: boolean): void {
+    this.el.classList.toggle('compact', compact);
+    if (!this.minimized) this.log.scrollTop = this.log.scrollHeight;
+  }
+
   get minimized(): boolean {
     return this.panel.hidden === true;
   }

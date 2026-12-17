@@ -103,3 +103,40 @@ describe('the race book', () => {
     expect(a.session.chips).toBeGreaterThan(400);
   });
 });
+
+describe('the Track Window at Chip Downs', () => {
+  it('runs the same races as the race book, and pays on them', () => {
+    const window = CASINO_FLOOR.tables.find((t) => t.id === 'horses-2')!;
+    const a = atTheBook('Ann');
+    const b = new FakeClient(server).hello('Bo');
+    b.send({ type: 'joinPublic' });
+    Object.assign(b.session, { x: window.x, z: window.z + 2.5, level: 0 });
+    b.send({ type: 'sit', tableId: 'horses-2' });
+    expect(b.session.tableId).toBe('horses-2');
+    const atWindow = (): HorsesView =>
+      b
+        .received('tableState')
+        .filter((x) => x.tableId === 'horses-2')
+        .at(-1)!.state as HorsesView;
+    // The same race, the same horses, the same committed seed.
+    expect(atWindow().race).toBe(view(a).race);
+    expect(atWindow().field).toEqual(view(a).field);
+    expect(atWindow().fairness.commitment).toBe(view(a).fairness.commitment);
+    // A bet on every horse at the window: one wins, as at the book.
+    for (let r = 0; r < 6; r++)
+      b.send({
+        type: 'tableAction',
+        tableId: 'horses-2',
+        action: { game: 'horses', action: { type: 'bet', runner: r, amount: 10 } },
+      });
+    expect(b.session.chips).toBe(1000 - 60);
+    advance(horses.BETTING_MS + horses.RACE_OVER_MS + 1000);
+    const there = atWindow();
+    expect(there.run!.order).toEqual(view(a).run!.order);
+    expect(there.run!.seed).toBe(view(a).run!.seed);
+    const winner = there.field[there.run!.order[0]!]!;
+    expect(b.session.chips).toBe(1000 - 60 + Math.round(10 * winner.pays));
+    // Each window keeps its own bets.
+    expect(view(a).bets[b.session.id]).toBeUndefined();
+  });
+});

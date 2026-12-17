@@ -74,6 +74,19 @@ export const DOWNS_BARN = {
  * The tote board in the infield, facing the grandstand (east of where the starting gate is
  * rolled to during a race): its posts are solid.
  */
+/**
+ * The betting window at the track: an open booth just inside the lot, right of the path
+ * in from the casino's back door. Its counter faces north (you stand on the path side,
+ * looking over it at the track). It takes bets on the same races as the race book.
+ */
+export const DOWNS_WINDOW = { x: T.x + 29, z: CHIP_DOWNS.maxZ - 4.5 };
+/** The window's counter: solid. */
+export const DOWNS_WINDOW_OBSTACLES: Circle[] = [-2, 0, 2].map((dx) => ({
+  x: DOWNS_WINDOW.x + dx,
+  z: DOWNS_WINDOW.z,
+  r: 1,
+}));
+
 /** The tote board; its two legs stand behind it (postBack: how far), not through its screen. */
 export const DOWNS_BOARD = {
   x: T.x + 11,

@@ -22,6 +22,7 @@ import {
   type TableLayout,
 } from './layout';
 import { CHIP_DOWNS } from './downs';
+import { localSeats } from './seats';
 import { isWalkable, stepMovement } from './movement';
 
 describe('CASINO_FLOOR layout', () => {
@@ -30,9 +31,26 @@ describe('CASINO_FLOOR layout', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('places every table inside a room (the main room or a wing)', () => {
-    for (const t of CASINO_FLOOR.tables)
+  it('places every table inside a room (the main room or a wing), or out at the track', () => {
+    for (const t of CASINO_FLOOR.tables) {
+      if (t.id === 'horses-2') continue;
       expect(roomOf(CASINO_FLOOR, t.x, t.z), t.id).not.toBeNull();
+    }
+  });
+
+  it('puts the Track Window at Chip Downs, by the path in, with room to sit at it', () => {
+    const t = CASINO_FLOOR.tables.find((x) => x.id === 'horses-2')!;
+    expect(t.game).toBe('horses');
+    expect(t.x).toBeGreaterThan(CHIP_DOWNS.minX);
+    expect(t.x).toBeLessThan(CHIP_DOWNS.maxX);
+    expect(t.z).toBeGreaterThan(CHIP_DOWNS.minZ);
+    expect(t.z).toBeLessThan(CHIP_DOWNS.maxZ);
+    // Every seat's spot can be walked to, and is in reach of the counter.
+    for (const s of localSeats('horses', t.seats)) {
+      const p = localPoint(t, s.x, s.z);
+      expect(isWalkable(CASINO_FLOOR, p.x, p.z), `${p.x}, ${p.z}`).toBe(true);
+      expect(Math.hypot(p.x - t.x, p.z - t.z)).toBeLessThan(t.interactRadius);
+    }
   });
 
   it('has a balcony off the Games Floor, through doors in the front wall', () => {

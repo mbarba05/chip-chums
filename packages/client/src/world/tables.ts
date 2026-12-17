@@ -2,7 +2,7 @@
  * 3D models for each kind of game table, built from cartoon primitives.
  * Seat counts come from the layout, and chair spots from the shared seats.ts.
  */
-import { localSeats, type TableLayout } from '@chip-chums/shared';
+import { CASINO_BACK, localSeats, type TableLayout } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { mergeStatic } from '../style/merge';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -76,7 +76,7 @@ export function buildTable(layout: TableLayout): TableModel {
       extras = buildPrizeWheel(group, layout.stakes.minBet >= 100, local);
       break;
     case 'horses':
-      extras = buildRaceBook(group, layout.seats, local);
+      extras = buildRaceBook(group, layout.seats, local, layout.z < CASINO_BACK);
       break;
   }
 
@@ -769,10 +769,21 @@ function buildRoulette(g: THREE.Group, seatCount: number, seats: THREE.Vector3[]
  * the wall above showing the race (the same drawing as the betting screen and
  * the TVs). Players stand in a row in front.
  */
-function buildRaceBook(g: THREE.Group, count: number, seats: THREE.Vector3[]): Extras {
+function buildRaceBook(
+  g: THREE.Group,
+  count: number,
+  seats: THREE.Vector3[],
+  /** Out at the track: an open booth (the race is right there), not a counter under a screen. */
+  booth = false,
+): Extras {
   addMesh(g, rounded(6, 1.1, 0.9, 0.08), mat.wood, { y: 0.55 });
   addMesh(g, rounded(6.2, 0.12, 1.05, 0.05), mat.gold, { y: 1.16 });
   addMesh(g, rounded(5.8, 0.6, 0.06, 0.03), toon('#2fae64'), { y: 0.55, z: 0.46 });
+  if (booth) {
+    buildTrackBooth(g);
+    for (const s of localSeats('horses', count)) seats.push(new THREE.Vector3(s.x, 0, s.z));
+    return {};
+  }
   // The screen and its frame, up on the wall behind.
   const W = 640;
   const H = 300;
@@ -820,6 +831,59 @@ function buildRaceBook(g: THREE.Group, count: number, seats: THREE.Vector3[]): E
       texture.needsUpdate = true;
     },
   };
+}
+
+/**
+ * The Track Window's booth round its counter: white posts, a green-and-white striped roof,
+ * and a sign on its front. Open at the back, so you look over the clerk at the track.
+ */
+function buildTrackBooth(g: THREE.Group): void {
+  const white = toon('#f3efe6');
+  for (const x of [-3.2, 3.2])
+    for (const z of [-1.5, 0.75])
+      addMesh(g, new THREE.CylinderGeometry(0.09, 0.09, 3.2, 8), white, { x, y: 1.6, z });
+  const stripes = canvasTexture(256, 32, (c, w, h) => {
+    for (let i = 0; i < 12; i++) {
+      c.fillStyle = i % 2 ? '#2fae64' : '#fff7e8';
+      c.fillRect((i * w) / 12, 0, w / 12, h);
+    }
+  });
+  const roof = addMesh(g, new THREE.BoxGeometry(7.2, 0.14, 3), toon('#ffffff', { map: stripes }), {
+    y: 3.28,
+    z: -0.375,
+  });
+  roof.rotation.x = -0.08;
+  // A scalloped edge along the front.
+  for (let i = 0; i < 12; i++)
+    addMesh(
+      g,
+      new THREE.CylinderGeometry(0.3, 0.3, 0.06, 12, 1, false, 0, Math.PI),
+      toon(i % 2 ? '#2fae64' : '#fff7e8'),
+      { x: -3.3 + i * 0.6, y: 3.1, z: 1.12 },
+    ).rotation.set(Math.PI / 2, Math.PI / 2, 0);
+  const sign = canvasTexture(512, 112, (c, w, h) => {
+    c.beginPath();
+    c.roundRect(4, 4, w - 8, h - 8, 30);
+    c.fillStyle = '#2fae64';
+    c.fill();
+    c.lineWidth = 6;
+    c.strokeStyle = PALETTE.gold;
+    c.stroke();
+    c.font = `900 52px ${FONT}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = '#ffffff';
+    c.fillText('🎟️ BET HERE', w / 2, h / 2 + 3);
+  });
+  const board = addMesh(
+    g,
+    new THREE.PlaneGeometry(3.4, 0.74),
+    noOutline(new THREE.MeshBasicMaterial({ map: sign, transparent: true })),
+    { y: 3.85, z: 1.0 },
+  );
+  board.castShadow = false;
+  // The sign's backing.
+  addMesh(g, new THREE.BoxGeometry(3.3, 0.66, 0.05), toon('#1d5c38'), { y: 3.85, z: 0.97 });
 }
 
 /**
