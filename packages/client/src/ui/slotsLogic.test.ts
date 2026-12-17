@@ -12,10 +12,12 @@ describe('reel geometry', () => {
       const spin = spinReels(createRng(`s${seed}`));
       spin.stops.forEach((stop, reel) => {
         for (const copy of [0, REEL_COPIES - 1]) {
-          // reelSymbols() has one extra symbol on top, so shift by one row.
-          const top = -reelOffset(stop, copy, rowPx) / rowPx + 1;
+          // Moving the strip up by k rows puts its element k at the top of the window.
+          const top = -reelOffset(stop, copy, rowPx) / rowPx;
           const shown = [0, 1, 2].map((r) => symbols[top + r]);
           expect(shown).toEqual(spin.window.map((row) => row[reel]));
+          // The middle row, on the pink line, is the one that pays.
+          expect(shown[1]).toBe(spin.line[reel]);
         }
       });
     }

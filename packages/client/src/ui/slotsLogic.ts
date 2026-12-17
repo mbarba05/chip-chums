@@ -20,11 +20,12 @@ export const REEL_COPIES = 5;
 export const REEL_STOP_MS = [900, 1250, 1600] as const;
 
 /**
- * The CSS translateY for a reel showing `stop` in the middle row of a 3-row
- * window, using copy `copy` of the strip. Row 0 of the window is stop − 1.
+ * The CSS translateY for a reel showing `stop` in the middle row (the pay line) of a
+ * 3-row window, using copy `copy` of the strip. The window's top row is stop − 1, which
+ * is element copy × strip + stop of reelSymbols() (its first element is the extra one).
  */
 export function reelOffset(stop: number, copy: number, rowPx: number): number {
-  return -((copy * REEL_STRIP.length + stop - 1) * rowPx);
+  return -((copy * REEL_STRIP.length + stop) * rowPx);
 }
 
 /** The symbols stacked in one reel element, top to bottom. */
