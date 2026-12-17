@@ -12,6 +12,9 @@ import { ceilingMaterial, facadeTexture, highRollerWallpaper, wallMaterials } fr
 
 const WALL_HEIGHT = 9.5;
 const THICKNESS = 0.5;
+/** How thick a wing doorway's gold posts are. */
+const DOOR_POST = 0.3;
+
 /** How tall a doorway into a wing is. */
 const DOOR_HEIGHT = 5.4;
 
@@ -67,13 +70,21 @@ export function addSideWall(
         { x, y: (y0 + WALL_HEIGHT) / 2, z: mid },
       ),
     );
-    if (!isGap)
-      // Clear of the wall's outer face and the doorway edges, or they flicker.
-      addMesh(root, new THREE.BoxGeometry(0.3, 1.6, b - a - 0.04), trim, {
-        x: x - side * 0.2,
-        y: 0.8,
-        z: mid,
-      });
+    if (!isGap) {
+      // Clear of the wall's outer face, and stopping short of the doorway's gold posts (whose
+      // faces it would otherwise share, so the two flicker as you walk past).
+      const post = DOOR_POST / 2 + 0.03;
+      const nearGap = (z: number) =>
+        gaps.some(([g0, g1]) => Math.abs(z - g0!) < 1e-6 || Math.abs(z - g1!) < 1e-6);
+      const t0 = a + (nearGap(a) ? post : 0.02);
+      const t1 = b - (nearGap(b) ? post : 0.02);
+      if (t1 > t0)
+        addMesh(root, new THREE.BoxGeometry(0.3, 1.6, t1 - t0), trim, {
+          x: x - side * 0.2,
+          y: 0.8,
+          z: (t0 + t1) / 2,
+        });
+    }
   }
   for (const w of wings) addDoorway(root, x, w);
   return pieces;
@@ -87,12 +98,13 @@ function addDoorway(root: THREE.Object3D, wallX: number, wing: Wing): void {
   const gold = toon(PALETTE.gold);
   const { z, width } = wing.door;
   for (const side of [-1, 1])
-    addMesh(root, new THREE.BoxGeometry(THICKNESS + 0.2, DOOR_HEIGHT, 0.3), gold, {
+    addMesh(root, new THREE.BoxGeometry(THICKNESS + 0.2, DOOR_HEIGHT, DOOR_POST), gold, {
       x: wallX,
       y: DOOR_HEIGHT / 2,
       z: z + (side * width) / 2,
     });
-  addMesh(root, new THREE.BoxGeometry(THICKNESS + 0.2, 0.3, width + 0.3), gold, {
+  // The lintel overhangs the posts a little on every side: matching faces would flicker.
+  addMesh(root, new THREE.BoxGeometry(THICKNESS + 0.26, 0.3, width + DOOR_POST + 0.08), gold, {
     x: wallX,
     y: DOOR_HEIGHT,
     z,
