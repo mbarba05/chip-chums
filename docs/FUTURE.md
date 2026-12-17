@@ -49,6 +49,20 @@ can be added without rewriting what exists. See the "Designed for extension" sec
 - **Controller support**
 - **Hand history:** replay any hand and verify its fairness proof from the UI
 
+## Asked for in play-testing (next up)
+
+- **Longer race tracks with hills:** much longer courses with climbs and drops, wider so
+  there is room to pass. This means giving the world height, and the server checks driving
+  over it. Up to the full grid of racers, with NPCs filling empty spots.
+- **The speedway stands:** fans in the bleachers during races, and stands players can walk
+  around and sit in to watch.
+- **A better-looking casino:** a glow-up of the main floor and its front.
+- **Characters:** smoother, better-looking hair and facial hair; keep the animal critters but
+  make them look even better.
+- **Moving job:** help NPCs carry boxes into a house, once there are more houses in town.
+- **Sports betting:** a sportsbook in the casino, with simulated games on its screens and
+  odds to bet chips on, settled by the server like every other game.
+
 ## Maybe someday
 
 - **Player housing:** decorate your own place in town
