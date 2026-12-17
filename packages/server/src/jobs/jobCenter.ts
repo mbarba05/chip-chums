@@ -2,35 +2,50 @@
  * Shifts at work in one lobby. Pick a job at the job board; the server hands
  * out the work, checks it was done, and pays cash for it.
  *
- * Valet (the first job): a guest's car pulls up at the curb by the valet
- * stand, and only you can drive it. Park it in a bay in the valet lot and
- * you're paid the fee and a tip. Once you've a car or two parked, a guest
- * may want theirs back: bring it round to the curb. Tips shrink the longer
- * the guest waits, and with every dent (a crash at speed) in their car.
+ * Valet (the first job) is one desk shared by every valet on shift:
  *
- * Where the car ends up is all the server checks: driving there is already
- * checked like any other driving (on the road, no faster than the car goes).
+ * - Every so often (sooner with more valets) a guest drives in off Main
+ *   Street, round the valet drive to the front doors, and waits by their car.
+ *   A valet takes their keys (the guest heads inside), and parks it in a bay
+ *   in the valet lot: that pays the fee and a tip.
+ * - Every so often a guest comes out and waits at the valet stand. The first
+ *   valet to get in their parked car is fetching it; bring it round to the
+ *   doors and the guest drives off: fee and tip again.
+ *
+ * Tips shrink the longer the guest waits, and with every dent (a crash at
+ * speed). Where the car ends up is all this checks: driving there is already
+ * checked like any other driving. A valet who quits or leaves hands their car
+ * back to the desk (the keys stay in it) for someone else to finish.
  */
 import {
   CAR_MODELS,
+  CAR_REACH,
   JOBS,
   VALET_BAYS,
   VALET_CURBS,
   VALET_FEE,
   VALET_GUEST_CARS,
+  VALET_GUEST_SPEED,
+  alongRoute,
+  arrivalRoute,
   atValetCurb,
   bayAt,
+  departureRoute,
+  valetGap,
   valetTip,
+  type Avatar,
   type ErrorCode,
   type JobId,
   type JobView,
   type ValetBay,
+  type ValetTask,
   type ValetTaskKind,
 } from '@chip-chums/shared';
 import type { LedgerKind } from '../accounts/types';
 import type { Car, CarLot } from '../cars/carLot';
 import { SERVER_CONFIG } from '../config';
 import type { Lobby } from '../lobby';
+import { randomLook } from '../npc/looks';
 import { randomInt } from '../random';
 import type { Session } from '../session';
 
@@ -40,35 +55,47 @@ export interface JobHost {
   log(session: Session, kind: LedgerKind, cashDelta: number): void;
 }
 
-interface Task {
-  kind: ValetTaskKind;
-  carId: string;
-  /** The bay to park in (a suggestion: any free bay will do), or the bay it's fetched from. */
-  bay: number;
-  startedAt: number;
-  dents: number;
-}
-
 interface Shift {
   job: JobId;
   earned: number;
   done: number;
-  task: Task | null;
-  /** When the next guest turns up (no task till then). */
-  nextAt: number;
 }
 
-/** A breather between cars (ms). */
-const BETWEEN_CARS_MS = 2500;
-/** Try again this soon when the curb or the lot is full (ms). */
-const RETRY_MS = 2000;
-/** With this many of your cars parked, the next guest always wants theirs back. */
-const LOT_FULL_FOR_YOU = 3;
-/** The chance a guest is leaving (wants a car back) when you've one parked. */
-const FETCH_CHANCE = 0.4;
+interface Pose {
+  x: number;
+  z: number;
+  rotY: number;
+}
+
+/** A guest's car, from driving in to driving away. */
+interface Guest {
+  carId: string;
+  look: Avatar;
+  phase: 'arriving' | 'waiting' | 'parking' | 'parked' | 'called' | 'fetching' | 'departing';
+  /** When the guest started waiting (for the tip). */
+  since: number;
+  /** The valet with the keys. */
+  valet: string | null;
+  dents: number;
+  /** Driving itself in or away: the route, and how far along it. */
+  route: Pose[] | null;
+  travelled: number;
+}
+
+/** With no valet on shift this long, the guests' cars go home. */
+const EMPTY_DESK_MS = 60_000;
+/** The lot's nearly full: ask for a car back sooner. */
+const FULL_LOT_CALL_MS = 4000;
+
+const random = () => randomInt(1_000_000) / 1_000_000;
 
 export class JobCenter {
   private readonly shifts = new Map<string, Shift>();
+  private readonly guests = new Map<string, Guest>();
+  private lastTick = 0;
+  private nextArrivalAt = 0;
+  private nextCallAt = 0;
+  private emptySince: number | null = null;
 
   constructor(
     private readonly lobby: Lobby,
@@ -76,9 +103,18 @@ export class JobCenter {
     private readonly host: JobHost,
   ) {}
 
-  /** Clocked on (for tests and the NPCs, who never work). */
+  /** Clocked on? */
   shiftOf(session: Session): Readonly<Shift> | undefined {
     return this.shifts.get(session.id);
+  }
+
+  private valets(): Session[] {
+    const out: Session[] = [];
+    for (const [id, shift] of this.shifts) {
+      const s = this.lobby.members.get(id);
+      if (s && shift.job === 'valet') out.push(s);
+    }
+    return out;
   }
 
   // ---------------------------------------------------------------- clocking on and off
@@ -95,28 +131,45 @@ export class JobCenter {
         'illegal_action',
         `You’re already working as a ${JOBS[job].name}`,
       );
-    if (current) this.end(session);
-    this.shifts.set(session.id, { job, earned: 0, done: 0, task: null, nextAt: this.host.now() });
-    this.send(session);
+    if (current) this.release(session);
+    const now = this.host.now();
+    if (job === 'valet' && this.valets().length === 0) {
+      // The first valet on: a guest turns up soon, but not this very second.
+      this.nextArrivalAt = now + 4000;
+      this.nextCallAt = now + valetGap('fetch', 1, random());
+    }
+    this.shifts.set(session.id, { job, earned: 0, done: 0 });
+    this.sendJob(session);
+    this.sendDesk();
   }
 
   quit(session: Session): void {
     if (!this.shifts.has(session.id))
       return this.host.fail(session, 'illegal_action', 'You’re not working');
-    this.end(session);
+    this.lot.eject(session);
+    this.release(session);
     session.send({ type: 'job', job: null });
   }
 
-  /** Left the lobby: the shift ends (the car lot takes their guests' cars away). */
+  /** Left the lobby: the shift ends, and any car they had goes back to the desk. */
   leave(session: Session): void {
-    this.shifts.delete(session.id);
+    if (this.shifts.has(session.id)) this.release(session);
   }
 
-  /** End a shift: the guests' cars you were looking after are handed to someone else. */
-  private end(session: Session): void {
+  /** Off shift: hand back the keys to whatever they were doing (the keys stay in the car). */
+  private release(session: Session): void {
     this.shifts.delete(session.id);
-    for (const car of [...this.lot.cars.values()])
-      if (car.kind === 'valet' && car.ownerId === session.id) this.lot.remove(car);
+    for (const g of this.guests.values()) {
+      if (g.valet !== session.id) continue;
+      g.valet = null;
+      if (g.phase === 'fetching') g.phase = 'called';
+      const car = this.lot.cars.get(g.carId);
+      if (car) {
+        car.ownerId = null;
+        this.lot.changed(car);
+      }
+    }
+    this.sendDesk();
   }
 
   private atBoard(session: Session): boolean {
@@ -129,137 +182,252 @@ export class JobCenter {
     );
   }
 
-  // ---------------------------------------------------------------- the work
+  // ---------------------------------------------------------------- guests coming and going
 
   tick(now: number): void {
-    for (const [id, shift] of this.shifts) {
-      if (shift.task || now < shift.nextAt) continue;
-      const session = this.lobby.members.get(id);
-      if (!session) {
-        this.shifts.delete(id);
+    const dt = this.lastTick ? (now - this.lastTick) / 1000 : 0;
+    this.lastTick = now;
+    this.drive(dt, now);
+    const valets = this.valets().length;
+    if (valets === 0) {
+      // Nobody minding the desk: after a while, the guests take their cars home.
+      this.emptySince ??= now;
+      if (this.guests.size && now - this.emptySince > EMPTY_DESK_MS) this.clear();
+      return;
+    }
+    this.emptySince = null;
+    if (now >= this.nextArrivalAt) {
+      this.nextArrivalAt = now + valetGap('park', valets, random());
+      this.arrive(now, valets);
+    }
+    if (now >= this.nextCallAt) {
+      this.nextCallAt = now + valetGap('fetch', valets, random());
+      this.call(now, valets);
+    }
+  }
+
+  /** Cars driving themselves in or away. */
+  private drive(dt: number, now: number): void {
+    for (const g of [...this.guests.values()]) {
+      if (!g.route) continue;
+      const car = this.lot.cars.get(g.carId);
+      if (!car) {
+        this.guests.delete(g.carId);
         continue;
       }
-      shift.task = this.nextTask(session, now);
-      if (shift.task) this.send(session);
-      else shift.nextAt = now + RETRY_MS;
+      g.travelled += VALET_GUEST_SPEED * dt;
+      const at = alongRoute(g.route, g.travelled);
+      this.lot.moveCar(car, at);
+      if (!at.done) continue;
+      g.route = null;
+      if (g.phase === 'arriving') {
+        // Pulled up at the doors: out they get, keys in hand.
+        g.phase = 'waiting';
+        g.since = now;
+        car.guest = { look: g.look, where: 'car' };
+        this.lot.changed(car);
+        this.sendDesk();
+      } else {
+        this.guests.delete(g.carId);
+        this.lot.remove(car);
+      }
     }
   }
 
-  /** A guest arriving (a car at the curb to park), or leaving (a parked car to bring round). */
-  private nextTask(worker: Session, now: number): Task | null {
-    const parked = this.parkedBy(worker);
-    const free = this.freeBays();
-    const fetch =
-      parked.length > 0 &&
-      (parked.length >= LOT_FULL_FOR_YOU ||
-        free.length === 0 ||
-        randomInt(100) < FETCH_CHANCE * 100);
-    if (fetch) {
-      const { car, bay } = parked[randomInt(parked.length)]!;
-      return { kind: 'fetch', carId: car.id, bay: bay.number, startedAt: now, dents: 0 };
-    }
-    if (free.length === 0) return null;
+  /** A guest drives in, if there's room at the doors and in the lot. */
+  private arrive(now: number, valets: number): void {
+    const list = [...this.guests.values()];
+    const coming = list.filter((g) => g.phase === 'arriving' || g.phase === 'waiting').length;
+    const toPark = list.filter((g) => ['arriving', 'waiting', 'parking'].includes(g.phase)).length;
+    if (list.some((g) => g.phase === 'arriving')) return; // one at a time up the drive
+    if (coming >= valets + 1 || this.freeBays().length <= toPark) return;
     const guest = VALET_GUEST_CARS[randomInt(VALET_GUEST_CARS.length)]!;
-    for (const curb of VALET_CURBS) {
-      const car = this.lot.spawnGuest(worker, guest.model, guest.color, curb);
-      if (car)
-        return { kind: 'park', carId: car.id, bay: free[0]!.number, startedAt: now, dents: 0 };
-    }
-    return null;
+    const length = CAR_MODELS[guest.model].length;
+    // The far spot if the way there is clear (the route passes the near one), else the near one.
+    const [near, far] = VALET_CURBS as [Pose, Pose];
+    const curb = this.lot.clear(near, length) ? (this.lot.clear(far, length) ? far : near) : null;
+    if (!curb) return;
+    const route = arrivalRoute(curb);
+    const car = this.lot.spawnGuest(guest.model, guest.color, route[0]!);
+    if (!car) return;
+    this.guests.set(car.id, {
+      carId: car.id,
+      look: randomLook(random),
+      phase: 'arriving',
+      since: now,
+      valet: null,
+      dents: 0,
+      route,
+      travelled: 0,
+    });
   }
 
-  /** This valet's cars sitting in bays (not the one they're working on). */
-  private parkedBy(worker: Session): Array<{ car: Car; bay: ValetBay }> {
-    const busy = this.shifts.get(worker.id)?.task?.carId;
-    const out: Array<{ car: Car; bay: ValetBay }> = [];
-    for (const car of this.lot.cars.values()) {
-      if (car.kind !== 'valet' || car.ownerId !== worker.id || car.driver || car.id === busy)
-        continue;
-      const bay = bayAt(car);
-      if (bay) out.push({ car, bay });
-    }
-    return out;
+  /** A guest comes out for their car. */
+  private call(now: number, valets: number): void {
+    const parked = [...this.guests.values()].filter((g) => g.phase === 'parked');
+    const asked = [...this.guests.values()].filter(
+      (g) => g.phase === 'called' || g.phase === 'fetching',
+    ).length;
+    if (parked.length === 0 || asked >= valets) return;
+    const g = parked[randomInt(parked.length)]!;
+    const car = this.lot.cars.get(g.carId);
+    if (!car) return;
+    g.phase = 'called';
+    g.since = now;
+    car.guest = { look: g.look, where: 'stand' };
+    this.lot.changed(car);
+    if (this.freeBays().length === 0)
+      this.nextCallAt = Math.min(this.nextCallAt, now + FULL_LOT_CALL_MS);
+    this.sendDesk();
   }
 
-  /** Bays with nothing parked in them that no valet is on the way to. */
+  /** Bays with nothing parked in them. */
   private freeBays(): ValetBay[] {
-    const promised = new Set<number>();
-    for (const s of this.shifts.values()) if (s.task?.kind === 'park') promised.add(s.task.bay);
     const longest = Math.max(...Object.values(CAR_MODELS).map((m) => m.length));
-    return VALET_BAYS.filter((b) => !promised.has(b.number) && this.lot.clear(b, longest));
+    return VALET_BAYS.filter((b) => this.lot.clear(b, longest));
   }
 
-  /** Got out of a car: if it's the job's car and it's where it should be, that's a car done. */
+  /** Everyone's gone: the guests' cars go too. */
+  private clear(): void {
+    for (const g of this.guests.values()) {
+      const car = this.lot.cars.get(g.carId);
+      if (car) this.lot.remove(car);
+    }
+    this.guests.clear();
+  }
+
+  // ---------------------------------------------------------------- the valets' work
+
+  /** At a guest's car by the doors: take their keys (they head inside). */
+  takeKeys(session: Session, carId: string): void {
+    const g = this.guests.get(carId);
+    const car = this.lot.cars.get(carId);
+    if (!this.shifts.has(session.id) || this.shifts.get(session.id)!.job !== 'valet')
+      return this.host.fail(session, 'illegal_action', 'Only a valet can take the keys');
+    if (!g || !car || g.phase !== 'waiting')
+      return this.host.fail(session, 'illegal_action', 'Someone’s already got those keys');
+    if (session.level !== 0 || Math.hypot(session.x - car.x, session.z - car.z) > CAR_REACH + 2)
+      return this.host.fail(session, 'too_far', 'Walk up to the guest');
+    g.phase = 'parking';
+    g.valet = session.id;
+    car.ownerId = session.id;
+    car.guest = null;
+    this.lot.changed(car);
+    this.sendDesk();
+  }
+
+  /**
+   * May this player get behind the wheel of a guest's car? The valet with its keys may; so
+   * may any valet if the keys are free (a guest wants it back, or a valet left it half-parked),
+   * and then the job's theirs.
+   */
+  claimToDrive(session: Session, car: Car): boolean {
+    const g = this.guests.get(car.id);
+    if (!g) return false;
+    if (g.valet === session.id) return true;
+    if (g.valet !== null || this.shifts.get(session.id)?.job !== 'valet') return false;
+    if (g.phase !== 'parking' && g.phase !== 'called') return false;
+    g.valet = session.id;
+    if (g.phase === 'called') g.phase = 'fetching';
+    car.ownerId = session.id;
+    this.lot.changed(car);
+    this.sendDesk();
+    return true;
+  }
+
+  /** Got out of a car: if it's one you're parking or fetching and it's where it should be, it's done. */
   leftCar(session: Session, car: Car): void {
-    const shift = this.shifts.get(session.id);
-    const task = shift?.task;
-    if (!shift || !task || task.carId !== car.id) return;
-    if (task.kind === 'park') {
-      const bay = bayAt(car);
-      if (!bay)
+    const g = this.guests.get(car.id);
+    if (!g || g.valet !== session.id) return;
+    if (g.phase === 'parking') {
+      if (!bayAt(car))
         return this.host.fail(
           session,
           'illegal_action',
           'Park it straight in a bay in the valet lot',
         );
-      return this.pay(session, shift, task);
-    }
-    if (!atValetCurb(car))
-      return this.host.fail(session, 'illegal_action', 'Bring it to the curb by the valet stand');
-    this.pay(session, shift, task);
-    // The guest gets in and drives off.
-    this.lot.remove(car);
+      this.pay(session, 'park', g);
+      g.phase = 'parked';
+    } else if (g.phase === 'fetching') {
+      if (!atValetCurb(car))
+        return this.host.fail(session, 'illegal_action', 'Bring it round to the front doors');
+      this.pay(session, 'fetch', g);
+      // The guest gets in and drives off.
+      g.phase = 'departing';
+      g.route = departureRoute(car);
+      g.travelled = 0;
+      car.guest = null;
+    } else return;
+    g.valet = null;
+    g.dents = 0;
+    car.ownerId = null;
+    this.lot.changed(car);
+    this.sendDesk();
   }
 
-  /** A crash in the job's car: a dent the guest will notice. */
+  /** A crash in a guest's car: a dent they'll notice. */
   crashed(session: Session, car: Car): void {
-    const task = this.shifts.get(session.id)?.task;
-    if (!task || task.carId !== car.id) return;
-    task.dents++;
-    this.send(session);
+    const g = this.guests.get(car.id);
+    if (!g || g.valet !== session.id) return;
+    g.dents++;
+    this.sendDesk();
   }
 
-  private pay(session: Session, shift: Shift, task: Task): void {
-    const now = this.host.now();
-    const fee = VALET_FEE[task.kind];
-    const tip = valetTip(task.kind, now - task.startedAt, task.dents);
+  private pay(session: Session, kind: ValetTaskKind, g: Guest): void {
+    const shift = this.shifts.get(session.id);
+    const fee = VALET_FEE[kind];
+    const tip = valetTip(kind, this.host.now() - g.since, g.dents);
     session.account.cash += fee + tip;
     this.host.log(session, 'job', fee + tip);
-    shift.earned += fee + tip;
-    shift.done++;
-    shift.task = null;
-    shift.nextAt = now + BETWEEN_CARS_MS;
+    if (shift) {
+      shift.earned += fee + tip;
+      shift.done++;
+    }
     session.send({ type: 'jobPaid', fee, tip });
-    this.send(session);
+    this.sendJob(session);
   }
 
-  // ---------------------------------------------------------------- telling the worker
+  // ---------------------------------------------------------------- telling the valets
 
-  view(session: Session): JobView | null {
+  private sendJob(session: Session): void {
     const shift = this.shifts.get(session.id);
-    if (!shift) return null;
-    const task = shift.task;
-    const car = task && this.lot.cars.get(task.carId);
-    return {
-      job: shift.job,
-      earned: shift.earned,
-      done: shift.done,
-      task:
-        task && car
-          ? {
-              kind: task.kind,
-              carId: task.carId,
-              model: car.model,
-              color: car.color,
-              bay: task.bay,
-              waitedMs: this.host.now() - task.startedAt,
-              dents: task.dents,
-            }
-          : null,
-    };
+    const job: JobView | null = shift
+      ? { job: shift.job, earned: shift.earned, done: shift.done }
+      : null;
+    session.send({ type: 'job', job });
   }
 
-  private send(session: Session): void {
-    session.send({ type: 'job', job: this.view(session) });
+  /** The cars that need a valet, oldest first. */
+  desk(): ValetTask[] {
+    const now = this.host.now();
+    const free = this.freeBays();
+    const tasks: ValetTask[] = [];
+    for (const g of [...this.guests.values()].sort((a, b) => a.since - b.since)) {
+      const kind: ValetTaskKind | null =
+        g.phase === 'waiting' || g.phase === 'parking'
+          ? 'park'
+          : g.phase === 'called' || g.phase === 'fetching'
+            ? 'fetch'
+            : null;
+      const car = this.lot.cars.get(g.carId);
+      if (!kind || !car) continue;
+      tasks.push({
+        kind,
+        carId: g.carId,
+        model: car.model,
+        color: car.color,
+        bay: kind === 'fetch' ? (bayAt(car)?.number ?? 0) : (free[0]?.number ?? 0),
+        waitedMs: now - g.since,
+        dents: g.dents,
+        valetId: g.valet,
+        valetName: g.valet ? (this.lobby.members.get(g.valet)?.name ?? null) : null,
+      });
+    }
+    return tasks;
+  }
+
+  private sendDesk(): void {
+    const tasks = this.desk();
+    for (const v of this.valets()) v.send({ type: 'valetDesk', tasks });
   }
 }

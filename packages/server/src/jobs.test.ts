@@ -5,7 +5,9 @@ import {
   VALET_FEE,
   VALET_MAX_TIP,
   VALET_PAR_MS,
+  bayAt,
   type JobView,
+  type ValetTask,
 } from '@chip-chums/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MemoryAccountStore } from './accounts/memoryStore';
@@ -27,25 +29,29 @@ function joined(name: string): FakeClient {
   return c;
 }
 
-/** At the job board, on a valet shift, with the first guest pulled up. */
+/** At the job board, on a valet shift. */
 function onShift(name = 'Val'): FakeClient {
   const c = joined(name);
   Object.assign(c.session, { x: board.x, z: board.z, level: 0 });
   c.send({ type: 'startJob', job: 'valet' });
-  advance(10);
   return c;
 }
 
-function advance(ms: number): void {
-  time += ms;
-  server.tick();
+/** Let time pass, a tenth of a second a tick (guests' cars drive themselves). */
+function run(ms: number): void {
+  for (let t = 0; t < ms; t += 100) {
+    time += 100;
+    server.tick();
+  }
 }
 
 interface ServerCar {
+  id: string;
   x: number;
   z: number;
   rotY: number;
   kind: string;
+  guest?: { where: string } | null;
 }
 const lot = () =>
   [
@@ -53,18 +59,58 @@ const lot = () =>
       server as unknown as { carLots: Map<string, { cars: Map<string, ServerCar> }> }
     ).carLots.values(),
   ][0]!.cars;
+const guestCars = () => [...lot().values()].filter((car) => car.kind === 'valet');
 
 const job = (c: FakeClient): JobView | null => c.last('job')?.job ?? null;
+const desk = (c: FakeClient): ValetTask[] => c.last('valetDesk')?.tasks ?? [];
 
-/** Get in the job's car, "drive" it (by magic) to `to`, and get out. */
-function deliver(c: FakeClient, to: { x: number; z: number; rotY: number }): void {
-  const task = job(c)!.task!;
-  const car = lot().get(task.carId)!;
-  Object.assign(c.session, { x: car.x, z: car.z - 2.4 });
-  c.send({ type: 'enterCar', carId: task.carId });
-  expect(c.session.carId).toBe(task.carId);
+/** Wait (up to two minutes) for a task on the desk nobody's doing yet. */
+function nextTask(c: FakeClient, kind: ValetTask['kind']): ValetTask {
+  for (let t = 0; t < 120_000; t += 500) {
+    const task = desk(c).find((d) => d.kind === kind && d.valetId === null);
+    if (task) return task;
+    run(500);
+  }
+  throw new Error(`no ${kind} task turned up`);
+}
+
+/** Walk up to a car beside the door on the casino's side. */
+function walkTo(c: FakeClient, car: ServerCar): void {
+  Object.assign(c.session, { x: car.x, z: car.z - 2.4, level: 0 });
+}
+
+/** Take a waiting guest's keys. */
+function takeKeys(c: FakeClient, task: ValetTask): void {
+  walkTo(c, lot().get(task.carId)!);
+  c.send({ type: 'takeKeys', carId: task.carId });
+}
+
+/** Get in a car, drive it (by magic) to `to`, and get out. */
+function deliver(c: FakeClient, carId: string, to: { x: number; z: number; rotY: number }): void {
+  const car = lot().get(carId)!;
+  walkTo(c, car);
+  c.send({ type: 'enterCar', carId });
+  expect(c.session.carId).toBe(carId);
   Object.assign(car, to);
   c.send({ type: 'exitCar' });
+}
+
+/** A free bay (nothing parked in or near it). */
+const freeBay = () =>
+  VALET_BAYS.find((b) => guestCars().every((car) => Math.hypot(car.x - b.x, car.z - b.z) > 2.5))!;
+
+/** Somewhere at the front doors nothing's stopped. */
+const doorSpot = () =>
+  [-6, 0, 6]
+    .map((x) => ({ x, z: 21, rotY: Math.PI / 2 }))
+    .find((p) => guestCars().every((car) => Math.hypot(car.x - p.x, car.z - p.z) > 5));
+
+/** Take the next arrival's keys and park it. */
+function parkNext(c: FakeClient): string {
+  const task = nextTask(c, 'park');
+  takeKeys(c, task);
+  deliver(c, task.carId, freeBay());
+  return task.carId;
 }
 
 describe('the valet job', () => {
@@ -76,134 +122,172 @@ describe('the valet job', () => {
     expect(job(c)).toBeNull();
   });
 
-  it('brings a guest car to the curb that only the valet can drive', () => {
+  it('a guest drives in round the drive to the doors, and hands their keys to a valet', () => {
     const c = onShift();
-    const task = job(c)!.task!;
-    expect(task).toMatchObject({ kind: 'park', bay: 1, dents: 0 });
+    run(3000);
+    expect(guestCars()).toHaveLength(0); // not the very second you clock on
+    const task = nextTask(c, 'park');
     const car = lot().get(task.carId)!;
-    expect(car).toMatchObject({ kind: 'valet', x: VALET_CURBS[0]!.x, z: VALET_CURBS[0]!.z });
+    // Stopped at the far spot along the doors, the guest beside it, keys in hand.
+    expect(car).toMatchObject({ x: VALET_CURBS[1]!.x, z: VALET_CURBS[1]!.z });
+    expect(car.guest).toMatchObject({ where: 'car' });
+    expect(c.last('carUpdate')?.car.guest?.where).toBe('car');
 
+    // Nobody can drive off in it, a valet included, until a valet takes the keys.
     const other = joined('Sneaky');
-    Object.assign(other.session, { x: car.x, z: car.z - 2.4, level: 0 });
+    walkTo(other, car);
+    other.send({ type: 'takeKeys', carId: task.carId });
+    expect(other.last('error')?.message).toMatch(/valet/);
     other.send({ type: 'enterCar', carId: task.carId });
-    expect(other.last('error')?.message).toMatch(/guest/);
     other.send({ type: 'stealCar', carId: task.carId });
-    expect(other.last('error')?.message).toMatch(/guest/);
     expect(other.session.carId).toBeNull();
+    walkTo(c, car);
+    c.send({ type: 'enterCar', carId: task.carId });
+    expect(c.last('error')?.message).toMatch(/keys/);
+    expect(c.session.carId).toBeNull();
+
+    takeKeys(c, task);
+    expect(car.guest).toBeNull();
+    expect(desk(c)[0]).toMatchObject({
+      carId: task.carId,
+      valetId: c.session.id,
+      valetName: 'Val',
+    });
+    c.send({ type: 'enterCar', carId: task.carId });
+    expect(c.session.carId).toBe(task.carId);
   });
 
   it('pays the fee and the full tip for a quick, clean park in a bay', () => {
     const c = onShift();
     const cash = c.session.account.cash;
-    advance(5000);
-    deliver(c, VALET_BAYS[2]!);
+    const carId = parkNext(c);
     const fee = VALET_FEE.park;
     expect(c.last('jobPaid')).toEqual({ type: 'jobPaid', fee, tip: VALET_MAX_TIP });
     expect(c.session.account.cash).toBe(cash + fee + VALET_MAX_TIP);
-    expect(job(c)).toMatchObject({ done: 1, earned: fee + VALET_MAX_TIP, task: null });
-    // The car stays parked in the lot.
-    expect(lot().get(c.received('job').at(-2)!.job!.task!.carId)).toBeDefined();
-    // A breather, then the next guest.
-    advance(3000);
-    expect(job(c)!.task).not.toBeNull();
+    expect(job(c)).toMatchObject({ done: 1, earned: fee + VALET_MAX_TIP });
+    // The car stays parked in the lot, off the desk.
+    expect(bayAt(lot().get(carId)!)).toBeDefined();
+    expect(desk(c).find((t) => t.carId === carId)).toBeUndefined();
   });
 
   it('doesn’t pay for a car left out on the street, and tips less for slow or dented work', () => {
     const c = onShift();
+    const task = nextTask(c, 'park');
+    takeKeys(c, task);
     const cash = c.session.account.cash;
-    deliver(c, { x: -30, z: 25, rotY: Math.PI / 2 });
+    deliver(c, task.carId, { x: -30, z: 25, rotY: Math.PI / 2 });
     expect(c.last('error')?.message).toMatch(/bay/);
     expect(c.session.account.cash).toBe(cash);
 
     // Back in, a bump on the way, and 10 s past par.
-    const carId = job(c)!.task!.carId;
-    const car = lot().get(carId)!;
-    Object.assign(c.session, { x: car.x, z: car.z - 2.4 });
-    c.send({ type: 'enterCar', carId });
+    const car = lot().get(task.carId)!;
+    walkTo(c, car);
+    c.send({ type: 'enterCar', carId: task.carId });
     c.send({ type: 'carCrash' });
-    expect(job(c)!.task!.dents).toBe(1);
+    expect(desk(c).find((t) => t.carId === task.carId)!.dents).toBe(1);
     time += VALET_PAR_MS.park + 10_000;
     Object.assign(car, VALET_BAYS[0]!);
     c.send({ type: 'exitCar' });
-    expect(c.last('jobPaid')).toEqual({ type: 'jobPaid', fee: VALET_FEE.park, tip: 25 - 10 - 8 });
+    // 10 s late (and the guest waited a moment before the keys were taken), one dent.
+    const paid = c.last('jobPaid')!;
+    expect(paid.fee).toBe(VALET_FEE.park);
+    expect(paid.tip).toBeLessThanOrEqual(VALET_MAX_TIP - 10 - 8);
+    expect(paid.tip).toBeGreaterThanOrEqual(VALET_MAX_TIP - 11 - 8);
   });
 
-  it('sends a guest home: bring a parked car back to the curb and it drives off', () => {
+  it('a guest comes out for their car: any valet fetches it to the doors, and they drive off', () => {
     const c = onShift();
-    // Three cars parked: the next guest is leaving.
-    for (const bay of VALET_BAYS.slice(0, 3)) {
-      deliver(c, bay);
-      advance(3000);
-    }
-    const task = job(c)!.task!;
-    expect(task.kind).toBe('fetch');
-    expect(lot().get(task.carId)!.kind).toBe('valet');
-    deliver(c, { ...VALET_CURBS[1]!, z: VALET_CURBS[1]!.z });
-    expect(c.last('jobPaid')).toMatchObject({ fee: VALET_FEE.fetch });
-    expect(lot().has(task.carId)).toBe(false);
-    expect(c.last('carGone')).toEqual({ type: 'carGone', carId: task.carId });
-  });
-
-  it('hands the guests’ cars on when you quit, or leave', () => {
-    const c = onShift();
-    deliver(c, VALET_BAYS[0]!);
-    advance(3000);
-    // One parked, and maybe another guest at the curb (or the parked one is wanted back).
-    expect([...lot().values()].filter((car) => car.kind === 'valet').length).toBeGreaterThan(0);
-    c.send({ type: 'quitJob' });
-    expect(job(c)).toBeNull();
-    expect([...lot().values()].filter((car) => car.kind === 'valet')).toHaveLength(0);
-
     const d = onShift('Dee');
-    expect(job(d)!.task).not.toBeNull();
-    d.send({ type: 'leaveLobby' });
-    expect([...lot().values()].filter((car) => car.kind === 'valet')).toHaveLength(0);
-  });
-
-  it('quitting while driving a guest’s car gets you out of it', () => {
-    const c = onShift();
-    const carId = job(c)!.task!.carId;
-    const car = lot().get(carId)!;
-    Object.assign(c.session, { x: car.x, z: car.z - 2.4 });
+    const carId = parkNext(c);
+    const task = nextTask(d, 'fetch');
+    expect(task).toMatchObject({ carId, bay: bayAt(lot().get(carId)!)!.number });
+    expect(lot().get(carId)!.guest).toMatchObject({ where: 'stand' });
+    // Dee gets in first: it's her job now, and nobody else's.
+    walkTo(d, lot().get(carId)!);
+    d.send({ type: 'enterCar', carId });
+    expect(desk(c).find((t) => t.carId === carId)).toMatchObject({ valetName: 'Dee' });
+    d.send({ type: 'exitCar' });
+    walkTo(c, lot().get(carId)!);
     c.send({ type: 'enterCar', carId });
-    c.send({ type: 'quitJob' });
-    expect(c.session.carId).toBeNull();
+    expect(c.last('error')?.message).toMatch(/Another valet/);
+
+    deliver(d, carId, doorSpot()!);
+    expect(d.last('jobPaid')).toMatchObject({ fee: VALET_FEE.fetch });
+    // The guest's in, and away down Main Street.
+    expect(lot().get(carId)!.guest).toBeNull();
+    run(20_000);
     expect(lot().has(carId)).toBe(false);
+    expect(c.received('carGone').some((m) => m.carId === carId)).toBe(true);
   });
 
-  it('keeps four valets busy at once: nobody shares a bay or a curb spot, and everyone gets paid', () => {
+  it('hands a half-done car back to the desk when its valet quits, for another to finish', () => {
+    const c = onShift();
+    const d = onShift('Dee');
+    const task = nextTask(c, 'park');
+    takeKeys(c, task);
+    walkTo(c, lot().get(task.carId)!);
+    c.send({ type: 'enterCar', carId: task.carId });
+    c.send({ type: 'quitJob' });
+    // Out of the car, off shift; the car waits (keys in it) for someone else.
+    expect(c.session.carId).toBeNull();
+    expect(job(c)).toBeNull();
+    expect(desk(d).find((t) => t.carId === task.carId)).toMatchObject({ valetId: null });
+    deliver(d, task.carId, freeBay());
+    expect(d.last('jobPaid')).toMatchObject({ fee: VALET_FEE.park });
+  });
+
+  it('when every valet’s gone a while, the guests take their cars home', () => {
+    joined('Stays'); // someone else keeps the lobby open
+    const c = onShift();
+    parkNext(c);
+    nextTask(c, 'park');
+    expect(guestCars().length).toBeGreaterThanOrEqual(2);
+    c.send({ type: 'leaveLobby' });
+    run(30_000);
+    expect(guestCars().length).toBeGreaterThan(0);
+    run(40_000);
+    expect(guestCars()).toHaveLength(0);
+  });
+
+  it('guests come at their own pace, not one the moment the last is done', () => {
+    const c = onShift();
+    const arrivals: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      parkNext(c);
+      arrivals.push(time);
+    }
+    const gaps = arrivals.slice(1).map((t, i) => t - arrivals[i]!);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(5_000);
+    expect(new Set(gaps).size).toBeGreaterThan(1);
+  });
+
+  it('keeps four valets busy at once: nobody shares a car or a bay, and everyone gets paid', () => {
     const valets = ['Ann', 'Bo', 'Cy', 'Di'].map((n) => onShift(n));
-    const curbX = [-18.5, -1.5]; // room along the red curb to drop a car back
-    for (let round = 0; round < 40; round++) {
-      // No two cars on top of each other, and no bay promised twice.
-      const cars = [...lot().values()];
-      for (let i = 0; i < cars.length; i++)
-        for (let j = i + 1; j < cars.length; j++)
-          expect(Math.hypot(cars[i]!.x - cars[j]!.x, cars[i]!.z - cars[j]!.z)).toBeGreaterThan(2);
-      const promised = valets
-        .map((c) => job(c)?.task)
-        .filter((t) => t?.kind === 'park')
-        .map((t) => t!.bay);
-      expect(new Set(promised).size).toBe(promised.length);
+    for (let round = 0; round < 400; round++) {
+      // No two cars parked in one bay, and no car on two valets' hands.
+      const parked = guestCars()
+        .map((car) => bayAt(car)?.number)
+        .filter((b) => b !== undefined);
+      expect(new Set(parked).size).toBe(parked.length);
+      const claimed = desk(valets[0]!)
+        .filter((t) => t.valetId)
+        .map((t) => t.carId);
+      expect(new Set(claimed).size).toBe(claimed.length);
 
       const c = valets[round % valets.length]!;
-      const task = job(c)?.task;
-      if (task?.kind === 'park')
-        deliver(
-          c,
-          VALET_BAYS.find((b) => b.number === task.bay)!,
-        );
-      else if (task?.kind === 'fetch') {
-        const x = curbX.find((x) =>
-          [...lot().values()].every((car) => Math.hypot(car.x - x, car.z - VALET_CURBS[0]!.z) > 5),
-        );
-        if (x !== undefined) deliver(c, { ...VALET_CURBS[0]!, x });
+      const free = desk(c).find((t) => t.valetId === null);
+      if (free?.kind === 'park' && lot().get(free.carId)?.guest) {
+        takeKeys(c, free);
+        deliver(c, free.carId, freeBay());
+      } else if (free?.kind === 'fetch') {
+        const spot = doorSpot();
+        if (spot) deliver(c, free.carId, spot);
       }
-      advance(3000);
+      run(1000);
     }
-    // Everyone worked: several cars each, parked and fetched, and paid for every one.
+    // Everyone worked: cars parked and fetched, and paid for every one.
     for (const c of valets) {
-      expect(job(c)!.done).toBeGreaterThanOrEqual(5);
+      expect(job(c)!.done).toBeGreaterThanOrEqual(3);
       expect(c.received('jobPaid')).toHaveLength(job(c)!.done);
     }
     expect(valets.some((c) => c.received('jobPaid').some((m) => m.fee === VALET_FEE.fetch))).toBe(

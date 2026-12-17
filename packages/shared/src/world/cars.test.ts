@@ -63,7 +63,7 @@ describe('driving', () => {
   });
 
   it('crashes into a lamp post: stops dead, and says how hard it hit', () => {
-    const lamp = STREET_LAMPS.find((l) => l.x === 14 && l.z < ROAD.minZ)!;
+    const lamp = STREET_LAMPS.find((l) => l.x === 28 && l.z < ROAD.minZ)!;
     let pose: CarPose = { x: 2, z: lamp.z, rotY: Math.PI / 2, speed: 0 };
     let crash: number | undefined;
     for (let t = 0; t < 4 && !crash; t += 1 / 60) {
@@ -77,7 +77,7 @@ describe('driving', () => {
   });
 
   it('nudges past a lamp post at a crawl without a crash', () => {
-    const lamp = STREET_LAMPS.find((l) => l.x === 14 && l.z < ROAD.minZ)!;
+    const lamp = STREET_LAMPS.find((l) => l.x === 28 && l.z < ROAD.minZ)!;
     const crawl = { throttle: 0.05, steer: 0, boost: false };
     let pose: CarPose = { x: 10, z: lamp.z, rotY: Math.PI / 2, speed: 1 };
     for (let t = 0; t < 2; t += 1 / 60) {

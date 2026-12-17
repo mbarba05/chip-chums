@@ -281,7 +281,7 @@ const FRONT_DOOR: Doorway = { x: 0, width: 5 };
  * the far sidewalk). The street is one wide region so later areas, like a
  * town, can join it at either end.
  */
-export const STREET: Rect = { minX: -34, maxX: 34, minZ: BUILDING.maxZ + 2, maxZ: 35.2 };
+export const STREET: Rect = { minX: -34, maxX: 34, minZ: BUILDING.maxZ + 2, maxZ: 37.7 };
 const DOORWAY: Rect = {
   minX: FRONT_DOOR.x - FRONT_DOOR.width / 2 + 0.6,
   maxX: FRONT_DOOR.x + FRONT_DOOR.width / 2 - 0.6,
@@ -410,7 +410,7 @@ const CAFE_SEATS: LoungeSeat[] = CAFE_TABLES.flatMap((t, i) =>
 );
 
 /** Where the road runs (between the curbs), and the sidewalks either side of it. */
-export const ROAD = { minZ: 23, maxZ: 29.5 };
+export const ROAD = { minZ: 23, maxZ: 32 };
 
 // ------------------------------------------------------------------ the town
 
@@ -537,7 +537,7 @@ export interface SideStreet {
   openEnd?: boolean;
 }
 /** Every side street has the same road and sidewalks. */
-export const LANE_ROAD = 6;
+export const LANE_ROAD = 8;
 export const LANE_SIDEWALK = 3;
 const LANE_HALF = LANE_ROAD / 2 + LANE_SIDEWALK;
 
@@ -715,7 +715,8 @@ export interface StreetLamp extends Circle {
 /** Lamp posts along both sidewalks of Main Street, and along the side streets. */
 export const STREET_LAMPS: StreetLamp[] = [
   ...[-98, -84, -70, -42, -28, -14, 14, 28, 42, 56, 70, 84, 98].flatMap((x) => [
-    { x, z: ROAD.minZ - 0.8, r: 0.35, ax: 0, az: 1 },
+    // None on the near side either end of the valet drive: cars sweep in there.
+    ...(Math.abs(x) === 14 ? [] : [{ x, z: ROAD.minZ - 0.8, r: 0.35, ax: 0, az: 1 }]),
     { x, z: ROAD.maxZ + 0.8, r: 0.35, ax: 0, az: -1 },
   ]),
   ...(
@@ -776,10 +777,16 @@ export const DEALERSHIP = { x: 62, width: 24, minZ: -4, maxZ: STREET.minZ - 1.25
  */
 // It runs on across the sidewalk (like a side street's corner) so a car can be on both at once.
 export const VALET_LOT: Rect = { minX: -80, maxX: -49, minZ: 3, maxZ: STREET.minZ + 3 };
-/** The valet stand on the near sidewalk, beside the curb where guests pull up. */
-export const VALET_STAND = { x: -10, z: ROAD.minZ - 2.2 };
-/** The job board, on the sidewalk beside the casino's front doors. */
-export const JOB_BOARD = { x: -5.5, z: STREET.minZ + 1.4 };
+/**
+ * The valet drive: a half circle that sweeps in off Main Street to the casino's front doors
+ * and back out again, like a hotel's. It's paved across the near sidewalk (cars may drive
+ * there anyway): an ellipse centered on the near curb, of which only the casino's half shows.
+ */
+export const VALET_DRIVE = { x: 0, z: ROAD.minZ, rx: 16, rz: 4.8 };
+/** The valet stand, by the front doors (guests wait here for their cars). */
+export const VALET_STAND = { x: -7.5, z: STREET.minZ + 1.0 };
+/** The job board, on the other side of the front doors. */
+export const JOB_BOARD = { x: 7.5, z: STREET.minZ + 0.7 };
 
 /** The jackpot slot machines line the High Roller Room's far wall. */
 const JACKPOT_SLOT_Z = [-1.5, 0.5, 2.5, 4.5];
@@ -968,7 +975,7 @@ export const CASINO_FLOOR: AreaLayout = {
   name: 'Casino Floor',
   bounds: BUILDING,
   // Out on the street, facing the front doors: you walk in.
-  spawn: { x: 0, z: 19.5, rotY: Math.PI },
+  spawn: { x: 0, z: 17.2, rotY: Math.PI },
   tables: TABLES,
   stations: [
     {

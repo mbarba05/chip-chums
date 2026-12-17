@@ -6,21 +6,11 @@
  * - Seats: at most half of any table (see Patron.mayTakeSeat), and an NPC
  *   stands up as soon as a real player walks up to a table with no free seat.
  */
-import {
-  ACCESSORY_COLORS,
-  EYEWEAR,
-  FACIAL_HAIR,
-  FITS,
-  HAIR_COLORS,
-  HAIRSTYLES,
-  HATS,
-  SPECIES,
-  TOPS,
-  type Avatar,
-} from '@chip-chums/shared';
+import type { Avatar } from '@chip-chums/shared';
 import type { Lobby } from '../lobby';
 import type { Session } from '../session';
 import { NPC_CASH } from './activities';
+import { randomLook } from './looks';
 import { NPC_BANKROLL, Patron, type Crowd, type PatronHost } from './patron';
 import type { Random } from './strategy';
 
@@ -46,8 +36,6 @@ export const NPC_NAMES = [
   'Taffy',
   'Pip',
 ];
-const FURS = ['#ff9f3a', '#f5f0e6', '#9aa0b5', '#a0703a', '#ff7aa8', '#5b5b6e', '#d9a066'];
-const OUTFITS = ['#3cc6c0', '#d9344a', '#4b8bff', '#ffc83d', '#7b4bd1', '#2fae64', '#ff8a3d'];
 
 /**
  * NPC count for a lobby: 0 when empty, a crowd of 12 when quiet, and fewer as
@@ -160,25 +148,7 @@ export class NpcDirector {
     const used = new Set(this.patrons.map((p) => p.session.name));
     const free = NPC_NAMES.filter((n) => !used.has(n));
     const name = free[Math.floor(this.random() * free.length)] ?? 'Patron';
-    const pick = <T>(xs: readonly T[]) => xs[Math.floor(this.random() * xs.length)]!;
-    // Dressed from the shops in town: everyone a little different (some plain).
-    const some = <T>(xs: readonly T[], chance: number) =>
-      this.random() < chance ? pick(xs) : undefined;
-    const avatar: Avatar = {
-      species: pick(SPECIES),
-      fur: pick(FURS),
-      outfit: pick(OUTFITS),
-      top: pick(TOPS),
-      fit: pick(FITS),
-      hat: some(HATS, 0.4),
-      hatColor: pick(ACCESSORY_COLORS).color,
-      eyewear: some(EYEWEAR, 0.3),
-      hair: some(HAIRSTYLES, 0.5),
-      hairColor: some(HAIR_COLORS, 0.6)?.color,
-      facial: some(FACIAL_HAIR, 0.25),
-    };
-    for (const k of Object.keys(avatar) as (keyof Avatar)[])
-      if (avatar[k] === undefined) delete avatar[k];
+    const avatar = randomLook(this.random);
     // The session is created before its Patron exists, so deliver through a holder.
     const ref: { patron?: Patron } = {};
     const session = this.host.addNpc(

@@ -1,15 +1,15 @@
 /**
  * Where the jobs are: the job board beside the casino's doors, the valet
- * stand at the curb (with its red "valet only" curb), and the valet lot west
- * of the food court, its bays painted and numbered.
+ * drive (a half circle in off Main Street to the doors, round a flowerbed) with
+ * its stand, and the valet lot west of the food court, its bays painted and numbered.
  */
 import {
   JOB_BOARD,
-  ROAD,
   VALET_BAYS,
   VALET_BAY_DEPTH,
   VALET_BAY_WIDTH,
   VALET_CURB_ZONE,
+  VALET_DRIVE,
   VALET_LOT,
   VALET_STAND,
   STREET,
@@ -24,6 +24,7 @@ export function buildValetLot(): THREE.Group {
   const g = new THREE.Group();
   g.name = 'valet';
   addLot(g);
+  addDrive(g);
   addStand(g);
   addJobBoard(g);
   return g;
@@ -134,7 +135,7 @@ function addLot(g: THREE.Group): void {
   }
 }
 
-/** The valet stand: a podium under a striped umbrella, and the red curb where guests pull up. */
+/** The valet stand, by the front doors: a podium under a striped umbrella. */
 function addStand(g: THREE.Group): void {
   const { x, z } = VALET_STAND;
   addMesh(g, new THREE.BoxGeometry(0.9, 1.1, 0.6), toon(PALETTE.woodDark), { x, y: 0.55, z });
@@ -175,37 +176,6 @@ function addStand(g: THREE.Group): void {
       z,
     },
   );
-
-  // The curb painted red, and VALET ONLY on the road.
-  const zone = VALET_CURB_ZONE;
-  addMesh(
-    g,
-    new THREE.BoxGeometry(zone.maxX - zone.minX, 0.06, 0.25),
-    noOutline(toon(PALETTE.red)),
-    {
-      x: (zone.minX + zone.maxX) / 2,
-      y: 0.03,
-      z: ROAD.minZ + 0.12,
-    },
-  );
-  const words = canvasTexture(256, 64, (c, w, h) => {
-    c.fillStyle = '#ffffff';
-    c.font = `900 44px ${FONT}`;
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.fillText('VALET ONLY', w / 2, h / 2 + 2);
-  });
-  const text = flat(
-    g,
-    4,
-    1,
-    noOutline(toon('#ffffff', { map: words, transparent: true, opacity: 0.85 })),
-    x,
-    ROAD.minZ + 2.4,
-    0.012,
-  );
-  // Readable from the sidewalk, looking out at the road.
-  text.rotation.z = Math.PI;
 }
 
 /** The job board: a cork board on legs, with notices pinned to it. */
@@ -246,4 +216,116 @@ function addJobBoard(g: THREE.Group): void {
     y: 1.75,
     z: z + 0.1, // well clear of the board behind it, or the two flicker
   });
+}
+
+/**
+ * A band of an ellipse centered on the drive, from the inner ellipse out to the outer one,
+ * over the casino's half (angles 0 to PI, 0 east), flat on the ground at height y.
+ */
+function ellipseBand(
+  inner: { rx: number; rz: number },
+  outer: { rx: number; rz: number },
+  a0 = 0,
+  a1 = Math.PI,
+  steps = 48,
+): THREE.BufferGeometry {
+  const { x, z } = VALET_DRIVE;
+  const pos: number[] = [];
+  const idx: number[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const a = a0 + ((a1 - a0) * i) / steps;
+    const c = Math.cos(a);
+    const sn = Math.sin(a);
+    pos.push(x + inner.rx * c, 0, z - inner.rz * sn, x + outer.rx * c, 0, z - outer.rz * sn);
+    if (i < steps) {
+      const k = i * 2;
+      idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); // facing up
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** The island in the middle of the drive. */
+export const VALET_ISLAND = { rx: 6, rz: 1 };
+
+/**
+ * The valet drive: asphalt in a half circle from Main Street to the front doors and back,
+ * its edge curbed (red along the doors, where guests stop), round a flowerbed island.
+ */
+function addDrive(g: THREE.Group): void {
+  const D = VALET_DRIVE;
+  const outer = { rx: D.rx, rz: D.rz };
+  const band = (geo: THREE.BufferGeometry, color: string, y: number) => {
+    const m = new THREE.Mesh(geo, noOutline(toon(color)));
+    m.position.y = y;
+    m.receiveShadow = true;
+    g.add(m);
+    return m;
+  };
+  band(ellipseBand(VALET_ISLAND, outer), '#2e2a3a', 0.007);
+  // A lane line round the middle, dashed.
+  for (let i = 0; i < 14; i++) {
+    const a = ((i + 0.25) / 14) * Math.PI;
+    band(
+      ellipseBand(
+        { rx: (D.rx + VALET_ISLAND.rx) / 2 + 2.6, rz: (D.rz + VALET_ISLAND.rz) / 2 + 0.6 },
+        { rx: (D.rx + VALET_ISLAND.rx) / 2 + 2.75, rz: (D.rz + VALET_ISLAND.rz) / 2 + 0.75 },
+        a,
+        a + Math.PI / 28,
+        4,
+      ),
+      '#d8d4e6',
+      0.009,
+    );
+  }
+  // The curb round the outside, red where guests stop at the doors.
+  const edge = { rx: D.rx + 0.3, rz: D.rz + 0.3 };
+  const doors = Math.acos(8 / D.rx); // the stretch within 8 m of the middle
+  band(ellipseBand(outer, edge), '#b9b4cc', 0.05);
+  band(ellipseBand(outer, edge, doors, Math.PI - doors, 24), PALETTE.red, 0.055);
+  // The island: a raised bed of grass with flowers and a little hedge.
+  band(ellipseBand({ rx: 0, rz: 0 }, VALET_ISLAND), '#b9b4cc', 0.1);
+  band(
+    ellipseBand({ rx: 0, rz: 0 }, { rx: VALET_ISLAND.rx - 0.25, rz: VALET_ISLAND.rz - 0.2 }),
+    '#4fbf5a',
+    0.12,
+  );
+  const leaf = toon('#2f9a4a');
+  const petals = ['#ff7aa8', '#ffd84d', '#f3f0ff', '#b58cff'].map((c) => toon(c));
+  for (let i = 0; i < 9; i++) {
+    const lx = (i - 4) * 1.15;
+    const depth = VALET_ISLAND.rz * Math.sqrt(Math.max(0, 1 - (lx / VALET_ISLAND.rx) ** 2));
+    addMesh(g, new THREE.SphereGeometry(0.34, 10, 8), leaf, {
+      x: D.x + lx,
+      y: 0.32,
+      z: D.z - depth * 0.45,
+    });
+    addMesh(g, new THREE.SphereGeometry(0.12, 8, 6), petals[i % petals.length]!, {
+      x: D.x + lx + 0.22,
+      y: 0.56,
+      z: D.z - depth * 0.45 - 0.12,
+    });
+  }
+  // VALET painted at the doors, readable as you drive in.
+  const words = canvasTexture(256, 64, (c, w, h) => {
+    c.fillStyle = '#ffffff';
+    c.font = `900 44px ${FONT}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText('VALET', w / 2, h / 2 + 2);
+  });
+  const text = flat(
+    g,
+    3.2,
+    0.8,
+    noOutline(toon('#ffffff', { map: words, transparent: true, opacity: 0.85 })),
+    D.x,
+    VALET_CURB_ZONE.maxZ - 1.3,
+    0.012,
+  );
+  text.rotation.z = Math.PI;
 }
