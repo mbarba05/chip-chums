@@ -604,6 +604,7 @@ export class Game {
     this.conn = conn;
     this.cars.listen(conn);
     conn.on('race', (m) => this.races.onRace(m.track, m.race));
+    conn.on('raceRecords', (m) => this.races.onRecords(m.track, m.records));
     conn.on('onShift', (m) => {
       if (m.playerId !== this.me) {
         this.remotes.dress(m.playerId, m.job);

@@ -78,6 +78,11 @@ export class RaceClient {
     parent.append(this.hud, this.big);
   }
 
+  /** A track's board of best times. */
+  onRecords(track: TrackId, records: Array<{ name: string; ms: number }>): void {
+    this.speedway?.setRecords(track, records);
+  }
+
   /** A race started, moved on or ended. */
   onRace(track: TrackId, view: RaceView | null): void {
     if (!view) {

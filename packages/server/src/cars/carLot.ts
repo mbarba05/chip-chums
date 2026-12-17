@@ -18,6 +18,7 @@ import {
   PARKING_SPOTS,
   STOLEN_CAR_RETURN_MS,
   STREET_CARS,
+  TRACK_IDS,
   THEFT_MAX_MS,
   THEFT_MIN_MS,
   carHull,
@@ -32,6 +33,7 @@ import {
   type ErrorCode,
   type OwnedCar,
   type TheftStage,
+  type TrackId,
 } from '@chip-chums/shared';
 import type { LedgerKind } from '../accounts/types';
 import { SERVER_CONFIG } from '../config';
@@ -74,6 +76,9 @@ export interface CarLotHost {
   fail(session: Session, code: ErrorCode, message: string): void;
   /** Write a cash change to the account's ledger. */
   log(session: Session, kind: LedgerKind, cashDelta: number): void;
+  /** Save a racer's finishing time, and read a track's board (see Raceway). */
+  recordTime(session: Session, track: TrackId, ms: number): void;
+  bests(track: TrackId, limit: number): Array<{ name: string; ms: number }>;
 }
 
 type CarMessage = Extract<
@@ -117,6 +122,8 @@ export class CarLot {
       fail: (s, code, message) => host.fail(s, code, message),
       place: (session, pose) => this.place(session, pose),
       log: (session, kind, cashDelta) => host.log(session, kind, cashDelta),
+      recordTime: (session, track, ms) => host.recordTime(session, track, ms),
+      bests: (track, limit) => host.bests(track, limit),
     });
     this.jobs = new JobCenter(lobby, this, host);
     const now = host.now();
@@ -198,6 +205,8 @@ export class CarLot {
     const active = garage.cars.find((c) => c.id === garage.active);
     if (active) this.parkOwned(session, active);
     session.send({ type: 'cars', cars: [...this.cars.values()].map((c) => CarLot.snapshot(c)) });
+    for (const track of TRACK_IDS)
+      session.send({ type: 'raceRecords', track, records: this.raceway.records(track) });
     for (const { track, race } of this.raceway.views()) session.send({ type: 'race', track, race });
     if (session.account.id) session.send({ type: 'garage', garage });
   }

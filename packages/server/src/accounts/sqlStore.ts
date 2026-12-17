@@ -62,6 +62,15 @@ export const MIGRATIONS: string[] = [
    );`,
   // v3: cars bought at the dealership, as JSON ({ cars, active })
   `ALTER TABLE accounts ADD COLUMN garage TEXT;`,
+  // v4: each racer's best time on each track (the speedway boards)
+  `CREATE TABLE race_bests (
+     track      TEXT NOT NULL,
+     account_id TEXT NOT NULL REFERENCES accounts (id),
+     ms         INTEGER NOT NULL,
+     at         INTEGER NOT NULL,
+     PRIMARY KEY (track, account_id)
+   );
+   CREATE INDEX race_bests_by_time ON race_bests (track, ms, at);`,
 ];
 
 interface RawRow {
@@ -197,6 +206,28 @@ export class SqlAccountStore implements AccountStore {
   leaderboard(limit: number): Array<{ id: string; name: string; worth: number }> {
     return this.db.all<{ id: string; name: string; worth: number }>(
       'SELECT id, name, chips + cash AS worth FROM accounts ORDER BY chips + cash DESC, created_at LIMIT ?',
+      limit,
+    );
+  }
+
+  recordRaceTime(track: string, accountId: string, ms: number, at: number): void {
+    // A slower time leaves the best as it was.
+    this.db.run(
+      `INSERT INTO race_bests (track, account_id, ms, at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (track, account_id) DO UPDATE SET ms = excluded.ms, at = excluded.at
+       WHERE excluded.ms < race_bests.ms`,
+      track,
+      accountId,
+      Math.round(ms),
+      at,
+    );
+  }
+
+  raceBests(track: string, limit: number): Array<{ id: string; name: string; ms: number }> {
+    return this.db.all<{ id: string; name: string; ms: number }>(
+      `SELECT a.id, a.name, r.ms FROM race_bests r JOIN accounts a ON a.id = r.account_id
+       WHERE r.track = ? ORDER BY r.ms, r.at LIMIT ?`,
+      track,
       limit,
     );
   }
