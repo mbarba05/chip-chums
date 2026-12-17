@@ -38,7 +38,9 @@ export function addSideWall(
   const { minX, maxX, minZ, maxZ } = layout.bounds;
   const x = side === 1 ? maxX + WALL_GAP : minX - WALL_GAP;
   const z0 = minZ - WALL_GAP;
-  const z1 = maxZ + WALL_GAP;
+  // To the front wall's inner face: that wall runs the building's full width, so ending
+  // here leaves no faces of the two in the same plane (they'd flicker at the corner).
+  const z1 = maxZ + WALL_GAP - THICKNESS / 2;
   const wings = (layout.wings ?? []).filter((w) => sideOf(w) === side);
   const gaps = wings.map((w) => [w.door.z - w.door.width / 2, w.door.z + w.door.width / 2]);
   const cuts = [
@@ -255,22 +257,31 @@ export function buildWing(
 
   const inside = wingWallpaper(wing);
   const y = WALL_HEIGHT / 2;
+  // The walls across the wing run from the far wall's inner face (that wall covers the
+  // corners) to the main room's wall, stopping at its middle, inside it. Where two walls meet,
+  // no face of one may lie in the same plane as a face of the other facing the same way: they
+  // fight, in a flickering strip (along the wallpaper, if they reached the main wall's inner face).
+  const acrossW = W - THICKNESS / 2;
+  const acrossX = cx - (side * THICKNESS) / 4;
+  // The roof covers it all, out to the far wall's outer face.
+  const roofW = W + THICKNESS / 2;
+  const roofX = cx + (side * THICKNESS) / 4;
   const walls = [
     addMesh(
       ground,
-      new THREE.BoxGeometry(W + THICKNESS, WALL_HEIGHT, THICKNESS),
+      new THREE.BoxGeometry(acrossW, WALL_HEIGHT, THICKNESS),
       wallMaterials(stucco(W), inside, '+z'),
-      { x: cx, y, z: back },
+      { x: acrossX, y, z: back },
     ),
     addMesh(
       ground,
-      new THREE.BoxGeometry(W + THICKNESS, WALL_HEIGHT, THICKNESS),
+      new THREE.BoxGeometry(acrossW, WALL_HEIGHT, THICKNESS),
       wallMaterials(stucco(W), inside, '-z'),
-      { x: cx, y, z: front },
+      { x: acrossX, y, z: front },
     ),
     addMesh(
       ground,
-      new THREE.BoxGeometry(THICKNESS, WALL_HEIGHT, D),
+      new THREE.BoxGeometry(THICKNESS, WALL_HEIGHT, D + THICKNESS),
       wallMaterials(stucco(D), inside, side === 1 ? '-x' : '+x'),
       { x: far, y, z: cz },
     ),
@@ -307,7 +318,7 @@ export function buildWing(
   const top = toon('#3a2850');
   const ceiling = addMesh(
     roof,
-    new THREE.BoxGeometry(W + THICKNESS, 0.3, D + THICKNESS),
+    new THREE.BoxGeometry(roofW, 0.3, D + THICKNESS),
     [
       top,
       top,
@@ -318,14 +329,14 @@ export function buildWing(
       top,
       top,
     ],
-    { x: cx, y: WALL_HEIGHT + 0.15, z: cz },
+    { x: roofX, y: WALL_HEIGHT + 0.15, z: cz },
   );
   ceiling.castShadow = false;
   ceiling.userData.ceiling = true;
   const lip = toon('#4a2a6e');
   for (const [w, d, x, z] of [
-    [W + THICKNESS, THICKNESS, cx, back],
-    [W + THICKNESS, THICKNESS, cx, front],
+    [roofW, THICKNESS, roofX, back],
+    [roofW, THICKNESS, roofX, front],
     [THICKNESS, D, far, cz],
   ] as const)
     addMesh(roof, new THREE.BoxGeometry(w, 0.8, d), lip, { x, y: WALL_HEIGHT + 0.4, z });
