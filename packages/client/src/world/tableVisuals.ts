@@ -11,7 +11,6 @@ import type {
   TableView,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
-import { PALETTE } from '../style/toon';
 import { sound } from '../audio/sound';
 import type { Place } from '../audio/soundLogic';
 import { cardParts } from '../ui/cards';
@@ -28,7 +27,14 @@ import { REEL_STOP_MS, SYMBOL_ICONS } from '../ui/slotsLogic';
 import { angleAt, clickTimes, targetAngle } from '../ui/wheelLogic';
 import { raceFeed } from '../ui/horsesLogic';
 import { HoldemVisual } from './holdemVisual';
-import { ROULETTE_FELT_Y, cardMesh, chipStack, type TableModel } from './tables';
+import {
+  BLACKJACK_FELT_Y,
+  ROULETTE_FELT_Y,
+  blackjackSpots,
+  cardMesh,
+  chipStack,
+  type TableModel,
+} from './tables';
 
 export interface TableVisual {
   update(view: TableView): void;
@@ -262,32 +268,44 @@ class BlackjackVisual implements TableVisual {
     if (this.cards >= 0 && cards > this.cards) dealSounds(this.model, cards - this.cards);
     this.cards = cards;
 
-    // The dealer's cards along the straight edge of the table.
+    // The dealer's cards, in front of the chip tray.
     view.dealer.forEach((c, i) =>
-      cardAt(this.layer, c, (i - (view.dealer.length - 1) / 2) * 0.34, -0.3, 0, i),
+      cardAt(this.layer, c, (i - (view.dealer.length - 1) / 2) * 0.34, -0.1, 0, i),
     );
+    const spots = blackjackSpots(view.seats.length);
+    /** A stack of chips on the felt, in this seat's color. */
+    const chips = (seat: number, at: THREE.Vector3, amount: number, nudge = 0, facing = 0) =>
+      chipStack(
+        this.layer,
+        at.x + Math.cos(facing) * nudge,
+        BLACKJACK_FELT_Y - 0.02,
+        at.z - Math.sin(facing) * nudge,
+        stackHeight(amount),
+        SEAT_CHIP_COLORS[seat % SEAT_CHIP_COLORS.length]!,
+        0.8,
+      );
 
     view.seats.forEach((seat, i) => {
-      const pos = this.model.seats[i];
-      if (!seat || !pos) return;
-      const local = this.model.group.worldToLocal(pos.clone());
-      // Cards sit between the chair and the dealer.
-      const spot = new THREE.Vector3(local.x * 0.62, 0, -0.6 + (local.z + 0.6) * 0.62);
-      const facing = Math.atan2(spot.x, spot.z + 0.6);
+      const at = spots[i];
+      if (!seat || !at) return;
+      const spot = at.cards;
+      const facing = at.facing;
       const p = view.players.find((x) => x.id === seat.id);
       if (!p) {
+        // Bet down, waiting for the deal: the chips sit in the betting circle.
         const bet = view.bets[seat.id];
-        if (bet)
-          chipStack(
-            this.layer,
-            spot.x,
-            FELT_Y - 0.02,
-            spot.z,
-            Math.min(8, 1 + Math.floor(Math.log2(bet))),
-            PALETTE.red,
-          );
+        if (bet) chips(i, at.bet, bet);
         return;
       }
+      p.hands.forEach((hand, h) => {
+        // The chips stay in the circle till the hand is settled: a win is paid beside them,
+        // a loss is taken away, a push stays put.
+        const handOffset = (h - (p.hands.length - 1) / 2) * 0.32;
+        if (hand.outcome === null || hand.payout > 0)
+          chips(i, at.bet, hand.bet, handOffset, facing);
+        if (hand.outcome !== null && hand.payout > hand.bet)
+          chips(i, at.bet, hand.payout - hand.bet, handOffset + 0.2, facing);
+      });
       p.hands.forEach((hand, h) => {
         const handOffset = (h - (p.hands.length - 1) / 2) * 0.5;
         hand.cards.forEach((c, k) => {

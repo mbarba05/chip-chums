@@ -129,6 +129,30 @@ export function chipStack(
     addMesh(parent, chipGeo, m, { x, y: y + 0.03 + i * 0.06, z }).scale.set(size, 1, size);
 }
 
+/** The dealer's chip tray: rows of stacks in every color, like a real table (just for show). */
+const TRAY_COLORS = [PALETTE.red, PALETTE.blue, '#2fae64', PALETTE.ink, PALETTE.gold, '#b58cff'];
+export function chipTray(
+  parent: THREE.Object3D,
+  x: number,
+  y: number,
+  z: number,
+  width = 1.2,
+): void {
+  addMesh(parent, rounded(width, 0.06, 0.36, 0.02), toon('#1d1428'), { x, y: y + 0.03, z });
+  const cols = Math.floor((width - 0.1) / 0.17);
+  for (let row = 0; row < 2; row++)
+    for (let i = 0; i < cols; i++)
+      chipStack(
+        parent,
+        x + (i - (cols - 1) / 2) * 0.17,
+        y + 0.03,
+        z + (row - 0.5) * 0.16,
+        4 + ((i * 3 + row * 5) % 4),
+        TRAY_COLORS[i % TRAY_COLORS.length]!,
+        0.58,
+      );
+}
+
 const cardMats = new Map<string, THREE.Material>();
 /** Face-up card or (rank 'back') card back, lying flat on the felt. */
 export function cardMesh(
@@ -198,9 +222,8 @@ function buildHoldem(g: THREE.Group, seatCount: number, seats: THREE.Vector3[]):
   addMesh(g, new THREE.CylinderGeometry(2.5, 2.5, 0.28, 48), mat.wood, { y: 1.0 }).scale.z = 0.62;
   addMesh(g, new THREE.CylinderGeometry(2.2, 2.2, 0.3, 48), mat.felt, { y: 1.03 }).scale.z = 0.6;
   const y = 1.19;
-  chipStack(g, -0.3, y - 0.02, -0.55, 5, PALETTE.red);
-  chipStack(g, 0, y - 0.02, -0.6, 7, PALETTE.gold);
-  chipStack(g, 0.3, y - 0.02, -0.55, 4, PALETTE.blue);
+  // The dealer's chip tray, at the edge in front of them.
+  chipTray(g, 0, y - 0.02, -1.08);
   addSeats(g, 'holdem', seatCount, seats);
 }
 
@@ -210,7 +233,94 @@ function buildBlackjack(g: THREE.Group, seatCount: number, seats: THREE.Vector3[
     new THREE.CylinderGeometry(r, r, h, 40, 1, false, -Math.PI / 2, Math.PI);
   addMesh(g, half(2.4, 0.28), mat.wood, { y: 1.0, z: -0.6 }).scale.z = 0.8;
   addMesh(g, half(2.15, 0.3), toon(PALETTE.feltBlue), { y: 1.03, z: -0.6 }).scale.z = 0.78;
+  addBlackjackLayout(g, seatCount);
+  chipTray(g, 0, BLACKJACK_FELT_Y - 0.01, -0.47, 1.0);
   addSeats(g, 'blackjack', seatCount, seats);
+}
+
+/** The blackjack felt's top. */
+export const BLACKJACK_FELT_Y = 1.18;
+
+/**
+ * Where a blackjack seat's cards and bet go, in the table's own x/z: on a line from the chair
+ * to the dealer, the bet nearer the player and the cards just beyond it.
+ */
+export function blackjackSpots(
+  seatCount: number,
+): Array<{ bet: THREE.Vector3; cards: THREE.Vector3; facing: number }> {
+  return localSeats('blackjack', seatCount).map((s) => {
+    const toward = (f: number) => new THREE.Vector3(s.x * f, 0, -0.6 + (s.z + 0.6) * f);
+    const cards = toward(0.6);
+    return { bet: toward(0.79), cards, facing: Math.atan2(cards.x, cards.z + 0.6) };
+  });
+}
+
+/**
+ * The print on the blackjack felt: a betting circle and a card box at every seat, and the
+ * house rules in an arc across the middle.
+ */
+function addBlackjackLayout(g: THREE.Group, seatCount: number): void {
+  const R = 2.15;
+  const D = R * 0.78; // the felt's depth from the straight edge
+  const PX = 240; // canvas pixels per meter
+  const W = R * 2;
+  const tex = canvasTexture(W * PX, D * PX, (c, w, h) => {
+    // Canvas x runs with the table's x; canvas y with z (the straight edge at the top).
+    const px = (x: number) => (x + R) * PX;
+    const pz = (z: number) => (z + 0.6) * PX;
+    c.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    c.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    c.lineWidth = 5;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    // The rules, in an arc round the middle.
+    const arc = (text: string, radius: number, size: number) => {
+      c.font = `900 ${size}px ${FONT}`;
+      const total = c.measureText(text).width / (radius * PX * 0.78);
+      let a = Math.PI / 2 + total / 2;
+      for (const ch of text) {
+        const step = c.measureText(ch).width / (radius * PX * 0.78);
+        a -= step / 2;
+        c.save();
+        c.translate(px(Math.cos(a) * radius), pz(-0.6 + Math.sin(a) * radius * 0.78));
+        c.rotate(a - Math.PI / 2);
+        c.fillText(ch, 0, 0);
+        c.restore();
+        a -= step / 2;
+      }
+    };
+    c.fillStyle = 'rgba(255, 216, 77, 0.95)';
+    arc('BLACKJACK PAYS 3 TO 2', 1.12, 44);
+    c.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    arc('DEALER STANDS ON ALL 17s', 0.94, 24);
+    // A line round the inside of the rail.
+    c.beginPath();
+    c.ellipse(px(0), pz(-0.6), (R - 0.12) * PX, (D - 0.1) * PX, 0, 0, Math.PI);
+    c.stroke();
+    for (const spot of blackjackSpots(seatCount)) {
+      // The betting circle.
+      c.beginPath();
+      c.arc(px(spot.bet.x), pz(spot.bet.z), 0.16 * PX, 0, Math.PI * 2);
+      c.stroke();
+      // The card box, turned to face its chair.
+      c.save();
+      c.translate(px(spot.cards.x), pz(spot.cards.z));
+      c.rotate(-spot.facing);
+      c.strokeRect(-0.24 * PX, -0.17 * PX, 0.48 * PX, 0.34 * PX);
+      c.restore();
+    }
+    void w;
+    void h;
+  });
+  // A flat sheet just above the felt; clear of it, so the two never flicker.
+  const sheet = addMesh(
+    g,
+    new THREE.PlaneGeometry(W, D),
+    noOutline(toon('#ffffff', { map: tex, transparent: true, depthWrite: false })),
+    { y: BLACKJACK_FELT_Y + 0.004, z: -0.6 + D / 2 },
+  );
+  sheet.rotation.x = -Math.PI / 2;
+  sheet.castShadow = false;
 }
 
 /** The roulette felt's height: chips for bets sit on it. */
@@ -295,6 +405,7 @@ function buildRoulette(g: THREE.Group, seatCount: number, seats: THREE.Vector3[]
   );
   addMesh(wheel, new THREE.ConeGeometry(0.12, 0.35, 8), mat.gold, { y: 0.2 });
   const ball = addMesh(g, new THREE.SphereGeometry(0.06, 12, 8), toon('#ffffff'));
+  chipTray(g, 0.25, ROULETTE_FELT_Y - 0.01, -1.0, 1.0);
   addSeats(g, 'roulette', seatCount, seats);
 
   // The ball rests in a pocket and turns with the wheel. A spin turns the wheel
@@ -656,6 +767,8 @@ function buildCraps(g: THREE.Group, seatCount: number, seats: THREE.Vector3[]): 
   );
   top.rotation.x = -Math.PI / 2;
   top.castShadow = false;
+  // The box man's chips, in front of the dealer on the far side.
+  chipTray(g, 0, TOP + 0.005, -1.08, 1.4);
   // Rails around the edge for the dice to bounce off
   for (const side of [-1, 1]) {
     addMesh(g, rounded(W, 0.3, 0.25, 0.06), mat.wood, { y: TOP + 0.12, z: side * (D / 2 - 0.12) });
