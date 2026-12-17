@@ -21,6 +21,7 @@ import {
   openingsIn,
   type TableLayout,
 } from './layout';
+import { CHIP_DOWNS } from './downs';
 import { isWalkable, stepMovement } from './movement';
 
 describe('CASINO_FLOOR layout', () => {
@@ -134,9 +135,11 @@ describe('CASINO_FLOOR layout', () => {
 describe('clampToBounds', () => {
   it('keeps points inside the walls', () => {
     // Past the left-hand wall is the Food Court; past the right-hand one, the High Roller Room.
-    expect(clampToBounds(CASINO_FLOOR, -30, -100)).toEqual({ x: -30, z: -14 });
-    expect(clampToBounds(CASINO_FLOOR, -100, -100)).toEqual({ x: -46, z: -14 });
-    expect(clampToBounds(CASINO_FLOOR, 100, -100)).toEqual({ x: 40, z: -14 });
+    expect(clampToBounds(CASINO_FLOOR, -30, -15)).toEqual({ x: -30, z: -14 });
+    expect(clampToBounds(CASINO_FLOOR, -50, -15)).toEqual({ x: -46, z: -14 });
+    expect(clampToBounds(CASINO_FLOOR, 45, -15)).toEqual({ x: 40, z: -14 });
+    // A long way behind the casino is Chip Downs.
+    expect(clampToBounds(CASINO_FLOOR, -30, -100)).toEqual({ x: -30, z: CHIP_DOWNS.minZ });
     expect(clampToBounds(CASINO_FLOOR, 1, 2)).toEqual({ x: 1, z: 2 });
   });
 });

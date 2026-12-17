@@ -7,7 +7,7 @@
  * layout, not rewriting either side.
  */
 import type { GameKind, TableStakes } from '../protocol/messages';
-import { CHIP_DOWNS, DOWNS_GATE, DOWNS_OBSTACLES } from './downs';
+import { CHIP_DOWNS, DOWNS_OBSTACLES, DOWNS_PATH } from './downs';
 import { SPEEDWAY, SPEEDWAY_GATE, STAND_SEATS, STAND_WALKS } from './speedway';
 import { FOOD_STALLS } from '../core/food';
 
@@ -1182,7 +1182,7 @@ export const CASINO_FLOOR: AreaLayout = {
         PARK,
         PARK_GATE,
         CHIP_DOWNS,
-        DOWNS_GATE,
+        DOWNS_PATH,
         ...SHOP_INTERIORS.flatMap((s) => [s.room, s.door]),
       ],
     },
