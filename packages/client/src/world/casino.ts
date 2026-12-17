@@ -21,12 +21,13 @@ import { buildBar, type BarModel } from './bar';
 import { buildCashier, type CashierModel } from './cashier';
 import { Dealer } from './dealers';
 import { buildCouch, buildTv, couchGroups } from './lounge';
-import { buildOutside, type OutsideScene } from './outside';
+import { MarqueeBulbs, buildOutside, type OutsideScene } from './outside';
 import { TvNetwork } from './tvChannel';
 import { addSideWall, buildWing } from './wing';
 import { buildFoodCourt, type FoodCourtModel } from './foodCourt';
 import { casinoWallpaper, facadeTexture, wallMaterials } from './wallpaper';
 import { buildTable, type TableModel } from './tables';
+import { addChandelier } from './chandelier';
 import { addStairs, addUpperFloor, UPPER_WALL_HEIGHT } from './upstairs';
 
 export interface CasinoScene {
@@ -89,7 +90,9 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
     return level === 0 ? WALL_HEIGHT : UPPER_WALL_HEIGHT;
   };
 
-  cameraBlockers.push(...addRoom(ground, layout));
+  // Bulbs chasing round the big sign on the back wall.
+  const signBulbs = new MarqueeBulbs();
+  cameraBlockers.push(...addRoom(ground, layout, signBulbs));
   for (const floor of layout.floors.filter((f) => f.level > 0))
     cameraBlockers.push(...addUpperFloor(floors.get(floor.level)!, layout, floor));
   for (const stairs of layout.stairs) addStairs(ground, layout, stairs);
@@ -214,6 +217,7 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
       bar?.update(time);
       food?.update(time);
       tvs.update(time);
+      signBulbs.update(time);
     },
   };
 }
@@ -240,7 +244,7 @@ function addLights(root: THREE.Group, layout: AreaLayout): void {
   root.add(sun);
 }
 
-function addRoom(root: THREE.Group, layout: AreaLayout): THREE.Object3D[] {
+function addRoom(root: THREE.Group, layout: AreaLayout, bulbs: MarqueeBulbs): THREE.Object3D[] {
   const { minX, maxX, minZ, maxZ } = layout.bounds;
   const W = maxX - minX + 2;
   const D = maxZ - minZ + 2;
@@ -347,40 +351,25 @@ function addRoom(root: THREE.Group, layout: AreaLayout): THREE.Object3D[] {
     { x: -8.5, y: 7.75, z: back + 0.3 },
   );
   sign.castShadow = false;
+  // Framed in chasing bulbs, just proud of the wall.
+  const [sx, sy, sz, hw, hh] = [-8.5, 7.75, back + 0.42, 4.75, 1.4];
+  const corner = (dx: number, dy: number) => new THREE.Vector3(sx + dx * hw, sy + dy * hh, sz);
+  bulbs.line(root, corner(-1, -1), corner(1, -1), 0.55);
+  bulbs.line(root, corner(1, -1), corner(1, 1), 0.55);
+  bulbs.line(root, corner(1, 1), corner(-1, 1), 0.55);
+  bulbs.line(root, corner(-1, 1), corner(-1, -1), 0.55);
 
   return walls;
 }
 
+/** A chandelier over a table or a row of machines (smaller under the low upstairs ceilings). */
 function addLamp(root: THREE.Group, x: number, z: number, y = 6, top = WALL_HEIGHT): void {
-  const shade = addMesh(
-    root,
-    new THREE.ConeGeometry(0.9, 0.7, 20, 1, true),
-    toon(PALETTE.gold, { side: THREE.DoubleSide }),
-    {
-      x,
-      y,
-      z,
-    },
-  );
-  shade.castShadow = false;
-  addMesh(root, new THREE.CylinderGeometry(0.03, 0.03, top - y, 6), toon(PALETTE.ink), {
-    x,
-    y: y + (top - y) / 2,
-    z,
-  }).castShadow = false;
-  addMesh(
-    root,
-    new THREE.SphereGeometry(0.28, 16, 12),
-    noOutline(new THREE.MeshBasicMaterial({ color: '#fff6c8' })),
-    {
-      x,
-      y: y - 0.3,
-      z,
-    },
-  ).castShadow = false;
-  const light = new THREE.PointLight('#ffcf73', 40, 14, 2);
-  light.position.set(x, y - 0.6, z);
-  root.add(light);
+  if (top - y < 2.5) {
+    // Upstairs: tucked up under the ceiling, clear of the table signs.
+    addChandelier(root, x, z, top - 1, top, 0.7);
+    return;
+  }
+  addChandelier(root, x, z, y + 0.2, top);
 }
 
 const LABEL_COLORS: Record<TableLayout['game'], string> = {
