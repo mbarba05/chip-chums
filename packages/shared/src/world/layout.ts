@@ -7,6 +7,7 @@
  * layout, not rewriting either side.
  */
 import type { GameKind, TableStakes } from '../protocol/messages';
+import { CHIP_DOWNS, DOWNS_GATE, DOWNS_OBSTACLES } from './downs';
 import { SPEEDWAY, SPEEDWAY_GATE, STAND_SEATS, STAND_WALKS } from './speedway';
 import { FOOD_STALLS } from '../core/food';
 
@@ -1116,6 +1117,8 @@ export const CASINO_FLOOR: AreaLayout = {
     FOUNTAIN,
     POND,
     ...PARK_TREES,
+    // The tote board's posts at Chip Downs.
+    ...DOWNS_OBSTACLES,
     // Potted palms at the balcony's ends
     ...[-1, 1].map((side) => ({
       x: side * (BALCONY.maxX - 0.7),
@@ -1178,6 +1181,8 @@ export const CASINO_FLOOR: AreaLayout = {
         ...STAND_WALKS,
         PARK,
         PARK_GATE,
+        CHIP_DOWNS,
+        DOWNS_GATE,
         ...SHOP_INTERIORS.flatMap((s) => [s.room, s.door]),
       ],
     },

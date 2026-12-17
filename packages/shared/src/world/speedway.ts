@@ -16,6 +16,7 @@
  * everyone in the race sees them in the same place.
  */
 import type { CarModelId } from './cars';
+import { DOWNS_STAND } from './downs';
 import type { Circle, LoungeSeat, Rect } from './layout';
 
 interface Point {
@@ -558,8 +559,8 @@ export const CHECKPOINT_REACH = 7;
  */
 export interface Grandstand {
   id: string;
-  /** The track it looks over. */
-  track: TrackId;
+  /** The track it looks over (Chip Downs' is the horse track's, off Oak Street). */
+  track: TrackId | 'downs';
   /** Which way it looks: east (the rows step back west) or south (they step back north). */
   faces: 'east' | 'south';
   /** Where it runs along its front: a z range facing east, an x range facing south. */
@@ -622,6 +623,8 @@ export const GRANDSTANDS: Grandstand[] = [
     rows: 4,
     style: 'bank',
   },
+  // Chip Downs, the horse track: its grandstand along the home straight.
+  DOWNS_STAND,
 ];
 
 /** How deep a stand's rows are, and how much each climbs. */
@@ -670,7 +673,7 @@ export function standRect(s: Grandstand): Rect {
   };
 }
 
-const OVAL_STANDS = GRANDSTANDS.filter((s) => s.style === 'bleachers');
+const OVAL_STANDS = GRANDSTANDS.filter((s) => s.track === 'oval');
 
 /**
  * Where you can walk round the bleachers (outside the fence): on them, along their fronts,

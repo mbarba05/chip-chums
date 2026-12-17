@@ -203,6 +203,7 @@ describe('Chip Speedway', () => {
         expect(standRow(stand, p.x, p.z)).toBe(row);
         expect(standHeight(p.x, p.z)).toBeCloseTo((row + 1) * rise);
       }
+      if (stand.track === 'downs') continue; // Chip Downs' (see downs.test.ts).
       if (stand.style === 'bleachers') {
         // Outside the fence, clear of the track.
         expect(stand.front).toBeLessThan(SPEEDWAY.minX - 1);
