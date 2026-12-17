@@ -283,7 +283,11 @@ export const STOLEN_CAR_RETURN_MS = 120_000;
 /** After setting off an alarm, wait this long before trying that car again (ms). */
 export const ALARM_COOLDOWN_MS = 6_000;
 
-/** Cars parked along the street that anyone can try to steal. */
+/**
+ * Cars parked along the street that anyone can try to steal. Traffic keeps right, so a car
+ * at the curb faces the way that side's lane drives: west on the casino side of Main
+ * Street, east across it (and the same on the side streets).
+ */
 export const STREET_CARS: Array<{
   id: string;
   model: CarModelId;
@@ -299,7 +303,7 @@ export const STREET_CARS: Array<{
     // Across the road: the near curb west of the casino is the valet's way to the lot.
     x: -22,
     z: ROAD.maxZ - 1.3,
-    rotY: -Math.PI / 2,
+    rotY: Math.PI / 2,
   },
   {
     id: 'street-2',
@@ -308,7 +312,7 @@ export const STREET_CARS: Array<{
     // Across the road: the near curb here is the valet drive's way out.
     x: 12,
     z: ROAD.maxZ - 1.3,
-    rotY: -Math.PI / 2,
+    rotY: Math.PI / 2,
   },
   {
     id: 'street-3',
@@ -316,7 +320,7 @@ export const STREET_CARS: Array<{
     color: '#3cc6c0',
     x: 24,
     z: ROAD.minZ + 1.3,
-    rotY: Math.PI / 2,
+    rotY: -Math.PI / 2,
   },
   {
     id: 'street-4',
@@ -324,7 +328,7 @@ export const STREET_CARS: Array<{
     color: '#9a5530',
     x: -78,
     z: ROAD.maxZ - 1.3,
-    rotY: -Math.PI / 2,
+    rotY: Math.PI / 2,
   },
   {
     id: 'street-5',
@@ -332,9 +336,16 @@ export const STREET_CARS: Array<{
     color: '#e8414b',
     x: 44,
     z: ROAD.maxZ - 1.3,
-    rotY: -Math.PI / 2,
+    rotY: Math.PI / 2,
   },
-  { id: 'street-6', model: 'bubble', color: '#7be08a', x: MAPLE_LANE.x + 1.6, z: 64, rotY: 0 },
+  {
+    id: 'street-6',
+    model: 'bubble',
+    color: '#7be08a',
+    x: MAPLE_LANE.x + 1.6,
+    z: 64,
+    rotY: Math.PI,
+  },
   // Up on Oak Street and Birch Lane.
   {
     id: 'street-7',
@@ -342,7 +353,7 @@ export const STREET_CARS: Array<{
     color: '#ff8a3d',
     x: -12,
     z: OAK_STREET.at - 1.6,
-    rotY: Math.PI / 2,
+    rotY: -Math.PI / 2,
   },
   {
     id: 'street-8',
@@ -350,14 +361,14 @@ export const STREET_CARS: Array<{
     color: '#7b4bd1',
     x: BIRCH_STREET.at - 1.6,
     z: 150,
-    rotY: Math.PI,
+    rotY: 0,
   },
 ];
 
 /** Where your own car is parked when you arrive: along the near curb, outside the dealership. */
 export const PARKING_SPOTS: Array<{ x: number; z: number; rotY: number }> = [
   50, 56, 68, 74, 80, 86, 92, 38,
-].map((x) => ({ x, z: ROAD.minZ + 1.3, rotY: Math.PI / 2 }));
+].map((x) => ({ x, z: ROAD.minZ + 1.3, rotY: -Math.PI / 2 }));
 
 // ------------------------------------------------------------------ owning cars
 

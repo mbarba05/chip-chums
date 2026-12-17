@@ -141,15 +141,17 @@ export function addUpperFloor(
       y: H / 2,
       z: back,
     }),
-    addMesh(g, new THREE.BoxGeometry(0.5, H, D), wallMaterials(outside(D), wallMat, '+x'), {
+    // From the back wall's inner face (it covers the corners): starting at its middle, their
+    // outer faces would share a plane with its ends, and flicker.
+    addMesh(g, new THREE.BoxGeometry(0.5, H, D - 0.25), wallMaterials(outside(D), wallMat, '+x'), {
       x: left,
       y: H / 2,
-      z: cz,
+      z: cz + 0.125,
     }),
-    addMesh(g, new THREE.BoxGeometry(0.5, H, D), wallMaterials(outside(D), wallMat, '-x'), {
+    addMesh(g, new THREE.BoxGeometry(0.5, H, D - 0.25), wallMaterials(outside(D), wallMat, '-x'), {
       x: right,
       y: H / 2,
-      z: cz,
+      z: cz + 0.125,
     }),
   ];
   const trim = toon('#163a44');

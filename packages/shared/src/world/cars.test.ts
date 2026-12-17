@@ -5,6 +5,7 @@ import {
   CAR_MODEL_IDS,
   CRASH_SPEED,
   PARKING_SPOTS,
+  STREET_CARS,
   REVERSE,
   carHull,
   exitSpots,
@@ -12,7 +13,15 @@ import {
   stepCar,
   type CarPose,
 } from './cars';
-import { CASINO_FLOOR, ROAD, STREET, STREET_LAMPS } from './layout';
+import {
+  BIRCH_STREET,
+  CASINO_FLOOR,
+  MAPLE_LANE,
+  OAK_STREET,
+  ROAD,
+  STREET,
+  STREET_LAMPS,
+} from './layout';
 import { isWalkable } from './movement';
 
 const sedan = CAR_MODELS.sedan;
@@ -101,5 +110,29 @@ describe('driving', () => {
   it('lets the driver out onto the sidewalk from a parked car', () => {
     const spot = PARKING_SPOTS[0]!;
     expect(exitSpots(spot).some((p) => isWalkable(CASINO_FLOOR, p.x, p.z))).toBe(true);
+  });
+});
+
+describe('parked cars', () => {
+  it('face the way their side of the road drives (traffic keeps right)', () => {
+    // Each street's middle line: along x at some z, or along z at some x.
+    const streets = [
+      { along: 'x', at: (ROAD.minZ + ROAD.maxZ) / 2 },
+      { along: 'x', at: OAK_STREET.at },
+      { along: 'z', at: BIRCH_STREET.at },
+      { along: 'z', at: MAPLE_LANE.x },
+    ] as const;
+    for (const car of [
+      ...STREET_CARS,
+      ...PARKING_SPOTS.map((p, i) => ({ id: `spot-${i}`, ...p })),
+    ]) {
+      const off = (s: (typeof streets)[number]) => (s.along === 'x' ? car.z : car.x) - s.at;
+      const street = streets.reduce((a, b) => (Math.abs(off(b)) < Math.abs(off(a)) ? b : a));
+      // The car's right-hand side points to its curb.
+      const right = { x: -Math.cos(car.rotY), z: Math.sin(car.rotY) };
+      const toCurb = Math.sign(off(street));
+      const dot = street.along === 'x' ? right.z * toCurb : right.x * toCurb;
+      expect(dot, car.id).toBeGreaterThan(0.99);
+    }
   });
 });

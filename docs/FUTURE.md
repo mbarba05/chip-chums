@@ -51,8 +51,17 @@ can be added without rewriting what exists. See the "Designed for extension" sec
 
 ## Asked for in play-testing (next up)
 
-- **Characters:** smoother, better-looking hair and facial hair; keep the animal critters but
-  make them look even better.
+- **A third floor:** room for more games once the ground floor fills up (there's still space
+  there for now). More floors means more guests, so with it comes more parking: a parking
+  garage with its own floors and ramps beside the casino.
+- **Cars with their own stats:** each model with its own top speed, acceleration and handling,
+  so which car you drive matters in races.
+- **Houses with garages:** buy a house in town and keep the cars you own in its garage; take
+  out whichever one you want to drive.
+- **Mod shop:** tune a car you own, like in racing games: racing tires, a bigger engine, a
+  better transmission, each raising its stats. And change its look: paint, a different hood
+  color, and more. Tuning is saved to your account and checked by the server, like every
+  other purchase.
 - **Moving job:** help NPCs carry boxes into a house, once there are more houses in town.
 - **Sports betting:** a sportsbook in the casino, with simulated games on its screens and
   odds to bet chips on, settled by the server like every other game.

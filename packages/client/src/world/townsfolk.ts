@@ -51,10 +51,11 @@ function buildPaper(): THREE.Group {
   const g = new THREE.Group();
   g.name = 'newspaper';
   const material = noOutline(toon('#ffffff', { map: page, side: THREE.DoubleSide }));
-  // Two halves, folded a little toward the reader.
+  // Two halves, their outer edges folded back toward the reader (behind the paper, at -z),
+  // the way an open newspaper cups round whoever's reading it.
   for (const side of [-1, 1]) {
     const half = addMesh(g, new THREE.PlaneGeometry(0.5, 0.66), material, { x: side * 0.24 });
-    half.rotation.y = side * -0.25;
+    half.rotation.y = side * 0.25;
     half.castShadow = false;
     // Each half shows its own side of the front page.
     const uv = half.geometry.attributes.uv!;
