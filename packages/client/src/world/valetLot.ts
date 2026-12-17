@@ -128,7 +128,7 @@ function addLot(g: THREE.Group): void {
     const plate = addMesh(g, new THREE.PlaneGeometry(1.8, 0.9), face, {
       x: sx,
       y: 2.9,
-      z: sz + Math.cos(back) * 0.035,
+      z: sz + Math.cos(back) * 0.07, // well clear of the board, or the faces flicker
     });
     plate.rotation.y = back;
   }
@@ -151,7 +151,7 @@ function addStand(g: THREE.Group): void {
   addMesh(g, new THREE.PlaneGeometry(0.8, 0.4), noOutline(toon('#ffffff', { map: label })), {
     x,
     y: 0.75,
-    z: z + 0.31,
+    z: z + 0.34,
   });
   // The umbrella: a pole and a striped cone.
   addMesh(g, new THREE.CylinderGeometry(0.04, 0.04, 2.6, 6), toon('#d8d4e6'), {
@@ -244,6 +244,6 @@ function addJobBoard(g: THREE.Group): void {
   addMesh(g, new THREE.PlaneGeometry(2.3, 1.4), noOutline(toon('#ffffff', { map: cork })), {
     x,
     y: 1.75,
-    z: z + 0.06,
+    z: z + 0.1, // well clear of the board behind it, or the two flicker
   });
 }
