@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { CAR_MODELS, onRoad } from './cars';
-import { ROAD } from './layout';
+import { CAR_MODELS, hitsObstacle, onRoad } from './cars';
+import { CASINO_FLOOR, ROAD, VALET_DRIVE } from './layout';
+import { isWalkable } from './movement';
 import {
   VALET_BAYS,
   VALET_CURBS,
   VALET_DENT,
   VALET_MAX_TIP,
   VALET_PAR_MS,
+  VALET_WAIT_SPOT,
+  alongRoute,
+  arrivalRoute,
   atValetCurb,
+  departureRoute,
+  valetGap,
   bayAt,
   valetTip,
 } from './jobs';
@@ -35,10 +41,62 @@ describe('the valet lot', () => {
     expect(bayAt({ ...b, x: b.x + 1.6 })).toBeUndefined();
   });
 
-  it('knows a car pulled up at the curb', () => {
+  it('knows a car brought round to the doors', () => {
     expect(atValetCurb(VALET_CURBS[0]!)).toBe(true);
     expect(atValetCurb({ ...VALET_CURBS[0]!, rotY: 0 })).toBe(false);
     expect(atValetCurb({ ...VALET_CURBS[0]!, x: VALET_CURBS[0]!.x + 20 })).toBe(false);
+  });
+});
+
+describe('the valet drive', () => {
+  /** Every half meter of a route. */
+  const along = (route: ReturnType<typeof arrivalRoute>) => {
+    const out = [];
+    for (let d = 0; ; d += 0.5) {
+      const at = alongRoute(route, d);
+      out.push(at);
+      if (at.done) return out;
+    }
+  };
+
+  it('brings guests in off Main Street round to each spot at the doors, on the pavement and clear of everything', () => {
+    for (const curb of VALET_CURBS) {
+      const route = arrivalRoute(curb);
+      const end = alongRoute(route, 1e9);
+      expect(end).toMatchObject({ x: curb.x, z: curb.z, done: true });
+      for (const p of along(route)) {
+        expect(onRoad(p, longest), `at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`).toBe(true);
+        expect(hitsObstacle(p, longest), `at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`).toBe(false);
+      }
+    }
+  });
+
+  it('sends them away round the drive and down Main Street, past anyone stopped at the doors', () => {
+    for (const from of [...VALET_CURBS, { x: -6, z: 21, rotY: Math.PI / 2 }]) {
+      const route = departureRoute(from);
+      for (const p of along(route).slice(4)) {
+        expect(onRoad(p, longest)).toBe(true);
+        expect(hitsObstacle(p, longest)).toBe(false);
+        // Not through the other spot at the doors.
+        for (const curb of VALET_CURBS)
+          if (curb.x > from.x + 1)
+            expect(Math.hypot(p.x - curb.x, p.z - curb.z)).toBeGreaterThan(1.6);
+      }
+    }
+  });
+
+  it('stops guests on the drive itself, in front of the doors, and waits for cars where people can stand', () => {
+    for (const curb of VALET_CURBS) {
+      expect(curb.z).toBeGreaterThan(VALET_DRIVE.z - VALET_DRIVE.rz);
+      expect(atValetCurb(curb)).toBe(true);
+    }
+    expect(isWalkable(CASINO_FLOOR, VALET_WAIT_SPOT.x, VALET_WAIT_SPOT.z, 0)).toBe(true);
+  });
+
+  it('sends guests sooner, but not all at once, with more valets on shift', () => {
+    expect(valetGap('park', 1, 0)).toBeGreaterThan(valetGap('park', 4, 0));
+    expect(valetGap('park', 4, 0)).toBeGreaterThan(4000);
+    expect(valetGap('park', 1, 1)).toBeGreaterThan(valetGap('park', 1, 0));
   });
 });
 

@@ -1,8 +1,10 @@
 /**
- * Your job, on this side: a card at the top of the screen saying what to do
- * next (and how the tip's holding up), a bouncing arrow over the car you
- * need, and, once you're driving it, the spot to take it to lit up on the
- * ground. The server hands out the work and pays for it; this only shows it.
+ * Your job, on this side: a card at the top of the screen with the valet
+ * desk's list (every car that needs a valet, and who's on it), what to do
+ * next, and how the tip's holding up; a bouncing arrow over the car (or the
+ * guest) you need, and, once you're driving it, the spot to take it to lit
+ * up on the ground. The server hands out the work and pays for it; this only
+ * shows it.
  */
 import {
   CAR_MODELS,
@@ -14,6 +16,7 @@ import {
   VALET_FEE,
   valetTip,
   type JobView,
+  type ValetTask,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { sound } from '../audio/sound';
@@ -21,6 +24,7 @@ import { h } from '../ui/dom';
 import { noOutline, toon } from '../style/toon';
 
 export interface JobClientHost {
+  me(): string | null;
   /** The car we're driving, if any. */
   drivingId(): string | null;
   /** Where a car is drawn now. */
@@ -43,10 +47,14 @@ function colorName(hex: string): string {
   return hsl.l > 0.7 ? 'pink' : 'purple';
 }
 
+/** The most rows the card lists. */
+const ROWS = 4;
+
 export class JobClient {
   private job: JobView | null = null;
-  /** performance.now() when the guest started waiting. */
-  private waitingSince = 0;
+  private tasks: ValetTask[] = [];
+  /** performance.now() when each car's guest started waiting. */
+  private readonly since = new Map<string, number>();
   private readonly card: HTMLElement;
   private readonly arrow: THREE.Group;
   private readonly spot: THREE.Mesh;
@@ -90,22 +98,33 @@ export class JobClient {
   }
 
   onJob(job: JobView | null): void {
-    const before = this.job;
     this.job = job;
-    if (job?.task) {
-      // A new guest (or the same one, with news): keep the wait clock as the server has it.
-      this.waitingSince = performance.now() - job.task.waitedMs;
-      if (job.task.carId !== before?.task?.carId)
-        this.host.toast(
-          job.task.kind === 'park'
-            ? '🚗 A guest just pulled up at the valet stand!'
-            : '🙋 A guest wants their car back!',
-        );
-    }
     if (!job) {
+      this.tasks = [];
+      this.since.clear();
       this.card.hidden = true;
       this.arrow.visible = this.spot.visible = false;
     }
+  }
+
+  /** The valet desk's list changed. */
+  onDesk(tasks: ValetTask[]): void {
+    const now = performance.now();
+    for (const t of tasks) {
+      const key = `${t.kind}:${t.carId}`;
+      if (!this.since.has(key) && t.valetId === null && this.job) {
+        const car = `${colorName(t.color)} ${CAR_MODELS[t.model].name}`;
+        this.host.toast(
+          t.kind === 'park'
+            ? `🚗 A guest just pulled up at the front doors in a ${car}!`
+            : `🙋 A guest wants their ${car} back (bay ${t.bay})!`,
+        );
+      }
+      this.since.set(key, now - t.waitedMs);
+    }
+    const live = new Set(tasks.map((t) => `${t.kind}:${t.carId}`));
+    for (const key of [...this.since.keys()]) if (!live.has(key)) this.since.delete(key);
+    this.tasks = tasks;
   }
 
   onPaid(fee: number, tip: number): void {
@@ -117,38 +136,68 @@ export class JobClient {
     this.onJob(null);
   }
 
+  private tip(t: ValetTask): number {
+    const since = this.since.get(`${t.kind}:${t.carId}`) ?? performance.now();
+    return valetTip(t.kind, performance.now() - since, t.dents);
+  }
+
   /** Every frame: the card, the arrow and the spot. */
   frame(time: number): void {
     const job = this.job;
     if (!job) return;
-    const task = job.task;
+    const me = this.host.me();
     const info = JOBS[job.job];
-    const driving = task && this.host.drivingId() === task.carId;
+    // Yours first, then whatever's up for grabs (oldest first).
+    const task =
+      this.tasks.find((t) => t.valetId === me) ?? this.tasks.find((t) => t.valetId === null);
+    const driving = !!task && this.host.drivingId() === task.carId;
     let line: string;
     let tipLine = '';
     if (!task) {
-      line = 'Waiting for the next guest…';
+      line = this.tasks.length
+        ? 'The other valets have it in hand…'
+        : 'Waiting for the next guest…';
     } else {
       const car = `${colorName(task.color)} ${CAR_MODELS[task.model].name}`;
+      const yours = task.valetId === me;
       if (task.kind === 'park')
         line = driving
           ? `Park the ${car} in a bay in the valet lot (west, past the food court) · bay ${task.bay} is free`
-          : `Get in the ${car} at the curb`;
+          : yours
+            ? `Get in the ${car} and park it`
+            : `A guest’s waiting at the front doors: take the keys to their ${car}`;
       else
         line = driving
-          ? `Bring the ${car} to the red curb by the valet stand`
+          ? `Bring the ${car} round to the front doors (the red curb)`
           : `Fetch the ${car} from bay ${task.bay} in the valet lot`;
-      const waited = performance.now() - this.waitingSince;
-      const tip = valetTip(task.kind, waited, task.dents);
-      tipLine = `Fee ${VALET_FEE[task.kind]} · tip ${tip}${task.dents ? ` · ${task.dents} dent${task.dents > 1 ? 's' : ''}!` : ''}`;
+      tipLine = `Fee ${VALET_FEE[task.kind]} · tip ${this.tip(task)}${task.dents ? ` · ${task.dents} dent${task.dents > 1 ? 's' : ''}!` : ''}`;
     }
-    const html = `${info.emoji} ${info.name}|${line}|${tipLine}|${job.done}|${job.earned}`;
+    const rows = this.tasks.slice(0, ROWS).map((t) => {
+      const car = `${colorName(t.color)} ${CAR_MODELS[t.model].name}`;
+      const what = t.kind === 'park' ? `🚗 Park the ${car}` : `🙋 Bring out the ${car}`;
+      const who = t.valetId === me ? 'you' : t.valetName ? t.valetName : `tip ${this.tip(t)}`;
+      return { text: `${what} · ${who}`, mine: t.valetId === me, taken: t.valetId !== null };
+    });
+    const more = this.tasks.length - rows.length;
+    const html = `${line}|${tipLine}|${job.done}|${job.earned}|${rows.map((r) => r.text).join(';')}|${more}`;
     if (html !== this.lastHtml) {
       this.lastHtml = html;
       this.card.replaceChildren(
         h('strong', {}, `${info.emoji} ${info.name}`),
         h('span', { className: 'job-line' }, line),
         h('span', { className: 'job-tip' }, tipLine),
+        ...(rows.length
+          ? [
+              h(
+                'ul',
+                { className: 'job-desk' },
+                ...rows.map((r) =>
+                  h('li', { className: r.mine ? 'mine' : r.taken ? 'taken' : '' }, r.text),
+                ),
+                ...(more > 0 ? [h('li', { className: 'taken' }, `+${more} more`)] : []),
+              ),
+            ]
+          : []),
         h('small', {}, `${job.done} done · 💵 ${job.earned} this shift · quit at the job board`),
       );
     }

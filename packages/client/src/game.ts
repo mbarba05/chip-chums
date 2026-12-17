@@ -288,6 +288,7 @@ export class Game {
       send: (message) => this.conn?.send(message),
       toast: (text) => toast(uiEl, text),
       time: () => this.timer.getElapsed(),
+      valet: () => game.jobs?.current?.job === 'valet',
     });
     this.races = new RaceClient(this.scene, uiEl, this.casino.outside?.speedway ?? null, {
       send: (message) => this.conn?.send(message),
@@ -301,6 +302,7 @@ export class Game {
       () => this.conn?.send({ type: 'quitJob' }),
     );
     this.jobs = new JobClient(this.scene, uiEl, {
+      me: () => this.me,
       drivingId: () => this.cars.drivingPose()?.carId ?? null,
       carAt: (carId) => this.cars.fleet.poseOf(carId),
       toast: (text) => toast(uiEl, text),
@@ -582,6 +584,7 @@ export class Game {
       if (this.jobsPanel.open) this.jobsPanel.update(m.job);
     });
     conn.on('jobPaid', (m) => this.jobs.onPaid(m.fee, m.tip));
+    conn.on('valetDesk', (m) => this.jobs.onDesk(m.tasks));
     conn.onClose = (reason) => {
       if (this.conn !== conn) return;
       this.disconnect();

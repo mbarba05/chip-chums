@@ -32,6 +32,7 @@ import { DealershipPanel } from '../ui/dealershipPanel';
 import { HeistPanel } from '../ui/heist';
 import { CarFleet } from '../world/carFleet';
 import { Smoke } from '../world/smoke';
+import { ValetGuests } from '../jobs/valetGuests';
 import type { InteractionPoint } from '../world/interactions';
 
 export interface CarHost {
@@ -45,6 +46,8 @@ export interface CarHost {
   toast(text: string): void;
   /** The game clock, in seconds. */
   time(): number;
+  /** Working a valet shift? */
+  valet(): boolean;
 }
 
 /** How often we send our car's pose (a second), like walking. */
@@ -68,6 +71,8 @@ export class CarController {
   /** More cars to crash into than the fleet's own (the speedway's rivals). */
   extraHulls: () => Circle[][] = () => [];
   private readonly smoke: Smoke;
+  /** Valet guests, beside their cars or waiting at the stand. */
+  readonly guests: ValetGuests;
   private seq = 0;
   private sendTimer = 0;
   private lastSent = { x: NaN, z: NaN, rotY: NaN };
@@ -80,6 +85,7 @@ export class CarController {
   ) {
     this.fleet = new CarFleet(scene);
     this.smoke = new Smoke(scene);
+    this.guests = new ValetGuests(scene);
     this.heist = new HeistPanel(ui, (carId, ok) => host.send({ type: 'theftResult', carId, ok }));
     this.dealer = new DealershipPanel(
       ui,
@@ -331,14 +337,26 @@ export class CarController {
             detail: 'Not yours',
           };
     }
-    if (car.kind === 'valet')
-      return car.ownerId === me
-        ? {
-            ...point,
-            label: `get in the guest’s ${model}`,
-            detail: '🅿️ Valet: drive carefully, dents cost tips',
-          }
-        : { ...point, label: `admire a guest’s ${model}`, detail: 'The valet has the keys' };
+    if (car.kind === 'valet') {
+      if (!this.host.valet())
+        return { ...point, label: `admire a guest’s ${model}`, detail: 'The valet has the keys' };
+      if (car.guest?.where === 'car')
+        return {
+          ...point,
+          label: `take the guest’s keys`,
+          detail: `🅿️ Then park their ${model} in the valet lot`,
+        };
+      if (car.ownerId === me || car.ownerId === null)
+        return {
+          ...point,
+          label: `get in the guest’s ${model}`,
+          detail:
+            car.guest?.where === 'stand'
+              ? '🙋 Its guest is waiting: bring it round to the doors'
+              : '🅿️ Drive carefully: dents cost tips',
+        };
+      return { ...point, label: `admire a guest’s ${model}`, detail: 'Another valet has the keys' };
+    }
     if (car.hotwiredBy === me)
       return { ...point, label: `get in the ${model}`, detail: 'Hot-wired 😎' };
     if (car.breakIn) return undefined;
@@ -354,6 +372,13 @@ export class CarController {
     const car = this.fleet.get(point.id);
     if (!car) return;
     const me = this.host.me;
+    if (car.kind === 'valet') {
+      if (!this.host.valet()) return;
+      if (car.guest?.where === 'car') this.host.send({ type: 'takeKeys', carId: car.id });
+      else if (car.ownerId === me || car.ownerId === null)
+        this.host.send({ type: 'enterCar', carId: car.id });
+      return;
+    }
     if (car.kind !== 'street' && car.ownerId !== me) return;
     if (car.kind !== 'street' || car.hotwiredBy === me)
       this.host.send({ type: 'enterCar', carId: car.id });
@@ -363,6 +388,7 @@ export class CarController {
   update(nowMs: number, time: number, dt: number): void {
     this.fleet.update(nowMs, time, dt);
     this.smoke.update(dt);
+    this.guests.update(this.fleet, time);
     this.seatDrivers();
   }
 

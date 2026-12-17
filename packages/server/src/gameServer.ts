@@ -75,6 +75,7 @@ export const JUMP_COOLDOWN_MS = 600;
  */
 /** What you can't do from behind the wheel. */
 const IN_CAR_BLOCKED = new Set<ClientMessage['type']>([
+  'takeKeys',
   'move',
   'jump',
   'sit',
@@ -360,7 +361,8 @@ export class GameServer {
       case 'joinRace':
       case 'leaveRace':
       case 'startJob':
-      case 'quitJob': {
+      case 'quitJob':
+      case 'takeKeys': {
         const lobby = this.lobbyOf(session);
         if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
         return this.carsFor(lobby).handle(session, message);

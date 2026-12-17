@@ -294,9 +294,10 @@ export const STREET_CARS: Array<{
     id: 'street-2',
     model: 'bubble',
     color: '#ffc83d',
-    x: 9,
-    z: ROAD.minZ + 1.3,
-    rotY: Math.PI / 2,
+    // Across the road: the near curb here is the valet drive's way out.
+    x: 12,
+    z: ROAD.maxZ - 1.3,
+    rotY: -Math.PI / 2,
   },
   {
     id: 'street-3',

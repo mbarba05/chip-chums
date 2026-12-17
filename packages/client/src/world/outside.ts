@@ -15,6 +15,7 @@ import {
   DEALERSHIP,
   SHOP_DEPTH,
   SPEEDWAY,
+  VALET_DRIVE,
   VALET_LOT,
   SHOP_INTERIORS,
   STOREFRONTS,
@@ -685,11 +686,18 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
   );
   // Curbs.
   const curb = toon('#b9b4cc');
-  addMesh(g, new THREE.BoxGeometry(LONG, 0.08, 0.3), curb, {
-    x: 0,
-    y: 0.04,
-    z: ROAD.minZ,
-  }).castShadow = false;
+  // The near curb stops where the valet drive turns in and out.
+  const driveLeft = VALET_DRIVE.x - VALET_DRIVE.rx - 0.3;
+  const driveRight = VALET_DRIVE.x + VALET_DRIVE.rx + 0.3;
+  for (const [a, b] of [
+    [-LONG / 2, driveLeft],
+    [driveRight, LONG / 2],
+  ] as const)
+    addMesh(g, new THREE.BoxGeometry(b - a, 0.08, 0.3), curb, {
+      x: (a + b) / 2,
+      y: 0.04,
+      z: ROAD.minZ,
+    }).castShadow = false;
   // The far curb stops where Maple Lane turns off.
   const laneLeft = MAPLE_LANE.x - MAPLE_LANE.roadWidth / 2;
   const laneRight = MAPLE_LANE.x + MAPLE_LANE.roadWidth / 2;
@@ -703,8 +711,8 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
       z: ROAD.maxZ,
     }).castShadow = false;
 
-  // The red carpet out to the curb.
-  const carpetLen = ROAD.minZ - 0.2 - front;
+  // The red carpet out to the valet drive.
+  const carpetLen = VALET_DRIVE.z - VALET_DRIVE.rz - 0.35 - front;
   flat(3.2, carpetLen, noOutline(toon(PALETTE.goldDeep)), doorX, front + carpetLen / 2, 0.008);
   flat(2.8, carpetLen, noOutline(toon(PALETTE.velvet)), doorX, front + carpetLen / 2, 0.01);
 

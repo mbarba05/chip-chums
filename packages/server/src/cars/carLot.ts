@@ -26,6 +26,7 @@ import {
   isWalkable,
   onRoad,
   type CarModelId,
+  type ValetGuestView,
   type CarSnapshot,
   type ClientMessage,
   type ErrorCode,
@@ -64,6 +65,8 @@ export interface Car extends Pose {
   lastDriveAt: number;
   lastHonkAt: number;
   lastCrashAt?: number;
+  /** A valet guest's car: the guest beside it, or waiting at the stand for it. */
+  guest?: ValetGuestView | null;
 }
 
 export interface CarLotHost {
@@ -89,7 +92,8 @@ type CarMessage = Extract<
       | 'joinRace'
       | 'leaveRace'
       | 'startJob'
-      | 'quitJob';
+      | 'quitJob'
+      | 'takeKeys';
   }
 >;
 
@@ -153,11 +157,31 @@ export class CarLot {
       driver: car.driver,
       hotwiredBy: car.hotwiredBy,
       breakIn: car.theft !== null,
+      ...(car.guest ? { guest: car.guest } : {}),
     };
   }
 
   private update(car: Car): void {
     this.lobby.broadcast({ type: 'carUpdate', car: CarLot.snapshot(car) });
+  }
+
+  /** Something about a car changed (who has its keys, its guest): tell everyone. */
+  changed(car: Car): void {
+    this.update(car);
+  }
+
+  /** A car driving itself (a valet guest's): moved like a driven one. */
+  moveCar(car: Car, pose: Pose): void {
+    car.x = pose.x;
+    car.z = pose.z;
+    car.rotY = pose.rotY;
+    this.moved.add(car.id);
+  }
+
+  /** Out of whatever car they're in, if there's room to open the door (no job is done by it). */
+  eject(session: Session): void {
+    const car = this.drivenBy(session);
+    if (car) this.unseat(session, car, true);
   }
 
   /** The car this player is driving, if any. */
@@ -195,8 +219,8 @@ export class CarLot {
         this.update(car);
       }
       if (car.hotwiredBy === session.id) car.hotwiredBy = null;
-      // Your own car goes home with you; guests' cars you were looking after go with the job.
-      if (car.kind !== 'street' && car.ownerId === session.id) this.remove(car);
+      // Your own car goes home with you (a guest's you were driving goes back to the valet desk).
+      if (car.kind === 'owned' && car.ownerId === session.id) this.remove(car);
     }
   }
 
@@ -244,11 +268,8 @@ export class CarLot {
     return true;
   }
 
-  /**
-   * A guest's car pulls up for a valet: only they can drive it. Null if something's
-   * parked in the way.
-   */
-  spawnGuest(worker: Session, model: CarModelId, color: string, pose: Pose): Car | null {
+  /** A valet guest's car turns up (driving itself in). Null if something's in the way. */
+  spawnGuest(model: CarModelId, color: string, pose: Pose): Car | null {
     if (!this.clear(pose, CAR_MODELS[model].length)) return null;
     const now = this.host.now();
     const car: Car = {
@@ -260,7 +281,7 @@ export class CarLot {
       home: pose,
       ownerAccountId: null,
       ownerName: null,
-      ownerId: worker.id,
+      ownerId: null,
       driver: null,
       hotwiredBy: null,
       theft: null,
@@ -355,6 +376,8 @@ export class CarLot {
         return this.jobs.start(session, message.job);
       case 'quitJob':
         return this.jobs.quit(session);
+      case 'takeKeys':
+        return this.jobs.takeKeys(session, message.carId);
     }
   }
 
@@ -383,7 +406,7 @@ export class CarLot {
     if (!this.near(session, car)) return this.host.fail(session, 'too_far', 'Walk up to the car');
     if (car.driver) return this.host.fail(session, 'illegal_action', 'Someone’s driving it');
     const yours =
-      (car.kind === 'valet' && car.ownerId === session.id) ||
+      (car.kind === 'valet' && this.jobs.claimToDrive(session, car)) ||
       (car.kind === 'owned' &&
         car.ownerAccountId !== null &&
         car.ownerAccountId === session.account.id) ||
@@ -395,7 +418,11 @@ export class CarLot {
         car.kind === 'owned'
           ? `That’s ${car.ownerName ?? 'someone'}’s car`
           : car.kind === 'valet'
-            ? 'A guest’s car: the valet has the keys'
+            ? this.jobs.shiftOf(session)?.job === 'valet'
+              ? car.guest?.where === 'car'
+                ? 'Take the guest’s keys first'
+                : 'Another valet has the keys'
+              : 'A guest’s car: the valet has the keys'
             : 'It’s locked',
       );
     }

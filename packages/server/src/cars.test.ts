@@ -128,7 +128,7 @@ describe('cars', () => {
     expect(a.last('carCorrection')?.seq).toBe(2);
     // …but not through a lamp post.
     time += 500;
-    a.send({ type: 'drive', seq: 4, x: -14, z: 22.6, rotY: street.rotY, speed: 12 });
+    a.send({ type: 'drive', seq: 4, x: -28, z: 22.6, rotY: street.rotY, speed: 12 });
     expect(a.last('carCorrection')).toMatchObject({ seq: 4 });
   });
 

@@ -2614,6 +2614,25 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.job-desk {
+  list-style: none;
+  margin: 4px 0 2px;
+  padding: 6px 0 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.job-desk li.mine {
+  color: #ffd84d;
+  font-weight: 800;
+}
+
+.job-desk li.taken {
+  opacity: 0.55;
+}
+
 .job-hud small {
   opacity: 0.75;
 }
