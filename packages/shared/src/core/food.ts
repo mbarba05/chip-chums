@@ -20,9 +20,12 @@ export interface FoodItem {
   drink?: true;
 }
 
-/** How many bites (or sips) a serving takes: a cookie's two, a whole pie six. */
+/**
+ * How many bites (or sips) a serving takes: a cookie's three, a whole pie eight. Enough
+ * that eating something lasts a moment, not a couple of clicks.
+ */
 export function bitesOf(item: FoodItem): number {
-  return Math.max(2, Math.min(6, Math.round(item.sober / 7)));
+  return Math.max(3, Math.min(8, Math.round(item.sober / 7) + 2));
 }
 
 /** The time between bites, while you chew. */
