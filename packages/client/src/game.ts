@@ -6,6 +6,7 @@
  */
 import {
   BAR,
+  TRACKS,
   BITE_COOLDOWN_MS,
   FOOD_STALLS,
   MART_STALL,
@@ -57,6 +58,7 @@ import { JobsPanel } from './ui/jobsPanel';
 import { JobClient } from './jobs/jobClient';
 import { Townsfolk } from './world/townsfolk';
 import { RaceClient } from './cars/raceClient';
+import { SpeedwayFans } from './world/speedwayFans';
 import { ScratchCard } from './ui/scratchCard';
 import { ShopPanel } from './ui/shopPanel';
 import { CashierPanel } from './ui/cashierPanel';
@@ -188,6 +190,7 @@ export class Game {
   private myTable: TableInfo | null = null;
   /** Who's sitting on which bar stool or couch seat (player id → seat id). */
   private readonly perches = new Map<string, string>();
+  private readonly fans = new SpeedwayFans();
   /** When we last asked to stand up from a perch (performance.now), so held keys don't spam. */
   private lastStandAt = 0;
   /** Chips in our wallet, as last reported by the server. */
@@ -301,6 +304,8 @@ export class Game {
       driving: () => this.cars.drivingPose(),
     });
     this.cars.extraHulls = () => this.races.hulls();
+    // Fans in the grandstands (out of doors only: the speedway's in the town).
+    if (this.casino.outside?.speedway) this.scene.add(this.fans.group);
     this.jobsPanel = new JobsPanel(
       uiEl,
       (job) => this.conn?.send({ type: 'startJob', job }),
@@ -958,7 +963,9 @@ export class Game {
     const myPerch = this.me ? this.perchSeat(this.me) : null;
     if (!!(mine ?? myPerch) !== this.player.seated) {
       this.player.seatAt(mine?.seat ?? myPerch);
-      this.orbit.setShot(mine ? this.tableShot(mine.table.id, mine.seat) : null);
+      this.orbit.setShot(
+        mine ? this.tableShot(mine.table.id, mine.seat) : this.standShot(this.myPerch),
+      );
     }
     this.hint.textContent = myPerch ? PERCHED_HINT : HINT;
     const wasAt = this.myTable?.id;
@@ -991,6 +998,27 @@ export class Game {
     const id = this.perches.get(playerId);
     const seat = id ? CASINO_FLOOR.seats.find((s) => s.id === id) : undefined;
     return seat ? { x: seat.x, z: seat.z, rotY: seat.rotY, lift: sitLift(seat.height) } : null;
+  }
+
+  /**
+   * Sitting in the grandstands: the view over your shoulder, across the oval's middle (the
+   * orbit camera would sit behind the stand).
+   */
+  private standShot(perch: string | null): CameraShot | null {
+    const seat = perch ? CASINO_FLOOR.seats.find((s) => s.id === perch) : undefined;
+    if (seat?.kind !== 'bleacher') return null;
+    const oval = TRACKS.oval.line;
+    const mid = oval.reduce(
+      (m, p) => ({ x: m.x + p.x / oval.length, z: m.z + p.z / oval.length }),
+      {
+        x: 0,
+        z: 0,
+      },
+    );
+    return {
+      position: new THREE.Vector3(seat.x - 1.3, seat.height + 3.1, seat.z),
+      lookAt: new THREE.Vector3(mid.x, 0, mid.z),
+    };
   }
 
   private get myPerch(): string | null {
@@ -1060,7 +1088,10 @@ export class Game {
     const drunkAmount = this.drunkFrame(inLobby, time, dt);
     // Behind the wheel the car moves you; during a break-in you stay put.
     const driving = inLobby && this.cars.driveFrame(dt, look.dx !== 0 || look.dy !== 0);
-    if (inLobby) this.races.frame(this.input);
+    if (inLobby) {
+      this.races.frame(this.input);
+      this.fans.update(time, this.player, this.races.crowd(), new Set(this.perches.values()));
+    }
     if (inLobby) this.jobs.frame(time);
     this.player.frozen = !inLobby || driving || this.cars.heist.open;
     this.player.update(this.input, this.orbit.state.yaw, time, dt);

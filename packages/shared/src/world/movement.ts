@@ -16,7 +16,7 @@ import {
   type Rect,
   type Stairs,
 } from './layout';
-import { terrainHeight } from './speedway';
+import { standHeight, terrainHeight } from './speedway';
 
 /** Walking speed in world units per second. Below the server's limit, with headroom for jitter. */
 export const WALK_SPEED = 6;
@@ -66,7 +66,7 @@ export function heightAt(area: AreaLayout, x: number, z: number, level: number):
   const on = stairsAt(area, x, z);
   if (!on) {
     const floor = floorHeight(area, level);
-    return level === 0 && area.outdoors ? floor + terrainHeight(x, z) : floor;
+    return level === 0 && area.outdoors ? floor + terrainHeight(x, z) + standHeight(x, z) : floor;
   }
   const bottom = floorHeight(area, on.stairs.from);
   return bottom + (floorHeight(area, on.stairs.to) - bottom) * on.progress;

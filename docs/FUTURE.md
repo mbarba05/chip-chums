@@ -51,11 +51,6 @@ can be added without rewriting what exists. See the "Designed for extension" sec
 
 ## Asked for in play-testing (next up)
 
-- **Longer race tracks with hills:** much longer courses with climbs and drops, wider so
-  there is room to pass. This means giving the world height, and the server checks driving
-  over it. Up to the full grid of racers, with NPCs filling empty spots.
-- **The speedway stands:** fans in the bleachers during races, and stands players can walk
-  around and sit in to watch.
 - **A better-looking casino:** a glow-up of the main floor and its front.
 - **Characters:** smoother, better-looking hair and facial hair; keep the animal critters but
   make them look even better.

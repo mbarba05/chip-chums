@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { CAR_MODELS, CAR_OBSTACLES, onRoad, stepCar } from './cars';
+import { CASINO_FLOOR } from './layout';
+import { isWalkable } from './movement';
 import {
+  GRANDSTANDS,
   GRID_SLOTS,
+  STAND_RISE,
+  STAND_RUN,
+  STAND_SEATS,
+  standHeight,
   SPEEDWAY,
   TRACKS,
   TRACK_IDS,
@@ -178,5 +185,30 @@ describe('Chip Speedway', () => {
       for (let i = 1; i < lanes.length; i++)
         expect(lanes[i]! - lanes[i - 1]!).toBeGreaterThanOrEqual(2);
     }
+  });
+
+  it('has grandstands you can walk up from the gate, row by row, and sit on', () => {
+    for (const stand of GRANDSTANDS) {
+      // A step up every row, from the walkway in front to the back.
+      const mid = (stand.minZ + stand.maxZ) / 2;
+      expect(standHeight(stand.front + 0.5, mid)).toBe(0);
+      for (let row = 0; row < stand.rows; row++)
+        expect(standHeight(stand.front - row * STAND_RUN - 0.5, mid)).toBeCloseTo(
+          (row + 1) * STAND_RISE,
+        );
+      // Outside the fence, clear of the track.
+      expect(stand.front).toBeLessThan(SPEEDWAY.minX - 1);
+    }
+    // Seats along every row, on the row's top, facing the oval, and room to reach them.
+    expect(STAND_SEATS.length).toBeGreaterThan(150);
+    const ids = new Set(STAND_SEATS.map((s) => s.id));
+    expect(ids.size).toBe(STAND_SEATS.length);
+    for (const seat of STAND_SEATS) {
+      expect(seat.height).toBeCloseTo(standHeight(seat.x, seat.z));
+      expect(Math.sin(seat.rotY)).toBeCloseTo(1);
+      expect(isWalkable(CASINO_FLOOR, seat.x, seat.z, 0)).toBe(true);
+    }
+    // And a way there from the gate, without crossing the track.
+    for (const z of [101, 104, 116, 119]) expect(isWalkable(CASINO_FLOOR, 50, z, 0)).toBe(true);
   });
 });

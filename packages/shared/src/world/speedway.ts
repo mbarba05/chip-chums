@@ -16,7 +16,7 @@
  * everyone in the race sees them in the same place.
  */
 import type { CarModelId } from './cars';
-import type { Circle, Rect } from './layout';
+import type { Circle, LoungeSeat, Rect } from './layout';
 
 interface Point {
   x: number;
@@ -339,7 +339,7 @@ export const TRACKS: Record<TrackId, RaceTrack> = {
  * by the gate; the others stand in the lot, so their two posts are solid.
  */
 export const RECORD_BOARDS: Record<TrackId, { x: number; z: number; rotY: number }> = {
-  oval: { x: SPEEDWAY_GATE.minX + 3.5, z: SPEEDWAY_GATE.minZ - 1.7, rotY: 0 },
+  oval: { x: SPEEDWAY_GATE.minX + 1.5, z: SPEEDWAY_GATE.minZ - 1.7, rotY: 0 },
   dirt: { x: 118, z: 172, rotY: Math.PI },
   ridge: { x: 140.5, z: 140, rotY: -Math.PI / 2 },
 };
@@ -548,3 +548,78 @@ export const RACE_FINISH_GRACE_MS = 45000;
 export const RACE_JOIN_RANGE = 22;
 /** How close to a checkpoint (along the track) a car must pass to count. */
 export const CHECKPOINT_REACH = 7;
+
+/**
+ * The grandstands: two banks of bleachers outside the west fence, looking over the oval,
+ * either side of the gate. Each row is a step up from the one in front; walk up them and
+ * sit anywhere. A walkway runs along the front of each, and on to the gate.
+ */
+export interface Grandstand {
+  id: string;
+  minZ: number;
+  maxZ: number;
+  /** The x of the front row's front edge; the rows step back (west) from it. */
+  front: number;
+  rows: number;
+}
+/** How deep a row is, and how much higher than the one in front. */
+export const STAND_RUN = 1;
+export const STAND_RISE = 0.55;
+const STAND_FRONT = SPEEDWAY.minX - 2.2;
+/** The walkway between the front row and the tire wall. */
+const STAND_WALKWAY = 1;
+export const GRANDSTANDS: Grandstand[] = [
+  { id: 'north', minZ: 120, maxZ: 160, front: STAND_FRONT, rows: 5 },
+  { id: 'south', minZ: 86, maxZ: 100, front: STAND_FRONT, rows: 5 },
+];
+
+const standBack = (s: Grandstand) => s.front - s.rows * STAND_RUN;
+
+/** Which row of a stand a point is on (0 the front), or -1 if it isn't on one. */
+export function standRow(s: Grandstand, x: number, z: number): number {
+  if (z < s.minZ || z > s.maxZ || x > s.front || x < standBack(s)) return -1;
+  return Math.min(s.rows - 1, Math.floor((s.front - x) / STAND_RUN));
+}
+
+/** How high you stand on the grandstands here (0 off them). */
+export function standHeight(x: number, z: number): number {
+  for (const s of GRANDSTANDS) {
+    const row = standRow(s, x, z);
+    if (row >= 0) return (row + 1) * STAND_RISE;
+  }
+  return 0;
+}
+
+/** Where you can walk round the stands: on them, along their fronts, and over to the gate. */
+export const STAND_WALKS: Rect[] = [
+  ...GRANDSTANDS.map((s) => ({
+    minX: standBack(s) + 0.3,
+    maxX: s.front + STAND_WALKWAY,
+    minZ: s.minZ,
+    maxZ: s.maxZ,
+  })),
+  // From the north stand's south end, and the south stand's north end, to the gate.
+  { minX: 44, maxX: STAND_FRONT + STAND_WALKWAY, minZ: SPEEDWAY_GATE.maxZ - 0.5, maxZ: 120.5 },
+  { minX: 48, maxX: STAND_FRONT + STAND_WALKWAY, minZ: 99.5, maxZ: SPEEDWAY_GATE.minZ + 0.5 },
+];
+
+/**
+ * A place to sit every 1.3 m along each row, at its front edge, facing the track. The
+ * seat's height is the row's top; your feet rest on the row in front.
+ */
+export const STAND_SEATS: LoungeSeat[] = GRANDSTANDS.flatMap((s) => {
+  const seats: LoungeSeat[] = [];
+  const across = Math.floor((s.maxZ - s.minZ - 0.6) / 1.3);
+  const first = s.minZ + (s.maxZ - s.minZ - (across - 1) * 1.3) / 2;
+  for (let row = 0; row < s.rows; row++)
+    for (let k = 0; k < across; k++)
+      seats.push({
+        id: `stand-${s.id}-${row + 1}-${k + 1}`,
+        kind: 'bleacher',
+        x: s.front - row * STAND_RUN - 0.35,
+        z: first + k * 1.3,
+        rotY: Math.PI / 2,
+        height: (row + 1) * STAND_RISE,
+      });
+  return seats;
+});

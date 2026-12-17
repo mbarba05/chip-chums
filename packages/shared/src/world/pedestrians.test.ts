@@ -77,7 +77,8 @@ describe('the neighborhoods', () => {
     // end runs through the gate into the speedway, which has a fence round it.
     expect(isWalkable(CASINO_FLOOR, -100, 110)).toBe(false);
     expect(isWalkable(CASINO_FLOOR, 50, 110)).toBe(true);
-    expect(isWalkable(CASINO_FLOOR, 50, 120)).toBe(false);
+    expect(isWalkable(CASINO_FLOOR, 50, 170)).toBe(false); // outside the fence, past the stands
+    expect(isWalkable(CASINO_FLOOR, 50, 140)).toBe(true); // along the front of the stands
     expect(isWalkable(CASINO_FLOOR, 270, 120)).toBe(false); // past the fence out east
     expect(isWalkable(CASINO_FLOOR, 8, 170)).toBe(false);
   });
