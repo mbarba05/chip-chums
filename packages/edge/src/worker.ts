@@ -8,13 +8,23 @@
  * Cloudflare's free plan includes them: no machine to rent, no sleep, TLS
  * included.
  */
-import { GameServer, PROTOCOL_VERSION, SERVER_CONFIG } from '@chip-chums/server/portable';
+import {
+  GameServer,
+  PROTOCOL_VERSION,
+  SERVER_CONFIG,
+  oddsApiFeed,
+} from '@chip-chums/server/portable';
 import { DurableObject } from 'cloudflare:workers';
 import { durableSqlStore } from './durableStore';
 
 export interface Env {
   CASINO: DurableObjectNamespace<Casino>;
+  /** The sportsbook's odds feed key (a secret: `wrangler secret put ODDS_API_KEY`). */
+  ODDS_API_KEY?: string;
 }
+
+/** With bets waiting on games and nobody online, wake this often to settle them. */
+const SETTLE_EVERY_MS = 3 * 60 * 60 * 1000;
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -42,7 +52,25 @@ export class Casino extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.game = new GameServer({ npcs: true, store: durableSqlStore(ctx.storage) });
+    this.game = new GameServer({
+      npcs: true,
+      store: durableSqlStore(ctx.storage),
+      sportsFeed: env.ODDS_API_KEY ? oddsApiFeed(env.ODDS_API_KEY) : null,
+    });
+  }
+
+  /**
+   * Woken by the alarm while nobody's online: settle sports bets on games that are over (so
+   * winners are paid when they next log in, even days later), then sleep again.
+   */
+  override async alarm(): Promise<void> {
+    await this.game.settleSports();
+    this.game.saveAccounts();
+    if (this.ticker === undefined) this.scheduleSettle();
+  }
+
+  private scheduleSettle(): void {
+    if (this.game.sportsWaiting) void this.ctx.storage.setAlarm(Date.now() + SETTLE_EVERY_MS);
   }
 
   playerCount(): number {
@@ -97,5 +125,6 @@ export class Casino extends DurableObject<Env> {
     clearInterval(this.ticker);
     this.ticker = undefined;
     this.game.saveAccounts();
+    this.scheduleSettle();
   }
 }

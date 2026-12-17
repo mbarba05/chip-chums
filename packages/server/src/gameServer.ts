@@ -10,6 +10,7 @@ import {
   MART_STALL,
   MAX_UNSCRATCHED,
   SCRATCH_TICKETS,
+  SPORTS_LIMITS,
   drawPrize,
   scratchGrid,
   type ScratchTicketId,
@@ -47,6 +48,8 @@ import { LobbyManager } from './lobbyManager';
 import { NpcDirector } from './npc/director';
 import type { Random } from './npc/strategy';
 import { Session, type Transport } from './session';
+import type { OddsFeed } from './sports/oddsApi';
+import { Sportsbook, toBet } from './sports/sportsbook';
 
 export interface GameServerOptions {
   /** Clock in milliseconds; injectable so tests can control time. */
@@ -62,6 +65,8 @@ export interface GameServerOptions {
   random?: Random;
   /** Where accounts are saved. Defaults to a throwaway in-memory database. */
   store?: AccountStore;
+  /** Where the sportsbook gets real games and odds (none: the sportsbook is closed). */
+  sportsFeed?: OddsFeed | null;
 }
 
 /** Jumps are only for show; this keeps a held Space bar from flooding the lobby. */
@@ -89,6 +94,7 @@ const IN_CAR_BLOCKED = new Set<ClientMessage['type']>([
   'buyFood',
   'buyTicket',
   'exchange',
+  'sportsBet',
 ]);
 
 export class GameServer {
@@ -110,6 +116,9 @@ export class GameServer {
   readonly npcDirectors = new Map<string, NpcDirector>();
   readonly accounts: AccountService;
   readonly transferCodes = new TransferCodes();
+  readonly sports: Sportsbook;
+  /** Players who've looked at the sportsbook: sent the new board when the odds change. */
+  private readonly sportsWatchers = new Set<Session>();
   private lastSaveAt = 0;
 
   constructor(options: GameServerOptions = {}) {
@@ -125,6 +134,28 @@ export class GameServer {
       this.startingChips,
     );
     this.lastSaveAt = this.now();
+    this.sports = new Sportsbook(
+      this.accounts.store,
+      options.sportsFeed ?? null,
+      this.newId,
+      (ids) => {
+        for (const s of this.sessions.values())
+          if (s.account.id && ids.has(s.account.id) && s.account.owner === s) this.payOutSports(s);
+      },
+      () => {
+        for (const s of this.sportsWatchers) this.sendSportsBoard(s);
+      },
+    );
+  }
+
+  /** Bets are waiting on games (so a sleeping server should wake now and then to settle them). */
+  get sportsWaiting(): boolean {
+    return this.sports.waiting;
+  }
+
+  /** Settle any sports bets whose games are over (fetching the scores if due). */
+  async settleSports(): Promise<void> {
+    await this.sports.settle(this.now());
   }
 
   connect(transport: Transport): Session {
@@ -135,6 +166,7 @@ export class GameServer {
 
   disconnect(session: Session): void {
     this.payTickets(session);
+    this.sportsWatchers.delete(session);
     this.leaveLobby(session);
     this.sessions.delete(session.id);
     // The account stays in memory until it's saved and has nothing on a table.
@@ -203,6 +235,7 @@ export class GameServer {
       this.broadcastPositions(lobby);
     }
     if (now - this.lastSaveAt >= SERVER_CONFIG.saveIntervalMs) this.saveAccounts();
+    void this.sports.update(now);
   }
 
   // ---------------------------------------------------------------- cars
@@ -416,6 +449,11 @@ export class GameServer {
         return this.onRestyle(session, message.part, message.color);
       case 'buyTicket':
         return this.onBuyTicket(session, message.ticket);
+      case 'sportsBoard':
+        this.sportsWatchers.add(session);
+        return this.sendSportsBoard(session);
+      case 'sportsBet':
+        return this.onSportsBet(session, message.picks, message.stake);
       case 'claimTicket':
         return this.onClaimTicket(session, message.ticketId);
       case 'buyFood':
@@ -631,6 +669,67 @@ export class GameServer {
     account.dirty = true;
     if (account.id) this.accounts.store.log(account.id, 'restyle', 0, -priced.price, this.now());
     lobby.broadcast({ type: 'restyled', playerId: session.id, avatar: look });
+  }
+
+  private sendSportsBoard(session: Session): void {
+    session.send({
+      type: 'sportsBoard',
+      board: this.sports.board(session.account.id, this.now()),
+    });
+  }
+
+  /** A bet at the sportsbook: on real games, paid in chips, settled when they finish. */
+  private onSportsBet(
+    session: Session,
+    picks: Array<{ gameId: string; side: 'home' | 'away' }>,
+    stake: number,
+  ): void {
+    const lobby = this.lobbyOf(session);
+    if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
+    const { account } = session;
+    if (session.isNpc || !account.id) return;
+    const counter = lobby.layout.stations.find((s) => s.kind === 'sportsbook');
+    if (!counter || !this.within(session, counter, counter.interactRadius))
+      return this.fail(session, 'too_far', 'Walk up to the sportsbook counter first');
+    if (!this.sports.available)
+      return this.fail(session, 'illegal_action', 'The sportsbook is closed right now');
+    if (this.sports.openCount(account.id) >= SPORTS_LIMITS.maxOpen)
+      return this.fail(
+        session,
+        'illegal_action',
+        'That’s plenty of open bets: wait for some to finish',
+      );
+    const now = this.now();
+    const problem = this.sports.check(picks, stake, now);
+    if (problem) return this.fail(session, 'illegal_action', problem);
+    if (account.chips < stake) return this.fail(session, 'insufficient_chips', 'Not enough chips');
+    account.chips -= stake;
+    const bet = this.sports.place(account.id, picks, stake, now);
+    if ('error' in bet) {
+      account.chips += stake;
+      return this.fail(session, 'illegal_action', bet.error);
+    }
+    this.accounts.store.log(account.id, 'sports', -stake, 0, now);
+    this.saveAccounts(); // the stake is gone for good, whatever happens to the server
+    this.sendSportsBoard(session);
+  }
+
+  /** Pay out (or just tell them about) sports bets settled since they last heard. */
+  private payOutSports(session: Session): void {
+    const { account } = session;
+    if (!account.id) return;
+    const bets = this.accounts.store.unseenSportsBets(account.id);
+    if (!bets.length) return;
+    const won = bets.reduce((sum, b) => sum + b.payout, 0);
+    if (won > 0) {
+      account.chips += won;
+      this.accounts.store.log(account.id, 'sports', won, 0, this.now());
+    }
+    // Saved before they're marked as paid: a crash in between pays twice, never not at all.
+    this.saveAccounts();
+    this.accounts.store.markSportsBetsSeen(bets.map((b) => b.id));
+    session.send({ type: 'sportsResults', results: bets.map(toBet) });
+    if (this.sportsWatchers.has(session)) this.sendSportsBoard(session);
   }
 
   /** A scratch-off at the Corner Mart: pay cash; what it won is decided now, paid when scratched. */
@@ -936,5 +1035,6 @@ export class GameServer {
       isNew: login.isNew,
       dailyBonus: login.dailyBonus,
     });
+    this.payOutSports(session);
   }
 }

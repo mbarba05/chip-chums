@@ -57,6 +57,7 @@ import { BarPanel } from './ui/barPanel';
 import { FoodPanel } from './ui/foodPanel';
 import { MartPanel } from './ui/martPanel';
 import { JobsPanel } from './ui/jobsPanel';
+import { SportsbookPanel, showSportsResults } from './ui/sportsbookPanel';
 import { JobClient } from './jobs/jobClient';
 import { Townsfolk } from './world/townsfolk';
 import { RaceClient } from './cars/raceClient';
@@ -151,6 +152,7 @@ export class Game {
   private readonly foodPanel: FoodPanel;
   private readonly martPanel: MartPanel;
   private readonly jobsPanel: JobsPanel;
+  private readonly sportsPanel: SportsbookPanel;
   private readonly jobs: JobClient;
   private readonly scratchCard: ScratchCard;
   private readonly shopPanel: ShopPanel;
@@ -315,6 +317,9 @@ export class Game {
       uiEl,
       (job) => this.conn?.send({ type: 'startJob', job }),
       () => this.conn?.send({ type: 'quitJob' }),
+    );
+    this.sportsPanel = new SportsbookPanel(uiEl, (picks, stake) =>
+      this.conn?.send({ type: 'sportsBet', picks, stake }),
     );
     this.jobs = new JobClient(this.scene, uiEl, {
       me: () => this.me,
@@ -588,6 +593,7 @@ export class Game {
     this.foodPanel.close();
     this.martPanel.close();
     this.jobsPanel.close();
+    this.sportsPanel.close();
     this.jobs.reset();
     this.clockOff();
     this.scratchCard.reset();
@@ -612,6 +618,14 @@ export class Game {
     this.cars.listen(conn);
     conn.on('race', (m) => this.races.onRace(m.track, m.race));
     conn.on('raceRecords', (m) => this.races.onRecords(m.track, m.records));
+    conn.on('sportsBoard', (m) => {
+      this.sportsPanel.update(m.board);
+      this.casino.sportsbook?.setBoard(m.board);
+    });
+    conn.on('sportsResults', (m) => {
+      showSportsResults(this.ui, m.results);
+      if (m.results.some((b) => b.status === 'won')) sound.play('bigWin');
+    });
     conn.on('onShift', (m) => {
       if (m.playerId !== this.me) {
         this.remotes.dress(m.playerId, m.job);
@@ -634,6 +648,8 @@ export class Game {
       this.menu.setStatus(`Disconnected: ${reason}`, true);
     };
     conn.on('lobbyJoined', (m) => {
+      // The odds for the board over the sportsbook counter.
+      if (this.casino.sportsbook) conn.send({ type: 'sportsBoard' });
       this.me = m.you;
       this.lobby = m.lobby;
       // A new lobby: no shift here yet (the old one ended as we left).
@@ -704,6 +720,7 @@ export class Game {
       this.cash = m.cash;
       this.refreshChips();
       this.cashierPanel.setWallet({ chips: m.chips, cash: m.cash });
+      this.sportsPanel.setWallet(m.chips);
       this.barPanel.update(m.cash, this.holding);
       this.foodPanel.update(m.cash);
       this.martPanel.update(m.cash);
@@ -1312,6 +1329,9 @@ export class Game {
     } else if (this.jobsPanel.open) {
       this.prompt.show(undefined);
       if (near?.kind !== 'jobs' || this.input.wasPressed('Escape')) this.jobsPanel.close();
+    } else if (this.sportsPanel.open) {
+      this.prompt.show(undefined);
+      if (near?.kind !== 'sportsbook' || this.input.wasPressed('Escape')) this.sportsPanel.close();
     } else if (this.shopPanel.open) {
       this.prompt.show(undefined);
       const at = this.shopPanel.which;
@@ -1364,6 +1384,9 @@ export class Game {
           }
         } else if (near.kind === 'jobs') {
           this.jobsPanel.show(this.jobs.current);
+        } else if (near.kind === 'sportsbook') {
+          this.sportsPanel.show(this.wallet);
+          conn.send({ type: 'sportsBoard' });
         } else if (near.kind === 'dealership') {
           this.cars.dealer.show(this.cash, this.cars.garage);
         } else if (near.kind === 'car') {

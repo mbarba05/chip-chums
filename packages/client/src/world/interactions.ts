@@ -28,6 +28,7 @@ export interface InteractionPoint {
     | 'dealership'
     | 'food'
     | 'jobs'
+    | 'sportsbook'
     | 'car'
     | 'seat'
     | 'tv';
@@ -93,6 +94,10 @@ const STATION_TEXT: Record<
   mart: {
     label: () => 'shop at the Corner Mart',
     detail: 'Snacks · caps & shades · scratch-off tickets · paid in cash',
+  },
+  sportsbook: {
+    label: () => 'bet on real NFL games',
+    detail: 'Sportsbook · straight bets and parlays · paid in chips',
   },
   jobs: {
     label: () => 'look at the job board',

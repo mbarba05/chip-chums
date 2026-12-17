@@ -4,12 +4,15 @@ import { GameServer } from './gameServer';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { SqliteAccountStore } from './accounts/sqliteStore';
+import { oddsApiFeed } from './sports/oddsApi';
 import { startServer } from './wsServer';
 
 mkdirSync(dirname(SERVER_CONFIG.dbPath), { recursive: true });
 const game = new GameServer({
   npcs: SERVER_CONFIG.npcs,
   store: new SqliteAccountStore(SERVER_CONFIG.dbPath),
+  // The sportsbook's real games and odds: only with a key (the-odds-api.com, free plan).
+  sportsFeed: process.env.ODDS_API_KEY ? oddsApiFeed(process.env.ODDS_API_KEY) : null,
 });
 const server = await startServer({ game });
 console.log(

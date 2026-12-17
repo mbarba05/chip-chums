@@ -63,14 +63,8 @@ can be added without rewriting what exists. See the "Designed for extension" sec
   color, and more. Tuning is saved to your account and checked by the server, like every
   other purchase.
 - **Moving job:** help NPCs carry boxes into a house, once there are more houses in town.
-- **Sports betting:** a sportsbook in the casino, with odds to bet chips on, settled by the
-  server like every other game. Either simulated games on its screens, or **real games**
-  (the NFL first): real matchups and real odds (a 60% / 40% favorite and underdog shown as
-  their moneyline prices), straight bets and parlays. That needs a sports odds and scores
-  feed (an API with a key; free tiers are small, so the server would fetch on a schedule
-  and cache). When a game ends the server settles every bet on it, and the next time you
-  log in you get a "you won" or "better luck next time" message, with the chips already
-  added or gone. Play money only, like everything else.
+- **More at the sportsbook** (real NFL moneyline bets and parlays are in): point spreads
+  and totals, other leagues (NBA, MLB, college football), and live scores on the TVs.
 - **A real horse track:** Chip Downs outside, with a dirt oval and stands to watch from. It
   runs the very same races as the race book inside (each race is drawn from its schedule and
   its revealed seed, so the TVs inside and the horses on the track always match): bet at the

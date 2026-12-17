@@ -67,6 +67,21 @@ saves accounts in its built-in SQLite.
    Actions → **Deploy website** → Run workflow. The website now has Play Online and private
    lobbies. The desktop app gets it in the next release (the next push to `main`).
 
+### The sportsbook's odds (optional)
+
+The sportsbook bets on real NFL games. It gets the games, odds and final scores from
+[The Odds API](https://the-odds-api.com) (free plan, no card; about 500 credits a month, and
+the server uses roughly 200–300). Sign up, then give the server the key as a secret (it's
+never in the code):
+
+```sh
+cd packages/edge
+npx wrangler secret put ODDS_API_KEY
+```
+
+Without a key the sportsbook stays closed. For the Node server, set the `ODDS_API_KEY`
+environment variable instead.
+
 ### Automatic deploys (optional)
 
 In Cloudflare, go to My Profile → API Tokens → Create Token → template **Edit Cloudflare
