@@ -28,7 +28,8 @@ export type LedgerKind =
   | 'buyCar'
   | 'food'
   | 'lottery'
-  | 'race';
+  | 'race'
+  | 'job';
 
 export interface LedgerEntry {
   kind: LedgerKind;

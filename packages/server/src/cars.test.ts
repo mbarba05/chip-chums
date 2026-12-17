@@ -18,7 +18,7 @@ beforeEach(() => {
 });
 const newServer = (store = new MemoryAccountStore()) =>
   new GameServer({ now: () => time, store, npcs: false });
-const street = STREET_CARS[0]!; // a Cruiser parked on the near curb, pointing +x
+const street = STREET_CARS[0]!; // a Cruiser parked on the far curb, pointing -x
 const dealer = CASINO_FLOOR.stations.find((s) => s.kind === 'dealership')!;
 
 function joined(server: GameServer, name = 'Ann'): FakeClient {
