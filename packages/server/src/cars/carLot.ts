@@ -99,7 +99,8 @@ type CarMessage = Extract<
       | 'leaveRace'
       | 'startJob'
       | 'quitJob'
-      | 'takeKeys';
+      | 'takeKeys'
+      | 'deliverMail';
   }
 >;
 
@@ -394,6 +395,8 @@ export class CarLot {
         return this.jobs.quit(session);
       case 'takeKeys':
         return this.jobs.takeKeys(session, message.carId);
+      case 'deliverMail':
+        return this.jobs.deliverMail(session, message.houseId);
     }
   }
 

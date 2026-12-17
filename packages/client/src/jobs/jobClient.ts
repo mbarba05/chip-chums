@@ -3,12 +3,18 @@
  * desk's list (every car that needs a valet, and who's on it), what to do
  * next, and how the tip's holding up; a bouncing arrow over the car (or the
  * guest) you need, and, once you're driving it, the spot to take it to lit
- * up on the ground. The server hands out the work and pays for it; this only
- * shows it.
+ * up on the ground. A mail carrier gets the round's addresses on the card, the
+ * arrow over the nearest mailbox, and a pin on the map. The server hands out
+ * the work and pays for it; this only shows it.
  */
 import {
   CAR_MODELS,
   JOBS,
+  MAILBOX_REACH,
+  MAIL_FEE,
+  mailBonus,
+  mailboxFor,
+  type Mailbox,
   VALET_BAYS,
   VALET_BAY_DEPTH,
   VALET_BAY_WIDTH,
@@ -22,6 +28,8 @@ import * as THREE from 'three';
 import { sound } from '../audio/sound';
 import { h } from '../ui/dom';
 import { noOutline, toon } from '../style/toon';
+import type { MapPin } from '../ui/minimap';
+import type { InteractionPoint } from '../world/interactions';
 
 export interface JobClientHost {
   me(): string | null;
@@ -30,6 +38,8 @@ export interface JobClientHost {
   /** Where a car is drawn now. */
   carAt(carId: string): { x: number; z: number } | undefined;
   toast(text: string): void;
+  /** Where you are (for the nearest mailbox). */
+  where(): { x: number; z: number };
 }
 
 /** A car's paint, as a word for the job card. */
@@ -59,6 +69,8 @@ export class JobClient {
   private readonly arrow: THREE.Group;
   private readonly spot: THREE.Mesh;
   private lastHtml = '';
+  /** performance.now() when the mail round started. */
+  private roundSince = 0;
 
   constructor(
     scene: THREE.Scene,
@@ -99,6 +111,7 @@ export class JobClient {
 
   onJob(job: JobView | null): void {
     this.job = job;
+    if (job?.mail) this.roundSince = performance.now() - job.mail.elapsedMs;
     if (!job) {
       this.tasks = [];
       this.since.clear();
@@ -127,8 +140,18 @@ export class JobClient {
     this.tasks = tasks;
   }
 
-  onPaid(fee: number, tip: number): void {
+  onPaid(fee: number, tip: number, roundDone = false): void {
     sound.play('register');
+    if (this.job?.job === 'mail') {
+      this.host.toast(
+        roundDone
+          ? tip > 0
+            ? `🎉 Round done! +${fee} cash, and a ${tip} bonus. Here’s the next bag…`
+            : `📬 Round done: +${fee} cash (too slow for a bonus). Here’s the next bag…`
+          : `📬 Delivered! +${fee} cash`,
+      );
+      return;
+    }
     this.host.toast(tip > 0 ? `💵 +${fee} cash, and a ${tip} tip!` : `💵 +${fee} cash (no tip…)`);
   }
 
@@ -141,10 +164,41 @@ export class JobClient {
     return valetTip(t.kind, performance.now() - since, t.dents);
   }
 
+  /** The mailboxes still to post to, nearest first. */
+  private mailStops(): Mailbox[] {
+    const left = this.job?.mail?.left ?? [];
+    const at = this.host.where();
+    return left
+      .map((id) => mailboxFor(id))
+      .filter((m): m is Mailbox => !!m)
+      .sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z));
+  }
+
+  /** "Press E" spots at the mailboxes on your round. */
+  mailPoints(): InteractionPoint[] {
+    return this.mailStops().map((m) => ({
+      id: m.houseId,
+      x: m.x,
+      z: m.z,
+      radius: MAILBOX_REACH,
+      label: `post the letter for ${m.address}`,
+      detail: `+${MAIL_FEE} cash`,
+      kind: 'mail',
+      level: 0,
+    }));
+  }
+
+  /** Where the town map should pin: the nearest mailbox on your round. */
+  mapPin(): MapPin | null {
+    const next = this.mailStops()[0];
+    return next ? { x: next.x, z: next.z, label: `📬 ${next.address}`, by: 'job' } : null;
+  }
+
   /** Every frame: the card, the arrow and the spot. */
   frame(time: number): void {
     const job = this.job;
     if (!job) return;
+    if (job.mail) return this.frameMail(time, job);
     const me = this.host.me();
     const info = JOBS[job.job];
     // Yours first, then whatever's up for grabs (oldest first).
@@ -217,8 +271,7 @@ export class JobClient {
       }
       return;
     }
-    this.spot.visible = true;
-    (this.spot.material as THREE.MeshBasicMaterial).opacity = 0.3 + 0.15 * Math.sin(time * 5);
+    this.showSpot(time);
     if (task.kind === 'park') {
       const bay = VALET_BAYS.find((b) => b.number === task.bay) ?? VALET_BAYS[0]!;
       this.spot.position.set(bay.x, 0.03, bay.z);
@@ -228,5 +281,57 @@ export class JobClient {
       this.spot.position.set((z.minX + z.maxX) / 2, 0.03, (z.minZ + z.maxZ) / 2);
       this.spot.scale.set(z.maxX - z.minX, z.maxZ - z.minZ, 1);
     }
+  }
+
+  private showSpot(time: number): void {
+    this.spot.visible = true;
+    (this.spot.material as THREE.MeshBasicMaterial).opacity = 0.3 + 0.15 * Math.sin(time * 5);
+  }
+
+  /** A mail carrier's card, and the arrow over the nearest mailbox on the round. */
+  private frameMail(time: number, job: JobView): void {
+    const round = job.mail!;
+    const stops = this.mailStops();
+    const next = stops[0];
+    const took = performance.now() - this.roundSince;
+    const bonus = mailBonus(took, round.parMs);
+    const leftS = Math.max(0, Math.ceil((round.parMs - took) / 1000));
+    const clock = `${Math.floor(leftS / 60)}:${String(leftS % 60).padStart(2, '0')}`;
+    const line = next
+      ? `Post the letter for ${next.address} (${round.total - round.left.length + 1} of ${round.total}) · it’s pinned on your map`
+      : 'Picking up the next bag…';
+    const tipLine =
+      leftS > 0
+        ? `Round bonus ${bonus} · ${clock} left for all of it`
+        : `Round bonus ${bonus} (over par)`;
+    const info = JOBS[job.job];
+    const html = `mail|${line}|${tipLine}|${job.done}|${job.earned}|${stops.map((m) => m.address).join(';')}`;
+    if (html !== this.lastHtml) {
+      this.lastHtml = html;
+      this.card.replaceChildren(
+        h('strong', {}, `${info.emoji} ${info.name}`),
+        h('span', { className: 'job-line' }, line),
+        h('span', { className: 'job-tip' }, tipLine),
+        h(
+          'ul',
+          { className: 'job-desk' },
+          ...stops.map((m, i) => h('li', { className: i === 0 ? 'mine' : '' }, `✉️ ${m.address}`)),
+        ),
+        h(
+          'small',
+          {},
+          `${job.done} letter${job.done === 1 ? '' : 's'} · 💵 ${job.earned} this shift · quit at the job board`,
+        ),
+      );
+    }
+    this.card.hidden = false;
+    this.arrow.visible = !!next;
+    this.spot.visible = !!next;
+    if (!next) return;
+    this.arrow.position.set(next.x, 3 + Math.sin(time * 4) * 0.25, next.z);
+    this.arrow.rotation.y = time * 2;
+    this.showSpot(time);
+    this.spot.position.set(next.x, 0.03, next.z);
+    this.spot.scale.set(2.2, 2.2, 1);
   }
 }

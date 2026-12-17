@@ -335,6 +335,7 @@ export class Game {
       drivingId: () => this.cars.drivingPose()?.carId ?? null,
       carAt: (carId) => this.cars.fleet.poseOf(carId),
       toast: (text) => toast(uiEl, text),
+      where: () => ({ x: this.player.x, z: this.player.z }),
     });
     this.shopPanel = new ShopPanel(
       uiEl,
@@ -649,7 +650,7 @@ export class Game {
       this.jobs.onJob(m.job);
       if (this.jobsPanel.open) this.jobsPanel.update(m.job);
     });
-    conn.on('jobPaid', (m) => this.jobs.onPaid(m.fee, m.tip));
+    conn.on('jobPaid', (m) => this.jobs.onPaid(m.fee, m.tip, m.roundDone));
     conn.on('valetDesk', (m) => this.jobs.onDesk(m.tasks));
     conn.onClose = (reason) => {
       if (this.conn !== conn) return;
@@ -1212,6 +1213,15 @@ export class Game {
   }
 
   /** Over-the-shoulder view of a table from a seat, looking at the felt. */
+  /** A job's pin on the town map (the next mailbox), kept up to date; yours is left alone. */
+  private syncJobPin(): void {
+    const want = this.jobs.mapPin();
+    const have = this.townMap.currentPin;
+    if (want) {
+      if (have?.by !== 'job' || have.x !== want.x || have.z !== want.z) this.townMap.setPin(want);
+    } else if (have?.by === 'job') this.townMap.setPin(null);
+  }
+
   private tableShot(tableId: string, seat: Seat): CameraShot {
     const model = this.casino.tables.get(tableId)!;
     // The Track Window: out over the counter at the track, not down at a screen.
@@ -1304,6 +1314,7 @@ export class Game {
       if (this.input.wasPressed('KeyM')) this.townMap.toggleBig();
       if (this.townMap.bigOpen && this.input.wasPressed('Escape')) this.townMap.closeBig();
       this.townMap.update(focus, this.orbit.state.yaw, this.remotes.humanPositions(), dt);
+      this.syncJobPin();
     }
     if (inLobby) this.lobbyFrame(dt);
     else this.prompt.show(undefined);
@@ -1441,7 +1452,12 @@ export class Game {
       (p) => p.kind !== 'seat' || ![...this.perches.values()].includes(p.id),
     );
     const near =
-      findNearest(free, this.player.x, this.player.z, this.player.level) ?? this.cars.nearbyCar();
+      findNearest(
+        [...free, ...this.jobs.mailPoints()],
+        this.player.x,
+        this.player.z,
+        this.player.level,
+      ) ?? this.cars.nearbyCar();
     if (this.input.wasPressed('Space') && this.player.jump()) conn.send({ type: 'jump' });
     const cashier = this.casino.cashier;
     const atCashier = near?.kind === 'cashier';
@@ -1539,6 +1555,8 @@ export class Game {
           sound.play('tv');
         } else if (near.kind === 'seat') {
           conn.send({ type: 'perch', seatId: near.id });
+        } else if (near.kind === 'mail') {
+          conn.send({ type: 'deliverMail', houseId: near.id });
         } else {
           conn.send({ type: 'sit', tableId: near.id });
         }
