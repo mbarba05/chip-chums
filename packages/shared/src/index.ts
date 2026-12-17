@@ -42,6 +42,7 @@ export * from './protocol/views';
 export * from './world/layout';
 export * from './world/movement';
 export * from './world/cars';
+export * from './world/jobs';
 export * from './world/seats';
 export * from './world/pedestrians';
 export * from './world/speedway';

@@ -118,7 +118,7 @@ export interface TableLayout extends OnLevel {
 /** Something to walk up to that isn't a game table: the cashier now, job stations and shops later. */
 export interface StationLayout extends OnLevel {
   id: string;
-  kind: 'cashier' | 'bar' | 'salon' | 'tailor' | 'mart' | 'dealership' | 'food';
+  kind: 'cashier' | 'bar' | 'salon' | 'tailor' | 'mart' | 'dealership' | 'food' | 'jobs';
   name: string;
   x: number;
   z: number;
@@ -770,6 +770,17 @@ export const TOWN_BENCHES = [...BENCHES, ...SIDEWALK_BENCHES];
  */
 export const DEALERSHIP = { x: 62, width: 24, minZ: -4, maxZ: STREET.minZ - 1.25 };
 
+/**
+ * The valet lot: a paved lot west of the food court, opening onto the near
+ * sidewalk, with a row of bays along its back where valets park guests' cars.
+ */
+// It runs on across the sidewalk (like a side street's corner) so a car can be on both at once.
+export const VALET_LOT: Rect = { minX: -67, maxX: -49, minZ: 3, maxZ: STREET.minZ + 3 };
+/** The valet stand on the near sidewalk, beside the curb where guests pull up. */
+export const VALET_STAND = { x: -10, z: ROAD.minZ - 2.2 };
+/** The job board, on the sidewalk beside the casino's front doors. */
+export const JOB_BOARD = { x: -5.5, z: STREET.minZ + 1.4 };
+
 /** The jackpot slot machines line the High Roller Room's far wall. */
 const JACKPOT_SLOT_Z = [-1.5, 0.5, 2.5, 4.5];
 
@@ -988,6 +999,16 @@ export const CASINO_FLOOR: AreaLayout = {
       rotY: Math.PI,
       interactRadius: 2.2,
     })),
+    // Pick a job (or quit one): beside the front doors.
+    {
+      id: 'job-board',
+      kind: 'jobs',
+      name: 'Job Board',
+      x: JOB_BOARD.x,
+      z: JOB_BOARD.z + 1.1,
+      rotY: 0,
+      interactRadius: 2.6,
+    },
     // Against the back wall, between the poker table and roulette.
     {
       id: 'cashier',
@@ -1074,6 +1095,9 @@ export const CASINO_FLOOR: AreaLayout = {
     })),
     // Outside: lamp posts, and parked cars (two circles each)
     ...STREET_LAMPS,
+    // The valet stand's podium, and the job board
+    { x: VALET_STAND.x, z: VALET_STAND.z, r: 0.55 },
+    { x: JOB_BOARD.x, z: JOB_BOARD.z, r: 0.6 },
   ],
   seats: [
     ...barStools(BAR),
@@ -1116,6 +1140,7 @@ export const CASINO_FLOOR: AreaLayout = {
       town: [
         MAIN_STREET_WEST,
         MAIN_STREET_EAST,
+        VALET_LOT,
         ...SIDE_STREET_AREAS,
         SPEEDWAY_GATE,
         SPEEDWAY,

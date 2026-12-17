@@ -14,6 +14,7 @@ import { EYEWEAR, FACIAL_HAIR, FITS, HAIRSTYLES, HATS, TOPS } from '../core/ward
 import type { TableView } from './views';
 import type { TrackId } from '../world/speedway';
 import { CAR_MODEL_IDS, type CarModelId, type Garage, type TheftStage } from '../world/cars';
+import { JOB_IDS, type JobView } from '../world/jobs';
 
 // ---------------------------------------------------------------------------
 // shared pieces
@@ -234,6 +235,10 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('joinRace'), track: z.enum(['oval', 'dirt']) }),
   /** Pull out of the race you're in. */
   z.object({ type: z.literal('leaveRace') }),
+  /** Start a shift (or switch to another job), at the job board. */
+  z.object({ type: z.literal('startJob'), job: z.enum(JOB_IDS) }),
+  /** Clock off. */
+  z.object({ type: z.literal('quitJob') }),
   z.object({ type: z.literal('stealCar'), carId: z.string().max(32) }),
   z.object({ type: z.literal('theftResult'), carId: z.string().max(32), ok: z.boolean() }),
   z.object({ type: z.literal('buyCar'), model: z.enum(CAR_MODEL_IDS), color: hexColor }),
@@ -290,8 +295,11 @@ export interface CarSnapshot {
   x: number;
   z: number;
   rotY: number;
-  /** Parked on the street (anyone can steal it), or someone's own car. */
-  kind: 'street' | 'owned';
+  /**
+   * Parked on the street (anyone can steal it), someone's own car, or a guest's car
+   * a valet is looking after (ownerId is the valet: only they can drive it).
+   */
+  kind: 'street' | 'owned' | 'valet';
   /** The owner's name, for owned cars. */
   ownerName: string | null;
   /** The player who owns it (if they're here), who's driving it, who hot-wired it. */
@@ -457,6 +465,10 @@ export type ServerMessage =
   /** A race at the speedway started, moved on or ended (null: no race there now). */
   | { type: 'race'; track: TrackId; race: RaceView | null }
   | { type: 'garage'; garage: Garage }
+  /** Your job, and what it wants doing now (null: not working). */
+  | { type: 'job'; job: JobView | null }
+  /** A job just paid you: the fee, and the tip. */
+  | { type: 'jobPaid'; fee: number; tip: number }
   /** A player's drink or drunkenness changed (sent to everyone in the lobby). */
   | { type: 'drinkStatus'; playerId: string; status: DrinkStatus }
   | { type: 'transferCode'; code: string; expiresAt: number }
