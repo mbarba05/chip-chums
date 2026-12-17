@@ -11,7 +11,9 @@ import {
   BARN_JOIN,
   CHIP_DOWNS,
   DOWNS_BARN,
-  DOWNS_GATE,
+  CASINO_BACK,
+  DOWNS_DOOR,
+  DOWNS_PATH,
   DOWNS_LAP,
   DOWNS_OBSTACLES,
   DOWNS_STAND,
@@ -22,7 +24,7 @@ import {
   horsePose,
   laneOffset,
 } from './downs';
-import { CASINO_FLOOR, HOUSES, HOUSE_DEPTH, HOUSE_WIDTH, OAK_STREET, streetArea } from './layout';
+import { CASINO_FLOOR, HOUSES, HOUSE_DEPTH, HOUSE_WIDTH } from './layout';
 import { heightAt, isWalkable } from './movement';
 import { STAND_SEATS, standRect } from './speedway';
 
@@ -87,17 +89,39 @@ describe('Chip Downs', () => {
     );
   });
 
-  it('can be walked to from Oak Street, through the gate', () => {
-    const oak = streetArea(OAK_STREET);
-    const gx = (DOWNS_GATE.minX + DOWNS_GATE.maxX) / 2;
-    for (let z = oak.maxZ - 1; z < CHIP_DOWNS.minZ + 2; z += 0.5)
-      expect(isWalkable(area, gx, z), `z ${z}`).toBe(true);
+  it("is out the casino's back door: walk from the main floor straight through to the lot", () => {
+    expect(CASINO_BACK).toBe(area.bounds.minZ);
+    for (const x of [DOWNS_PATH.minX + 0.1, DOWNS_DOOR.x, DOWNS_PATH.maxX - 0.1])
+      for (let z = area.bounds.minZ + 3; z > CHIP_DOWNS.maxZ - 2; z -= 0.25)
+        expect(isWalkable(area, x, z), `${x}, ${z}`).toBe(true);
+    // Through the wall only at the door: either side of it is wall.
+    const wall = area.bounds.minZ - 1;
+    expect(isWalkable(area, DOWNS_DOOR.x - DOWNS_DOOR.width / 2 - 0.5, wall)).toBe(false);
+    expect(isWalkable(area, DOWNS_DOOR.x + DOWNS_DOOR.width / 2 + 0.5, wall)).toBe(false);
+    // Nothing in the way on the casino side: the cashier\'s counter is clear of the door.
+    for (const o of area.obstacles.filter((o) => !o.level))
+      expect(
+        o.x + o.r < DOWNS_PATH.minX ||
+          o.x - o.r > DOWNS_PATH.maxX ||
+          o.z + o.r < CASINO_BACK - 1 ||
+          o.z - o.r > CASINO_BACK + 2,
+      ).toBe(true);
+    // It comes out past the end of the grandstand, not into the back of it.
+    expect(DOWNS_PATH.minX).toBeGreaterThan(DOWNS_STAND.to + 1);
+  });
+
+  it('sits behind the casino, clear of the building and its wings', () => {
+    const rooms = [area.bounds, ...(area.wings ?? []).map((w) => w.bounds)];
+    for (const r of rooms) {
+      expect(CHIP_DOWNS.maxZ).toBeLessThan(r.minZ - 3);
+      expect(DOWNS_BARN.maxZ).toBeLessThan(r.minZ - 3);
+    }
   });
 
   it('stays clear of the houses, and keeps the barn and the tote board out of the way', () => {
     for (const h of HOUSES) {
       const half = Math.max(HOUSE_WIDTH, HOUSE_DEPTH) / 2;
-      for (const r of [CHIP_DOWNS, DOWNS_GATE]) {
+      for (const r of [CHIP_DOWNS, DOWNS_PATH]) {
         const apart =
           h.x + half < r.minX || h.x - half > r.maxX || h.z + half < r.minZ || h.z - half > r.maxZ;
         expect(apart, `${h.id}`).toBe(true);

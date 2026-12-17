@@ -559,7 +559,7 @@ export const CHECKPOINT_REACH = 7;
  */
 export interface Grandstand {
   id: string;
-  /** The track it looks over (Chip Downs' is the horse track's, off Oak Street). */
+  /** The track it looks over (Chip Downs' is the horse track's, out the casino's back door). */
   track: TrackId | 'downs';
   /** Which way it looks: east (the rows step back west) or south (they step back north). */
   faces: 'east' | 'south';

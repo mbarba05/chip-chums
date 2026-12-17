@@ -1,5 +1,5 @@
 /**
- * Chip Downs, the horse track off Oak Street: the lot, the dirt oval and its
+ * Chip Downs, the horse track out the casino's back door: the lot, the dirt oval and its
  * rails, the grandstand, the barn, the tote board, the starting gate, and the
  * horses themselves.
  *
@@ -14,7 +14,9 @@ import {
   CHIP_DOWNS,
   DOWNS_BARN,
   DOWNS_BOARD,
-  DOWNS_GATE,
+  CASINO_BACK,
+  DOWNS_DOOR,
+  WALL_GAP,
   DOWNS_LAP,
   DOWNS_STAND,
   DOWNS_TRACK,
@@ -414,18 +416,10 @@ function addGround(g: THREE.Group): void {
     LOT_MIDDLE.z,
     0.004,
   );
-  // The path up from Oak Street, and on from the barn's door to the track.
+  // The path from the casino's back door down into the lot, and from the barn to the track.
   const path = noOutline(toon('#c9a26b'));
-  const gx = (DOWNS_GATE.minX + DOWNS_GATE.maxX) / 2;
-  flat(
-    g,
-    DOWNS_GATE.maxX - DOWNS_GATE.minX - 1,
-    DOWNS_GATE.maxZ - DOWNS_GATE.minZ + 1,
-    path,
-    gx,
-    (DOWNS_GATE.minZ + DOWNS_GATE.maxZ) / 2,
-    0.006,
-  );
+  const wall = CASINO_BACK - WALL_GAP - 0.25;
+  flat(g, DOWNS_DOOR.width, wall - maxZ + 0.5, path, DOWNS_DOOR.x, (wall + maxZ - 0.5) / 2, 0.006);
   const join = downsPoint(BARN_JOIN, OUTER);
   flat(
     g,
@@ -542,19 +536,21 @@ function addFences(g: THREE.Group): void {
       rail.rotation.y = Math.atan2(bx - ax, bz - az);
     }
   };
-  const gateW = DOWNS_GATE.minX - e;
-  // South side, up to the gate; the gate's path; east side; north; west, open at the barn.
-  run(minX - e, minZ - e, gateW, minZ - e);
-  run(gateW, minZ - e, gateW, DOWNS_GATE.minZ + 1);
-  run(DOWNS_GATE.maxX + e, DOWNS_GATE.minZ + 1, DOWNS_GATE.maxX + e, minZ - e);
-  run(DOWNS_GATE.maxX + e, minZ - e, maxX + e, minZ - e);
+  const [gx0, gx1] = [DOWNS_DOOR.x - DOWNS_DOOR.width / 2, DOWNS_DOOR.x + DOWNS_DOOR.width / 2];
+  const wall = CASINO_BACK - WALL_GAP - 0.3;
+  // The far (south) side; the east; the north, open where the path from the back door comes
+  // in, and along the path to the casino; the west, open at the barn.
+  run(minX - e, minZ - e, maxX + e, minZ - e);
   run(maxX + e, minZ - e, maxX + e, maxZ + e);
-  run(maxX + e, maxZ + e, minX - e, maxZ + e);
+  run(maxX + e, maxZ + e, gx1, maxZ + e);
+  run(gx1, maxZ + e, gx1, wall);
+  run(gx0, wall, gx0, maxZ + e);
+  run(gx0, maxZ + e, minX - e, maxZ + e);
   run(minX - e, maxZ + e, minX - e, DOWNS_BARN.maxZ);
   run(minX - e, DOWNS_BARN.minZ, minX - e, minZ - e);
 }
 
-/** An arch over the path where it leaves Oak Street. */
+/** An arch over the path where it comes into the lot from the casino's back door. */
 function addGateSign(g: THREE.Group): void {
   const sign = canvasTexture(512, 128, (c, w, h) => {
     c.beginPath();
@@ -571,9 +567,9 @@ function addGateSign(g: THREE.Group): void {
     c.fillText('🏇 CHIP DOWNS', w / 2, h / 2 + 3);
   });
   const wood = toon(PALETTE.woodDark);
-  const z = DOWNS_GATE.minZ + 1.2;
-  const x = (DOWNS_GATE.minX + DOWNS_GATE.maxX) / 2;
-  const width = DOWNS_GATE.maxX - DOWNS_GATE.minX + 0.6;
+  const z = CHIP_DOWNS.maxZ + 0.5;
+  const x = DOWNS_DOOR.x;
+  const width = DOWNS_DOOR.width + 0.6;
   for (const side of [-1, 1])
     addMesh(g, new THREE.BoxGeometry(0.3, 4.2, 0.3), wood, {
       x: x + (side * width) / 2,

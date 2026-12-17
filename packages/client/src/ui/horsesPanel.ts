@@ -84,7 +84,7 @@ export class HorsesPanel implements TableScreen<HorsesView> {
     this.wallet = wallet;
     this.title.textContent = `Chip Downs · Race ${view.race % 1000} · Bets ${fmt(view.limits.min)}–${fmt(view.limits.max)}`;
     this.help.textContent =
-      'Pick a horse, pick a chip, bet · Watch it run live at Chip Downs, off Oak Street · Esc to step away';
+      'Pick a horse, pick a chip, bet · Watch it run live at Chip Downs, out the back door past the cashier · Esc to step away';
     this.picker.update(view.limits, wallet);
     if (newRace) this.renderRunners();
     this.renderMine();

@@ -6,6 +6,7 @@
  * see always match. Add a table to the layout and it appears here.
  */
 import {
+  DOWNS_DOOR,
   floorHeight,
   levelOf,
   openingsIn,
@@ -310,13 +311,43 @@ function addRoom(root: THREE.Group, layout: AreaLayout, bulbs: MarqueeBulbs): TH
   const outside = (length: number) =>
     noOutline(toon('#ffffff', { map: facadeTexture([length / 6, 1]) }));
   const y = WALL_HEIGHT / 2;
+  // The back wall: in one piece, or (out of doors, where Chip Downs is behind it) in pieces
+  // round the back door, each with its own wallpaper so the pattern keeps its size.
+  const door = layout.outdoors
+    ? { x0: DOWNS_DOOR.x - DOWNS_DOOR.width / 2, x1: DOWNS_DOOR.x + DOWNS_DOOR.width / 2 }
+    : null;
+  const backPiece = (x0: number, x1: number, y0: number) => {
+    const w = x1 - x0;
+    const h = WALL_HEIGHT - y0;
+    const paper = noOutline(
+      toon('#ffffff', { map: casinoWallpaper([w / 2.4, (3 * h) / WALL_HEIGHT]) }),
+    );
+    return addMesh(root, new THREE.BoxGeometry(w, h, 0.5), wallMaterials(outside(w), paper, '+z'), {
+      x: (x0 + x1) / 2,
+      y: (y0 + WALL_HEIGHT) / 2,
+      z: back,
+    });
+  };
+  const backWall = door
+    ? [
+        backPiece(left, door.x0, 0),
+        backPiece(door.x1, right, 0),
+        backPiece(door.x0, door.x1, BACK_DOOR_HEIGHT),
+      ]
+    : [
+        addMesh(
+          root,
+          new THREE.BoxGeometry(W, WALL_HEIGHT, 0.5),
+          wallMaterials(outside(W), wallMat, '+z'),
+          {
+            x: cx,
+            y,
+            z: back,
+          },
+        ),
+      ];
   const walls = [
-    addMesh(
-      root,
-      new THREE.BoxGeometry(W, WALL_HEIGHT, 0.5),
-      wallMaterials(outside(W), wallMat, '+z'),
-      { x: cx, y, z: back },
-    ),
+    ...backWall,
     // The side walls have doorways into the wings (and their own baseboards).
     ...addSideWall(root, layout, wallMat, -1),
     ...addSideWall(root, layout, wallMat, 1),
@@ -325,14 +356,26 @@ function addRoom(root: THREE.Group, layout: AreaLayout, bulbs: MarqueeBulbs): TH
   // The baseboard sits on the wall's inner face. It must not reach the outer
   // face (or the wall's ends): two faces in the same plane flicker in and out.
   const trim = toon('#24163a');
-  addMesh(root, new THREE.BoxGeometry(W - 0.04, 1.6, 0.3), trim, { x: cx, y: 0.8, z: back + 0.2 });
+  // Each side of the back door, clear of its posts (matching faces would flicker).
+  const along = (x0: number, x1: number, make: (w: number, x: number) => void) => {
+    if (!door) return make(x1 - x0, (x0 + x1) / 2);
+    const post = BACK_DOOR_POST / 2 + 0.03;
+    make(door.x0 - post - x0, (x0 + door.x0 - post) / 2);
+    make(x1 - door.x1 - post, (door.x1 + post + x1) / 2);
+  };
+  along(left + 0.02, right - 0.02, (w, x) =>
+    addMesh(root, new THREE.BoxGeometry(w, 1.6, 0.3), trim, { x, y: 0.8, z: back + 0.2 }),
+  );
+  if (door) addBackDoor(root, back);
 
   const neonPink = noOutline(new THREE.MeshBasicMaterial({ color: PALETTE.neonPink }));
   const neonGold = noOutline(new THREE.MeshBasicMaterial({ color: PALETTE.neonGold }));
   addMesh(root, new THREE.BoxGeometry(W, 0.12, 0.12), neonPink, { x: cx, y: 9, z: back + 0.35 });
   addMesh(root, new THREE.BoxGeometry(0.12, 0.12, D), neonPink, { x: left + 0.35, y: 9, z: cz });
   addMesh(root, new THREE.BoxGeometry(0.12, 0.12, D), neonPink, { x: right - 0.35, y: 9, z: cz });
-  addMesh(root, new THREE.BoxGeometry(W, 0.1, 0.1), neonGold, { x: cx, y: 1.65, z: back + 0.4 });
+  along(left, right, (w, x) =>
+    addMesh(root, new THREE.BoxGeometry(w, 0.1, 0.1), neonGold, { x, y: 1.65, z: back + 0.4 }),
+  );
 
   const signTex = canvasTexture(1024, 256, (g, w, h) => {
     g.beginPath();
@@ -369,6 +412,56 @@ function addRoom(root: THREE.Group, layout: AreaLayout, bulbs: MarqueeBulbs): TH
   bulbs.line(root, corner(-1, 1), corner(-1, -1), 0.55);
 
   return walls;
+}
+
+const BACK_DOOR_HEIGHT = 4.4;
+const BACK_DOOR_POST = 0.3;
+
+/** The back door out to Chip Downs: a gold frame, and a sign over it on both sides. */
+function addBackDoor(root: THREE.Group, wallZ: number): void {
+  const gold = toon(PALETTE.gold);
+  const { x, width } = DOWNS_DOOR;
+  for (const side of [-1, 1])
+    addMesh(root, new THREE.BoxGeometry(BACK_DOOR_POST, BACK_DOOR_HEIGHT, 0.7), gold, {
+      x: x + (side * width) / 2,
+      y: BACK_DOOR_HEIGHT / 2,
+      z: wallZ,
+    });
+  // Overhanging the posts a little on every side: matching faces would flicker.
+  addMesh(root, new THREE.BoxGeometry(width + BACK_DOOR_POST + 0.08, 0.3, 0.76), gold, {
+    x,
+    y: BACK_DOOR_HEIGHT,
+    z: wallZ,
+  });
+  const sign = (text: string) =>
+    canvasTexture(768, 160, (c, w, h) => {
+      c.beginPath();
+      c.roundRect(8, 8, w - 16, h - 16, 40);
+      c.fillStyle = '#2c6b40';
+      c.fill();
+      c.lineWidth = 10;
+      c.strokeStyle = PALETTE.gold;
+      c.stroke();
+      c.font = `900 74px ${FONT}`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillStyle = PALETTE.cream;
+      c.fillText(text, w / 2, h / 2 + 4);
+    });
+  // Inside, over the door; outside, the same from the track.
+  for (const [face, text] of [
+    [1, '🏇 CHIP DOWNS'],
+    [-1, '🎰 CASINO'],
+  ] as const) {
+    const plate = addMesh(
+      root,
+      new THREE.PlaneGeometry(4.2, 0.875),
+      noOutline(new THREE.MeshBasicMaterial({ map: sign(text), transparent: true })),
+      { x, y: BACK_DOOR_HEIGHT + 0.8, z: wallZ + face * 0.27 },
+    );
+    plate.rotation.y = face === 1 ? 0 : Math.PI;
+    plate.castShadow = false;
+  }
 }
 
 /** A chandelier over a table or a row of machines (smaller under the low upstairs ceilings). */

@@ -1,8 +1,9 @@
 /**
- * Chip Downs: the horse track off Oak Street, where the race book's races are
- * run for real. A dirt oval in a fenced lot, a grandstand along the home
- * straight, a barn the horses walk out of before each race and back into after,
- * and a tote board in the infield.
+ * Chip Downs: the horse track out the back of the casino, where the race book's
+ * races are run for real. A door in the ground floor's back wall, past the
+ * cashier, opens onto a fenced lot behind the building: a dirt oval, a grandstand
+ * along the home straight with its back to the casino, a barn the horses walk out
+ * of before each race and back into after, and a tote board in the infield.
  *
  * Nothing here is sent over the wire. A race's runners come from its number
  * (horses.fieldFor) and how it goes from its seed, revealed as the gates open
@@ -20,9 +21,9 @@ import type { Grandstand } from './speedway';
 
 /** The oval's center line: two straights joined by half circles. */
 export const DOWNS_TRACK = {
-  /** The infield's middle. */
-  x: -52,
-  z: 152,
+  /** The infield's middle: behind the casino, a little west so the back door clears the stand. */
+  x: -6,
+  z: -48,
   /** Half the length of each straight (they run along x). */
   halfStraight: 18,
   /** The turns' radius, to the center line. */
@@ -30,7 +31,7 @@ export const DOWNS_TRACK = {
   /** The dirt's width. */
   width: 8,
   /** Where the start (and finish) line crosses the home straight, the north one. */
-  finishX: -56,
+  finishX: -10,
 } as const;
 
 const T = DOWNS_TRACK;
@@ -45,12 +46,30 @@ const LEGS = [
 ];
 export const DOWNS_LAP = LEGS.reduce((a, b) => a + b, 0);
 
-/** The fenced lot: walkable all over, the track and infield too. */
-export const CHIP_DOWNS: Rect = { minX: -88, maxX: -14, minZ: 132, maxZ: 180 };
-/** The path from Oak Street's north sidewalk up to the lot's south-east corner. */
-export const DOWNS_GATE: Rect = { minX: -17, maxX: -11.5, minZ: 116.5, maxZ: 132.5 };
+/** The fenced lot: walkable all over, the track and infield too. Its north fence is behind the casino. */
+export const CHIP_DOWNS: Rect = { minX: T.x - 37, maxX: T.x + 37, minZ: T.z - 20, maxZ: T.z + 28 };
+/**
+ * The casino's back door: in the ground floor's back wall, in the corner past the cashier
+ * (the lounge, the stairs and the bar have the rest of that wall). Along x, like the front
+ * door. CASINO_BACK is the main room's back edge (its bounds' minZ; the wall stands behind it).
+ */
+export const DOWNS_DOOR = { x: 15.6, width: 3.4 };
+export const CASINO_BACK = -14;
+/** The walk from inside the back door, out through it and across to the lot. */
+export const DOWNS_PATH: Rect = {
+  minX: DOWNS_DOOR.x - DOWNS_DOOR.width / 2 + 0.6,
+  maxX: DOWNS_DOOR.x + DOWNS_DOOR.width / 2 - 0.6,
+  minZ: CHIP_DOWNS.maxZ - 1,
+  maxZ: CASINO_BACK + 1,
+};
 /** The barn, just outside the lot's west fence; its door faces the track's west turn. */
-export const DOWNS_BARN = { minX: -97, maxX: -89, minZ: 146, maxZ: 158, doorZ: 152 };
+export const DOWNS_BARN = {
+  minX: T.x - 45,
+  maxX: T.x - 37,
+  minZ: T.z - 6,
+  maxZ: T.z + 6,
+  doorZ: T.z,
+};
 /**
  * The tote board in the infield, facing the grandstand (east of where the starting gate is
  * rolled to during a race): its posts are solid.

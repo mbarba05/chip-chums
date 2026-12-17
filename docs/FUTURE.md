@@ -67,12 +67,10 @@ can be added without rewriting what exists. See the "Designed for extension" sec
 - **Mail carrier job:** pick up a bag of letters and parcels at the post office and deliver
   each to its house, the minimap marking your next stop; paid per delivery, more for a quick
   round.
-- **Chip Downs out the back:** a door at the back of the casino's ground floor opening onto
-  the horse track behind it, instead of the walk round to Oak Street.
 - **Moving job:** help NPCs carry boxes into a house, once there are more houses in town.
 - **More at the sportsbook** (real NFL moneyline bets and parlays are in): point spreads
   and totals, other leagues (NBA, MLB, college football), and live scores on the TVs.
-- **More at Chip Downs** (the track off Oak Street runs the race book's races live): a betting
+- **More at Chip Downs** (the track out the casino's back door runs the race book's races live): a betting
   window at the track itself, and townsfolk who walk over to watch.
 - **Plinko:** drop a chip down the pegs, a provably fair bounce, paid by the slot it lands in.
 - **A gun range** at the casino (target practice for chips, before weapons come to the town).
