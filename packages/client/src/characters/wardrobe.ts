@@ -15,6 +15,7 @@ import type {
   TopStyle,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE, addMesh, noOutline, toon } from '../style/toon';
 import type { SnoutStyle } from './parts';
 
@@ -675,6 +676,38 @@ export function addEyewear(
   }
 }
 
+/**
+ * A smooth ball, gently lumpy (a unit radius, scaled to size): `lumps` how bumpy, `freq`
+ * how many bumps round it, `detail` how finely it's made. Hair is made of these, soft
+ * tufts and curls, not faceted rocks. Shared and cached, so a crowd of hair costs nothing
+ * extra on the GPU.
+ */
+const blobs = new Map<string, THREE.BufferGeometry>();
+function softBall(variant: number, lumps = 0.08, freq = 5, detail = 2): THREE.BufferGeometry {
+  const key = `${variant}|${lumps}|${freq}|${detail}`;
+  let geometry = blobs.get(key);
+  if (geometry) return geometry;
+  const ball = new THREE.IcosahedronGeometry(1, detail);
+  ball.deleteAttribute('normal');
+  ball.deleteAttribute('uv');
+  // Joined up, so the normals come out smooth across the faces.
+  geometry = mergeVertices(ball);
+  const p = geometry.attributes.position!;
+  const v = new THREE.Vector3();
+  const s = variant * 1.7;
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).normalize();
+    const bump =
+      Math.sin(v.x * freq + s) * Math.sin(v.y * (freq + 1) + s * 2) * Math.sin(v.z * freq + s * 3) +
+      0.5 * Math.sin(v.x * freq * 2.1 - s) * Math.sin(v.z * freq * 1.9 + s);
+    v.multiplyScalar(1 + lumps * bump);
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  geometry.computeVertexNormals();
+  blobs.set(key, geometry);
+  return geometry;
+}
+
 /** Points on the top of the head, for spikes and curls. */
 const onHead = (theta: number, phi: number, r = 0.58) =>
   new THREE.Vector3(
@@ -689,17 +722,17 @@ export function addHair(head: THREE.Object3D, hair: HairStyle, color: string): v
   const mats = [mat, toon(shade(color, 0.14))];
   const soft = noOutline(toon(color, { side: THREE.DoubleSide }));
   let n = 0;
-  /** A chunk of hair: a lumpy faceted ball, in alternating shades so the chunks read apart. */
+  /** A tuft of hair: a soft lumpy ball, in alternating shades so the tufts read apart. */
   const chunk = (p: THREE.Vector3, size: number, sx = 1, sy = 1, sz = 1) => {
-    const m = addMesh(head, new THREE.IcosahedronGeometry(size, 0), mats[n % 2]!, {});
+    const m = addMesh(head, softBall(n % 3), mats[n % 2]!, {});
     m.position.copy(p);
-    m.scale.set(sx, sy, sz);
+    m.scale.set(sx * size, sy * size, sz * size);
     m.rotation.set(n * 1.31, n * 0.77, n * 2.03);
     n++;
     return m;
   };
   /** A cone standing out of the head at a point, pointing away from the centre. */
-  const spike = (p: THREE.Vector3, r: number, len: number, sides = 5) => {
+  const spike = (p: THREE.Vector3, r: number, len: number, sides = 8) => {
     const m = addMesh(head, new THREE.ConeGeometry(r, len, sides), mats[n++ % 2]!, {});
     const dir = p.clone().normalize();
     m.position.copy(p.clone().add(dir.clone().multiplyScalar(len * 0.35)));
@@ -733,7 +766,7 @@ export function addHair(head: THREE.Object3D, hair: HairStyle, color: string): v
       for (let i = 0; i < 7; i++) {
         const theta = -0.95 + i * 0.32;
         const p = new THREE.Vector3(0, Math.cos(theta) * 0.58, Math.sin(theta) * 0.58);
-        const m = addMesh(head, new THREE.ConeGeometry(0.07, 0.44, 4), mats[i % 2]!, {});
+        const m = addMesh(head, new THREE.ConeGeometry(0.07, 0.44, 8), mats[i % 2]!, {});
         m.scale.z = 2.2;
         const dir = p.clone().normalize();
         m.position.copy(p.clone().add(dir.clone().multiplyScalar(0.16)));
@@ -799,22 +832,12 @@ export function addHair(head: THREE.Object3D, hair: HairStyle, color: string): v
       chunk(new THREE.Vector3(0.05, 0.84, 0.3), 0.13, 1.2, 0.9, 1);
       break;
     }
-    case 'afro':
-      // A big round cloud, its surface chunks packed together.
-      addMesh(head, new THREE.SphereGeometry(0.68, 18, 14), mat, { y: 0.4, z: -0.22 });
-      for (const [theta, count] of [
-        [0, 1],
-        [0.55, 7],
-        [1.05, 10],
-        [1.55, 10],
-      ] as const)
-        for (let i = 0; i < count; i++) {
-          const phi = (i / count) * TAU + theta;
-          if (theta > 1 && Math.cos(phi) > 0.55) continue;
-          const p = onHead(theta, phi, 0.68).add(new THREE.Vector3(0, 0.4, -0.22));
-          chunk(p, 0.2);
-        }
+    case 'afro': {
+      // A big round cloud of tight curls: one soft ball, bumpy all over.
+      const cloud = addMesh(head, softBall(7, 0.11, 9, 4), mat, { y: 0.4, z: -0.2 });
+      cloud.scale.set(0.74, 0.7, 0.72);
       break;
+    }
   }
 }
 
@@ -834,15 +857,23 @@ export function addFacialHair(
   snout: SnoutStyle,
 ): void {
   if (facial === 'none') return;
-  // Chunky, faceted pieces packed together (like the town's low-poly trees), in two shades so
-  // the chunks read as separate tufts.
-  const mats = [toon(color), toon(shade(color, 0.14))];
+  // Soft lumpy tufts packed together, in two shades so they read as separate tufts.
+  // A full beard's many tufts blend into one soft mass: no outline between them, and
+  // only a touch of shading apart.
+  const blend = facial === 'beard';
+  const mats = blend
+    ? [noOutline(toon(color)), noOutline(toon(shade(color, 0.06)))]
+    : [toon(color), toon(shade(color, 0.14))];
   const at = UNDER_NOSE[snout];
   let n = 0;
-  /** One chunk of hair: a lumpy faceted ball, turned a different way each time. */
+  /** One tuft: a soft lumpy ball, turned a different way each time. */
   const chunk = (x: number, y: number, z: number, size: number, sx = 1, sy = 1, sz = 1) => {
-    const m = addMesh(head, new THREE.IcosahedronGeometry(size, 0), mats[n % 2]!, { x, y, z });
-    m.scale.set(sx, sy, sz);
+    const m = addMesh(head, softBall(n % 3, blend ? 0.04 : 0.06, 5, blend ? 3 : 2), mats[n % 2]!, {
+      x,
+      y,
+      z,
+    });
+    m.scale.set(sx * size, sy * size, sz * size);
     m.rotation.set(n * 1.31, n * 0.77, n * 2.03);
     n++;
     return m;
