@@ -62,6 +62,13 @@ can be added without rewriting what exists. See the "Designed for extension" sec
   better transmission, each raising its stats. And change its look: paint, a different hood
   color, and more. Tuning is saved to your account and checked by the server, like every
   other purchase.
+- **A minimap:** a corner map of the town (streets, the casino, shops, the speedway, Chip
+  Downs) with you on it, and a marker for where you're headed.
+- **Mail carrier job:** pick up a bag of letters and parcels at the post office and deliver
+  each to its house, the minimap marking your next stop; paid per delivery, more for a quick
+  round.
+- **Chip Downs out the back:** a door at the back of the casino's ground floor opening onto
+  the horse track behind it, instead of the walk round to Oak Street.
 - **Moving job:** help NPCs carry boxes into a house, once there are more houses in town.
 - **More at the sportsbook** (real NFL moneyline bets and parlays are in): point spreads
   and totals, other leagues (NBA, MLB, college football), and live scores on the TVs.

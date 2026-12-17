@@ -278,8 +278,16 @@ export type TheftStage = (typeof THEFT_STAGES)[number];
 export const THEFT_MIN_MS: Record<TheftStage, number> = { pick: 2500, wire: 2000 };
 /** A stage not finished by then has failed (ms). */
 export const THEFT_MAX_MS: Record<TheftStage, number> = { pick: 30_000, wire: 25_000 };
-/** A stolen car left alone this long goes back to its spot and locks (ms). */
+/**
+ * A stolen car left alone this long goes back to its spot and locks (ms), once the one who
+ * stole it has left the lobby.
+ */
 export const STOLEN_CAR_RETURN_MS = 120_000;
+/**
+ * While they're still around, it stays where they parked it (outside the casino, a shop)
+ * for this long, so it's still there when they come back out; then it goes home anyway.
+ */
+export const STOLEN_CAR_KEEP_MS = 30 * 60_000;
 /** After setting off an alarm, wait this long before trying that car again (ms). */
 export const ALARM_COOLDOWN_MS = 6_000;
 

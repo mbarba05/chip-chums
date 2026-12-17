@@ -16,6 +16,7 @@ import {
   CAR_REACH,
   MAX_GARAGE,
   PARKING_SPOTS,
+  STOLEN_CAR_KEEP_MS,
   STOLEN_CAR_RETURN_MS,
   STREET_CARS,
   TRACK_IDS,
@@ -327,13 +328,18 @@ export class CarLot {
         const thief = this.lobby.members.get(car.theft.sessionId);
         this.alarm(car, thief);
       }
-      // A stolen car left alone long enough goes back to its spot and locks.
+      // A stolen car left alone long enough goes back to its spot and locks: soon once its
+      // thief has gone, but it waits a good while for one who's still about.
+      const waits =
+        car.hotwiredBy && this.lobby.members.has(car.hotwiredBy)
+          ? STOLEN_CAR_KEEP_MS
+          : STOLEN_CAR_RETURN_MS;
       if (
         car.kind === 'street' &&
         !car.driver &&
         !car.theft &&
         (car.hotwiredBy || car.x !== car.home.x || car.z !== car.home.z) &&
-        now - car.idleSince > STOLEN_CAR_RETURN_MS &&
+        now - car.idleSince > waits &&
         this.clear(car.home, CAR_MODELS[car.model].length, car.id)
       ) {
         Object.assign(car, car.home);

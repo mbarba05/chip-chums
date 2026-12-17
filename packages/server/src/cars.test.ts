@@ -2,6 +2,7 @@ import {
   ALARM_COOLDOWN_MS,
   CAR_MODELS,
   CASINO_FLOOR,
+  STOLEN_CAR_KEEP_MS,
   STOLEN_CAR_RETURN_MS,
   STREET_CARS,
   THEFT_MIN_MS,
@@ -158,7 +159,7 @@ describe('cars', () => {
     expect(a.session.carId).toBe(street.id);
   });
 
-  it('sends a stolen car home, locked, once it’s been left alone a while', () => {
+  it('keeps a stolen car where its thief parked it while they’re around, for a while', () => {
     const server = newServer();
     const a = joined(server);
     const b = joined(server, 'Bo');
@@ -167,6 +168,29 @@ describe('cars', () => {
     time += 1000;
     a.send({ type: 'drive', seq: 1, x: street.x + 10, z: street.z, rotY: street.rotY, speed: 10 });
     a.send({ type: 'exitCar' });
+    time += STOLEN_CAR_RETURN_MS + 1;
+    server.tick();
+    expect(b.last('carUpdate')!.car).toMatchObject({ hotwiredBy: a.session.id });
+    expect(b.last('carUpdate')!.car.x).not.toBe(street.x);
+    // Back in it, still theirs: no wiring it again.
+    a.send({ type: 'enterCar', carId: street.id });
+    expect(a.session.carId).toBe(street.id);
+    a.send({ type: 'exitCar' });
+    time += STOLEN_CAR_KEEP_MS + 1;
+    server.tick();
+    expect(b.last('carUpdate')!.car).toMatchObject({ x: street.x, hotwiredBy: null });
+  });
+
+  it('sends a stolen car home, locked, a while after its thief has gone', () => {
+    const server = newServer();
+    const a = joined(server);
+    const b = joined(server, 'Bo');
+    byCar(a);
+    steal(a);
+    time += 1000;
+    a.send({ type: 'drive', seq: 1, x: street.x + 10, z: street.z, rotY: street.rotY, speed: 10 });
+    a.send({ type: 'exitCar' });
+    a.send({ type: 'leaveLobby' });
     time += STOLEN_CAR_RETURN_MS + 1;
     server.tick();
     expect(b.last('carUpdate')!.car).toMatchObject({ x: street.x, hotwiredBy: null });
