@@ -177,7 +177,7 @@ export class CrapsPanel implements TableScreen<CrapsView> {
     this.wallet = wallet;
     this.title.textContent = `Craps · Bets ${fmt(view.limits.min)}–${fmt(view.limits.max)}`;
     this.help.textContent =
-      'Click a spot to bet (hover for what it pays) · bets ride until they win or lose · Esc to stand up';
+      'Click a spot to bet (hover for what it pays) · bets ride until they win or lose · drag to look round · Esc to stand up';
     const r = view.lastRoll;
     if (r && r.commitment !== this.seenRoll) {
       this.seenRoll = r.commitment;
