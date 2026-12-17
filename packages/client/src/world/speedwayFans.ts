@@ -9,15 +9,20 @@ import {
   STAND_SEATS,
   lookFor,
   standRow,
+  type Grandstand,
   type LoungeSeat,
-  type TrackId,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { buildCharacter, type CharacterRig } from '../characters/character';
 
+/** A place with stands to watch from: one of the speedway's tracks, or Chip Downs. */
+export type Watched = Grandstand['track'];
+
 /** How many fans fill each track's stands for a race, and how many come anyway. */
-const CROWDS: Record<TrackId, { crowd: number; regulars: number }> = {
+const CROWDS: Record<Watched, { crowd: number; regulars: number }> = {
   oval: { crowd: 54, regulars: 12 },
+  // Chip Downs, the horse track: races every few minutes, so there's always a crowd.
+  downs: { crowd: 60, regulars: 14 },
   dirt: { crowd: 24, regulars: 5 },
   ridge: { crowd: 24, regulars: 5 },
 };
@@ -30,7 +35,7 @@ interface Fan {
   rig: CharacterRig;
   seat: LoungeSeat;
   regular: boolean;
-  track: TrackId;
+  track: Watched;
   /** When they next cheer or wave. */
   nextAt: number;
 }
@@ -45,12 +50,12 @@ export class SpeedwayFans {
   readonly group = new THREE.Group();
   private readonly fans: Fan[] = [];
   /** The middle of each track's stands: fans show only when you're near them. */
-  private readonly centers = new Map<TrackId, THREE.Vector3>();
+  private readonly centers = new Map<Watched, THREE.Vector3>();
 
   constructor() {
     this.group.name = 'speedway-fans';
     const random = seeded(4242);
-    for (const track of Object.keys(CROWDS) as TrackId[]) {
+    for (const track of Object.keys(CROWDS) as Watched[]) {
       const stands = GRANDSTANDS.filter((s) => s.track === track);
       const seats = STAND_SEATS.filter((seat) =>
         stands.some((s) => standRow(s, seat.x, seat.z) >= 0),
@@ -82,10 +87,10 @@ export class SpeedwayFans {
   update(
     time: number,
     viewer: { x: number; z: number },
-    race: (track: TrackId) => 'racing' | 'waiting' | null,
+    race: (track: Watched) => 'racing' | 'waiting' | null,
     taken: ReadonlySet<string>,
   ): void {
-    const near = new Set<TrackId>();
+    const near = new Set<Watched>();
     for (const [track, c] of this.centers)
       if (Math.hypot(viewer.x - c.x, viewer.z - c.z) < SEEN_FROM) near.add(track);
     this.group.visible = near.size > 0;

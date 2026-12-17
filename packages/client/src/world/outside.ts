@@ -14,6 +14,8 @@ import {
   MAPLE_LANE,
   DEALERSHIP,
   SHOP_DEPTH,
+  CHIP_DOWNS,
+  DOWNS_BARN,
   SPEEDWAY,
   VALET_DRIVE,
   VALET_LOT,
@@ -34,6 +36,7 @@ import {
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
+import { buildChipDowns, type ChipDownsScene } from './chipDowns';
 import { buildSpeedway, type SpeedwayScene } from './speedway';
 import { buildTown } from './town';
 import { buildValetLot } from './valetLot';
@@ -72,6 +75,8 @@ export interface OutsideScene {
   houses: THREE.Object3D[];
   /** Chip Speedway: its best-time boards and start lights. */
   speedway: SpeedwayScene;
+  /** Chip Downs, the horse track: the horses run the race book's races. */
+  downs: ChipDownsScene;
   /** Animate: chasing marquee bulbs, the doors, and the sky following the camera. */
   update(
     time: number,
@@ -105,7 +110,7 @@ export function buildOutside(
   ground.add(lower.wall);
   const canopy = buildCanopy(door.x, front, bulbs[1]);
   ground.add(canopy);
-  const fadeables = [lower.wall, canopy];
+  const fadeables: THREE.Object3D[] = [lower.wall, canopy];
   if (upper) {
     const doors = layout.floors.find((f) => f.level === 1)?.balcony?.doors ?? [];
     const wall = buildUpperFacade(wallZ, left, right, bulbs[2], doors);
@@ -131,7 +136,10 @@ export function buildOutside(
   const houses = street.userData.houses as THREE.Object3D[];
   const speedway = buildSpeedway();
   root.add(speedway.root);
+  const downs = buildChipDowns();
+  root.add(downs.root);
   for (const shop of shops) fadeables.push(...shop.fadeables);
+  fadeables.push(...downs.fadeables);
   const sky = buildSky();
   root.add(sky);
 
@@ -142,6 +150,7 @@ export function buildOutside(
     shops,
     houses,
     speedway,
+    downs,
     update(time, dt, camera, people) {
       for (const shop of shops) shop.update(time);
       for (const b of bulbs) b.update(time);
@@ -1055,6 +1064,16 @@ function nearSpeedway(x: number, z: number, margin: number): boolean {
   );
 }
 
+/** Whether a point is within `margin` of Chip Downs (its barn too). */
+function nearDowns(x: number, z: number, margin: number): boolean {
+  return (
+    x > DOWNS_BARN.minX - margin &&
+    x < CHIP_DOWNS.maxX + margin &&
+    z > CHIP_DOWNS.minZ - margin &&
+    z < CHIP_DOWNS.maxZ + margin
+  );
+}
+
 /** Far-off city towers in a ring: dark shapes against the sky, lost in the haze. */
 function addSkyline(g: THREE.Group): void {
   const material = noOutline(toon('#2a1a40'));
@@ -1064,7 +1083,11 @@ function addSkyline(g: THREE.Group): void {
     const w = 8 + ((i * 17) % 8);
     // Out past the edge of town: a tower that would stand on the speedway goes further back.
     let r = 165 + ((i * 53) % 20);
-    while (nearSpeedway(Math.sin(angle) * r, 45 + Math.cos(angle) * r, w / 2 + 12)) r += 10;
+    while (
+      nearSpeedway(Math.sin(angle) * r, 45 + Math.cos(angle) * r, w / 2 + 12) ||
+      nearDowns(Math.sin(angle) * r, 45 + Math.cos(angle) * r, w / 2 + 45)
+    )
+      r += 10;
     const tower = addMesh(g, new THREE.BoxGeometry(w, h, w), material, {
       x: Math.sin(angle) * r,
       y: h / 2,

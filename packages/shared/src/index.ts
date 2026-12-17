@@ -47,3 +47,4 @@ export * from './world/jobs';
 export * from './world/seats';
 export * from './world/pedestrians';
 export * from './world/speedway';
+export * from './world/downs';

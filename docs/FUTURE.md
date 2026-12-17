@@ -65,10 +65,8 @@ can be added without rewriting what exists. See the "Designed for extension" sec
 - **Moving job:** help NPCs carry boxes into a house, once there are more houses in town.
 - **More at the sportsbook** (real NFL moneyline bets and parlays are in): point spreads
   and totals, other leagues (NBA, MLB, college football), and live scores on the TVs.
-- **A real horse track:** Chip Downs outside, with a dirt oval and stands to watch from. It
-  runs the very same races as the race book inside (each race is drawn from its schedule and
-  its revealed seed, so the TVs inside and the horses on the track always match): bet at the
-  window, then go out and watch your horse run.
+- **More at Chip Downs** (the track off Oak Street runs the race book's races live): a betting
+  window at the track itself, and townsfolk who walk over to watch.
 - **Plinko:** drop a chip down the pegs, a provably fair bounce, paid by the slot it lands in.
 - **A gun range** at the casino (target practice for chips, before weapons come to the town).
 - **Planes and helicopters** crossing the sky over town, if they look good enough (a news or

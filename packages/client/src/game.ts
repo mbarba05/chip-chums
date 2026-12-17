@@ -6,6 +6,7 @@
  */
 import {
   BAR,
+  DOWNS_TRACK,
   GRANDSTANDS,
   TRACKS,
   standRow,
@@ -1044,7 +1045,7 @@ export class Game {
     if (seat?.kind !== 'bleacher' && seat?.kind !== 'log') return null;
     const stand = GRANDSTANDS.find((s) => standRow(s, seat.x, seat.z) >= 0);
     if (!stand) return null;
-    const line = TRACKS[stand.track].line;
+    const line = stand.track === 'downs' ? [DOWNS_TRACK] : TRACKS[stand.track].line;
     const mid = line.reduce(
       (m, p) => ({ x: m.x + p.x / line.length, z: m.z + p.z / line.length }),
       {
@@ -1135,7 +1136,12 @@ export class Game {
       this.fans.update(
         time,
         this.player,
-        (track) => this.races.crowd(track),
+        (track) =>
+          track === 'downs'
+            ? this.casino.outside?.downs.racing(this.clock.now())
+              ? 'racing'
+              : 'waiting'
+            : this.races.crowd(track),
         new Set(this.perches.values()),
       );
     }
@@ -1156,6 +1162,7 @@ export class Game {
     this.fader.update(this.camera.position, head, dt);
     // Light the floor we're on.
     this.casino.setViewLevel(this.player.level);
+    this.casino.outside?.downs.update(this.clock.now(), dt, focus);
     this.casino.outside?.update(time, dt, this.camera.position, [
       focus,
       ...this.remotes.positions(),

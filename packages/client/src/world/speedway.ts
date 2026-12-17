@@ -322,7 +322,8 @@ function addGrandstands(g: THREE.Group): void {
   const seats = [toon('#4b8bff'), toon('#3a6fd8')];
   const paving = noOutline(toon('#7d7896'));
   const flagColors = ['#e8414b', '#ffc83d', '#4b8bff', '#2fae64'];
-  const bleachers = GRANDSTANDS.filter((s) => s.style === 'bleachers');
+  // Chip Downs builds its own (see chipDowns.ts).
+  const bleachers = GRANDSTANDS.filter((s) => s.style === 'bleachers' && s.track !== 'downs');
   for (const stand of GRANDSTANDS.filter((s) => s.style === 'bank')) addBank(g, stand);
   for (const stand of bleachers) {
     const length = stand.to - stand.from;
