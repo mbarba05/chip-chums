@@ -209,7 +209,7 @@ The street outside the casino opens onto a small town. Requested by the user on 
   with WASD, Shift to boost, H to honk, E to get out; the server checks driving like
   walking. Still to come: traffic and people walking around town.
 - **10f: jobs.** Pick a job and switch any time, paid in cash, at the job board beside the
-  casino's doors. **Valet (done):** every so often a guest drives in off Main Street, round
+  casino's doors. **Valet (done):** every so often a guest drives in off Main Street (at the wheel, heading west in the casino-side lane toward the lot), round
   the half-circle valet drive to the front doors, and waits with their keys; take them and
   park the car in a bay in the valet lot (west of the food court). Every so often a guest
   comes out to the valet stand: fetch their car round to the doors and they drive away. One

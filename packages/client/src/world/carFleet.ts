@@ -29,8 +29,13 @@ interface Parts {
   /** The driver's eyes, and the steering wheel they look over, in the car's own space. */
   eye: THREE.Vector3;
   wheel: THREE.Vector3;
-  /** Where the driver sits in an open car (a roadster), so they stay in view; null under a roof. */
+  /**
+   * Where the driver sits, so they show: up behind the windshield in an open car (a roadster),
+   * or low behind the windows under a roof.
+   */
   seat: THREE.Vector3 | null;
+  /** How big the driver is drawn in the seat (critters are tall: under a roof they're shrunk to fit). */
+  seatScale: number;
 }
 
 interface Entry {
@@ -107,16 +112,33 @@ export function buildCarMesh(modelId: CarModelId, color: string): Parts {
       z: -L * 0.12,
     });
   } else {
+    // A roof on four pillars over see-through windows, so whoever's at the wheel shows.
+    const roofT = 0.14;
+    const sideH = cabinH - roofT;
     cabin.push(
-      addMesh(root, new THREE.BoxGeometry(W * 0.9, cabinH, cabinL), paint, {
-        y: 0.35 + bodyH + cabinH / 2,
-        z: cabinZ,
-      }),
-      addMesh(root, new THREE.BoxGeometry(W * 0.92, cabinH * 0.6, cabinL * 0.92), glass, {
-        y: 0.35 + bodyH + cabinH * 0.5,
+      addMesh(root, new THREE.BoxGeometry(W * 0.92, roofT, cabinL), paint, {
+        y: top + cabinH - roofT / 2,
         z: cabinZ,
       }),
     );
+    for (const sx of [-1, 1])
+      for (const sz of [-1, 1])
+        cabin.push(
+          addMesh(root, new THREE.BoxGeometry(0.14, sideH, 0.16), paint, {
+            x: sx * (W * 0.45 - 0.07),
+            y: top + sideH / 2,
+            z: cabinZ + sz * (cabinL / 2 - 0.08),
+          }),
+        );
+    const pane = noOutline(
+      toon('#bfeeff', { transparent: true, opacity: 0.32, depthWrite: false }),
+    );
+    const windows = addMesh(root, new THREE.BoxGeometry(W * 0.88, sideH, cabinL - 0.04), pane, {
+      y: top + sideH / 2,
+      z: cabinZ,
+    });
+    windows.castShadow = false;
+    cabin.push(windows);
   }
   if (modelId === 'pickup') {
     // The open bed at the back.
@@ -175,8 +197,24 @@ export function buildCarMesh(modelId: CarModelId, color: string): Parts {
     }).castShadow = false;
   }
   // A roadster's driver sits up behind the wheel (their critter's feet in the footwell).
-  const seat = low ? new THREE.Vector3(driverX, top - 0.55, front - 1.15) : null;
-  return { root, door, wheels, lights: [head, tail], tag: null, cabin, eye, wheel: wheelAt, seat };
+  // Under a roof they're shrunk to fit, their head in the middle of the windows.
+  const sideH = cabinH - 0.14;
+  const seatScale = low ? 1 : THREE.MathUtils.clamp(sideH * 0.62, 0.46, 0.6);
+  const seat = low
+    ? new THREE.Vector3(driverX, top - 0.55, front - 1.15)
+    : new THREE.Vector3(driverX, top + sideH * 0.52 - 1.95 * seatScale, front - 0.9);
+  return {
+    root,
+    door,
+    wheels,
+    lights: [head, tail],
+    tag: null,
+    cabin,
+    eye,
+    wheel: wheelAt,
+    seat,
+    seatScale,
+  };
 }
 
 /** A floating "Ann's Roadster" label over someone's own car. */
@@ -316,11 +354,11 @@ export class CarFleet {
   }
 
   /** Where a car's driver sits in the world, if they're in an open car (null under a roof). */
-  seatOf(id: string): { x: number; y: number; z: number; rotY: number } | null {
+  seatOf(id: string): { x: number; y: number; z: number; rotY: number; scale: number } | null {
     const parts = this.cars.get(id)?.parts;
     if (!parts?.seat) return null;
     const at = parts.root.localToWorld(parts.seat.clone());
-    return { x: at.x, y: at.y, z: at.z, rotY: parts.root.rotation.y };
+    return { x: at.x, y: at.y, z: at.z, rotY: parts.root.rotation.y, scale: parts.seatScale };
   }
 
   /** The body outline of every car except one (for bumping into them). */
