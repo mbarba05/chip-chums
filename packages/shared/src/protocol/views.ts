@@ -6,7 +6,12 @@
  * Typing them here means the server and client can't disagree about the shape.
  * Cards are short strings like "Ah" or "Td"; null is a face-down card.
  */
-import type { HandOutcome, BlackjackLegalActions, PairKind } from '../blackjack/blackjack';
+import type {
+  HandOutcome,
+  BlackjackLegalActions,
+  PairKind,
+  ThreeKind,
+} from '../blackjack/blackjack';
 import type { Dice, Point, TableBet as CrapsTableBet } from '../craps/craps';
 import type { HoldemConfig, LegalActions, Street } from '../poker/holdem';
 import type { PocketColor, RouletteBet } from '../roulette/roulette';
@@ -81,6 +86,13 @@ export interface BlackjackView {
   bets: Record<string, number>;
   /** Perfect Pairs side bets waiting for the deal (beside `bets`). */
   pairBets?: Record<string, number>;
+  /** 21+3 side bets waiting for the deal. */
+  threesBets?: Record<string, number>;
+  /**
+   * The dealer shows an ace and insurance is on offer: who still has to decide, and (for you,
+   * if you're one of them) what it costs.
+   */
+  insurance?: { pending: string[]; cost: number | null } | null;
   bettingEndsAt: number | null;
   turnDeadline: number | null;
   dealer: Array<CardText | null>;
@@ -99,6 +111,10 @@ export interface BlackjackView {
      * what it paid (once the round settles).
      */
     pairs?: { bet: number; result: PairKind | null; payout: number } | null;
+    /** Their 21+3 side bet, the same way (with the dealer's up card). */
+    threes?: { bet: number; result: ThreeKind | null; payout: number } | null;
+    /** Insurance they took: what it cost, and what it paid (once settled). */
+    insurance?: { bet: number; payout: number } | null;
   }>;
   turn: { playerId: string; hand: number } | null;
   legal: BlackjackLegalActions | null;

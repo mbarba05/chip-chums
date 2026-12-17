@@ -11,7 +11,12 @@
  * - double down on any first two cards
  * - split one pair per player (equal value, so K-Q can split); split aces
  *   get one card each, and 21 after a split counts as 21, not blackjack
- * - no insurance or surrender, to keep the table quick and friendly
+ * - insurance: with an ace up, before the dealer peeks, everyone may insure for half their
+ *   bet; it pays 2:1 if the dealer has blackjack, and is lost otherwise (taking it on your
+ *   own blackjack is the same as "even money"). No surrender, to keep the table quick.
+ * - 21+3 side bet (up to the main bet): your first two cards and the dealer's up card as a
+ *   three-card poker hand. Flush 5:1, straight 10:1, three of a kind 30:1, straight flush
+ *   40:1, suited three of a kind 100:1. Decided on the deal, paid when the round settles.
  * - Perfect Pairs side bet (up to the main bet), on your first two cards:
  *   a mixed pair (red and black) pays 6:1, a colored pair (same color) 12:1,
  *   and a perfect pair (the same card twice, from the 6-deck shoe) 25:1.
@@ -48,11 +53,32 @@ export type PairKind = 'mixed' | 'colored' | 'perfect';
 /** Perfect Pairs pays this many to one. */
 export const PAIR_PAYS: Record<PairKind, number> = { mixed: 6, colored: 12, perfect: 25 };
 
-/** A Perfect Pairs side bet: decided on the deal, paid when the round settles. */
-export interface PairsBet {
+/** A side bet decided on the deal and paid when the round settles. */
+export interface SideBet<K extends string> {
   bet: number;
-  /** The pair the first two cards made, or null for none (the bet loses). */
-  result: PairKind | null;
+  /** What the cards made, or null for nothing (the bet loses). */
+  result: K | null;
+  /** Chips returned (stake included) once settled; 0 until then, or if it lost. */
+  payout: number;
+}
+/** A Perfect Pairs side bet. */
+export type PairsBet = SideBet<PairKind>;
+
+/** What a 21+3 side bet can land, from the player's two cards and the dealer's up card. */
+export type ThreeKind = 'flush' | 'straight' | 'trips' | 'straightFlush' | 'suitedTrips';
+
+/** 21+3 pays this many to one. */
+export const THREES_PAYS: Record<ThreeKind, number> = {
+  flush: 5,
+  straight: 10,
+  trips: 30,
+  straightFlush: 40,
+  suitedTrips: 100,
+};
+
+/** Insurance taken: half the main bet, paid 2:1 if the dealer has blackjack. */
+export interface InsuranceBet {
+  bet: number;
   /** Chips returned (stake included) once settled; 0 until then, or if it lost. */
   payout: number;
 }
@@ -63,6 +89,10 @@ export interface BlackjackPlayer {
   hands: BlackjackHand[];
   /** The Perfect Pairs side bet, if they made one. */
   pairs: PairsBet | null;
+  /** The 21+3 side bet, if they made one. */
+  threes: SideBet<ThreeKind> | null;
+  /** Insurance, if they took it. */
+  insurance: InsuranceBet | null;
 }
 
 export interface BlackjackState {
@@ -71,12 +101,17 @@ export interface BlackjackState {
   dealer: Card[];
   shoe: Card[];
   shoePos: number;
-  /** Whose hand is being played, or null once the players are finished. */
+  /** Whose hand is being played, or null once the players are finished (or deciding on insurance). */
   turn: { player: number; hand: number } | null;
+  /**
+   * The dealer shows an ace: insurance is offered, and these players haven't said yet. Nobody
+   * plays (and the dealer doesn't peek) until they all have.
+   */
+  insurance: { pending: string[] } | null;
   isComplete: boolean;
 }
 
-export type BlackjackAction = 'hit' | 'stand' | 'double' | 'split';
+export type BlackjackAction = 'hit' | 'stand' | 'double' | 'split' | 'insure' | 'noInsurance';
 
 export interface BlackjackLegalActions {
   playerId: string;
@@ -92,8 +127,14 @@ export class IllegalBlackjackActionError extends Error {
 }
 
 export interface StartRoundOptions {
-  /** `pairs`: an optional Perfect Pairs side bet, up to the main bet. */
-  players: ReadonlyArray<{ id: string; stack: number; bet: number; pairs?: number }>;
+  /** `pairs` and `threes`: optional Perfect Pairs and 21+3 side bets, each up to the main bet. */
+  players: ReadonlyArray<{
+    id: string;
+    stack: number;
+    bet: number;
+    pairs?: number;
+    threes?: number;
+  }>;
   seed: string;
   config?: BlackjackConfig;
   /**
@@ -128,6 +169,22 @@ export function handTotal(cards: readonly Card[]): HandTotal {
   return { total, soft: softAces > 0 };
 }
 
+/** The three-card poker hand two cards and the dealer's up card make for 21+3, if any. */
+export function threesKind(a: Card, b: Card, up: Card): ThreeKind | null {
+  const suited = a.suit === b.suit && b.suit === up.suit;
+  const [lo, mid, hi] = [a.rank, b.rank, up.rank].sort((x, y) => x - y) as [number, number, number];
+  if (lo === hi) return suited ? 'suitedTrips' : 'trips';
+  // An ace plays high (Q-K-A) or low (A-2-3).
+  const straight = (mid === lo + 1 && hi === mid + 1) || (lo === 2 && mid === 3 && hi === 14);
+  if (straight) return suited ? 'straightFlush' : 'straight';
+  return suited ? 'flush' : null;
+}
+
+/** What insurance costs a player: half their bet (rounded down to whole chips). */
+export function insuranceCost(player: Pick<BlackjackPlayer, 'hands'>): number {
+  return Math.floor(player.hands[0]!.bet / 2);
+}
+
 /** The pair two cards make for Perfect Pairs, if any. */
 export function pairKind(a: Card, b: Card): PairKind | null {
   if (a.rank !== b.rank) return null;
@@ -160,9 +217,12 @@ export function startRound(options: StartRoundOptions): BlackjackState {
       throw new Error(`Bets must be whole chips between ${config.minBet} and ${config.maxBet}`);
     }
     const pairs = p.pairs ?? 0;
-    if (!Number.isInteger(pairs) || pairs < 0 || pairs > p.bet)
-      throw new Error('A Perfect Pairs bet is whole chips, up to the main bet');
-    if (p.bet + pairs > p.stack) throw new Error(`${p.id} cannot cover a bet of ${p.bet + pairs}`);
+    const threes = p.threes ?? 0;
+    for (const side of [pairs, threes])
+      if (!Number.isInteger(side) || side < 0 || side > p.bet)
+        throw new Error('A side bet is whole chips, up to the main bet');
+    if (p.bet + pairs + threes > p.stack)
+      throw new Error(`${p.id} cannot cover a bet of ${p.bet + pairs + threes}`);
   }
 
   const fullShoe = Array.from({ length: config.decks }, createDeck).flat();
@@ -170,8 +230,10 @@ export function startRound(options: StartRoundOptions): BlackjackState {
     config,
     players: players.map((p) => ({
       id: p.id,
-      stack: p.stack - p.bet - (p.pairs ?? 0),
+      stack: p.stack - p.bet - (p.pairs ?? 0) - (p.threes ?? 0),
       pairs: p.pairs ? { bet: p.pairs, result: null, payout: 0 } : null,
+      threes: p.threes ? { bet: p.threes, result: null, payout: 0 } : null,
+      insurance: null,
       hands: [
         {
           cards: [],
@@ -188,6 +250,7 @@ export function startRound(options: StartRoundOptions): BlackjackState {
     shoe: options.shoeOverride ? [...options.shoeOverride] : shuffle(fullShoe, createRng(seed)),
     shoePos: 0,
     turn: null,
+    insurance: null,
     isComplete: false,
   };
 
@@ -201,22 +264,50 @@ export function startRound(options: StartRoundOptions): BlackjackState {
     const [a, b] = p.hands[0]!.cards as [Card, Card];
     p.pairs.result = pairKind(a, b);
   }
+  // So is 21+3, with the dealer's up card (the first one dealt; the second is the hole card).
+  const up = state.dealer[0]!;
+  for (const p of state.players) {
+    if (!p.threes) continue;
+    const [a, b] = p.hands[0]!.cards as [Card, Card];
+    p.threes.result = threesKind(a, b, up);
+  }
 
-  // Dealer peek: a dealer blackjack ends the round before anyone acts.
+  // An ace up: insurance first, for everyone who can cover it.
+  if (up.rank === 14) {
+    const pending = state.players
+      .filter((p) => insuranceCost(p) > 0 && p.stack >= insuranceCost(p))
+      .map((p) => p.id);
+    if (pending.length) {
+      state.insurance = { pending };
+      return state;
+    }
+  }
+  peekAndPlay(state);
+  return state;
+}
+
+/** Dealer peek: a dealer blackjack ends the round before anyone acts; otherwise, play. */
+function peekAndPlay(state: BlackjackState): void {
   if (handTotal(state.dealer).total === 21) {
     settle(state);
-    return state;
+    return;
   }
   for (const p of state.players) {
     const hand = p.hands[0]!;
     if (isNaturalBlackjack(hand)) hand.done = true;
   }
   advanceTurn(state, { player: 0, hand: 0 });
-  return state;
+}
+
+/** What insurance would cost this player, if they still have to decide on it (else null). */
+export function insuranceOffer(state: BlackjackState, playerId: string): number | null {
+  if (!state.insurance?.pending.includes(playerId)) return null;
+  const p = state.players.find((x) => x.id === playerId);
+  return p ? insuranceCost(p) : null;
 }
 
 export function getBlackjackActions(state: BlackjackState): BlackjackLegalActions | null {
-  if (state.isComplete || !state.turn) return null;
+  if (state.isComplete || state.insurance || !state.turn) return null;
   const player = state.players[state.turn.player]!;
   const hand = player.hands[state.turn.hand]!;
   const firstTwo = hand.cards.length === 2;
@@ -242,6 +333,8 @@ export function applyBlackjackAction(
   playerId: string,
   action: BlackjackAction,
 ): BlackjackState {
+  if (action === 'insure' || action === 'noInsurance')
+    return decideInsurance(prev, playerId, action);
   const legal = getBlackjackActions(prev);
   if (!legal) throw new IllegalBlackjackActionError('The round is over');
   if (legal.playerId !== playerId) throw new IllegalBlackjackActionError('It is not your turn');
@@ -298,6 +391,26 @@ export function applyBlackjackAction(
   return state;
 }
 
+/** A player takes or turns down insurance; once everyone has, the dealer peeks. */
+function decideInsurance(
+  prev: BlackjackState,
+  playerId: string,
+  action: 'insure' | 'noInsurance',
+): BlackjackState {
+  const cost = insuranceOffer(prev, playerId);
+  if (cost === null) throw new IllegalBlackjackActionError('There is no insurance to decide');
+  const state = structuredClone(prev);
+  const player = state.players.find((p) => p.id === playerId)!;
+  if (action === 'insure') {
+    player.stack -= cost;
+    player.insurance = { bet: cost, payout: 0 };
+  }
+  const pending = state.insurance!.pending.filter((id) => id !== playerId);
+  state.insurance = pending.length ? { pending } : null;
+  if (!state.insurance) peekAndPlay(state);
+  return state;
+}
+
 /**
  * Point the turn at the first unfinished hand, searching from `from` onwards:
  * the current hand if it is still open, then this player's other hands, then
@@ -334,6 +447,14 @@ function settle(state: BlackjackState): void {
     if (p.pairs?.result) {
       p.pairs.payout = p.pairs.bet * (PAIR_PAYS[p.pairs.result] + 1);
       p.stack += p.pairs.payout;
+    }
+    if (p.threes?.result) {
+      p.threes.payout = p.threes.bet * (THREES_PAYS[p.threes.result] + 1);
+      p.stack += p.threes.payout;
+    }
+    if (p.insurance && dealerBlackjack) {
+      p.insurance.payout = p.insurance.bet * 3;
+      p.stack += p.insurance.payout;
     }
     for (const h of p.hands) {
       const total = handTotal(h.cards).total;

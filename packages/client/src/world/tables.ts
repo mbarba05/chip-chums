@@ -299,33 +299,51 @@ function buildBlackjack(g: THREE.Group, seatCount: number, seats: THREE.Vector3[
     BJ_FELT_DEPTH / BJ_FELT_R;
   addBlackjackLayout(g, seatCount);
   chipTray(g, 0, BLACKJACK_FELT_Y - 0.01, -0.5, 1.0);
-  addPairsPlacard(g, 1.85, -0.5);
+  addPlacard(g, 1.85, -0.5, -0.35, 'PERFECT PAIRS', PALETTE.gold, [
+    'Perfect pair  25:1',
+    'Colored pair  12:1',
+    'Mixed pair  6:1',
+  ]);
+  addPlacard(g, -1.85, -0.5, 0.35, '21+3', '#ff8cbe', [
+    'Suited trips  100:1',
+    'Straight flush  40:1',
+    'Three of a kind  30:1',
+    'Straight  10:1  ·  Flush  5:1',
+  ]);
   addSeats(g, 'blackjack', seatCount, seats);
 }
 
 /** The blackjack felt's top. */
 export const BLACKJACK_FELT_Y = 1.18;
 
-/** A little stand-up sign at the dealer's corner with the Perfect Pairs pay table. */
-function addPairsPlacard(g: THREE.Group, x: number, z: number): void {
+/** A little stand-up sign at one of the dealer's corners with a side bet's pay table. */
+function addPlacard(
+  g: THREE.Group,
+  x: number,
+  z: number,
+  turn: number,
+  title: string,
+  color: string,
+  lines: string[],
+): void {
   const tex = canvasTexture(320, 200, (c, w, h) => {
     c.fillStyle = PALETTE.night;
     c.beginPath();
     c.roundRect(4, 4, w - 8, h - 8, 22);
     c.fill();
     c.lineWidth = 6;
-    c.strokeStyle = PALETTE.gold;
+    c.strokeStyle = color;
     c.stroke();
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    c.fillStyle = PALETTE.gold;
+    c.fillStyle = color;
     c.font = `900 34px ${FONT}`;
-    c.fillText('PERFECT PAIRS', w / 2, 40);
+    c.fillText(title, w / 2, 40);
     c.fillStyle = PALETTE.cream;
-    c.font = `800 27px ${FONT}`;
-    c.fillText('Perfect pair  25:1', w / 2, 92);
-    c.fillText('Colored pair  12:1', w / 2, 128);
-    c.fillText('Mixed pair  6:1', w / 2, 164);
+    const size = lines.length > 3 ? 22 : 27;
+    c.font = `800 ${size}px ${FONT}`;
+    const gap = lines.length > 3 ? 30 : 36;
+    lines.forEach((line, i) => c.fillText(line, w / 2, 92 + i * gap - (lines.length > 3 ? 8 : 0)));
   });
   const stand = new THREE.Group();
   stand.position.set(x, BLACKJACK_FELT_Y, z);
@@ -342,9 +360,12 @@ function addPairsPlacard(g: THREE.Group, x: number, z: number): void {
     y: 0.17,
   });
   back.rotation.x = -0.2;
-  stand.rotation.y = -0.35;
+  stand.rotation.y = turn;
   g.add(stand);
 }
+
+/** How far out the insurance line runs (as a share of the way to the rail). */
+const BJ_INSURANCE_F = 0.48;
 
 /** Where the dealer's cards go: just in front of the chip tray. */
 export const BLACKJACK_DEALER_Z = -0.08;
@@ -361,6 +382,10 @@ const feltAt = (a: number, f: number) =>
 export function blackjackSpots(seatCount: number): Array<{
   bet: THREE.Vector3;
   pairs: THREE.Vector3;
+  /** The 21+3 circle: on the betting circle's other side, a little toward the dealer. */
+  threes: THREE.Vector3;
+  /** Where insurance chips go: on the insurance line, in front of the cards. */
+  insurance: THREE.Vector3;
   cards: THREE.Vector3;
   facing: number;
 }> {
@@ -373,7 +398,12 @@ export function blackjackSpots(seatCount: number): Array<{
     const pairs = bet
       .clone()
       .add(new THREE.Vector3(-Math.cos(facing), 0, Math.sin(facing)).multiplyScalar(0.38));
-    return { bet, pairs, cards, facing };
+    // Clear of the winnings, which stack on that side of the betting circle.
+    const threes = feltAt(a, 0.76).add(
+      new THREE.Vector3(Math.cos(facing), 0, -Math.sin(facing)).multiplyScalar(0.36),
+    );
+    const insurance = feltAt(a, BJ_INSURANCE_F);
+    return { bet, pairs, threes, insurance, cards, facing };
   });
 }
 
@@ -451,6 +481,7 @@ function addBlackjackLayout(g: THREE.Group, seatCount: number): void {
     const pz = (z: number) => (z - BJ_EDGE_Z) * PX;
     const white = 'rgba(255, 255, 255, 0.85)';
     const gold = 'rgba(255, 216, 77, 0.95)';
+    const pink = 'rgba(255, 140, 190, 0.95)';
     c.strokeStyle = white;
     c.fillStyle = white;
     c.lineWidth = 5;
@@ -475,9 +506,18 @@ function addBlackjackLayout(g: THREE.Group, seatCount: number): void {
       }
     };
     c.fillStyle = gold;
-    arc('BLACKJACK PAYS 3 TO 2', 0.465, 34);
+    arc('BLACKJACK PAYS 3 TO 2', 0.4, 30);
+    // The insurance line: a band of its own, where insurance bets sit.
+    for (const edge of [BJ_INSURANCE_F - 0.035, BJ_INSURANCE_F + 0.035]) {
+      c.strokeStyle = gold;
+      c.lineWidth = 3;
+      c.beginPath();
+      c.ellipse(px(0), pz(BJ_EDGE_Z), R * edge * PX, D * edge * PX, 0, 0.12, Math.PI - 0.12);
+      c.stroke();
+    }
     c.fillStyle = white;
-    arc('DEALER STANDS ON ALL 17s', 0.54, 20);
+    arc('INSURANCE PAYS 2 TO 1', BJ_INSURANCE_F, 20);
+    arc('DEALER STANDS ON ALL 17s', 0.555, 18);
     // A line round the inside of the rail.
     c.beginPath();
     c.ellipse(px(0), pz(BJ_EDGE_Z), (R - 0.1) * PX, (D - 0.1) * PX, 0, 0, Math.PI);
@@ -501,6 +541,19 @@ function addBlackjackLayout(g: THREE.Group, seatCount: number): void {
       c.font = `900 15px ${FONT}`;
       c.fillStyle = gold;
       c.fillText('PAIRS', 0, 1);
+      c.restore();
+      // The 21+3 circle, in pink.
+      c.strokeStyle = pink;
+      c.lineWidth = 4;
+      c.beginPath();
+      c.arc(px(spot.threes.x), pz(spot.threes.z), 0.1 * PX, 0, Math.PI * 2);
+      c.stroke();
+      c.save();
+      c.translate(px(spot.threes.x), pz(spot.threes.z));
+      c.rotate(-spot.facing);
+      c.font = `900 17px ${FONT}`;
+      c.fillStyle = pink;
+      c.fillText('21+3', 0, 1);
       c.restore();
       // The card box, turned to face its chair: upright, the shape of the cards dealt in it.
       c.strokeStyle = white;
