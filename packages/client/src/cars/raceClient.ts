@@ -25,6 +25,7 @@ import {
 } from '@chip-chums/shared';
 import type * as THREE from 'three';
 import { sound } from '../audio/sound';
+import { setOnGround } from './onGround';
 import { h } from '../ui/dom';
 import { buildCarMesh } from '../world/carFleet';
 import { formatRaceTime, type SpeedwayScene } from '../world/speedway';
@@ -206,8 +207,7 @@ export class RaceClient {
         // Off the track a couple of seconds after they finish, out of everyone's way.
         mesh.visible = seconds < rivalFinish(t, rival, r.slot) + 2;
         const p = rivalPose(t, rival, r.slot, seconds);
-        mesh.position.set(p.x, 0, p.z);
-        mesh.rotation.y = p.rotY;
+        setOnGround(mesh, p.x, p.z, p.rotY);
       }
     }
   }

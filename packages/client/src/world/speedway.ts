@@ -1,6 +1,7 @@
 /**
  * Chip Speedway, drawn from the shared track layout: the asphalt oval with
- * red-and-white curbs, the dirt track with hay bales, start/finish lines and
+ * red-and-white curbs, the dirt track with hay bales, Ridge Run over its
+ * hills (the ground is a grid lifted by terrainHeight), start/finish lines and
  * a light gantry over each, a wall of tires round the lot, the gate arch at
  * the end of Oak Street, bleachers, and a board of best times per track.
  *
@@ -8,10 +9,14 @@
  * the rest of the town.
  */
 import {
+  BOARD_POST_SPREAD,
+  RECORD_BOARDS,
   SPEEDWAY,
   SPEEDWAY_GATE,
   TRACKS,
   TRACK_IDS,
+  locateOnTrack,
+  terrainHeight,
   trackPoint,
   type RaceTrack,
   type TrackId,
@@ -28,7 +33,7 @@ export interface SpeedwayScene {
   setLights(track: TrackId, lights: number | 'green'): void;
 }
 
-/** A flat band following a track: `from`–`to` meters out from its center line. */
+/** A band following a track: `from`–`to` meters out from its center line, `y` above the ground. */
 function ribbon(
   track: RaceTrack,
   from: number,
@@ -45,7 +50,7 @@ function ribbon(
     const s = (i % n) * (track.length / n);
     for (const [k, off] of [from, to].entries()) {
       const p = trackPoint(track, s, off);
-      positions.push(p.x, y, p.z);
+      positions.push(p.x, y + (hilly(track) ? terrainHeight(p.x, p.z) : 0), p.z);
       uvs.push(k, (i * track.length * vPerMeter) / n);
     }
     if (i < n) {
@@ -60,11 +65,61 @@ function ribbon(
   geometry.computeVertexNormals();
   // Make sure it faces up whichever way the strip winds.
   const normals = geometry.attributes.normal!;
-  for (let i = 0; i < normals.count; i++) normals.setXYZ(i, 0, 1, 0);
+  for (let i = 0; i < normals.count; i++)
+    if (normals.getY(i) < 0)
+      normals.setXYZ(i, -normals.getX(i), -normals.getY(i), -normals.getZ(i));
   const mesh = new THREE.Mesh(geometry, material);
   material.side = THREE.DoubleSide;
   mesh.receiveShadow = true;
   return mesh;
+}
+
+const hilly = (track: RaceTrack) => track.heights.some((h) => h > 0);
+
+/**
+ * The lot's grass: a grid, lifted into hills round Ridge Run (flat everywhere else), and a
+ * plain margin round the outside so the ground runs on past the fence.
+ */
+function addGround(g: THREE.Group): void {
+  const CELL = 2;
+  const { minX, maxX, minZ, maxZ } = SPEEDWAY;
+  const nx = Math.ceil((maxX - minX) / CELL);
+  const nz = Math.ceil((maxZ - minZ) / CELL);
+  const geometry = new THREE.PlaneGeometry(maxX - minX, maxZ - minZ, nx, nz);
+  geometry.rotateX(-Math.PI / 2);
+  const pos = geometry.attributes.position!;
+  const cx = (minX + maxX) / 2;
+  const cz = (minZ + maxZ) / 2;
+  const under: number[] = [];
+  for (let i = 0; i < pos.count; i++) {
+    const x = cx + pos.getX(i);
+    const z = cz + pos.getZ(i);
+    pos.setY(i, terrainHeight(x, z));
+    if (
+      TRACK_IDS.some((id) => {
+        const t = TRACKS[id];
+        return locateOnTrack(t, x, z).off < t.width / 2 + 1.6;
+      })
+    )
+      under.push(i);
+  }
+  // Lit as the hills are, then tucked a little under the roads and their curbs (or the grass
+  // shows through them in patches: the road is laid in long strips, the grass in a finer grid).
+  geometry.computeVertexNormals();
+  for (const i of under) pos.setY(i, pos.getY(i) - 0.04);
+  const lawn = addMesh(g, geometry, noOutline(toon('#2c6b40')), { x: cx, y: 0.008, z: cz });
+  lawn.castShadow = false;
+  lawn.receiveShadow = true;
+  // Past the fence (beyond the town's own grass, out east): the same dark grass as town.
+  const MARGIN = 60;
+  const outer = addMesh(
+    g,
+    new THREE.PlaneGeometry(maxX - minX + MARGIN * 2, maxZ - minZ + MARGIN * 2),
+    noOutline(toon('#22382c')),
+    { x: cx, y: -0.2, z: cz },
+  );
+  outer.rotation.x = -Math.PI / 2;
+  outer.castShadow = false;
 }
 
 const surfaceTexture = (base: string, speck: string) =>
@@ -92,7 +147,7 @@ function addTrack(g: THREE.Group, track: RaceTrack): void {
       -track.width / 2,
       track.width / 2,
       noOutline(toon('#ffffff', { map: tex })),
-      0.02,
+      0.06,
       1 / 6,
     ),
   );
@@ -117,7 +172,7 @@ function addTrack(g: THREE.Group, track: RaceTrack): void {
           inner,
           inner + side * 0.8,
           noOutline(toon('#ffffff', { map: stripes })),
-          0.03,
+          0.07,
           1 / 3,
         ),
       );
@@ -126,7 +181,7 @@ function addTrack(g: THREE.Group, track: RaceTrack): void {
     // Rutted edges.
     for (const side of [-1, 1]) {
       const inner = (side * track.width) / 2;
-      g.add(ribbon(track, inner, inner + side * 0.6, noOutline(toon('#6b4426')), 0.025, 1));
+      g.add(ribbon(track, inner, inner + side * 0.6, noOutline(toon('#6b4426')), 0.065, 1));
     }
     for (const b of track.bales) addBale(g, b.x, b.z);
   }
@@ -143,7 +198,7 @@ function addTrack(g: THREE.Group, track: RaceTrack): void {
     g,
     new THREE.PlaneGeometry(track.width, 1.2),
     noOutline(toon('#ffffff', { map: checks })),
-    { x: start.x, y: 0.04, z: start.z },
+    { x: start.x, y: 0.08, z: start.z },
   );
   // Lying flat, across the way the track runs.
   line.rotation.order = 'YXZ';
@@ -155,7 +210,7 @@ function addTrack(g: THREE.Group, track: RaceTrack): void {
   for (const slot of track.grid) {
     const mark = addMesh(g, new THREE.PlaneGeometry(2.4, 0.25), white, {
       x: slot.x + Math.sin(slot.rotY) * 2.6,
-      y: 0.035,
+      y: 0.075,
       z: slot.z + Math.cos(slot.rotY) * 2.6,
     });
     mark.rotation.order = 'YXZ';
@@ -371,7 +426,7 @@ function addBoard(g: THREE.Group, track: RaceTrack, x: number, z: number, turn: 
   board.rotation.y = turn;
   for (const s of [-1, 1])
     addMesh(board, new THREE.BoxGeometry(0.25, 4.5, 0.25), toon('#2a1838'), {
-      x: s * 2.2,
+      x: s * BOARD_POST_SPREAD,
       y: 2.25,
     });
   // A face on each side: readable from the street and from the track.
@@ -402,16 +457,8 @@ export function formatRaceTime(ms: number): string {
 export function buildSpeedway(): SpeedwayScene {
   const g = new THREE.Group();
   g.name = 'speedway';
-  // The infield grass, a shade brighter than the town's.
-  const w = SPEEDWAY.maxX - SPEEDWAY.minX;
-  const d = SPEEDWAY.maxZ - SPEEDWAY.minZ;
-  const lawn = addMesh(g, new THREE.PlaneGeometry(w, d), noOutline(toon('#2c6b40')), {
-    x: (SPEEDWAY.minX + SPEEDWAY.maxX) / 2,
-    y: 0.008,
-    z: (SPEEDWAY.minZ + SPEEDWAY.maxZ) / 2,
-  });
-  lawn.rotation.x = -Math.PI / 2;
-  lawn.castShadow = false;
+  // The infield grass, a shade brighter than the town's (and hilly out east).
+  addGround(g);
   // The gate's apron from the end of Oak Street.
   const apron = addMesh(
     g,
@@ -431,10 +478,16 @@ export function buildSpeedway(): SpeedwayScene {
   const gantries = Object.fromEntries(
     TRACK_IDS.map((id) => [id, addGantry(g, TRACKS[id])]),
   ) as Record<TrackId, Gantry>;
+  const board = (id: TrackId) => {
+    const b = RECORD_BOARDS[id];
+    return addBoard(g, TRACKS[id], b.x, b.z, b.rotY);
+  };
   const boards: Record<TrackId, (r: Array<{ name: string; ms: number }>) => void> = {
-    // At the gate's south corner, between it and the stands: you pass it on the way in.
-    oval: addBoard(g, TRACKS.oval, SPEEDWAY_GATE.minX + 3.5, SPEEDWAY_GATE.minZ - 1.7, 0),
-    dirt: addBoard(g, TRACKS.dirt, SPEEDWAY.maxX - 6, SPEEDWAY.maxZ + 1.5, Math.PI),
+    // The oval's at the gate's south corner, between it and the stands: you pass it on the
+    // way in. The others stand by their tracks, on the flat.
+    oval: board('oval'),
+    dirt: board('dirt'),
+    ridge: board('ridge'),
   };
   mergeStatic(g);
   return {

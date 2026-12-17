@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CAR_MODELS, CAR_OBSTACLES, onRoad, stepCar } from './cars';
 import {
+  GRID_SLOTS,
   SPEEDWAY,
   TRACKS,
   TRACK_IDS,
@@ -8,6 +9,8 @@ import {
   rivalFinish,
   rivalPose,
   surfaceAt,
+  terrainHeight,
+  trackHeight,
   trackPoint,
 } from './speedway';
 
@@ -127,6 +130,53 @@ describe('Chip Speedway', () => {
         expect(start.x).toBeCloseTo(t.grid[slot]!.x, 5);
         expect(start.z).toBeCloseTo(t.grid[slot]!.z, 5);
       });
+    }
+  });
+
+  it('runs Ridge Run long, over hills, from a flat start', () => {
+    const { ridge, oval, dirt } = TRACKS;
+    expect(ridge.length).toBeGreaterThan(2.5 * dirt.length);
+    expect(Math.max(...ridge.heights)).toBeGreaterThan(6);
+    // Flat where the grid lines up and the gantry stands.
+    for (const slot of ridge.grid) expect(terrainHeight(slot.x, slot.z)).toBe(0);
+    expect(trackHeight(ridge, 0)).toBe(0);
+    // Never steeper than a cartoon car can manage.
+    for (let s = 0; s < ridge.length; s += 1)
+      expect(Math.abs(trackHeight(ridge, s + 1) - trackHeight(ridge, s))).toBeLessThan(0.18);
+    // The other tracks, and the town, stay flat.
+    for (const t of [oval, dirt])
+      for (const p of t.line.filter((_, i) => i % 10 === 0))
+        expect(terrainHeight(p.x, p.z)).toBe(0);
+    expect(terrainHeight(0, 26)).toBe(0);
+  });
+
+  it('lays the ground over the hills with the road on it and no steps in between', () => {
+    const { ridge } = TRACKS;
+    // Across the road and its curbs, the ground is the road's height there.
+    for (let s = 0; s < ridge.length; s += 2)
+      for (const off of [-ridge.width / 2 - 0.8, 0, ridge.width / 2 + 0.8]) {
+        const p = trackPoint(ridge, s, off);
+        expect(Math.abs(terrainHeight(p.x, p.z) - trackHeight(ridge, s)), `at ${s}m`).toBeLessThan(
+          0.12,
+        );
+      }
+    // A walk across the hills, a meter at a time, never meets a cliff.
+    for (let x = 140; x < 258; x += 4)
+      for (let z = 88; z < 226; z += 1)
+        expect(
+          Math.abs(terrainHeight(x, z + 1) - terrainHeight(x, z)),
+          `at ${x},${z}`,
+        ).toBeLessThan(1.2);
+  });
+
+  it('gives every track a grid of eight and rivals in lanes of their own', () => {
+    for (const id of TRACK_IDS) {
+      const t = TRACKS[id];
+      expect(t.grid).toHaveLength(GRID_SLOTS);
+      expect(t.rivals.length).toBeGreaterThanOrEqual(4);
+      const lanes = t.rivals.map((r) => r.lane).sort((a, b) => a - b);
+      for (let i = 1; i < lanes.length; i++)
+        expect(lanes[i]! - lanes[i - 1]!).toBeGreaterThanOrEqual(2);
     }
   });
 });

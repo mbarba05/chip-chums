@@ -241,7 +241,7 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   /** Your car just hit something: everyone hears the bang and sees the smoke. */
   z.object({ type: z.literal('carCrash') }),
   /** Line up on a speedway track's grid (driving, near its start line). */
-  z.object({ type: z.literal('joinRace'), track: z.enum(['oval', 'dirt']) }),
+  z.object({ type: z.literal('joinRace'), track: z.enum(['oval', 'dirt', 'ridge']) }),
   /** Pull out of the race you're in. */
   z.object({ type: z.literal('leaveRace') }),
   /** Ask a patron (an NPC) to give up their seat at a full table: they move along, you sit. */

@@ -192,6 +192,8 @@ export function barStools(bar: StationLayout): LoungeSeat[] {
 export interface AreaLayout {
   id: string;
   name: string;
+  /** Takes in the town outside (and so the speedway's hills). */
+  outdoors?: true;
   /** The building's walkable floor; its walls stand just outside. Floors can add regions beyond it. */
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   spawn: { x: number; z: number; rotY: number };
@@ -972,6 +974,7 @@ const DEALERS: Circle[] = TABLES.flatMap((t) => {
 
 export const CASINO_FLOOR: AreaLayout = {
   id: 'casino-floor',
+  outdoors: true,
   name: 'Casino Floor',
   bounds: BUILDING,
   // On the far half of the crosswalk across Main Street, facing the casino: the whole front

@@ -83,7 +83,11 @@ export interface RaceHost {
 /** How long the results stay up after a race. */
 const RESULTS_MS = 15000;
 /** Best times kept per track, for every lobby on this server. */
-const RECORDS: Record<TrackId, Array<{ name: string; ms: number }>> = { oval: [], dirt: [] };
+const RECORDS: Record<TrackId, Array<{ name: string; ms: number }>> = {
+  oval: [],
+  dirt: [],
+  ridge: [],
+};
 
 export class Raceway {
   private readonly races = new Map<TrackId, Race>();

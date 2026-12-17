@@ -1,6 +1,7 @@
 import {
   RACE_COUNTDOWN_MS,
   RACE_GATHER_MS,
+  MAX_RACERS,
   STREET_CARS,
   THEFT_MIN_MS,
   TRACKS,
@@ -8,6 +9,7 @@ import {
   rivalFinish,
   trackPoint,
   type RaceView,
+  type TrackId,
 } from '@chip-chums/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MemoryAccountStore } from './accounts/memoryStore';
@@ -39,8 +41,8 @@ function serverCar(id: string): ServerCar {
   return [...lots.values()][0]!.cars.get(id)!;
 }
 
-/** Steal street car `i` and drive it (by magic) to the oval's start line. */
-function atTheTrack(c: FakeClient, i: number): string {
+/** Steal street car `i` and drive it (by magic) to a track's start line (the oval's, unless told). */
+function atTheTrack(c: FakeClient, i: number, track: TrackId = 'oval'): string {
   const car = STREET_CARS[i]!;
   Object.assign(c.session, { x: car.x, z: car.z - 2.4, level: 0 });
   c.send({ type: 'stealCar', carId: car.id });
@@ -48,7 +50,7 @@ function atTheTrack(c: FakeClient, i: number): string {
   c.send({ type: 'theftResult', carId: car.id, ok: true });
   time += THEFT_MIN_MS.wire + 500;
   c.send({ type: 'theftResult', carId: car.id, ok: true });
-  const start = trackPoint(TRACKS.oval, -12, 4);
+  const start = trackPoint(TRACKS[track], -12, 4);
   Object.assign(serverCar(car.id), start);
   Object.assign(c.session, { x: start.x, z: start.z });
   return car.id;
@@ -77,6 +79,28 @@ function drive(c: FakeClient, from: number, to: number, lane = 0): void {
 }
 
 describe('the speedway', () => {
+  it('races six players at once on Ridge Run, with rivals in the slots behind them', () => {
+    const racers = Array.from({ length: MAX_RACERS }, (_, i) => joined(`Racer ${i}`));
+    expect(racers).toHaveLength(6);
+    racers.forEach((c, i) => {
+      atTheTrack(c, i, 'ridge');
+      c.send({ type: 'joinRace', track: 'ridge' });
+    });
+    const view = racers[0]!
+      .received('race')
+      .filter((m) => m.track === 'ridge')
+      .at(-1)!.race!;
+    // A full grid of players doesn't wait: straight to the countdown.
+    expect(view.phase).toBe('countdown');
+    expect(view.racers.map((r) => r.slot)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(view.rivals.map((r) => r.slot)).toEqual([6, 7]);
+    // A seventh player waits for the next one.
+    const late = joined('Late');
+    atTheTrack(late, 6, 'ridge');
+    late.send({ type: 'joinRace', track: 'ridge' });
+    expect(late.last('error')?.message).toMatch(/race is on/);
+  });
+
   it('lines racers up on the grid, holds them there through the countdown, then lets them go', () => {
     const a = joined('Ann');
     const b = joined('Bo');
@@ -99,7 +123,7 @@ describe('the speedway', () => {
     const counting = race(a)!;
     expect(counting.phase).toBe('countdown');
     // Rivals fill the slots behind the two players.
-    expect(counting.rivals.map((r) => r.slot)).toEqual([2, 3, 4]);
+    expect(counting.rivals.map((r) => r.slot)).toEqual([2, 3, 4, 5, 6]);
     expect(counting.clockMs).toBe(-RACE_COUNTDOWN_MS);
     advance(RACE_COUNTDOWN_MS);
     expect(race(a)!.phase).toBe('racing');
