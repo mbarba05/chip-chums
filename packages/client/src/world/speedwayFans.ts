@@ -5,6 +5,7 @@
  * stays home.
  */
 import {
+  CASINO_BACK,
   GRANDSTANDS,
   STAND_SEATS,
   lookFor,
@@ -28,6 +29,15 @@ const CROWDS: Record<Watched, { crowd: number; regulars: number }> = {
 };
 /** Close enough to see them (the fog hides them past this). */
 const SEEN_FROM = 110;
+/**
+ * Chip Downs is right behind the casino, close enough to count as near from the front
+ * steps, but the building hides it: its crowd (dozens of critters, a lot to draw) shows only
+ * from the back of the casino, by the back door, or out there.
+ */
+function inSight(track: Watched, viewer: { x: number; z: number }): boolean {
+  return track !== 'downs' || viewer.z < CASINO_BACK + 4;
+}
+
 /** Seats are a cushion's height; a sitting critter rests this far below it. */
 const SIT_DROP = 0.53;
 
@@ -68,6 +78,9 @@ export class SpeedwayFans {
       const { crowd, regulars } = CROWDS[track];
       for (const [i, seat] of seats.slice(0, crowd).entries()) {
         const rig = buildCharacter(lookFor(random));
+        // A stand full of critters, each drawn again into the shadow map, costs too much
+        // frame rate for shadows you'd hardly see under the stand's roof.
+        rig.root.traverse((o) => (o.castShadow = false));
         rig.root.position.set(seat.x, 0, seat.z);
         rig.root.rotation.y = seat.rotY;
         rig.setSitting(true, seat.height - SIT_DROP);
@@ -92,7 +105,8 @@ export class SpeedwayFans {
   ): void {
     const near = new Set<Watched>();
     for (const [track, c] of this.centers)
-      if (Math.hypot(viewer.x - c.x, viewer.z - c.z) < SEEN_FROM) near.add(track);
+      if (Math.hypot(viewer.x - c.x, viewer.z - c.z) < SEEN_FROM && inSight(track, viewer))
+        near.add(track);
     this.group.visible = near.size > 0;
     if (!near.size) return;
     const on = new Map([...near].map((t) => [t, race(t)]));

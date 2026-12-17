@@ -89,7 +89,8 @@ export function buildChipDowns(): ChipDownsScene {
     racing: (now) => downsRacing(horses.raceAt(now).race, now),
     update(now, dt, viewer) {
       const near = Math.hypot(viewer.x - LOT_MIDDLE.x, viewer.z - LOT_MIDDLE.z) < SEEN_FROM;
-      root.visible = near;
+      // Drawn only from out back (the casino hides it from the front); heard from nearer.
+      root.visible = near && viewer.z < CASINO_BACK + 4;
       if (!near) return;
       shown += dt;
       // The tote board: about ten pictures a second.

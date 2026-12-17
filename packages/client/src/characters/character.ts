@@ -8,6 +8,7 @@
 import type { Avatar, Emote } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { PALETTE, addMesh, noOutline, toon } from '../style/toon';
+import { trimShadows } from '../style/detail';
 import { SPECIES_PARTS, bellyColor, type AccessoryId, type SpeciesParts } from './parts';
 import {
   FIT_SCALE,
@@ -321,6 +322,7 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
     for (const e of eyes) e.scale.y = 1 - droop;
   };
 
+  trimShadows(root);
   return {
     root,
     head,

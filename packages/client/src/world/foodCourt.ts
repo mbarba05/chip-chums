@@ -12,6 +12,7 @@ import {
   type FoodStall,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
+import { markDynamic, mergeStatic } from '../style/merge';
 import { buildCharacter, type CharacterRig } from '../characters/character';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 
@@ -89,6 +90,10 @@ export function buildFoodCourt(parent: THREE.Object3D, layout: AreaLayout): Food
       },
     );
   }
+  // Everything but the cooks stands still: merge it (hundreds of meshes into a few).
+  for (const cook of cooks.values()) markDynamic(cook.root);
+  for (const b of blockers) b.userData.blocker = true;
+  blockers.splice(0, blockers.length, ...mergeStatic(g));
   const light = new THREE.PointLight('#ffe2b0', 40, 26, 1.4);
   light.position.set(CAFE_TABLES[2]!.x, 7, (CAFE_TABLES[0]!.z + CAFE_TABLES[1]!.z) / 2);
   g.add(light);
