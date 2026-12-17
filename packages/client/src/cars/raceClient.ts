@@ -137,6 +137,13 @@ export class RaceClient {
   }
 
   /** Every frame: keys, rivals, lights and the readout. */
+  /** What the crowd in the stands is watching: a race under way, one lining up, or nothing. */
+  crowd(): 'racing' | 'waiting' | null {
+    const phases = [...this.races.values()].map((r) => r.view.phase);
+    if (phases.some((p) => p === 'racing' || p === 'countdown')) return 'racing';
+    return phases.length ? 'waiting' : null;
+  }
+
   frame(input: { wasPressed(code: string): boolean }): void {
     const now = performance.now();
     this.moveRivals(now);

@@ -329,7 +329,8 @@ const NAMES = [
 const FURS = ['#ff9f3a', '#f5f0e6', '#9aa0b5', '#a0703a', '#ff7aa8', '#5b5b6e', '#d9a066'];
 const OUTFITS = ['#3cc6c0', '#d9344a', '#4b8bff', '#ffc83d', '#7b4bd1', '#2fae64', '#ff8a3d'];
 
-function lookFor(random: () => number): Avatar {
+/** A random townsfolk look (for pedestrians, and fans in the stands). */
+export function lookFor(random: () => number): Avatar {
   const pick = <T>(xs: readonly T[]) => xs[Math.floor(random() * xs.length)]!;
   const some = <T>(xs: readonly T[], chance: number) => (random() < chance ? pick(xs) : undefined);
   const avatar: Avatar = {

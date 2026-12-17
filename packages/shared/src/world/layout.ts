@@ -7,7 +7,7 @@
  * layout, not rewriting either side.
  */
 import type { GameKind, TableStakes } from '../protocol/messages';
-import { SPEEDWAY, SPEEDWAY_GATE } from './speedway';
+import { SPEEDWAY, SPEEDWAY_GATE, STAND_SEATS, STAND_WALKS } from './speedway';
 import { FOOD_STALLS } from '../core/food';
 
 /** Which floor something is on: 0 is the ground floor. Leaving it out means 0. */
@@ -131,7 +131,7 @@ export interface StationLayout extends OnLevel {
 /** A seat that isn't at a game table: a bar stool or a lounge couch. Anyone can sit. */
 export interface LoungeSeat extends OnLevel {
   id: string;
-  kind: 'stool' | 'couch' | 'bench' | 'chair';
+  kind: 'stool' | 'couch' | 'bench' | 'chair' | 'bleacher';
   /** Where a seated critter sits, and which way it faces. */
   x: number;
   z: number;
@@ -1115,6 +1115,7 @@ export const CASINO_FLOOR: AreaLayout = {
     ...barStools(BAR),
     ...[...COUCHES, ...VIP_COUCHES, ...BALCONY_COUCHES, ...TOWN_BENCHES].flatMap((c) => c.seats),
     ...CAFE_SEATS,
+    ...STAND_SEATS,
   ],
   tvs: [
     { id: 'tv-lounge', x: -8.5, y: 4.6, z: -14.62, rotY: 0, width: 5.2 },
@@ -1156,6 +1157,7 @@ export const CASINO_FLOOR: AreaLayout = {
         ...SIDE_STREET_AREAS,
         SPEEDWAY_GATE,
         SPEEDWAY,
+        ...STAND_WALKS,
         PARK,
         PARK_GATE,
         ...SHOP_INTERIORS.flatMap((s) => [s.room, s.door]),

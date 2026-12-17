@@ -3,13 +3,17 @@
  * red-and-white curbs, the dirt track with hay bales, Ridge Run over its
  * hills (the ground is a grid lifted by terrainHeight), start/finish lines and
  * a light gantry over each, a wall of tires round the lot, the gate arch at
- * the end of Oak Street, bleachers, and a board of best times per track.
+ * the end of Oak Street, grandstands you can climb and sit in, and a board of best times per track.
  *
  * All static except the boards and the start lights, so it's merged like
  * the rest of the town.
  */
 import {
   BOARD_POST_SPREAD,
+  GRANDSTANDS,
+  STAND_RISE,
+  STAND_RUN,
+  STAND_WALKS,
   RECORD_BOARDS,
   SPEEDWAY,
   SPEEDWAY_GATE,
@@ -302,40 +306,72 @@ function addGateArch(g: THREE.Group): void {
   }
 }
 
-/** Bleachers outside the west fence, looking over the oval. */
-function addBleachers(g: THREE.Group): void {
-  const seat = toon('#4b8bff');
-  const frame = toon('#d8d4e6');
-  for (const [z0, z1] of [
-    [120, 160],
-    [88, 100],
-  ] as const) {
-    const length = z1 - z0;
-    for (let row = 0; row < 5; row++) {
-      const x = SPEEDWAY.minX - 2.5 - row * 1.1;
-      const y = 0.5 + row * 0.7;
-      addMesh(g, new THREE.BoxGeometry(1.1, 0.3, length), seat, { x, y, z: (z0 + z1) / 2 });
-      addMesh(g, new THREE.BoxGeometry(1.1, y, length), frame, {
+/**
+ * The grandstands outside the west fence: solid steps you can climb, each topped with a
+ * seat plank, a wall behind with flags along it, and paved walkways along the front and
+ * over to the gate.
+ */
+function addGrandstands(g: THREE.Group): void {
+  const step = toon('#d8d4e6');
+  const seats = [toon('#4b8bff'), toon('#3a6fd8')];
+  const paving = noOutline(toon('#7d7896'));
+  const flagColors = ['#e8414b', '#ffc83d', '#4b8bff', '#2fae64'];
+  for (const stand of GRANDSTANDS) {
+    const length = stand.maxZ - stand.minZ;
+    const z = (stand.minZ + stand.maxZ) / 2;
+    for (let row = 0; row < stand.rows; row++) {
+      const top = (row + 1) * STAND_RISE;
+      const x = stand.front - (row + 0.5) * STAND_RUN;
+      // The step itself, from the ground up (so nothing shows under it)...
+      addMesh(g, new THREE.BoxGeometry(STAND_RUN, top - 0.08, length), step, {
         x,
-        y: y / 2 - 0.15,
-        z: (z0 + z1) / 2,
-      });
-    }
-    // Flags along the top.
-    const colors = ['#e8414b', '#ffc83d', '#4b8bff', '#2fae64'];
-    for (let z = z0; z <= z1; z += 4) {
-      const xTop = SPEEDWAY.minX - 7.4;
-      addMesh(g, new THREE.CylinderGeometry(0.05, 0.05, 2.4, 6), toon('#2a1838'), {
-        x: xTop,
-        y: 4.6,
+        y: (top - 0.08) / 2,
         z,
       });
-      addMesh(g, new THREE.BoxGeometry(0.04, 0.6, 1), toon(colors[(z / 4) % colors.length]!), {
-        x: xTop,
-        y: 5.5,
-        z: z + 0.5,
+      // ...and the seat plank on top, overhanging its edges a touch (matching faces flicker).
+      addMesh(g, new THREE.BoxGeometry(STAND_RUN * 0.62, 0.12, length + 0.06), seats[row % 2]!, {
+        x: stand.front - row * STAND_RUN - STAND_RUN * 0.31 + 0.02,
+        y: top - 0.02,
+        z,
       });
     }
+    // A rail along the back (low, so you can see over it from behind), and flags along it.
+    const back = stand.front - stand.rows * STAND_RUN - 0.15;
+    const wallH = stand.rows * STAND_RISE + 0.9;
+    addMesh(g, new THREE.BoxGeometry(0.3, wallH, length + 0.4), toon('#2a1838'), {
+      x: back,
+      y: wallH / 2,
+      z,
+    });
+    for (let fz = stand.minZ + 1; fz <= stand.maxZ - 1; fz += 4) {
+      addMesh(g, new THREE.CylinderGeometry(0.05, 0.05, 2.4, 6), toon('#2a1838'), {
+        x: back,
+        y: wallH + 1.2,
+        z: fz,
+      });
+      addMesh(g, new THREE.BoxGeometry(0.04, 0.6, 1), toon(flagColors[Math.round(fz) % 4]!), {
+        x: back,
+        y: wallH + 2.1,
+        z: fz + 0.5,
+      });
+    }
+  }
+  // Paving: along the front of each stand and over to the gate.
+  for (const r of STAND_WALKS.slice(GRANDSTANDS.length).concat(
+    GRANDSTANDS.map((s) => ({
+      minX: s.front,
+      maxX: STAND_WALKS[0]!.maxX,
+      minZ: s.minZ,
+      maxZ: s.maxZ,
+    })),
+  )) {
+    const p = addMesh(g, new THREE.PlaneGeometry(r.maxX - r.minX, r.maxZ - r.minZ), paving, {
+      x: (r.minX + r.maxX) / 2,
+      y: 0.012,
+      z: (r.minZ + r.maxZ) / 2,
+    });
+    p.rotation.x = -Math.PI / 2;
+    p.castShadow = false;
   }
 }
 
@@ -474,7 +510,7 @@ export function buildSpeedway(): SpeedwayScene {
   for (const id of TRACK_IDS) addTrack(g, TRACKS[id]);
   addTireWall(g);
   addGateArch(g);
-  addBleachers(g);
+  addGrandstands(g);
   const gantries = Object.fromEntries(
     TRACK_IDS.map((id) => [id, addGantry(g, TRACKS[id])]),
   ) as Record<TrackId, Gantry>;
