@@ -464,6 +464,32 @@ export function locateOnTrack(
   return { along: best * STEP, off: Math.sqrt(bestD) };
 }
 
+/**
+ * Paved roads across the lot's grass, so a car can get from the gate to every track at
+ * full speed: from the gate onto the Oval, from the Oval across to Mud Run, and from Mud
+ * Run across to Ridge Run, each where the tracks come closest. Each runs from one track's
+ * center line to the other's (the tracks are drawn over their ends).
+ */
+export const SPEEDWAY_ROADS: ReadonlyArray<{
+  a: { x: number; z: number };
+  b: { x: number; z: number };
+  width: number;
+}> = [
+  { a: { x: SPEEDWAY_GATE.maxX, z: 110 }, b: { x: 61, z: 110 }, width: 10 },
+  { a: { x: 83, z: 149 }, b: { x: 99.5, z: 151 }, width: 8 },
+  { a: { x: 128, z: 123 }, b: { x: 149.8, z: 122.8 }, width: 8 },
+];
+
+/** Whether a point is on one of the speedway's roads. */
+export function onSpeedwayRoad(x: number, z: number): boolean {
+  return SPEEDWAY_ROADS.some(({ a, b, width }) => {
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
+    return Math.hypot(x - (a.x + dx * t), z - (a.z + dz * t)) <= width / 2;
+  });
+}
+
 /** What's underfoot (or under the wheels) here. */
 export type Surface = 'road' | 'asphalt' | 'dirt' | 'grass';
 export function surfaceAt(x: number, z: number): Surface {
@@ -473,7 +499,7 @@ export function surfaceAt(x: number, z: number): Surface {
     const track = TRACKS[t];
     if (locateOnTrack(track, x, z).off <= track.width / 2) return track.surface;
   }
-  return 'grass';
+  return onSpeedwayRoad(x, z) ? 'road' : 'grass';
 }
 /** How fast a car can go on each surface, as a share of its top speed. */
 export const SURFACE_PACE: Record<Surface, number> = {

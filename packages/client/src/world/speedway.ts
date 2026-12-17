@@ -27,6 +27,7 @@ import {
   TRACK_IDS,
   locateOnTrack,
   terrainHeight,
+  SPEEDWAY_ROADS,
   trackPoint,
   type RaceTrack,
   type TrackId,
@@ -85,6 +86,66 @@ function ribbon(
 }
 
 const hilly = (track: RaceTrack) => track.heights.some((h) => h > 0);
+
+/**
+ * The roads across the lot (SPEEDWAY_ROADS): asphalt like Main Street's, white edges and a
+ * dashed yellow line down the middle, following the ground. Under the tracks, which are
+ * drawn over their ends.
+ */
+function addRoads(g: THREE.Group): void {
+  const tar = noOutline(toon('#2e2a3a'));
+  const white = noOutline(toon('#e9e4f5'));
+  const yellow = noOutline(toon('#ffd84d'));
+  for (const { a, b, width } of SPEEDWAY_ROADS) {
+    const length = Math.hypot(b.x - a.x, b.z - a.z);
+    const dir = { x: (b.x - a.x) / length, z: (b.z - a.z) / length };
+    const side = { x: -dir.z, z: dir.x };
+    // A strip from `from` to `to` meters across the road, along its length, at `y` above
+    // the ground; `dash`: drawn in dashes this long (with gaps as long), or solid.
+    const strip = (from: number, to: number, y: number, material: THREE.Material, dash = 0) => {
+      const positions: number[] = [];
+      const index: number[] = [];
+      const step = 1;
+      for (let d = 0; d < length; d += dash ? dash * 2 : length) {
+        const end = dash ? Math.min(d + dash, length) : length;
+        const base = positions.length / 3;
+        const n = Math.max(1, Math.ceil((end - d) / step));
+        for (let i = 0; i <= n; i++) {
+          const along = d + ((end - d) * i) / n;
+          for (const across of [from, to]) {
+            const x = a.x + dir.x * along + side.x * across;
+            const z = a.z + dir.z * along + side.z * across;
+            positions.push(x, terrainHeight(x, z) + y, z);
+          }
+          if (i < n) {
+            const k = base + i * 2;
+            index.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
+          }
+        }
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geometry.setAttribute(
+        'uv',
+        new THREE.Float32BufferAttribute(new Array((positions.length / 3) * 2).fill(0), 2),
+      );
+      geometry.setIndex(index);
+      geometry.computeVertexNormals();
+      const normals = geometry.attributes.normal!;
+      for (let i = 0; i < normals.count; i++)
+        if (normals.getY(i) < 0)
+          normals.setXYZ(i, -normals.getX(i), -normals.getY(i), -normals.getZ(i));
+      material.side = THREE.DoubleSide;
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.receiveShadow = true;
+      g.add(mesh);
+    };
+    strip(-width / 2, width / 2, 0.03, tar);
+    for (const edge of [-1, 1])
+      strip(edge * (width / 2 - 0.45), edge * (width / 2 - 0.3), 0.04, white);
+    strip(-0.08, 0.08, 0.04, yellow, 1.5);
+  }
+}
 
 /**
  * The lot's grass: a grid, lifted into hills round Ridge Run (flat everywhere else), and a
@@ -280,7 +341,13 @@ function sign(text: string, color: string, w = 768, h = 160): THREE.CanvasTextur
     c.lineWidth = 8;
     c.strokeStyle = PALETTE.gold;
     c.stroke();
-    c.font = `900 ${Math.round(h * 0.52)}px ${FONT}`;
+    // As big as fits inside the border.
+    let size = Math.round(h * 0.52);
+    c.font = `900 ${size}px ${FONT}`;
+    while (c.measureText(text).width > w - 70 && size > 12) {
+      size -= 2;
+      c.font = `900 ${size}px ${FONT}`;
+    }
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.fillStyle = '#ffffff';
@@ -288,24 +355,29 @@ function sign(text: string, color: string, w = 768, h = 160): THREE.CanvasTextur
   });
 }
 
-/** The arch over the gate from Oak Street. */
+/**
+ * The arch over the gate from Oak Street: two posts, a beam across their tops, and the
+ * sign standing on the beam, clear of the posts (so they never cut into it).
+ */
 function addGateArch(g: THREE.Group): void {
   const x = SPEEDWAY.minX - 0.5;
+  const z = (SPEEDWAY_GATE.minZ + SPEEDWAY_GATE.maxZ) / 2;
   const post = toon('#e8414b');
-  for (const z of [SPEEDWAY_GATE.minZ - 0.6, SPEEDWAY_GATE.maxZ + 0.6])
-    addMesh(g, new THREE.BoxGeometry(0.6, 6.5, 0.6), post, { x, y: 3.25, z });
-  const width = SPEEDWAY_GATE.maxZ - SPEEDWAY_GATE.minZ + 1.8;
-  // Faces in the same plane flicker: the beam runs a touch past the posts' outsides, and
-  // the boards hang clear of the posts' faces and stop short of them.
-  addMesh(g, new THREE.BoxGeometry(0.5, 0.5, width + 0.1), post, { x, y: 6.3, z: 110 });
+  const top = 5;
+  for (const pz of [SPEEDWAY_GATE.minZ - 0.6, SPEEDWAY_GATE.maxZ + 0.6])
+    addMesh(g, new THREE.BoxGeometry(0.6, top, 0.6), post, { x, y: top / 2, z: pz });
+  const span = SPEEDWAY_GATE.maxZ - SPEEDWAY_GATE.minZ + 1.8;
+  // The beam runs a touch past the posts' outsides (shared faces flicker).
+  addMesh(g, new THREE.BoxGeometry(0.5, 0.5, span + 0.7), post, { x, y: top + 0.25, z });
+  const height = 2.2;
   const material = noOutline(
     new THREE.MeshBasicMaterial({ map: sign('🏁 CHIP SPEEDWAY', '#1a1026'), transparent: true }),
   );
   for (const turn of [-Math.PI / 2, Math.PI / 2]) {
-    const board = addMesh(g, new THREE.PlaneGeometry(width - 1.5, 2.1), material, {
-      x: x + (turn > 0 ? 0.36 : -0.36),
-      y: 5,
-      z: 110,
+    const board = addMesh(g, new THREE.PlaneGeometry(span + 0.6, height), material, {
+      x: x + (turn > 0 ? 0.04 : -0.04),
+      y: top + 0.5 + height / 2,
+      z,
     });
     board.rotation.y = turn;
     board.castShadow = false;
@@ -661,6 +733,7 @@ export function buildSpeedway(): SpeedwayScene {
   );
   apron.rotation.x = -Math.PI / 2;
   apron.castShadow = false;
+  addRoads(g);
   for (const id of TRACK_IDS) addTrack(g, TRACKS[id]);
   addTireWall(g);
   addGateArch(g);
