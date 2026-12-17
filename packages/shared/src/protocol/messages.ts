@@ -147,6 +147,10 @@ export const tableActionSchema = z.discriminatedUnion('game', [
   z.object({ game: z.literal('slots'), action: z.object({ type: z.literal('spin'), bet: chips }) }),
   z.object({ game: z.literal('wheel'), action: z.object({ type: z.literal('spin'), bet: chips }) }),
   z.object({
+    game: z.literal('plinko'),
+    action: z.object({ type: z.literal('drop'), bet: chips }),
+  }),
+  z.object({
     game: z.literal('horses'),
     action: z.object({
       type: z.literal('bet'),
@@ -377,7 +381,8 @@ export interface LobbyInfo {
   capacity: number;
 }
 
-export type GameKind = 'holdem' | 'blackjack' | 'roulette' | 'slots' | 'craps' | 'wheel' | 'horses';
+export type GameKind =
+  'holdem' | 'blackjack' | 'roulette' | 'slots' | 'craps' | 'wheel' | 'horses' | 'plinko';
 
 /**
  * Betting limits for a table. For Hold'em, `minBet` is the big blind (the

@@ -46,6 +46,7 @@ export type SoundName =
   | 'bell'
   | 'countdown'
   | 'wheel'
+  | 'plinko'
   | 'go'
   | 'yourTurn'
   // Cars
@@ -221,6 +222,11 @@ class SoundEngine {
         break;
       case 'wheel': // The pointer's leather flap clicking over the pegs as the wheel slows
         for (const ms of options.ticks ?? []) this.clack(out, t + ms / 1000, 0.45, 1300);
+        break;
+      case 'plinko': // A chip tinking off each peg, higher and lighter than the wheel's flap
+        (options.ticks ?? []).forEach((ms, i) =>
+          this.clack(out, t + ms / 1000, 0.22, 2200 + (i % 3) * 260),
+        );
         break;
       case 'rouletteSpin':
         this.roulette(out, t, (options.duration ?? 4500) / 1000);

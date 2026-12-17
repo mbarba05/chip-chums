@@ -113,6 +113,7 @@ describe('SqliteAccountStore', () => {
             craps: 0,
             wheel: 0,
             horses: 0,
+            plinko: 0,
           },
           biggestWin: 0,
           netWinnings: 0,

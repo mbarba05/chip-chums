@@ -2976,3 +2976,22 @@ body {
   font-size: 13px;
   opacity: 0.85;
 }
+
+/* Plinko: your latest pockets, in their colors. */
+.pk-history {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  min-height: 22px;
+  margin-bottom: 6px;
+}
+
+.pk-pocket {
+  padding: 2px 7px;
+  border-radius: 8px;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 900;
+  text-shadow: 0 1px 0 #0006;
+}

@@ -49,6 +49,7 @@ export function localSeats(game: TableLayout['game'], count: number): LocalSeat[
         out.push({ x, z: 2.2, faceX: x * 0.6, faceZ: 0 });
         break;
       }
+      case 'plinko':
       case 'wheel':
         // Sitting off to one side, so you don't block your own view of the wheel.
         out.push({ x: 1.7, z: 1.6, faceX: 0, faceZ: 0 });

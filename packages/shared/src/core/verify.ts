@@ -12,6 +12,7 @@ import { rollDice } from '../craps/craps';
 import { POCKETS } from '../roulette/roulette';
 import { spinReels } from '../slots/slots';
 import { spinWheel } from '../wheel/wheel';
+import { dropPath } from '../plinko/plinko';
 import { fieldFor, runRace } from '../horses/horses';
 import { cardToString, createDeck, parseCard } from './cards';
 import { deckFromSeed } from './fairness';
@@ -152,5 +153,17 @@ export function replaySlots(input: { seed: string; stops: readonly number[] }): 
       ? []
       : [`The reels stopped at ${input.stops.join(', ')}, the seed says ${expected.join(', ')}`],
     `The seed stops the reels at positions ${expected.join(', ')}`,
+  );
+}
+
+/** Plinko: the seed decides every bounce on the way down, so the pocket too. */
+export function replayPlinko(input: { seed: string; path: number[] }): ReplayResult {
+  const expected = dropPath(createRng(input.seed));
+  const same =
+    expected.length === input.path.length && expected.every((b, i) => b === input.path[i]);
+  const way = (p: number[]) => p.map((b) => (b ? 'R' : 'L')).join('');
+  return result(
+    same ? [] : [`The chip went ${way(input.path)}, the seed says ${way(expected)}`],
+    `The seed bounces the chip ${way(expected)}, into pocket ${expected.reduce((a, b) => a + b, 0) + 1}`,
   );
 }

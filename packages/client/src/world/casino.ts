@@ -127,19 +127,25 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
     const model = buildTable(t);
     on(t).add(model.group);
     tables.set(t.id, model);
-    if (t.game !== 'slots' && t.game !== 'wheel')
+    if (t.game !== 'slots' && t.game !== 'wheel' && t.game !== 'plinko')
       dealers.set(t.id, new Dealer(t, dealers.size, on(t)));
     if (t.game !== 'slots') {
       // A wheel stands tall, and the race book has its big screen: no lamp hanging in
       // front of either. A wheel's sign goes above it.
-      const wheel = t.game === 'wheel';
+      const wheel = t.game === 'wheel' || t.game === 'plinko';
       if (!wheel && t.game !== 'horses')
         addLamp(on(t), t.x, t.z, Math.min(6, ceiling(t) - 1.4), ceiling(t));
       // The race book's sign sits low over its counter, under the big screen.
       const label =
         t.game === 'horses'
           ? tableLabel(t, t.x, 1.95, t.z + 0.9, 0.8)
-          : tableLabel(t, t.x, wheel ? (t.stakes.minBet >= 100 ? 5.65 : 5) : 3.9, t.z, 1);
+          : tableLabel(
+              t,
+              t.x,
+              t.game === 'plinko' ? 4.75 : wheel ? (t.stakes.minBet >= 100 ? 5.65 : 5) : 3.9,
+              t.z,
+              1,
+            );
       labels.set(t.id, label);
       on(t).add(label);
     }
@@ -477,6 +483,7 @@ const LABEL_COLORS: Record<TableLayout['game'], string> = {
   craps: '#ff8a3d',
   wheel: '#ffc83d',
   horses: '#2fae64',
+  plinko: '#4b8bff',
 };
 
 export function formatStakes(t: TableLayout): string {

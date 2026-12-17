@@ -78,6 +78,7 @@ export function tableCues(prev: TableView | null, next: TableView, me: string): 
     }
     case 'slots':
     case 'wheel':
+    case 'plinko':
       break;
   }
   return cues;

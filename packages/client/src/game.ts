@@ -82,6 +82,7 @@ import { CrapsPanel } from './ui/crapsPanel';
 import { RoulettePanel } from './ui/roulettePanel';
 import { SlotsPanel } from './ui/slotsPanel';
 import { WheelPanel } from './ui/wheelPanel';
+import { PlinkoPanel } from './ui/plinkoPanel';
 import { HorsesPanel } from './ui/horsesPanel';
 import { TownMap } from './ui/minimap';
 import { raceFeed } from './ui/horsesLogic';
@@ -129,6 +130,7 @@ const TABLE_SHOTS: Record<
   slots: { focus: [0, 1.9, 0], back: 2.4, up: 3.1, lead: 0, drop: 0 },
   craps: { focus: [0.6, 1.2, -0.3], back: 1.6, up: 5.6, lead: 0.5, drop: 0.6 },
   wheel: { focus: [0, 2.6, 0], back: 6.4, up: 2.9, lead: 0, drop: 0.2 },
+  plinko: { focus: [0, 2.25, 0], back: 5.4, up: 2.5, lead: 0, drop: -0.05 },
   // Looking down at the counter: the race itself is on the betting screen.
   horses: { focus: [0, 0.9, -0.2], back: 2.4, up: 4.6, lead: 0, drop: 0 },
 };
@@ -402,6 +404,11 @@ export class Game {
       slots: new SlotsPanel(
         uiEl,
         (bet) => this.act({ game: 'slots', action: { type: 'spin', bet } }),
+        verify,
+      ),
+      plinko: new PlinkoPanel(
+        uiEl,
+        (bet) => this.act({ game: 'plinko', action: { type: 'drop', bet } }),
         verify,
       ),
       wheel: new WheelPanel(
@@ -944,7 +951,12 @@ export class Game {
   ): void {
     if (!this.myTable) return;
     this.conn?.send({ type: 'tableAction', tableId: this.myTable.id, action });
-    if (action.action.type === 'spin') {
+    if (action.action.type === 'drop' && this.spinStake) {
+      // Another plinko chip while others are still falling: its stake leaves too.
+      this.spinStake.bet += action.action.bet;
+      this.spinStake.answered = false;
+      this.refreshChips();
+    } else if (action.action.type === 'spin' || action.action.type === 'drop') {
       this.spinStake = { from: this.shownChips, bet: action.action.bet, answered: false };
       this.refreshChips();
     }
@@ -974,6 +986,8 @@ export class Game {
         return this.screens.craps.render(view.state, this.me, this.wallet);
       case 'wheel':
         return this.screens.wheel.render(view.state, this.me, this.wallet);
+      case 'plinko':
+        return this.screens.plinko.render(view.state, this.me, this.wallet);
       case 'horses':
         return this.screens.horses.render(view.state, this.me, this.wallet);
     }
@@ -1232,7 +1246,7 @@ export class Game {
     // What to look at, in the table's own coordinates (e.g. the roulette wheel).
     const focus = model.group.localToWorld(new THREE.Vector3(...shot.focus));
     // A prize wheel is watched face on, from straight out in front (past the player at its side).
-    if (model.layout.game === 'wheel')
+    if (model.layout.game === 'wheel' || model.layout.game === 'plinko')
       return {
         position: model.group.localToWorld(new THREE.Vector3(0, shot.up, shot.back)),
         lookAt: focus.clone().setY(focus.y - shot.drop),
