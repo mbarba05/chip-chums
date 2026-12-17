@@ -96,10 +96,21 @@ type State =
 export interface Crowd {
   patrons: Patron[];
   claims: Set<string>;
+  /** Tables where a player nudged a patron off a seat: kept free for them (table id → until). */
+  held?: Map<string, number>;
 }
 
 /** Something the patron has decided to do once its "thinking" pause ends. */
 type Plan = { at: number };
+
+/** What a patron says when a player nudges them off a seat. */
+export const NUDGE_LINES = [
+  'Fine, fine…',
+  'Oh! All yours.',
+  'Okay, okay, I’m going!',
+  'Hmph. Fine.',
+  'Sure thing, pal.',
+];
 
 export interface PatronHost {
   /** Send a client message through the server's normal validation path. */
@@ -150,6 +161,15 @@ export class Patron {
     if (!this.session.tableId) return;
     this.send({ type: 'stand' });
     this.idle();
+  }
+
+  /** A player asked for this seat: grumble, get up and wander off somewhere else. */
+  makeWay(): void {
+    if (!this.session.tableId) return;
+    this.send({ type: 'chat', text: NUDGE_LINES[Math.floor(this.random() * NUDGE_LINES.length)]! });
+    this.send({ type: 'stand' });
+    this.idle();
+    this.decideWhereToGo();
   }
 
   tick(now: number): void {
@@ -260,6 +280,7 @@ export class Patron {
   mayTakeSeat(t: TableLayout): boolean {
     const table = this.lobby.tables.get(t.id);
     if (!table || this.session.chips < t.stakes.minBet) return false;
+    if ((this.crowd.held?.get(t.id) ?? 0) > this.host.now()) return false;
     const free = table.seats.filter((x) => x === null).length;
     const npcs = table.seats.filter((x) => x?.isNpc).length;
     if (free === 0) return false;

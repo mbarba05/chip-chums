@@ -820,6 +820,13 @@ export class Game {
     this.hud.setWallet(chips, this.cash);
   }
 
+  /** Every seat at this table is taken, and at least one by a patron (who could move along). */
+  private nudgeable(tableId: string): boolean {
+    const occupants = this.tables.get(tableId)?.occupants;
+    if (!occupants || occupants.includes(null)) return false;
+    return occupants.some((id) => id !== null && this.remotes.isNpc(id));
+  }
+
   /** An open shop's model (with its worker), if this area has it. */
   private shopOf(kind: ShopKind) {
     return this.casino.outside?.shops.find((s) => s.kind === kind) ?? null;
@@ -1191,8 +1198,20 @@ export class Game {
       const at = this.shopPanel.which;
       if (near?.kind !== at || this.input.wasPressed('Escape')) this.shopPanel.close();
     } else {
-      this.prompt.show(near);
-      if (near && this.input.wasPressed('KeyE')) {
+      // A full table with a patron in it: ask one to move along instead.
+      const nudge = near?.kind === 'table' && this.nudgeable(near.id);
+      this.prompt.show(
+        nudge && near
+          ? {
+              ...near,
+              label: 'nudge a patron for their seat',
+              detail: 'They’ll grumble, but they’ll move',
+            }
+          : near,
+      );
+      if (nudge && near && this.input.wasPressed('KeyE')) {
+        conn.send({ type: 'nudge', tableId: near.id });
+      } else if (near && this.input.wasPressed('KeyE')) {
         if (near.kind === 'cashier') {
           this.cashierPanel.show(this.myName, { chips: this.wallet, cash: this.cash });
           this.orbit.setShot(this.stationShot('cashier'));

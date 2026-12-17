@@ -4,7 +4,8 @@ import { GameServer } from '../gameServer';
 import { LobbyManager } from '../lobbyManager';
 import { FakeClient } from '../testUtils';
 import { NPC_CASH } from './activities';
-import { NPC_SPAWN_GAP_MS, targetPopulation } from './director';
+import { NPC_SPAWN_GAP_MS, NUDGE_SEAT_MS, targetPopulation } from './director';
+import { NUDGE_LINES } from './patron';
 
 let time: number;
 let server: GameServer;
@@ -202,7 +203,7 @@ describe('NPC patrons', () => {
     expect(patrons.flatMap((p) => p.errors)).toEqual([]);
   }, 30_000);
 
-  it('give up a full table to a real player who walks up', () => {
+  it('give up a full table to a real player who nudges them, and keep it free for them', () => {
     const a = human('Ann');
     run(NPC_SPAWN_GAP_MS * 8);
     const lobby = [...server.lobbies.lobbies.values()][0]!;
@@ -220,12 +221,33 @@ describe('NPC patrons', () => {
     }
     expect(patron.session.tableId, JSON.stringify(patron.errors.at(-1))).toBe(slot.id);
 
-    // Ann walks up to the machine.
+    // Ann walks up to the machine: just standing there doesn't move anyone.
     a.session.x = slot.x - 1.6;
     a.session.z = slot.z;
     run(200);
-    expect(patron.session.tableId).toBeNull();
+    expect(patron.session.tableId).toBe(slot.id);
     a.send({ type: 'sit', tableId: slot.id });
+    expect(a.last('error')).toMatchObject({ code: 'table_full' });
+
+    // She nudges: the patron says something and gets up at once…
+    a.send({ type: 'nudge', tableId: slot.id });
+    expect(patron.session.tableId).toBeNull();
+    expect(NUDGE_LINES).toContain(a.last('chat')?.text);
+    expect(a.session.tableId).toBeNull();
+    // …nobody else takes the seat while they shuffle off, and then she's sat down.
+    expect(patrons.every((p) => !p.mayTakeSeat(slot))).toBe(true);
+    run(NUDGE_SEAT_MS + 100);
+    expect(a.session.tableId).toBe(slot.id);
+  });
+
+  it('won’t nudge a real player off a seat', () => {
+    const a = human('Ann');
+    const b = human('Bo');
+    const slot = CASINO_FLOOR.tables.find((t) => t.id === 'slots-4')!;
+    for (const c of [a, b]) Object.assign(c.session, { x: slot.x - 1.6, z: slot.z, level: 0 });
+    a.send({ type: 'sit', tableId: slot.id });
+    b.send({ type: 'nudge', tableId: slot.id });
+    expect(b.last('error')).toMatchObject({ code: 'table_full' });
     expect(a.session.tableId).toBe(slot.id);
   });
 

@@ -235,6 +235,8 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('joinRace'), track: z.enum(['oval', 'dirt']) }),
   /** Pull out of the race you're in. */
   z.object({ type: z.literal('leaveRace') }),
+  /** Ask a patron (an NPC) to give up their seat at a full table: they move along, you sit. */
+  z.object({ type: z.literal('nudge'), tableId: z.string().max(32) }),
   /** Start a shift (or switch to another job), at the job board. */
   z.object({ type: z.literal('startJob'), job: z.enum(JOB_IDS) }),
   /** Clock off. */

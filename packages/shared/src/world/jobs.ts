@@ -48,10 +48,13 @@ export interface ValetBay {
 export const VALET_BAY_WIDTH = 3.2;
 export const VALET_BAY_DEPTH = 6;
 
-/** Five bays side by side along the back of the lot. */
-export const VALET_BAYS: ValetBay[] = [0, 1, 2, 3, 4].map((i) => ({
+/** How many bays: room for a few valets at once, each with a few cars parked. */
+export const VALET_BAY_COUNT = 9;
+
+/** The bays side by side along the back of the lot. */
+export const VALET_BAYS: ValetBay[] = [...Array(VALET_BAY_COUNT).keys()].map((i) => ({
   number: i + 1,
-  x: (VALET_LOT.minX + VALET_LOT.maxX) / 2 + (i - 2) * VALET_BAY_WIDTH,
+  x: (VALET_LOT.minX + VALET_LOT.maxX) / 2 + (i - (VALET_BAY_COUNT - 1) / 2) * VALET_BAY_WIDTH,
   z: VALET_LOT.minZ + 0.5 + VALET_BAY_DEPTH / 2,
   rotY: Math.PI,
 }));
@@ -64,8 +67,8 @@ export const VALET_CURBS: Array<{ x: number; z: number; rotY: number }> = [
 
 /** The stretch of curb that counts as "at the valet stand" when bringing a car back. */
 export const VALET_CURB_ZONE = {
-  minX: VALET_STAND.x - 7,
-  maxX: VALET_STAND.x + 7,
+  minX: VALET_STAND.x - 10,
+  maxX: VALET_STAND.x + 10,
   minZ: ROAD.minZ,
   maxZ: ROAD.minZ + 2.8,
 };
