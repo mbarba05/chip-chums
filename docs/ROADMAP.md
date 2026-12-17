@@ -29,7 +29,7 @@ How you play:
 | 6   | Persistence and progression                   | ✅ Done (PR #10)    |
 | 7   | Desktop app, offline play and deployment      | ✅ Done (PR #11–13) |
 | 8   | A livelier casino: crowds, bar, TVs, upstairs | ✅ Done (PR #16–20) |
-| 9   | Games floor: wheel, craps and horse racing    | 🚧 In progress      |
+| 9   | Games floor: wheel, craps and horse racing    | ✅ Done (PR #22–47) |
 | 10  | The town: neighborhood, your house, shops     | 🚧 In progress      |
 | 11  | Polish and launch                             | Planned             |
 
@@ -208,9 +208,12 @@ The street outside the casino opens onto a small town. Requested by the user on 
   cash; your cars are saved to your account and one waits outside when you arrive. Drive
   with WASD, Shift to boost, H to honk, E to get out; the server checks driving like
   walking. Still to come: traffic and people walking around town.
-- **10f: jobs.** Pick a job and switch any time, paid in cash: valet at the casino (park
-  guests' cars, tips for speed), plus others to choose from (bartender, dealer's runner,
-  delivery driver, park keeper).
+- **10f: jobs.** Pick a job and switch any time, paid in cash, at the job board beside the
+  casino's doors. **Valet (done):** a guest's car pulls up at the red curb by the valet
+  stand; park it in a bay in the valet lot (west of the food court), and bring parked cars
+  back when guests leave. 12 to 15 cash a car, plus a tip of up to 25 that drops a coin a
+  second past par and 8 for every dent. Still to come: others to choose from (bartender,
+  dealer's runner, delivery driver, park keeper).
 
 ### Phase 11: Polish and launch
 
@@ -334,3 +337,5 @@ Decisions about how the game should feel. Follow these when building features.
 | 2026-12-13 | Background music, crowd voices, street sounds, TV and emote audio, all synthesized | Requested by the user: the old noise murmur sounded like wind. Wordless "formant" speech makes the crowd and TVs without any recordings                                            |
 | 2026-12-13 | The town is one big walkable area joined to the street, not separate scenes        | One shared space keeps everyone together and needs no loading; the NPC path grid and shadows only cover the casino and its street, so the town costs little on the server          |
 | 2026-12-13 | Car theft mini-games run on the client; the server times each stage                | Play money only, so trusting the client's result is fine; refusing "wins" quicker than a person could manage (or after the time limit) stops a script from stealing cars instantly |
+| 2026-12-16 | Jobs live with the car lot, and the server checks only where the car ends up       | Driving is already checked like walking, so a valet job needs only "is it in a bay" or "is it at the curb"; the job center sits beside the raceway in the car lot                  |
+| 2026-12-16 | Valet cars belong to the valet who took them; quitting or leaving hands them on    | Nobody else can drive or steal a guest's car, and the lot never fills with cars nobody is looking after                                                                            |
