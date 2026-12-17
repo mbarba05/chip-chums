@@ -638,7 +638,8 @@ function buildSlotMachine(g: THREE.Group, color: string, seats: THREE.Vector3[])
   addMesh(g, new THREE.SphereGeometry(0.3, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2), lightMat, {
     y: 2.74,
   });
-  seats.push(new THREE.Vector3(0, 0, 1.3));
+  // A chair in front of the machine, like the tables'.
+  addSeats(g, 'slots', 1, seats);
   const phase = Math.random() * 10;
   return {
     update: (time) =>
