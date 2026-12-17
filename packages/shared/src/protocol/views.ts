@@ -6,7 +6,7 @@
  * Typing them here means the server and client can't disagree about the shape.
  * Cards are short strings like "Ah" or "Td"; null is a face-down card.
  */
-import type { HandOutcome, BlackjackLegalActions } from '../blackjack/blackjack';
+import type { HandOutcome, BlackjackLegalActions, PairKind } from '../blackjack/blackjack';
 import type { Dice, Point, TableBet as CrapsTableBet } from '../craps/craps';
 import type { HoldemConfig, LegalActions, Street } from '../poker/holdem';
 import type { PocketColor, RouletteBet } from '../roulette/roulette';
@@ -79,6 +79,8 @@ export interface BlackjackView {
   seats: Array<SeatView | null>;
   limits: Limits;
   bets: Record<string, number>;
+  /** Perfect Pairs side bets waiting for the deal (beside `bets`). */
+  pairBets?: Record<string, number>;
   bettingEndsAt: number | null;
   turnDeadline: number | null;
   dealer: Array<CardText | null>;
@@ -92,6 +94,11 @@ export interface BlackjackView {
       outcome: HandOutcome | null;
       payout: number;
     }>;
+    /**
+     * Their Perfect Pairs side bet: what pair they made (once both their cards are out), and
+     * what it paid (once the round settles).
+     */
+    pairs?: { bet: number; result: PairKind | null; payout: number } | null;
   }>;
   turn: { playerId: string; hand: number } | null;
   legal: BlackjackLegalActions | null;

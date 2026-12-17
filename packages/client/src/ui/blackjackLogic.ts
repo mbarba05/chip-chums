@@ -33,7 +33,9 @@ export function roundBanner(view: BlackjackView, me: string): { text: string; wi
         ? 'Dealer busts'
         : `Dealer has ${view.dealerTotal}`;
   if (!mine) return { text: dealer, win: false };
-  const net = mine.hands.reduce((sum, h) => sum + h.payout - h.bet, 0);
+  // The Perfect Pairs side bet counts too.
+  const pairs = mine.pairs ? mine.pairs.payout - mine.pairs.bet : 0;
+  const net = mine.hands.reduce((sum, h) => sum + h.payout - h.bet, 0) + pairs;
   const text =
     net > 0 ? `You win ${fmt(net)}!` : net < 0 ? `You lose ${fmt(-net)}` : 'You break even';
   return { text: dealer ? `${dealer} · ${text}` : text, win: net > 0 };

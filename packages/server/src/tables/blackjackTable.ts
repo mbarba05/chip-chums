@@ -35,6 +35,8 @@ export const BLACKJACK_TIMING = {
 export class BlackjackTable extends Table {
   private phase: 'betting' | 'playing' | 'result' = 'betting';
   private readonly bets = new Map<string, number>();
+  /** Perfect Pairs side bets, beside the main bets. */
+  private readonly pairBets = new Map<string, number>();
   private bettingEndsAt: number | null = null;
   private state: blackjack.BlackjackState | null = null;
   private roundPlayers: Session[] = [];
@@ -58,6 +60,7 @@ export class BlackjackTable extends Table {
 
   protected override onStand(session: Session): void {
     this.bets.delete(session.id);
+    this.pairBets.delete(session.id);
     if (this.phase === 'playing' && this.roundPlayers.includes(session)) {
       this.left.add(session.id);
       this.afterChange();
@@ -69,11 +72,12 @@ export class BlackjackTable extends Table {
     if (this.phase !== 'playing' || !this.state || this.settled) return 0;
     const session = this.roundPlayers.find((s) => s.account === account);
     const p = session && this.state.players.find((x) => x.id === session.id);
-    return p ? p.hands.reduce((sum, h) => sum + h.bet, 0) : 0;
+    return p ? p.hands.reduce((sum, h) => sum + h.bet, 0) + (p.pairs?.bet ?? 0) : 0;
   }
 
   handleAction(session: Session, action: TableAction['action']): TableError | null {
-    if (action.type === 'bet') return this.placeBet(session, action.amount);
+    if (action.type === 'bet')
+      return this.placeBet(session, action.amount, ('pairs' in action && action.pairs) || 0);
     if (this.phase !== 'playing' || !this.state) return illegal('Wait for the next round');
     if (this.now() < this.dealtAt) return illegal('Wait for your cards');
     try {
@@ -90,13 +94,16 @@ export class BlackjackTable extends Table {
     return null;
   }
 
-  private placeBet(session: Session, amount: number): TableError | null {
+  private placeBet(session: Session, amount: number, pairs: number): TableError | null {
     const { minBet, maxBet } = this.layout.stakes;
     if (this.phase !== 'betting') return illegal('Betting is closed for this round');
     if (amount < minBet || amount > maxBet) return illegal(`Bets are ${minBet} to ${maxBet} chips`);
-    if (amount > session.chips)
+    if (pairs > amount) return illegal('A Perfect Pairs bet can be up to your main bet');
+    if (amount + pairs > session.chips)
       return { code: 'insufficient_chips', message: 'You don’t have enough chips' };
     this.bets.set(session.id, amount);
+    if (pairs > 0) this.pairBets.set(session.id, pairs);
+    else this.pairBets.delete(session.id);
     this.bettingEndsAt ??= this.now() + BLACKJACK_TIMING.bettingMs;
     if (this.seated.every((s) => this.bets.has(s.id))) this.startRound();
     else this.publish();
@@ -125,6 +132,7 @@ export class BlackjackTable extends Table {
       this.phase = 'betting';
       this.state = null;
       this.bets.clear();
+      this.pairBets.clear();
       this.bettingEndsAt = null;
       this.nextRoundAt = null;
       this.publish();
@@ -135,10 +143,11 @@ export class BlackjackTable extends Table {
     this.bettingEndsAt = null;
     const players = this.seated.filter((s) => {
       const bet = this.bets.get(s.id);
-      return bet !== undefined && bet <= s.chips;
+      return bet !== undefined && bet + (this.pairBets.get(s.id) ?? 0) <= s.chips;
     });
     if (players.length === 0) {
       this.bets.clear();
+      this.pairBets.clear();
       this.publish();
       return;
     }
@@ -146,7 +155,12 @@ export class BlackjackTable extends Table {
     this.left.clear();
     this.roundPlayers = players;
     this.state = blackjack.startRound({
-      players: players.map((s) => ({ id: s.id, stack: s.chips, bet: this.bets.get(s.id)! })),
+      players: players.map((s) => ({
+        id: s.id,
+        stack: s.chips,
+        bet: this.bets.get(s.id)!,
+        ...(this.pairBets.has(s.id) ? { pairs: this.pairBets.get(s.id)! } : {}),
+      })),
       seed: this.fair.seed,
       config: { ...blackjack.DEFAULT_BLACKJACK_CONFIG, ...this.layout.stakes },
     });
@@ -167,8 +181,8 @@ export class BlackjackTable extends Table {
       const session = this.roundPlayers.find((s) => s.id === p.id);
       if (!session) continue;
       this.setChips(session, p.stack);
-      const staked = p.hands.reduce((sum, h) => sum + h.bet, 0);
-      const returned = p.hands.reduce((sum, h) => sum + h.payout, 0);
+      const staked = p.hands.reduce((sum, h) => sum + h.bet, 0) + (p.pairs?.bet ?? 0);
+      const returned = p.hands.reduce((sum, h) => sum + h.payout, 0) + (p.pairs?.payout ?? 0);
       this.recordRound(session, staked, returned);
     }
     this.phase = 'result';
@@ -224,7 +238,7 @@ export class BlackjackTable extends Table {
         // The stakes are on the felt; the winnings come when it's settled.
         for (const p of state.players) {
           const session = this.roundPlayers.find((x) => x.id === p.id);
-          const payouts = p.hands.reduce((sum, h) => sum + h.payout, 0);
+          const payouts = p.hands.reduce((sum, h) => sum + h.payout, 0) + (p.pairs?.payout ?? 0);
           if (session) this.setChips(session, p.stack - payouts);
         }
       }
@@ -263,6 +277,7 @@ export class BlackjackTable extends Table {
         max: this.layout.stakes.maxBet,
       },
       bets: Object.fromEntries(this.bets),
+      pairBets: Object.fromEntries(this.pairBets),
       bettingEndsAt: this.bettingEndsAt,
       turnDeadline: this.turnDeadline,
       // The dealer's hole card stays hidden until the players are done.
@@ -290,6 +305,12 @@ export class BlackjackTable extends Table {
                 payout: done ? h.payout : 0,
               };
             }),
+            // The pair shows once both their cards are out; it's paid when the round settles.
+            pairs: p.pairs && {
+              bet: p.pairs.bet,
+              result: out(seat, 1) ? p.pairs.result : null,
+              payout: done ? p.pairs.payout : 0,
+            },
           }))
         : [],
       turn: legal ? { playerId: legal.playerId, hand: legal.handIndex } : null,
