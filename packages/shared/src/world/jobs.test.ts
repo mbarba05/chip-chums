@@ -11,7 +11,8 @@ import {
   VALET_WAIT_SPOT,
   alongRoute,
   arrivalRoute,
-  atValetCurb,
+  atValetPickup,
+  VALET_PICKUP,
   departureRoute,
   valetGap,
   bayAt,
@@ -45,18 +46,22 @@ describe('the valet lot', () => {
     expect(bayAt({ ...b, x: b.x + 1.6 })).toBeUndefined();
   });
 
-  it('knows a car brought round to the doors', () => {
-    expect(atValetCurb(VALET_CURBS[0]!)).toBe(true);
-    expect(atValetCurb({ ...VALET_CURBS[0]!, rotY: 0 })).toBe(false);
-    expect(atValetCurb({ ...VALET_CURBS[0]!, x: VALET_CURBS[0]!.x + 20 })).toBe(false);
-  });
-
-  it('also takes a car left at the curb on Main Street, facing west with the traffic', () => {
-    const street = { x: -10, z: ROAD.minZ + 1.6, rotY: -Math.PI / 2 };
+  it('takes a fetched car in the valet pick-up, facing west with the traffic, and nowhere else', () => {
+    const street = {
+      x: (VALET_PICKUP.minX + VALET_PICKUP.maxX) / 2,
+      z: ROAD.minZ + 1.6,
+      rotY: -Math.PI / 2,
+    };
     expect(onRoad(street, longest)).toBe(true);
-    expect(atValetCurb(street)).toBe(true);
-    expect(atValetCurb({ ...street, rotY: Math.PI / 2 })).toBe(false); // wrong side of the road
-    expect(atValetCurb({ ...street, x: 14 })).toBe(false); // where arriving guests turn in
+    expect(hitsObstacle(street, longest)).toBe(false);
+    expect(atValetPickup(street)).toBe(true);
+    expect(atValetPickup({ ...street, rotY: Math.PI / 2 })).toBe(false); // wrong side of the road
+    // Not at the doors, where guests pull in to be valeted.
+    for (const curb of VALET_CURBS) expect(atValetPickup(curb)).toBe(false);
+    // Clear of the drive's mouths: arriving and departing guests never pass through it.
+    expect(VALET_PICKUP.maxX).toBeLessThan(VALET_DRIVE.x - VALET_DRIVE.rx);
+    // Room for two cars.
+    expect(VALET_PICKUP.maxX - VALET_PICKUP.minX).toBeGreaterThan(2 * longest);
     // The guest drives straight off west from there, staying on the road.
     const route = departureRoute(street);
     for (let d = 0; ; d += 0.5) {
@@ -105,10 +110,10 @@ describe('the valet drive', () => {
     }
   });
 
-  it('stops guests on the drive itself, in front of the doors, and waits for cars where people can stand', () => {
+  it('stops guests on the drive itself, in front of the doors, and has them wait for cars where people can stand', () => {
     for (const curb of VALET_CURBS) {
       expect(curb.z).toBeGreaterThan(VALET_DRIVE.z - VALET_DRIVE.rz);
-      expect(atValetCurb(curb)).toBe(true);
+      expect(atValetPickup(curb)).toBe(false);
     }
     expect(isWalkable(CASINO_FLOOR, VALET_WAIT_SPOT.x, VALET_WAIT_SPOT.z, 0)).toBe(true);
   });

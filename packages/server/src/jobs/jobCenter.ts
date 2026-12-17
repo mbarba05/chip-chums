@@ -28,7 +28,7 @@ import {
   VALET_GUEST_SPEED,
   alongRoute,
   arrivalRoute,
-  atValetCurb,
+  atValetPickup,
   bayAt,
   departureRoute,
   valetGap,
@@ -363,11 +363,11 @@ export class JobCenter {
       this.pay(session, 'park', g);
       g.phase = 'parked';
     } else if (g.phase === 'fetching') {
-      if (!atValetCurb(car))
+      if (!atValetPickup(car))
         return this.host.fail(
           session,
           'illegal_action',
-          'Bring it round to the doors, or to the curb on Main Street facing west',
+          'Leave it in the valet pick-up on Main Street, facing west',
         );
       this.pay(session, 'fetch', g);
       // The guest gets in and drives off.

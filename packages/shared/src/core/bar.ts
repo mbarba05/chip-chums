@@ -137,6 +137,8 @@ export function walkSpeedFactor(level: number): number {
 export interface DrinkStatus {
   /** The drink in your hand, if any, and how full it is (0–1). */
   held: { drink: DrinkId; fill: number } | null;
+  /** Food in your hand, if any (one thing in your paw at a time), and how much is left (0–1). */
+  food?: { stall: string; item: string; fill: number } | null;
   /** Your intoxication, decayed client-side with levelAt from `at`. */
   intoxication: Intoxication;
   /** Napping until this server time (ms), or 0. */

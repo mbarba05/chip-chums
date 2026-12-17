@@ -323,14 +323,6 @@ export function resultBanner(
 
 // ------------------------------------------------------------------ chips on the felt
 
-/**
- * Each seat's chip color on the felt, so you can tell whose bet is whose. The printed
- * layout is only white and yellow on green, so none of these clash with it.
- */
-export const SEAT_CHIP_COLORS = ['#e8414b', '#4b8bff', '#b44bff', '#ff9f1a', '#2ec4b6', '#ff6fb5'];
-/** Chips of someone who's stood up from the table but still has bets riding. */
-export const AWAY_CHIP_COLOR = '#9a94ad';
-
 /** The felt (table-local meters): 5.9 m by 2.5 m, centered, printed from a 1024×480 canvas. */
 const feltX = (px: number) => (px / 1024 - 0.5) * 5.9;
 const feltZ = (py: number) => (py / 480 - 0.5) * 2.5;
@@ -401,9 +393,4 @@ export function feltSpotKey(bet: craps.TableBet): string {
     default:
       return 'center';
   }
-}
-
-/** How many chips tall a bet's stack is: taller for bigger bets, never a tower. */
-export function stackHeight(amount: number): number {
-  return Math.max(1, Math.min(6, 1 + Math.floor(Math.log2(Math.max(1, amount / 5)))));
 }

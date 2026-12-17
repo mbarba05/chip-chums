@@ -1,6 +1,14 @@
 import { BAR, type DrinkStatus } from '@chip-chums/shared';
 import { describe, expect, it } from 'vitest';
-import { drinkStateAt, effectAmount, loadEffectSetting, sipped, wanderAngle } from './drinkLogic';
+import { biteCenters } from '../characters/foodHeld';
+import {
+  bitten,
+  drinkStateAt,
+  effectAmount,
+  loadEffectSetting,
+  sipped,
+  wanderAngle,
+} from './drinkLogic';
 
 const status = (over: Partial<DrinkStatus> = {}): DrinkStatus => ({
   held: null,
@@ -48,5 +56,20 @@ describe('drink logic', () => {
     expect(loadEffectSetting({ getItem: () => 'gentle' })).toBe('gentle');
     expect(loadEffectSetting({ getItem: () => 'weird' })).toBe('full');
     expect(loadEffectSetting({ getItem: () => null })).toBe('full');
+  });
+
+  it('sees a bite when there’s less of the same food, not when it’s put down or swapped', () => {
+    const food = (item: string, fill: number) => status({ food: { stall: 'tacos', item, fill } });
+    expect(bitten(food('taco', 1), food('taco', 0.5))).toBe(true);
+    expect(bitten(food('taco', 0.5), food('taco', 0.5))).toBe(false);
+    expect(bitten(food('taco', 0.5), status())).toBe(false); // put down (the last bite has its own message)
+    expect(bitten(food('taco', 0.5), food('burrito', 0.25))).toBe(false);
+    expect(bitten(undefined, food('taco', 1))).toBe(false);
+  });
+
+  it('takes more bites out of food as it goes, none while it’s whole', () => {
+    expect(biteCenters(1)).toHaveLength(0);
+    expect(biteCenters(0.5).length).toBeGreaterThan(0);
+    expect(biteCenters(0.2).length).toBeGreaterThan(biteCenters(0.5).length);
   });
 });

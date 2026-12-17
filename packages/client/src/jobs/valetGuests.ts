@@ -1,7 +1,7 @@
 /**
  * Valet guests, drawn: at the wheel as they drive in (and away again), beside
  * their car at the front doors (keys in hand, waving a valet over), or waiting
- * by the valet stand for their car to come round. The server says which guest
+ * at the valet pick-up for their car to come round (walking out to it from the doors). The server says which guest
  * is where, in each car's snapshot.
  *
  * Once a valet takes their keys the guest is gone from the snapshot, but not
@@ -44,12 +44,33 @@ interface Entry {
   key: string;
   waveAt: number;
   where: Where;
+  /** Walking out of the casino to the pick-up: steps still to take (the last is their place in the queue). */
+  walk: number;
 }
+
+/** Out through the front doors and across to the pick-up. */
+const OUT_OF_CASINO = { x: 0, z: STREET.minZ - 0.6 };
+const OUTSIDE_DOORS = { x: -1.5, z: STREET.minZ + 1.4 };
 
 interface Stroller {
   rig: CharacterRig;
   leg: number;
   until: number;
+}
+
+/** A step toward a point (turning to face it); true once there. */
+function walkToward(root: THREE.Object3D, to: { x: number; z: number }, step: number): boolean {
+  const dx = to.x - root.position.x;
+  const dz = to.z - root.position.z;
+  const left = Math.hypot(dx, dz);
+  if (left <= step) {
+    root.position.set(to.x, 0, to.z);
+    return true;
+  }
+  root.position.x += (dx / left) * step;
+  root.position.z += (dz / left) * step;
+  root.rotation.y = Math.atan2(dx, dz);
+  return false;
 }
 
 export class ValetGuests {
@@ -90,9 +111,15 @@ export class ValetGuests {
           key,
           waveAt: time + Math.random() * 3,
           where: snap.guest.where,
+          walk: 0,
         };
         this.group.add(entry.rig.root);
         this.rigs.set(id, entry);
+        // Just come out for their car: from the doors, across to the pick-up.
+        if (snap.guest.where === 'stand') {
+          entry.rig.root.position.set(OUT_OF_CASINO.x, 0, OUT_OF_CASINO.z);
+          entry.walk = 2;
+        }
       }
       entry.where = snap.guest.where;
       const root = entry.rig.root;
@@ -121,14 +148,20 @@ export class ValetGuests {
           entry.waveAt = time + 4 + Math.random() * 3;
         }
       } else {
-        // In a little queue by the stand, looking out at the drive.
-        root.position.set(
-          VALET_WAIT_SPOT.x + waiting * 0.9,
-          0,
-          VALET_WAIT_SPOT.z + (waiting % 2) * 0.4,
-        );
-        root.rotation.y = 0;
+        // In a little queue on the sidewalk by the pick-up, looking out at the street.
+        const spot = {
+          x: VALET_WAIT_SPOT.x + waiting * 0.9,
+          z: VALET_WAIT_SPOT.z - (waiting % 2) * 0.4,
+        };
         waiting++;
+        if (entry.walk > 0) {
+          const to = entry.walk === 2 ? OUTSIDE_DOORS : spot;
+          if (walkToward(root, to, STROLL_SPEED * dt)) entry.walk--;
+          entry.rig.animate(time, STROLL_SPEED);
+          continue;
+        }
+        root.position.set(spot.x, 0, spot.z);
+        root.rotation.y = 0;
       }
       entry.rig.animate(time, 0);
     }

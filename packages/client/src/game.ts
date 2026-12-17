@@ -6,6 +6,7 @@
  */
 import {
   BAR,
+  BITE_COOLDOWN_MS,
   FOOD_STALLS,
   MART_STALL,
   findFood,
@@ -740,18 +741,25 @@ export class Game {
       sound.play('pour');
       toast(this.ui, 'Hold F to sip your drink');
     });
+    // Bought: it's in their paw now (their drink status), eaten a bite at a time.
     conn.on('ate', (m) => {
+      if (m.playerId !== this.me) return;
+      const food = findFood(m.stall, m.item)?.item;
+      this.foodPanel.close();
+      this.casino.food?.thank(m.stall, this.timer.getElapsed());
+      if (m.stall === MART_STALL.id) this.shopOf('mart')?.thank(this.timer.getElapsed());
+      sound.play('register');
+      const what = food?.drink ? 'a sip' : 'a bite';
+      toast(this.ui, `Tap F for ${what}, or hold F to finish it · X to put it down`);
+    });
+    // The last bite: all gone, and happy about it.
+    conn.on('finished', (m) => {
       const food = findFood(m.stall, m.item)?.item;
       const rig = this.rigOf(m.playerId);
+      const time = this.timer.getElapsed();
       if (rig && food) {
-        rig.playEmote('cheer', this.timer.getElapsed());
+        rig.playEmote('cheer', time);
         showBubble(rig.root, { text: `${food.icon} Yum!` });
-      }
-      if (m.playerId === this.me) {
-        this.foodPanel.close();
-        this.casino.food?.thank(m.stall, this.timer.getElapsed());
-        if (m.stall === MART_STALL.id) this.shopOf('mart')?.thank(this.timer.getElapsed());
-        sound.play('chomp');
       }
     });
     conn.on('scratchTicket', (m) => {
@@ -989,8 +997,10 @@ export class Game {
     return (this.me && this.perches.get(this.me)) ?? null;
   }
 
+  /** A drink or food in your paw. */
   private get holding(): boolean {
-    return !!(this.me && this.drinks.status(this.me)?.held);
+    const status = this.me ? this.drinks.status(this.me) : undefined;
+    return !!(status?.held || status?.food);
   }
 
   private stationShot(kind: 'cashier' | 'bar'): CameraShot | null {
@@ -1157,7 +1167,10 @@ export class Game {
     }
   }
 
-  /** F to sip (hold it to keep sipping), X to put the drink down. */
+  /**
+   * F to sip your drink or take a bite of your food (hold it to keep going till it's gone),
+   * X to put it down.
+   */
   private drinkControls(conn: Connection): void {
     if (!this.holding) return;
     if (this.input.wasPressed('KeyX')) {
@@ -1165,10 +1178,17 @@ export class Game {
       return;
     }
     const now = performance.now();
-    if (this.input.isDown('KeyF') && now - this.lastSipAt > BAR.sipCooldownMs + 60) {
+    const food = this.me ? this.drinks.status(this.me)?.food : null;
+    const gap = food ? BITE_COOLDOWN_MS : BAR.sipCooldownMs;
+    if (this.input.isDown('KeyF') && now - this.lastSipAt > gap + 60) {
       this.lastSipAt = now;
-      conn.send({ type: 'sip' });
-      sound.play('sip');
+      if (food) {
+        conn.send({ type: 'bite' });
+        sound.play(findFood(food.stall, food.item)?.item?.drink ? 'sip' : 'chomp');
+      } else {
+        conn.send({ type: 'sip' });
+        sound.play('sip');
+      }
     }
   }
 

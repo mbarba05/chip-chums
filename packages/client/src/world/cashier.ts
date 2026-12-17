@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { buildCharacter, type CharacterRig } from '../characters/character';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
+import { chipColor } from '../ui/chips';
 import { chipStack } from './tables';
 
 export interface CashierModel {
@@ -50,9 +51,10 @@ export function buildCashier(station: StationLayout): CashierModel {
   ] as const) {
     addMesh(g, box(0.42, 0.12, 0.24, 0.02), cash, { x, y: 1.33, z });
   }
-  chipStack(g, 1.4, 1.27, 0.25, 5, PALETTE.red);
-  chipStack(g, 1.7, 1.27, -0.05, 3, PALETTE.blue);
-  chipStack(g, -2.3, 1.27, 0.3, 4, PALETTE.gold);
+  // Stacks of 5s, 10s and 1,000s, in the same colors as everywhere else.
+  chipStack(g, 1.4, 1.27, 0.25, 5, chipColor(5));
+  chipStack(g, 1.7, 1.27, -0.05, 3, chipColor(10));
+  chipStack(g, -2.3, 1.27, 0.3, 4, chipColor(1000));
 
   // The sign above the window.
   const sign = canvasTexture(512, 160, (c, w, h) => {

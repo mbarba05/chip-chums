@@ -3,6 +3,9 @@ import {
   ECONOMY,
   SALON_DYES,
   SCRATCH_TICKETS,
+  BITE_COOLDOWN_MS,
+  bitesOf,
+  findFood,
   TAILOR_OUTFITS,
   gridPrize,
 } from '@chip-chums/shared';
@@ -11,7 +14,7 @@ import { MemoryAccountStore } from './accounts/memoryStore';
 import { GameServer } from './gameServer';
 import { FakeClient } from './testUtils';
 
-const time = 1_000_000;
+let time = 1_000_000;
 const newServer = (store = new MemoryAccountStore()) => new GameServer({ now: () => time, store });
 const station = (kind: 'salon' | 'tailor' | 'mart') =>
   CASINO_FLOOR.stations.find((s) => s.kind === kind)!;
@@ -154,7 +157,7 @@ describe('the wardrobe', () => {
 describe('the food court', () => {
   const stallAt = (id: string) => CASINO_FLOOR.stations.find((s) => s.id === `food-${id}`)!;
 
-  it('sells food at its stall for cash, shows everyone, and sobers you up a little', () => {
+  it('sells food at its stall for cash, into your paw, eaten a bite at a time that sobers you up', () => {
     const server = newServer();
     const a = joined(server);
     const b = joined(server, 'Bo');
@@ -169,7 +172,49 @@ describe('the food court', () => {
       item: 'burger',
     });
     expect(a.session.account.cash).toBe(ECONOMY.startingCash - 18);
-    expect(a.session.intoxication.level).toBe(25);
+    // Held, everyone sees it, and not eaten yet.
+    const bites = bitesOf(findFood('burger', 'burger')!.item!);
+    expect(b.last('drinkStatus')?.status.food).toEqual({
+      stall: 'burger',
+      item: 'burger',
+      fill: 1,
+    });
+    expect(a.session.intoxication.level).toBe(50);
+    // A bite: a share of the burger, and of its sobering up.
+    a.send({ type: 'bite' });
+    expect(b.last('drinkStatus')?.status.food?.fill).toBeCloseTo((bites - 1) / bites);
+    expect(a.session.intoxication.level).toBeCloseTo(50 - 25 / bites);
+    // Still chewing: a second bite this soon doesn't count.
+    a.send({ type: 'bite' });
+    expect(b.last('drinkStatus')?.status.food?.fill).toBeCloseTo((bites - 1) / bites);
+    // Holding F: bite after bite till it's gone.
+    for (let i = 1; i < bites; i++) {
+      time += BITE_COOLDOWN_MS;
+      a.send({ type: 'bite' });
+    }
+    expect(b.last('finished')).toMatchObject({ playerId: a.session.id, item: 'burger' });
+    expect(b.last('drinkStatus')?.status.food).toBeNull();
+    // (less a little, for the drinks wearing off as you chew)
+    expect(a.session.intoxication.level).toBeCloseTo(25, 0);
+    a.send({ type: 'bite' });
+    expect(a.last('error')?.message).toMatch(/not holding any food/);
+  });
+
+  it('holds one thing at a time: no food with a drink in your paw, and food can be put down', () => {
+    const server = newServer();
+    const a = joined(server);
+    const s = stallAt('tacos');
+    Object.assign(a.session, { x: s.x, z: s.z });
+    a.session.drink = { id: 'beer', sipsLeft: 2 };
+    a.send({ type: 'buyFood', stall: 'tacos', item: 'taco' });
+    expect(a.last('error')?.message).toMatch(/Finish the drink/);
+    a.session.drink = null;
+    a.send({ type: 'buyFood', stall: 'tacos', item: 'taco' });
+    a.send({ type: 'buyFood', stall: 'tacos', item: 'burrito' });
+    expect(a.last('error')?.message).toMatch(/Finish what you’re eating/);
+    a.send({ type: 'putDown' });
+    expect(a.session.food).toBeNull();
+    expect(a.last('finished')).toBeUndefined();
   });
 
   it('only sells what a stall has, where it is, to those who can pay', () => {
@@ -200,7 +245,12 @@ describe('the corner mart', () => {
     a.session.intoxication = { level: 30, at: time };
     a.send({ type: 'buyFood', stall: 'mart', item: 'energy' });
     expect(a.session.account.cash).toBe(ECONOMY.startingCash - 5);
-    expect(a.session.intoxication.level).toBe(10);
+    for (let i = 0; i < 6 && a.session.food; i++) {
+      time += BITE_COOLDOWN_MS;
+      a.send({ type: 'bite' });
+    }
+    expect(a.session.food).toBeNull();
+    expect(a.session.intoxication.level).toBeCloseTo(10, 0);
     a.send({ type: 'buyLook', changes: { hat: 'cap', eyewear: 'sunglasses' } });
     expect(a.session.avatar).toMatchObject({ hat: 'cap', eyewear: 'sunglasses' });
     a.send({ type: 'buyLook', changes: { top: 'suit' } });

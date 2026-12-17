@@ -5,9 +5,8 @@
  */
 import type { HoldemView } from '@chip-chums/shared';
 import * as THREE from 'three';
-import { PALETTE } from '../style/toon';
 import { cardParts } from '../ui/cards';
-import { cardMesh, chipStack, type TableModel } from './tables';
+import { cardMesh, valueStack, type TableModel } from './tables';
 
 const FELT_Y = 1.19;
 
@@ -35,10 +34,8 @@ export class HoldemVisual {
       const { rank, suit } = cardParts(card);
       cardMesh(this.layer, rank, suit, -0.84 + i * 0.42, FELT_Y, 0.15);
     });
-    if (view.pot > 0) {
-      const chips = Math.min(12, 2 + Math.floor(Math.log2(1 + view.pot / view.blinds.bigBlind)));
-      chipStack(this.layer, 1.25, FELT_Y - 0.02, 0.15, chips, PALETTE.gold);
-    }
+    // The pot in real chips, each colored by its value.
+    if (view.pot > 0) valueStack(this.layer, 1.25, FELT_Y - 0.02, 0.15, view.pot);
 
     // Cards in front of each player, between their chair and the middle.
     for (const p of view.players) {

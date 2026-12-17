@@ -12,7 +12,7 @@ import {
   VALET_BAYS,
   VALET_BAY_DEPTH,
   VALET_BAY_WIDTH,
-  VALET_CURB_ZONE,
+  VALET_PICKUP,
   VALET_FEE,
   valetTip,
   type JobView,
@@ -168,7 +168,7 @@ export class JobClient {
             : `A guest’s waiting at the front doors: take the keys to their ${car}`;
       else
         line = driving
-          ? `Bring the ${car} round: the curb on Main Street (facing west) or the doors`
+          ? `Bring the ${car} to the valet pick-up (on Main Street, west of the drive)`
           : `Fetch the ${car} from bay ${task.bay} in the valet lot`;
       tipLine = `Fee ${VALET_FEE[task.kind]} · tip ${this.tip(task)}${task.dents ? ` · ${task.dents} dent${task.dents > 1 ? 's' : ''}!` : ''}`;
     }
@@ -224,7 +224,7 @@ export class JobClient {
       this.spot.position.set(bay.x, 0.03, bay.z);
       this.spot.scale.set(VALET_BAY_WIDTH - 0.3, VALET_BAY_DEPTH - 0.3, 1);
     } else {
-      const z = VALET_CURB_ZONE;
+      const z = VALET_PICKUP;
       this.spot.position.set((z.minX + z.maxX) / 2, 0.03, (z.minZ + z.maxZ) / 2);
       this.spot.scale.set(z.maxX - z.minX, z.maxZ - z.minZ, 1);
     }
