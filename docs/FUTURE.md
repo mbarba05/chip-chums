@@ -66,6 +66,31 @@ can be added without rewriting what exists. See the "Designed for extension" sec
 - **Sports betting:** a sportsbook in the casino, with simulated games on its screens and
   odds to bet chips on, settled by the server like every other game.
 
+## Crime and the police (later)
+
+A GTA-style layer: crime pays, but it's risky, so players have to think it through and plan.
+Play money only, like everything else, and decided by the server so it can't be cheated.
+
+- **Weapons and PvP:** guns, fighting other players, and getting knocked out (back at a safe
+  spot, missing some of the cash you were carrying).
+- **Robberies:** hold up the corner mart, a store, or the bank, each harder and paying more than
+  the last. Big jobs (the bank) take planning: a crew, a getaway car, and the right timing.
+- **Masks:** put one on before a job. Masked, the police only know someone did it: take it off
+  out of sight, and they lose you. Without one they know what you look like, and keep after you
+  even when you change cars.
+- **Wanted level, 1 to 5 stars:** a small crime (a mart hold-up) is one star; hurting civilians,
+  other players or the police adds more, up to five. Lay low, out of sight, and the stars wear
+  off one by one until the police stop looking.
+- **Police who come, not teleport:** a few officers on patrol on the roads, security in the
+  casino, guards at the bank. When something's reported, the nearest ones drive over. They
+  either miss you or catch you at it and chase you (more of them, faster, the more stars you
+  have).
+- **Witnesses, not mind-reading:** only crimes someone sees or reports bring the police. A car
+  alarm going off while you break in calls them over; a quiet, clean job may not. At the bank,
+  a teller or a customer you don't keep calm calls it in. The same crime can go unnoticed or
+  bring the whole force, depending on how you do it.
+- **Getting caught:** arrested, fined, and some time out (no casino) before you're back.
+
 ## Maybe someday
 
 - **Player housing:** decorate your own place in town
