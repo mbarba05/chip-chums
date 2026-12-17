@@ -1087,8 +1087,8 @@ export const CASINO_FLOOR: AreaLayout = {
     { id: 'tv-vip', x: -18.6, y: 3.6, z: 6.1, rotY: Math.PI / 2, width: 4.6, ...UP },
     // Between the VIP tables, on the High Roller Room's back wall
     { id: 'tv-wing', x: 31, y: 4.6, z: -14.62, rotY: 0, width: 4.6 },
-    // On the Games Floor's back wall, past the top of the stairs
-    { id: 'tv-games', x: 12.5, y: 3.6, z: -14.62, rotY: 0, width: 4.6, ...UP },
+    // On the Games Floor's back wall, beside the GAMES FLOOR sign (not over it)
+    { id: 'tv-games', x: 2.5, y: 3.6, z: -14.62, rotY: 0, width: 4.6, ...UP },
   ],
   watchSpots: [
     // Behind the lounge couches

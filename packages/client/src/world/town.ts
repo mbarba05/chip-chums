@@ -339,14 +339,19 @@ function addStreetSign(g: THREE.Group, name: string, x: number, z: number, turn:
     c.fillStyle = '#ffffff';
     c.fillText(name, w / 2, h / 2 + 2);
   });
-  addMesh(g, new THREE.CylinderGeometry(0.07, 0.07, 3.6, 8), toon('#2a1838'), { x, z, y: 1.8 });
-  // Two faces back to back, so it reads the right way round from either side.
+  // The post holds the sign up from below: it stops at the sign's bottom edge, so it never
+  // shows through the lettering.
+  const post = toon('#2a1838');
+  addMesh(g, new THREE.CylinderGeometry(0.07, 0.07, 3.15, 8), post, { x, z, y: 1.575 });
+  const board = addMesh(g, new THREE.BoxGeometry(2.04, 0.54, 0.05), post, { x, z, y: 3.42 });
+  board.rotation.y = turn;
+  // Two faces back to back on the board, so it reads the right way round from either side.
   const material = noOutline(toon('#ffffff', { map: sign }));
   for (const back of [0, Math.PI]) {
     const plate = addMesh(g, new THREE.PlaneGeometry(2, 0.5), material, {
-      x: x + Math.sin(turn + back) * 0.02,
-      z: z + Math.cos(turn + back) * 0.02,
-      y: 3.4,
+      x: x + Math.sin(turn + back) * 0.03,
+      z: z + Math.cos(turn + back) * 0.03,
+      y: 3.42,
     });
     plate.rotation.y = turn + back;
   }
