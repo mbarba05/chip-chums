@@ -87,6 +87,8 @@ export function distanceText(m: number): string {
 export interface Landmark extends Point {
   icon: string;
   name: string;
+  /** A small place (a shop, the job board): its name shows when you zoom in or point at it. */
+  minor?: boolean;
 }
 
 const SHOP_PINS: Record<string, { icon: string; name: string }> = {
@@ -100,7 +102,7 @@ export const LANDMARKS: Landmark[] = [
   // In the middle of the building, clear of the job board by the front doors.
   { icon: '🎰', name: 'Chip Chums Casino', x: 0, z: 0 },
   { icon: '🏇', name: 'Chip Downs', x: DOWNS_TRACK.x, z: DOWNS_TRACK.z },
-  { icon: '🎟️', name: 'Track Window', x: DOWNS_WINDOW.x, z: DOWNS_WINDOW.z },
+  { icon: '🎟️', name: 'Track Window', x: DOWNS_WINDOW.x, z: DOWNS_WINDOW.z, minor: true },
   {
     icon: '🏁',
     name: 'Chip Speedway',
@@ -119,12 +121,14 @@ export const LANDMARKS: Landmark[] = [
     name: 'Valet lot',
     x: (VALET_LOT.minX + VALET_LOT.maxX) / 2,
     z: (VALET_LOT.minZ + VALET_LOT.maxZ) / 2,
+    minor: true,
   },
-  { icon: '📋', name: 'Job board', x: JOB_BOARD.x, z: JOB_BOARD.z },
+  { icon: '📋', name: 'Job board', x: JOB_BOARD.x, z: JOB_BOARD.z, minor: true },
   ...SHOP_INTERIORS.map((s) => ({
     ...SHOP_PINS[s.kind]!,
     x: s.doorX,
     z: (s.room.minZ + s.room.maxZ) / 2,
+    minor: true,
   })),
 ];
 
@@ -134,3 +138,60 @@ export const onMap = (p: Point) =>
   p.x <= MAP_BOUNDS.maxX &&
   p.z >= MAP_BOUNDS.minZ &&
   p.z <= MAP_BOUNDS.maxZ;
+
+/** A box on the screen (x, y its top-left), in pixels. */
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+const overlaps = (a: Box, b: Box, gap = 2) =>
+  a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+
+/**
+ * Where to write each label so none overlap, most important first: under its spot, else
+ * above, right or left of it. A label with no room anywhere is left out (zooming in makes
+ * room). `taken` are boxes already drawn (the icons) that labels mustn't cover either.
+ * Returns each placed label's box, in the order given (null: left out).
+ */
+export function placeLabels(
+  labels: ReadonlyArray<{ x: number; y: number; w: number; h: number }>,
+  taken: readonly Box[] = [],
+  /** How far from its spot a label sits (past the icon). */
+  offset = 12,
+): Array<Box | null> {
+  const placed: Box[] = [];
+  return labels.map(({ x, y, w, h }) => {
+    const candidates: Box[] = [
+      { x: x - w / 2, y: y + offset, w, h },
+      { x: x - w / 2, y: y - offset - h, w, h },
+      { x: x + offset, y: y - h / 2, w, h },
+      { x: x - offset - w, y: y - h / 2, w, h },
+    ];
+    const box = candidates.find(
+      (b) => !placed.some((p) => overlaps(b, p)) && !taken.some((t) => overlaps(b, t, 0)),
+    );
+    if (!box) return null;
+    placed.push(box);
+    return box;
+  });
+}
+
+/** Big-map zoom: how far you can zoom in, and each wheel step. */
+export const BIG_ZOOM = { min: 1, max: 5, step: 1.25 };
+
+/**
+ * Zoom the big map by `factor` about a point on screen (so what's under the cursor stays
+ * there). `view` is the picture point at the canvas middle and the zoom.
+ */
+export function zoomAbout(
+  view: { cx: number; cy: number; zoom: number },
+  factor: number,
+  at: { px: number; py: number },
+): { cx: number; cy: number; zoom: number } {
+  const zoom = Math.min(BIG_ZOOM.max, Math.max(BIG_ZOOM.min, view.zoom * factor));
+  const f = view.zoom / zoom;
+  return { cx: at.px + (view.cx - at.px) * f, cy: at.py + (view.cy - at.py) * f, zoom };
+}

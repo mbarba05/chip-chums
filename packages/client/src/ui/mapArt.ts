@@ -50,18 +50,41 @@ export const MAP_COLORS = {
   water: '#4b8bff',
 };
 
-/** A filled rectangle of the world. */
-function rect(c: CanvasRenderingContext2D, r: Rect, color: string): void {
+/** A filled rectangle of the world; with `edge`, outlined in it too (buildings). */
+function rect(c: CanvasRenderingContext2D, r: Rect, color: string, edge?: string): void {
   const a = toPicture({ x: r.minX, z: r.maxZ });
   const b = toPicture({ x: r.maxX, z: r.minZ });
-  c.fillStyle = color;
-  c.fillRect(
+  const box = [
     Math.min(a.px, b.px),
     Math.min(a.py, b.py),
     Math.abs(b.px - a.px),
     Math.abs(b.py - a.py),
-  );
+  ] as const;
+  c.fillStyle = color;
+  c.fillRect(...box);
+  if (!edge) return;
+  c.lineWidth = 2;
+  c.strokeStyle = edge;
+  c.strokeRect(box[0] + 1, box[1] + 1, box[2] - 2, box[3] - 2);
 }
+
+/** A dashed yellow line down the middle of a road, from `a` to `b`. */
+function centerLine(c: CanvasRenderingContext2D, a: Point, b: Point): void {
+  const p = toPicture(a);
+  const q = toPicture(b);
+  c.save();
+  c.setLineDash([10, 10]);
+  c.lineWidth = 1.5;
+  c.strokeStyle = 'rgba(255, 216, 77, 0.6)';
+  c.beginPath();
+  c.moveTo(p.px, p.py);
+  c.lineTo(q.px, q.py);
+  c.stroke();
+  c.restore();
+}
+
+/** Buildings' outlines: a dark edge so they stand off the ground. */
+const EDGE = 'rgba(20, 12, 32, 0.55)';
 
 /** A line through world points, `width` meters wide. */
 function path(
@@ -123,7 +146,7 @@ export function drawTownPicture(): HTMLCanvasElement {
   rect(c, CHIP_DOWNS, MAP_COLORS.lawn);
   const oval = Array.from({ length: 120 }, (_, i) => downsPoint((i / 120) * DOWNS_LAP));
   path(c, oval, DOWNS_TRACK.width, MAP_COLORS.dirt, true);
-  rect(c, DOWNS_BARN, '#b8323a');
+  rect(c, DOWNS_BARN, '#b8323a', EDGE);
 
   // The park: lawn, the pond and the fountain.
   rect(c, PARK, MAP_COLORS.lawn);
@@ -135,6 +158,15 @@ export function drawTownPicture(): HTMLCanvasElement {
   rect(c, { minX: -TOWN_EDGE, maxX: TOWN_EDGE, minZ: ROAD.minZ, maxZ: ROAD.maxZ }, MAP_COLORS.road);
   for (const street of SIDE_STREETS) rect(c, streetArea(street), MAP_COLORS.sidewalk);
   for (const street of SIDE_STREETS) rect(c, laneRoad(street), MAP_COLORS.road);
+  // Center lines down every road.
+  const mainZ = (ROAD.minZ + ROAD.maxZ) / 2;
+  centerLine(c, { x: -TOWN_EDGE, z: mainZ }, { x: TOWN_EDGE, z: mainZ });
+  for (const st of SIDE_STREETS)
+    centerLine(
+      c,
+      st.along === 'z' ? { x: st.at, z: st.from } : { x: st.from, z: st.at },
+      st.along === 'z' ? { x: st.at, z: st.to } : { x: st.to, z: st.at },
+    );
   rect(c, VALET_LOT, MAP_COLORS.asphalt);
 
   // Buildings: the casino and its wings, the shops, the dealership, the houses.
@@ -144,8 +176,8 @@ export function drawTownPicture(): HTMLCanvasElement {
     minZ: r.minZ - by,
     maxZ: r.maxZ + by,
   });
-  rect(c, pad(CASINO_FLOOR.bounds, 1), MAP_COLORS.casino);
-  for (const w of CASINO_FLOOR.wings ?? []) rect(c, pad(w.bounds, 1), '#53246f');
+  rect(c, pad(CASINO_FLOOR.bounds, 1), MAP_COLORS.casino, EDGE);
+  for (const w of CASINO_FLOOR.wings ?? []) rect(c, pad(w.bounds, 1), '#53246f', EDGE);
   STOREFRONTS.forEach((shop, i) => {
     const { x } = storefrontAt(i);
     rect(
@@ -157,6 +189,7 @@ export function drawTownPicture(): HTMLCanvasElement {
         maxZ: STOREFRONT_Z + SHOP_DEPTH,
       },
       shop.color,
+      EDGE,
     );
   });
   rect(
@@ -168,6 +201,7 @@ export function drawTownPicture(): HTMLCanvasElement {
       maxZ: DEALERSHIP.maxZ,
     },
     '#9fd8ff',
+    EDGE,
   );
   for (const house of HOUSES) {
     // Wide along its street, deep away from it.
@@ -178,6 +212,7 @@ export function drawTownPicture(): HTMLCanvasElement {
       c,
       { minX: house.x - hw, maxX: house.x + hw, minZ: house.z - hd, maxZ: house.z + hd },
       house.color,
+      EDGE,
     );
     rect(
       c,
