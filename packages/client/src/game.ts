@@ -168,6 +168,13 @@ export class Game {
   private readonly tableViews = new Map<string, TableView>();
   /** A chip update arrived while a wheel or reels were still turning. */
   private chipsDirty = false;
+  /** The total last shown in the HUD. */
+  private shownChips = 0;
+  /**
+   * A spin we've paid for: the HUD shows the stake gone straight away, and the win (or not)
+   * once the reels or wheel stop. `answered` once the server has sent the new wallet.
+   */
+  private spinStake: { from: number; bet: number; answered: boolean } | null = null;
   private readonly clock = new ServerClock();
   private pingTimer: ReturnType<typeof setInterval> | undefined;
   /** The table we're seated at, if any. */
@@ -624,6 +631,7 @@ export class Game {
     });
     conn.on('wallet', (m) => {
       this.wallet = m.chips;
+      if (this.spinStake) this.spinStake.answered = true;
       this.cash = m.cash;
       this.refreshChips();
       this.cashierPanel.setWallet({ chips: m.chips, cash: m.cash });
@@ -750,6 +758,11 @@ export class Game {
     });
     conn.on('error', (m) => {
       if (this.lobby) toast(this.ui, m.message);
+      // A spin that was turned down: the stake never left.
+      if (this.spinStake) {
+        this.spinStake = null;
+        this.refreshChips();
+      }
     });
   }
 
@@ -758,16 +771,32 @@ export class Game {
    * that's still being played (Hold'em moves your stack onto the table).
    */
   private refreshChips(): void {
-    // Don't spoil a spin: keep the old total until the wheel or reels stop.
-    if (this.myScreen()?.spinning) {
+    // Don't spoil a spin: show the stake gone, but not the result until the wheel or reels stop.
+    const spinning = this.myScreen()?.spinning ?? false;
+    if (this.spinStake && (spinning || !this.spinStake.answered)) {
+      this.chipsDirty = true;
+      return this.showChips(this.spinStake.from - this.spinStake.bet);
+    }
+    if (spinning) {
       this.chipsDirty = true;
       return;
     }
     this.chipsDirty = false;
+    this.spinStake = null;
     const view = this.myTable && this.tableViews.get(this.myTable.id);
     const hand = view?.game === 'holdem' && view.state.phase === 'playing' ? view.state : null;
     const me = hand?.players.find((p) => p.id === this.me);
-    this.hud.setWallet(this.wallet + (me ? me.stack + me.committed : 0), this.cash);
+    // A blackjack bet waiting for the deal is already out of your hands.
+    const waiting =
+      view?.game === 'blackjack' && view.state.phase === 'betting'
+        ? (this.me && view.state.bets[this.me]) || 0
+        : 0;
+    this.showChips(this.wallet + (me ? me.stack + me.committed : 0) - waiting);
+  }
+
+  private showChips(chips: number): void {
+    this.shownChips = chips;
+    this.hud.setWallet(chips, this.cash);
   }
 
   /** An open shop's model (with its worker), if this area has it. */
@@ -796,6 +825,10 @@ export class Game {
   ): void {
     if (!this.myTable) return;
     this.conn?.send({ type: 'tableAction', tableId: this.myTable.id, action });
+    if (action.action.type === 'spin') {
+      this.spinStake = { from: this.shownChips, bet: action.action.bet, answered: false };
+      this.refreshChips();
+    }
     // Chips going down on the felt (the slots lever and the dice have their own sounds).
     const a = action.action as { type: string };
     if (['bet', 'bets', 'call', 'raise', 'allIn', 'double', 'split'].includes(a.type))
