@@ -63,6 +63,7 @@ import { RaceClient } from './cars/raceClient';
 import { SpeedwayFans } from './world/speedwayFans';
 import { ScratchCard } from './ui/scratchCard';
 import { ShopPanel } from './ui/shopPanel';
+import { FittingRoom } from './world/fittingRoom';
 import { CashierPanel } from './ui/cashierPanel';
 import { ChatBox } from './ui/chat';
 import { BlackjackPanel } from './ui/blackjackPanel';
@@ -153,6 +154,8 @@ export class Game {
   private readonly jobs: JobClient;
   private readonly scratchCard: ScratchCard;
   private readonly shopPanel: ShopPanel;
+  /** Trying things on at a shop: on a spot, facing the camera, on your own. */
+  private readonly fitting: FittingRoom;
   private readonly cars: CarController;
   private readonly races: RaceClient;
   private readonly drinks: Drinks;
@@ -273,7 +276,7 @@ export class Game {
       },
       wear: () => {
         this.martPanel.close();
-        if (this.myAvatar) this.shopPanel.show('mart', this.myAvatar, this.cash);
+        this.openShop('mart');
       },
       ticket: (ticket) => this.conn?.send({ type: 'buyTicket', ticket }),
     });
@@ -335,8 +338,12 @@ export class Game {
         const wear = look ?? this.wornAvatar();
         if (wear && !this.holding) this.setLook(wear);
       },
-      () => this.orbit.setShot(null),
+      () => this.fitting.stop(),
     );
+    this.fitting = new FittingRoom(uiEl, {
+      setShot: (shot) => this.orbit.setShot(shot),
+      setOthersHidden: (hidden) => this.remotes.setAllHidden(hidden),
+    });
     this.drinks = new Drinks(
       (id) => this.rigOf(id),
       () => this.clock.now(),
@@ -874,6 +881,14 @@ export class Game {
     return occupants.some((id) => id !== null && this.remotes.isNpc(id));
   }
 
+  /** Open a shop's shelves, and step onto its fitting spot to try things on. */
+  private openShop(kind: ShopKind): void {
+    if (!this.myAvatar) return;
+    this.shopPanel.show(kind, this.myAvatar, this.cash);
+    const rig = this.player.rig.root;
+    this.fitting.start(kind, rig, this.player, rig.position.y);
+  }
+
   /** An open shop's model (with its worker), if this area has it. */
   private shopOf(kind: ShopKind) {
     return this.casino.outside?.shops.find((s) => s.kind === kind) ?? null;
@@ -1107,8 +1122,14 @@ export class Game {
       );
     }
     if (inLobby) this.jobs.frame(time);
-    this.player.frozen = !inLobby || driving || this.cars.heist.open;
+    this.player.frozen = !inLobby || driving || this.cars.heist.open || this.fitting.active;
     this.player.update(this.input, this.orbit.state.yaw, time, dt);
+    if (this.fitting.active) {
+      // Trying things on: drag or A/D turn your critter round on its spot.
+      const key = (...codes: string[]) => (codes.some((c) => this.input.isDown(c)) ? 1 : 0);
+      const turn = key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft');
+      this.fitting.update(this.player.rig.root, look.dx, turn, dt);
+    }
     if (inLobby) this.cars.keepOut();
     const focus = this.player.focus;
     const head = new THREE.Vector3(focus.x, focus.y + (inLobby ? 2.2 : 1.6), focus.z);
@@ -1316,7 +1337,7 @@ export class Game {
         } else if (near.kind === 'bar') {
           this.openBar();
         } else if (near.kind === 'salon' || near.kind === 'tailor') {
-          if (this.myAvatar) this.shopPanel.show(near.kind, this.myAvatar, this.cash);
+          this.openShop(near.kind);
           const shop = this.shopOf(near.kind);
           if (shop) {
             shop.greet(this.timer.getElapsed());
