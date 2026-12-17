@@ -71,7 +71,7 @@ export class CarController {
   /** More cars to crash into than the fleet's own (the speedway's rivals). */
   extraHulls: () => Circle[][] = () => [];
   private readonly smoke: Smoke;
-  /** Valet guests, beside their cars or waiting at the stand. */
+  /** Valet guests: at the wheel, beside their cars, waiting at the stand, or strolling inside. */
   readonly guests: ValetGuests;
   private seq = 0;
   private sendTimer = 0;
@@ -340,6 +340,12 @@ export class CarController {
     if (car.kind === 'valet') {
       if (!this.host.valet())
         return { ...point, label: `admire a guest’s ${model}`, detail: 'The valet has the keys' };
+      if (car.guest?.where === 'driving')
+        return {
+          ...point,
+          label: `wave at a guest’s ${model}`,
+          detail: 'Its guest is at the wheel',
+        };
       if (car.guest?.where === 'car')
         return {
           ...point,
@@ -393,7 +399,7 @@ export class CarController {
   }
 
   /**
-   * Put everyone driving an open car in its driver's seat, sitting (run after the players
+   * Put everyone driving a car in its driver's seat, sitting (run after the players
    * and cars have moved this frame, so the seat wins). Those who got out stand back up.
    */
   private seatDrivers(): void {
@@ -414,11 +420,13 @@ export class CarController {
       rig.root.visible = true;
       rig.root.position.set(seat.x, seat.y, seat.z);
       rig.root.rotation.y = seat.rotY;
+      rig.root.scale.setScalar(seat.scale);
     }
     for (const id of this.inSeat) {
       if (now.has(id)) continue;
       // Out of the car: on your feet (a remote who left the lobby has no rig to fix).
       const rig = id === me ? player.rig : remotes.rig(id);
+      rig?.root.scale.setScalar(1);
       if (rig && !(id === me && player.seated)) rig.setSitting(false);
     }
     this.inSeat = now;

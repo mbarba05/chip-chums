@@ -153,6 +153,13 @@ describe('the valet job', () => {
     const c = onShift();
     run(3000);
     expect(guestCars()).toHaveLength(0); // not the very second you clock on
+    run(1500);
+    // On its way in: the guest at the wheel, heading west in the casino-side lane (the
+    // right-hand side, toward the valet lot).
+    const coming = guestCars()[0]!;
+    expect(coming.guest).toMatchObject({ where: 'driving' });
+    expect(coming.x).toBeGreaterThan(VALET_CURBS[0]!.x);
+    expect(Math.sin(coming.rotY)).toBeCloseTo(-1, 1);
     const task = nextTask(c, 'park');
     const car = lot().get(task.carId)!;
     // Stopped at the far spot along the doors, the guest beside it, keys in hand.
@@ -240,8 +247,8 @@ describe('the valet job', () => {
 
     deliver(d, carId, doorSpot()!);
     expect(d.last('jobPaid')).toMatchObject({ fee: VALET_FEE.fetch });
-    // The guest's in, and away down Main Street.
-    expect(lot().get(carId)!.guest).toBeNull();
+    // The guest's in, at the wheel, and away down Main Street.
+    expect(lot().get(carId)!.guest).toMatchObject({ where: 'driving' });
     run(20_000);
     expect(lot().has(carId)).toBe(false);
     expect(c.received('carGone').some((m) => m.carId === carId)).toBe(true);

@@ -93,10 +93,11 @@ export function valetDriveDepth(x: number): number {
 }
 
 /** Where guests stop at the doors: along the top of the drive, heading east (+x). */
-export const VALET_CURBS: Pose[] = [-3.4, 3.4].map((x) => ({
+export const VALET_CURBS: Pose[] = [3.4, -3.4].map((x) => ({
   x,
   z: VALET_DRIVE.z - VALET_DRIVE.rz + 1.45,
-  rotY: Math.PI / 2,
+  // Pointing west, the way traffic on the casino's side of Main Street goes (toward the lot).
+  rotY: -Math.PI / 2,
 }));
 
 /** The stretch of the drive in front of the doors where a returned car counts as "brought round". */
@@ -113,33 +114,37 @@ export const VALET_WAIT_SPOT = { x: VALET_STAND.x + 1.2, z: VALET_STAND.z + 0.6 
 /** Main Street's near lane (clear of cars parked at the curb), where guests drive in and away. */
 const LANE_Z = ROAD.minZ + 3.4;
 
-/** A guest's way in: along Main Street from the west, round the drive, to a curb spot. */
+/**
+ * A guest's way in: west along Main Street in the casino-side lane (the right-hand side,
+ * heading toward the valet lot), into the drive's east mouth and round to a curb spot.
+ */
 export function arrivalRoute(curb: Pose): Pose[] {
   return withHeadings([
-    { x: -70, z: LANE_Z },
-    { x: -24, z: LANE_Z },
-    { x: -15, z: LANE_Z - 0.6 },
-    { x: -9.5, z: curb.z + 1.4 },
-    { x: curb.x - 2.5, z: curb.z },
+    { x: 70, z: LANE_Z },
+    { x: 24, z: LANE_Z },
+    { x: 15, z: LANE_Z - 0.6 },
+    { x: 9.5, z: curb.z + 1.4 },
+    { x: curb.x + 2.5, z: curb.z },
     { x: curb.x, z: curb.z },
   ]);
 }
 
 /**
  * A guest's way out: across to the outside of the drive (clear of anyone stopped at the
- * doors), on round it, and away east along Main Street.
+ * doors), on round it out of the west mouth, and away west along Main Street, still in the
+ * right-hand lane.
  */
 export function departureRoute(from: Pose): Pose[] {
-  const out = { x: from.x + 2.5, z: VALET_CURBS[0]!.z + 2.3 };
-  const round = { x: Math.max(out.x + 1, 10), z: out.z + 0.3 };
-  const merge = { x: Math.max(round.x + 4, 16), z: LANE_Z - 1 };
+  const out = { x: from.x - 2.5, z: VALET_CURBS[0]!.z + 2.3 };
+  const round = { x: Math.min(out.x - 1, -10), z: out.z + 0.3 };
+  const merge = { x: Math.min(round.x - 4, -16), z: LANE_Z - 1 };
   return withHeadings([
     { x: from.x, z: from.z },
     out,
     round,
     merge,
-    { x: merge.x + 10, z: LANE_Z },
-    { x: 70, z: LANE_Z },
+    { x: merge.x - 10, z: LANE_Z },
+    { x: -70, z: LANE_Z },
   ]);
 }
 
@@ -260,5 +265,6 @@ export interface ValetTask {
 /** A guest beside their car (handing over the keys), or at the valet stand (waiting for it). */
 export interface ValetGuestView {
   look: Avatar;
-  where: 'car' | 'stand';
+  /** In the driver's seat (driving in or away), beside their car at the doors, or at the stand. */
+  where: 'driving' | 'car' | 'stand';
 }

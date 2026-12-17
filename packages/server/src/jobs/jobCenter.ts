@@ -257,11 +257,16 @@ export class JobCenter {
     const curb = this.lot.clear(near, length) ? (this.lot.clear(far, length) ? far : near) : null;
     if (!curb) return;
     const route = arrivalRoute(curb);
-    const car = this.lot.spawnGuest(guest.model, guest.color, route[0]!);
+    // At the wheel as they drive in, for everyone to see.
+    const look = randomLook(random);
+    const car = this.lot.spawnGuest(guest.model, guest.color, route[0]!, {
+      look,
+      where: 'driving',
+    });
     if (!car) return;
     this.guests.set(car.id, {
       carId: car.id,
-      look: randomLook(random),
+      look,
       phase: 'arriving',
       since: now,
       valet: null,
@@ -365,7 +370,7 @@ export class JobCenter {
       g.phase = 'departing';
       g.route = departureRoute(car);
       g.travelled = 0;
-      car.guest = null;
+      car.guest = { look: g.look, where: 'driving' };
     } else return;
     g.valet = null;
     g.dents = 0;

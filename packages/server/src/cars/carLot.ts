@@ -269,7 +269,7 @@ export class CarLot {
   }
 
   /** A valet guest's car turns up (driving itself in). Null if something's in the way. */
-  spawnGuest(model: CarModelId, color: string, pose: Pose): Car | null {
+  spawnGuest(model: CarModelId, color: string, pose: Pose, guest: ValetGuestView): Car | null {
     if (!this.clear(pose, CAR_MODELS[model].length)) return null;
     const now = this.host.now();
     const car: Car = {
@@ -288,6 +288,7 @@ export class CarLot {
       idleSince: now,
       lastDriveAt: now,
       lastHonkAt: 0,
+      guest,
     };
     this.cars.set(car.id, car);
     this.update(car);
