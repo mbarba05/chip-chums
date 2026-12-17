@@ -56,7 +56,7 @@ export function buildTable(layout: TableLayout): TableModel {
   let extras: Extras = {};
   switch (layout.game) {
     case 'holdem':
-      buildHoldem(group, layout.seats, local);
+      buildHoldem(group, layout.seats, local, layout.stakes.minBet >= 25);
       break;
     case 'blackjack':
       buildBlackjack(group, layout.seats, local);
@@ -258,10 +258,26 @@ export function cardMesh(
 // ---------------------------------------------------------------------------
 // tables
 
-function buildHoldem(g: THREE.Group, seatCount: number, seats: THREE.Vector3[]): void {
+/** The hold'em felt's half-width, and its depth as a share of that. */
+const HOLDEM_FELT_R = 2.2;
+const HOLDEM_FELT_SQUASH = 0.6;
+
+function buildHoldem(
+  g: THREE.Group,
+  seatCount: number,
+  seats: THREE.Vector3[],
+  highStakes: boolean,
+): void {
   addMesh(g, new THREE.CylinderGeometry(0.45, 0.7, 0.9, 16), mat.woodDark, { y: 0.45 });
   addMesh(g, new THREE.CylinderGeometry(2.5, 2.5, 0.28, 48), mat.wood, { y: 1.0 }).scale.z = 0.62;
-  addMesh(g, new THREE.CylinderGeometry(2.2, 2.2, 0.3, 48), mat.felt, { y: 1.03 }).scale.z = 0.6;
+  // High stakes play on deep red felt; the friendly tables on green.
+  addMesh(
+    g,
+    new THREE.CylinderGeometry(HOLDEM_FELT_R, HOLDEM_FELT_R, 0.3, 48),
+    highStakes ? toon(HOLDEM_RED_FELT) : mat.felt,
+    { y: 1.03 },
+  ).scale.z = HOLDEM_FELT_SQUASH;
+  addHoldemLayout(g, highStakes);
   const y = 1.19;
   // The dealer's chip tray, at the edge in front of them.
   chipTray(g, 0, y - 0.02, -1.08);
@@ -359,6 +375,65 @@ export function blackjackSpots(seatCount: number): Array<{
       .add(new THREE.Vector3(-Math.cos(facing), 0, Math.sin(facing)).multiplyScalar(0.38));
     return { bet, pairs, cards, facing };
   });
+}
+
+const HOLDEM_RED_FELT = '#8e1f33';
+
+/**
+ * The print on a hold'em felt: a line round the inside of the rail, the betting line,
+ * five boxes for the board, and the casino's name, like a real poker table.
+ */
+function addHoldemLayout(g: THREE.Group, highStakes: boolean): void {
+  const R = HOLDEM_FELT_R;
+  const D = R * HOLDEM_FELT_SQUASH;
+  const PX = 220; // canvas pixels per meter
+  const tex = canvasTexture(R * 2 * PX, D * 2 * PX, (c, w, h) => {
+    // Canvas x runs with the table's x, canvas y with z: read from the +z side.
+    const px = (x: number) => w / 2 + x * PX;
+    const pz = (z: number) => h / 2 + z * PX;
+    const line = highStakes ? 'rgba(255, 216, 77, 0.9)' : 'rgba(255, 255, 255, 0.8)';
+    const gold = 'rgba(255, 216, 77, 0.95)';
+    c.strokeStyle = line;
+    c.lineWidth = 5;
+    c.beginPath();
+    c.ellipse(px(0), pz(0), (R - 0.1) * PX, (D - 0.1) * PX, 0, 0, Math.PI * 2);
+    c.stroke();
+    // The betting line: chips past it are in the pot.
+    c.setLineDash([18, 12]);
+    c.lineWidth = 4;
+    c.beginPath();
+    c.ellipse(px(0), pz(0), 1.62 * PX, 1.62 * HOLDEM_FELT_SQUASH * PX, 0, 0, Math.PI * 2);
+    c.stroke();
+    c.setLineDash([]);
+    // The board: five card boxes where the dealer lays the flop, turn and river.
+    c.lineWidth = 4;
+    for (let i = 0; i < 5; i++) {
+      c.beginPath();
+      c.roundRect(px(-0.84 + i * 0.42 - 0.17), pz(0.15 - 0.23), 0.34 * PX, 0.46 * PX, 10);
+      c.stroke();
+    }
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = gold;
+    c.font = `900 ${0.16 * PX}px ${FONT}`;
+    c.fillText('CHIP CHUMS', px(0), pz(0.6));
+    c.fillStyle = line;
+    c.font = `900 ${0.075 * PX}px ${FONT}`;
+    c.fillText(
+      highStakes ? "HIGH STAKES  ·  NO LIMIT HOLD'EM" : "NO LIMIT TEXAS HOLD'EM",
+      px(0),
+      pz(-0.32),
+    );
+  });
+  // A flat sheet just above the felt; clear of it, so the two never flicker.
+  const sheet = addMesh(
+    g,
+    new THREE.PlaneGeometry(R * 2, D * 2),
+    noOutline(toon('#ffffff', { map: tex, transparent: true, depthWrite: false })),
+    { y: 1.184 },
+  );
+  sheet.rotation.x = -Math.PI / 2;
+  sheet.castShadow = false;
 }
 
 /**
