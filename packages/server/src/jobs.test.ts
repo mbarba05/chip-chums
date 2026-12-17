@@ -170,4 +170,44 @@ describe('the valet job', () => {
     expect(c.session.carId).toBeNull();
     expect(lot().has(carId)).toBe(false);
   });
+
+  it('keeps four valets busy at once: nobody shares a bay or a curb spot, and everyone gets paid', () => {
+    const valets = ['Ann', 'Bo', 'Cy', 'Di'].map((n) => onShift(n));
+    const curbX = [-18.5, -1.5]; // room along the red curb to drop a car back
+    for (let round = 0; round < 40; round++) {
+      // No two cars on top of each other, and no bay promised twice.
+      const cars = [...lot().values()];
+      for (let i = 0; i < cars.length; i++)
+        for (let j = i + 1; j < cars.length; j++)
+          expect(Math.hypot(cars[i]!.x - cars[j]!.x, cars[i]!.z - cars[j]!.z)).toBeGreaterThan(2);
+      const promised = valets
+        .map((c) => job(c)?.task)
+        .filter((t) => t?.kind === 'park')
+        .map((t) => t!.bay);
+      expect(new Set(promised).size).toBe(promised.length);
+
+      const c = valets[round % valets.length]!;
+      const task = job(c)?.task;
+      if (task?.kind === 'park')
+        deliver(
+          c,
+          VALET_BAYS.find((b) => b.number === task.bay)!,
+        );
+      else if (task?.kind === 'fetch') {
+        const x = curbX.find((x) =>
+          [...lot().values()].every((car) => Math.hypot(car.x - x, car.z - VALET_CURBS[0]!.z) > 5),
+        );
+        if (x !== undefined) deliver(c, { ...VALET_CURBS[0]!, x });
+      }
+      advance(3000);
+    }
+    // Everyone worked: several cars each, parked and fetched, and paid for every one.
+    for (const c of valets) {
+      expect(job(c)!.done).toBeGreaterThanOrEqual(5);
+      expect(c.received('jobPaid')).toHaveLength(job(c)!.done);
+    }
+    expect(valets.some((c) => c.received('jobPaid').some((m) => m.fee === VALET_FEE.fetch))).toBe(
+      true,
+    );
+  });
 });

@@ -775,7 +775,7 @@ export const DEALERSHIP = { x: 62, width: 24, minZ: -4, maxZ: STREET.minZ - 1.25
  * sidewalk, with a row of bays along its back where valets park guests' cars.
  */
 // It runs on across the sidewalk (like a side street's corner) so a car can be on both at once.
-export const VALET_LOT: Rect = { minX: -67, maxX: -49, minZ: 3, maxZ: STREET.minZ + 3 };
+export const VALET_LOT: Rect = { minX: -80, maxX: -49, minZ: 3, maxZ: STREET.minZ + 3 };
 /** The valet stand on the near sidewalk, beside the curb where guests pull up. */
 export const VALET_STAND = { x: -10, z: ROAD.minZ - 2.2 };
 /** The job board, on the sidewalk beside the casino's front doors. */
