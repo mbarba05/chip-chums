@@ -218,6 +218,43 @@ describe('craps table', () => {
     expect(view(a).working[a.session.id]).toBe(true);
   });
 
+  it('settles each hardway on its own, like a real table: an easy 8 takes only the hard 8', () => {
+    const a = seated('Ann');
+    const me = a.session.id;
+    const hardsOf = (v: CrapsView) =>
+      (v.bets[me] ?? []).flatMap((b) => (b.type === 'hard' ? [b.number] : [])).sort();
+    const seen = { easy: 0, pair: 0, seven: 0, offOnComeOut: 0 };
+    for (let i = 0; i < 400 && (seen.easy < 4 || seen.pair < 2 || seen.seven < 2); i++) {
+      // Keep all four hardways up, and a pass line so the game goes on.
+      const v0 = view(a);
+      const add: object[] = [4, 6, 8, 10]
+        .filter((n) => !(hardsOf(v0) as number[]).includes(n))
+        .map((n) => ({ type: 'hard', number: n, amount: 5 }));
+      if (v0.point === null && !(v0.bets[me] ?? []).some((b) => b.type === 'pass'))
+        add.push({ type: 'pass', amount: 10 });
+      if (add.length) betAction(a, add);
+      const before = view(a);
+      const had = hardsOf(before);
+      expect(had).toEqual([10, 4, 6, 8].sort());
+      advance(CRAPS_TIMING.bettingMs);
+      const after = view(a);
+      const [d1, d2] = after.lastRoll!.dice;
+      const total = d1 + d2;
+      // Off on the come-out (not working): nothing happens to them.
+      const expected =
+        before.point === null ? had : had.filter((n) => total !== 7 && !(total === n && d1 !== d2));
+      expect(hardsOf(after), `roll ${d1}+${d2} with point ${before.point}`).toEqual(expected);
+      if (before.point === null) seen.offOnComeOut++;
+      else if (total === 7) seen.seven++;
+      else if ([4, 6, 8, 10].includes(total)) seen[d1 === d2 ? 'pair' : 'easy']++;
+      advance(CRAPS_TIMING.showResultMs);
+    }
+    // It saw every case: easy numbers, hard numbers, sevens.
+    expect(seen.easy).toBeGreaterThanOrEqual(4);
+    expect(seen.pair).toBeGreaterThanOrEqual(2);
+    expect(seen.seven).toBeGreaterThanOrEqual(2);
+  });
+
   it('ignores malformed actions', () => {
     const a = seated('Ann');
     bet(a, [{ type: 'pass', amount: 10 }]);

@@ -235,6 +235,26 @@ describe('craps', () => {
     expect(resolveRoll([hard], 5, [2, 3]).outcomes[0]!.result).toBe('stay');
   });
 
+  it('loses only the hard 8 on an easy 8, with all four hardways up', () => {
+    const hards = ([4, 6, 8, 10] as const).map((number): TableBet => ({
+      type: 'hard',
+      number,
+      amount: 5,
+    }));
+    const r = resolveRoll(hards, 5, [5, 3]);
+    expect(r.outcomes.map((o) => o.result)).toEqual(['stay', 'stay', 'lose', 'stay']);
+    expect(r.remaining.map((b) => (b.type === 'hard' ? b.number : 0))).toEqual([4, 6, 10]);
+    // A hard 8 wins 9:1 and stays up; the others ride on.
+    const h = resolveRoll(hards, 5, [4, 4]);
+    expect(h.outcomes[2]).toMatchObject({ result: 'win', returned: 45, stays: true });
+    expect(h.remaining).toHaveLength(4);
+    // A 7 takes them all.
+    expect(resolveRoll(hards, 5, [3, 4]).remaining).toEqual([]);
+    // On the come-out they're off, unless working.
+    expect(resolveRoll(hards, null, [5, 3]).remaining).toHaveLength(4);
+    expect(resolveRoll(hards, null, [5, 3], true).remaining).toHaveLength(3);
+  });
+
   it('splits horn and C&E bets and only takes them in whole parts', () => {
     expect(
       resolveRoll([{ type: 'prop', prop: 'horn', amount: 8 }], null, [6, 6]).outcomes[0]!.returned,
