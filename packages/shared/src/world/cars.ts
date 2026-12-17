@@ -17,6 +17,7 @@ import {
   STREET_LAMPS,
   TOWN_BENCHES,
   TOWN_EDGE,
+  VALET_LOT,
   type Circle,
   type Rect,
 } from './layout';
@@ -111,6 +112,7 @@ export const CAR_REACH = 3.2;
 export const DRIVE_AREAS: Rect[] = [
   { minX: -TOWN_EDGE, maxX: TOWN_EDGE, minZ: STREET.minZ, maxZ: STREET.maxZ },
   ...SIDE_STREET_AREAS,
+  VALET_LOT,
   SPEEDWAY_GATE,
   SPEEDWAY,
 ];
@@ -283,9 +285,10 @@ export const STREET_CARS: Array<{
     id: 'street-1',
     model: 'sedan',
     color: '#4b8bff',
+    // Across the road: the near curb west of the casino is the valet's way to the lot.
     x: -22,
-    z: ROAD.minZ + 1.3,
-    rotY: Math.PI / 2,
+    z: ROAD.maxZ - 1.3,
+    rotY: -Math.PI / 2,
   },
   {
     id: 'street-2',

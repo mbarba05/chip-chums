@@ -15,6 +15,7 @@ import {
   DEALERSHIP,
   SHOP_DEPTH,
   SPEEDWAY,
+  VALET_LOT,
   SHOP_INTERIORS,
   STOREFRONTS,
   STOREFRONT_WIDTH,
@@ -34,6 +35,7 @@ import * as THREE from 'three';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { buildSpeedway, type SpeedwayScene } from './speedway';
 import { buildTown } from './town';
+import { buildValetLot } from './valetLot';
 import { UPPER_WALL_HEIGHT } from './upstairs';
 import {
   casinoWallpaper,
@@ -111,6 +113,7 @@ export function buildOutside(
 
   const street = buildStreet(front, door.x, layout);
   root.add(street);
+  root.add(buildValetLot());
   const shops = street.userData.shops as ShopModel[];
   const houses = street.userData.houses as THREE.Object3D[];
   const speedway = buildSpeedway();
@@ -970,6 +973,8 @@ function addHedgesAndTrees(g: THREE.Group, front: number, layout: AreaLayout): v
     for (let x = 20.2; x < TOWN_EDGE; x += 1.3) {
       // A gap for the car dealership's showroom.
       if (side === 1 && Math.abs(x - DEALERSHIP.x) < DEALERSHIP.width / 2 + 0.5) continue;
+      // And for the valet lot's entrance.
+      if (side === -1 && -x > VALET_LOT.minX - 0.5 && -x < VALET_LOT.maxX + 0.5) continue;
       addMesh(g, new THREE.IcosahedronGeometry(0.7, 0), x % 2.6 < 1.3 ? leaf : dark, {
         x: side * x,
         y: 0.5,

@@ -331,6 +331,14 @@ export class CarController {
             detail: 'Not yours',
           };
     }
+    if (car.kind === 'valet')
+      return car.ownerId === me
+        ? {
+            ...point,
+            label: `get in the guest’s ${model}`,
+            detail: '🅿️ Valet: drive carefully, dents cost tips',
+          }
+        : { ...point, label: `admire a guest’s ${model}`, detail: 'The valet has the keys' };
     if (car.hotwiredBy === me)
       return { ...point, label: `get in the ${model}`, detail: 'Hot-wired 😎' };
     if (car.breakIn) return undefined;
@@ -346,8 +354,8 @@ export class CarController {
     const car = this.fleet.get(point.id);
     if (!car) return;
     const me = this.host.me;
-    if (car.kind === 'owned' && car.ownerId !== me) return;
-    if (car.kind === 'owned' || car.hotwiredBy === me)
+    if (car.kind !== 'street' && car.ownerId !== me) return;
+    if (car.kind !== 'street' || car.hotwiredBy === me)
       this.host.send({ type: 'enterCar', carId: car.id });
     else this.host.send({ type: 'stealCar', carId: car.id });
   }

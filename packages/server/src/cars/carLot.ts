@@ -37,6 +37,7 @@ import { SERVER_CONFIG } from '../config';
 import type { Lobby } from '../lobby';
 import { randomHex } from '../random';
 import type { Session } from '../session';
+import { JobCenter } from '../jobs/jobCenter';
 import { Raceway } from './raceway';
 
 interface Pose {
@@ -45,11 +46,11 @@ interface Pose {
   rotY: number;
 }
 
-interface Car extends Pose {
+export interface Car extends Pose {
   id: string;
   model: CarModelId;
   color: string;
-  kind: 'street' | 'owned';
+  kind: 'street' | 'owned' | 'valet';
   /** Where a street car lives, and goes back to after being stolen. */
   home: Pose;
   ownerAccountId: string | null;
@@ -86,7 +87,9 @@ type CarMessage = Extract<
       | 'buyCar'
       | 'useCar'
       | 'joinRace'
-      | 'leaveRace';
+      | 'leaveRace'
+      | 'startJob'
+      | 'quitJob';
   }
 >;
 
@@ -97,6 +100,8 @@ export class CarLot {
   private readonly cooldowns = new Map<string, number>();
   /** Races at the speedway. */
   readonly raceway: Raceway;
+  /** Shifts at work (valets drive guests' cars, so jobs live with the cars). */
+  readonly jobs: JobCenter;
 
   constructor(
     private readonly lobby: Lobby,
@@ -109,6 +114,7 @@ export class CarLot {
       place: (session, pose) => this.place(session, pose),
       log: (session, kind, cashDelta) => host.log(session, kind, cashDelta),
     });
+    this.jobs = new JobCenter(lobby, this, host);
     const now = host.now();
     for (const c of STREET_CARS) {
       const home = { x: c.x, z: c.z, rotY: c.rotY };
@@ -175,6 +181,7 @@ export class CarLot {
   /** A player left: get them out of any car, and take their own car home with them. */
   leave(session: Session): void {
     this.raceway.leave(session);
+    this.jobs.leave(session);
     const driving = this.drivenBy(session);
     if (driving) {
       driving.driver = null;
@@ -188,11 +195,20 @@ export class CarLot {
         this.update(car);
       }
       if (car.hotwiredBy === session.id) car.hotwiredBy = null;
-      if (car.kind === 'owned' && car.ownerId === session.id) this.remove(car);
+      // Your own car goes home with you; guests' cars you were looking after go with the job.
+      if (car.kind !== 'street' && car.ownerId === session.id) this.remove(car);
     }
   }
 
-  private remove(car: Car): void {
+  /** Take a car away (getting its driver out first: they're left standing where it was). */
+  remove(car: Car): void {
+    const driver = car.driver ? this.lobby.members.get(car.driver) : undefined;
+    if (driver && driver.carId === car.id) {
+      if (this.unseat(driver, car, true)) {
+        this.raceway.leave(driver);
+        driver.carId = null;
+      }
+    }
     this.cars.delete(car.id);
     this.moved.delete(car.id);
     this.lobby.broadcast({ type: 'carGone', carId: car.id });
@@ -228,8 +244,37 @@ export class CarLot {
     return true;
   }
 
+  /**
+   * A guest's car pulls up for a valet: only they can drive it. Null if something's
+   * parked in the way.
+   */
+  spawnGuest(worker: Session, model: CarModelId, color: string, pose: Pose): Car | null {
+    if (!this.clear(pose, CAR_MODELS[model].length)) return null;
+    const now = this.host.now();
+    const car: Car = {
+      ...pose,
+      id: `valet-${randomHex(4)}`,
+      model,
+      color,
+      kind: 'valet',
+      home: pose,
+      ownerAccountId: null,
+      ownerName: null,
+      ownerId: worker.id,
+      driver: null,
+      hotwiredBy: null,
+      theft: null,
+      idleSince: now,
+      lastDriveAt: now,
+      lastHonkAt: 0,
+    };
+    this.cars.set(car.id, car);
+    this.update(car);
+    return car;
+  }
+
   /** No other car is in the way of a car this long here. */
-  private clear(pose: Pose, length: number, except?: string): boolean {
+  clear(pose: Pose, length: number, except?: string): boolean {
     const hull = carHull(pose, length);
     for (const other of this.cars.values()) {
       if (other.id === except) continue;
@@ -244,6 +289,7 @@ export class CarLot {
 
   tick(now: number): void {
     this.raceway.tick(now);
+    this.jobs.tick(now);
     for (const car of this.cars.values()) {
       // A break-in that ran out of time sets the alarm off.
       if (car.theft && now - car.theft.startedAt > THEFT_MAX_MS[car.theft.stage] + 2000) {
@@ -305,6 +351,10 @@ export class CarLot {
       }
       case 'leaveRace':
         return this.raceway.leave(session);
+      case 'startJob':
+        return this.jobs.start(session, message.job);
+      case 'quitJob':
+        return this.jobs.quit(session);
     }
   }
 
@@ -333,6 +383,7 @@ export class CarLot {
     if (!this.near(session, car)) return this.host.fail(session, 'too_far', 'Walk up to the car');
     if (car.driver) return this.host.fail(session, 'illegal_action', 'Someone’s driving it');
     const yours =
+      (car.kind === 'valet' && car.ownerId === session.id) ||
       (car.kind === 'owned' &&
         car.ownerAccountId !== null &&
         car.ownerAccountId === session.account.id) ||
@@ -341,7 +392,11 @@ export class CarLot {
       return this.host.fail(
         session,
         'illegal_action',
-        car.kind === 'owned' ? `That’s ${car.ownerName ?? 'someone'}’s car` : 'It’s locked',
+        car.kind === 'owned'
+          ? `That’s ${car.ownerName ?? 'someone'}’s car`
+          : car.kind === 'valet'
+            ? 'A guest’s car: the valet has the keys'
+            : 'It’s locked',
       );
     }
     this.seat(session, car);
@@ -366,7 +421,7 @@ export class CarLot {
   }
 
   /** Get out of the car beside it; or why you can't. Giving up a hot-wire job is fine. */
-  private unseat(session: Session, car: Car): string | null {
+  private unseat(session: Session, car: Car, quiet = false): string | null {
     const hulls = [...this.cars.values()].flatMap((c) => carHull(c, CAR_MODELS[c.model].length));
     const spot = exitSpots(car).find(
       (p) =>
@@ -386,6 +441,7 @@ export class CarLot {
     this.lobby.moved.add(session.id);
     session.send({ type: 'correction', seq: 0, x: spot.x, z: spot.z, level: 0 });
     this.update(car);
+    if (!quiet) this.jobs.leftCar(session, car);
     return null;
   }
 
@@ -446,6 +502,7 @@ export class CarLot {
     const now = this.host.now();
     if (!car || car.theft || now - (car.lastCrashAt ?? 0) < 700) return;
     car.lastCrashAt = now;
+    this.jobs.crashed(session, car);
     this.lobby.broadcast({ type: 'carCrashed', carId: car.id });
   }
 
@@ -468,6 +525,8 @@ export class CarLot {
     if (session.isNpc) return;
     if (car.kind === 'owned')
       return this.host.fail(session, 'illegal_action', 'That car has a fancy alarm. Better not!');
+    if (car.kind === 'valet')
+      return this.host.fail(session, 'illegal_action', 'A guest’s car: the valet has the keys');
     if (!this.near(session, car)) return this.host.fail(session, 'too_far', 'Walk up to the car');
     if (car.driver) return this.host.fail(session, 'illegal_action', 'Someone’s driving it');
     if (car.hotwiredBy === session.id)
