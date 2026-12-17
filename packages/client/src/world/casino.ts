@@ -11,7 +11,6 @@ import {
   floorHeight,
   levelOf,
   openingsIn,
-  venueRegionsOn,
   type AreaLayout,
   type OnLevel,
   type Rect,
@@ -20,6 +19,7 @@ import {
 import * as THREE from 'three';
 import { backWallOf, buildSportsbook, type SportsbookCounter } from './sportsbookCounter';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
+import { ShadowFollow, trimShadows } from '../style/detail';
 import { buildBar, type BarModel } from './bar';
 import { buildCashier, type CashierModel } from './cashier';
 import { Dealer } from './dealers';
@@ -60,6 +60,8 @@ export interface CasinoScene {
    * lighting every floor at once costs frame rate.
    */
   setViewLevel(level: number): void;
+  /** Keep the sun's shadows round you (the focus), where they can be seen. */
+  followShadow(focus: { x: number; y: number; z: number }): void;
   update(time: number, dt: number): void;
 }
 
@@ -73,7 +75,7 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
   root.name = layout.id;
   const cameraBlockers: THREE.Object3D[] = [];
 
-  addLights(root, layout);
+  const shadow = new ShadowFollow(addLights(root));
   // One group per floor, raised to its height. Everything on a floor goes in its group.
   const floors = new Map<number, THREE.Group>();
   for (const floor of layout.floors.length ? layout.floors : [{ level: 0, y: 0 }]) {
@@ -203,6 +205,7 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
     lamps.set(level, lights);
   }
 
+  trimShadows(root);
   return {
     root,
     cameraBlockers,
@@ -215,6 +218,7 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
     outside,
     tvs,
     food,
+    followShadow: (focus) => shadow.update(focus),
     setViewLevel(level) {
       for (const [l, lights] of lamps)
         for (const light of lights)
@@ -233,26 +237,16 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
   };
 }
 
-function addLights(root: THREE.Group, layout: AreaLayout): void {
+/** The lights over everything: sky glow, and a sun that casts the shadows. Returns the sun. */
+function addLights(root: THREE.Group): THREE.DirectionalLight {
   root.add(new THREE.HemisphereLight('#ffe9c7', '#5a2f7a', 1.6));
   const sun = new THREE.DirectionalLight('#fff1d6', 1.6);
   sun.position.set(8, 20, 12);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  const ground = venueRegionsOn(layout, 0);
-  const minX = Math.min(...ground.map((r) => r.minX));
-  const maxX = Math.max(...ground.map((r) => r.maxX));
-  const minZ = Math.min(...ground.map((r) => r.minZ));
-  const maxZ = Math.max(...ground.map((r) => r.maxZ));
-  Object.assign(sun.shadow.camera, {
-    left: minX - 4,
-    right: maxX + 4,
-    top: maxZ + 4,
-    bottom: minZ - 4,
-    far: 90,
-  });
   sun.shadow.bias = -0.0005;
-  root.add(sun);
+  root.add(sun, sun.target);
+  return sun;
 }
 
 function addRoom(root: THREE.Group, layout: AreaLayout, bulbs: MarqueeBulbs): THREE.Object3D[] {

@@ -75,3 +75,8 @@ export function mergeStatic(root: THREE.Object3D): THREE.Mesh[] {
   }
   return blockers;
 }
+
+/** Leave `root` and everything in it out of any merge (it moves, or changes). */
+export function markDynamic(root: THREE.Object3D): void {
+  root.traverse((o) => (o.userData.dynamic = true));
+}

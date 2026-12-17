@@ -5,6 +5,7 @@
  */
 import { BAR_STOOL_X, BAR_STOOL_Z, type StationLayout } from '@chip-chums/shared';
 import * as THREE from 'three';
+import { markDynamic, mergeStatic } from '../style/merge';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { buildCharacter, type CharacterRig } from '../characters/character';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
@@ -122,6 +123,9 @@ export function buildBar(station: StationLayout): BarModel {
   });
   bartender.root.position.set(1.2, 0, -0.5);
   g.add(bartender.root);
+  // Everything but the bartender stands still: one mesh per look (a few draw calls, not 130).
+  markDynamic(bartender.root);
+  mergeStatic(g);
   g.updateMatrixWorld(true);
   for (const s of stools) g.localToWorld(s); // now in world space
 

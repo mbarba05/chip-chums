@@ -4,7 +4,9 @@
  */
 import { localSeats, type TableLayout } from '@chip-chums/shared';
 import * as THREE from 'three';
+import { mergeStatic } from '../style/merge';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { CHIP_COLORS, DENOMINATIONS, chipBreakdown, chipColor } from '../ui/chips';
 import { DICE_ROLL_MS, pointBox } from '../ui/crapsLogic';
@@ -78,6 +80,9 @@ export function buildTable(layout: TableLayout): TableModel {
       break;
   }
 
+  // A table with nothing that moves (the cards and chips come later, in their own layer)
+  // merges into a few meshes. One with a wheel, dice or a screen keeps its parts.
+  if (Object.keys(extras).length === 0) mergeStatic(group);
   group.updateMatrixWorld(true);
   const seats = local.map((p) => group.localToWorld(p.clone()));
   return { layout, group, seats, ...extras };
@@ -109,28 +114,76 @@ function addSeats(
   }
 }
 
-const chipGeo = new THREE.CylinderGeometry(0.13, 0.13, 0.055, 18);
-// Shared by every chip and card on every table, so redrawing a hand allocates no GPU resources.
-const chipMats = new Map<string, THREE.Material[]>();
+/**
+ * Chips. A stack is one mesh with one material, not a mesh per chip with three: a dealer's
+ * tray is dozens of chips, and every mesh costs draw calls (drawn, outlined, shadowed). The
+ * chip's texture has its edge, spots and all, in its top half and its face's color in the
+ * bottom half; the cylinder's side and faces are mapped onto those halves.
+ */
+const CHIP_HEIGHT = 0.055;
+const CHIP_STEP = 0.06;
+const chipGeo = (() => {
+  const g = new THREE.CylinderGeometry(0.13, 0.13, CHIP_HEIGHT, 18).toNonIndexed();
+  const uv = g.getAttribute('uv') as THREE.BufferAttribute;
+  // Groups: the side first, then the top and bottom faces.
+  const side = g.groups[0]!;
+  for (let i = 0; i < uv.count; i++) {
+    const onSide = i >= side.start && i < side.start + side.count;
+    if (onSide) uv.setXY(i, uv.getX(i), 0.5 + uv.getY(i) * 0.5);
+    else uv.setXY(i, 0.5, 0.25);
+  }
+  g.clearGroups();
+  return g;
+})();
+const stackGeos = new Map<number, THREE.BufferGeometry>();
+/** ${n} chips, one on another, the bottom one resting at y = 0. */
+function stackGeometry(n: number): THREE.BufferGeometry {
+  let g = stackGeos.get(n);
+  if (!g) {
+    const chips = Array.from({ length: n }, (_, i) =>
+      chipGeo.clone().translate(0, 0.03 + i * CHIP_STEP, 0),
+    );
+    g = mergeGeometries(chips)!;
+    for (const c of chips) c.dispose();
+    stackGeos.set(n, g);
+  }
+  return g;
+}
+
+const chipMats = new Map<string, THREE.Material>();
 
 /**
  * A chip's look: its color with white edge spots round the side, like a real casino chip
- * (dark spots on a white chip). The cylinder's side, top and bottom take one material each.
+ * (dark spots on a white chip).
  */
-function chipMaterials(color: string): THREE.Material[] {
+function chipMaterial(color: string): THREE.Material {
   let m = chipMats.get(color);
   if (m) return m;
   const light = color === CHIP_COLORS[1];
-  const edge = canvasTexture(128, 16, (c, w, hh) => {
+  const tex = canvasTexture(128, 32, (c, w, hh) => {
     c.fillStyle = color;
     c.fillRect(0, 0, w, hh);
+    // The top half (the side of the chip): spots round the edge.
     c.fillStyle = light ? '#4b8bff' : '#ffffff';
-    for (let i = 0; i < 8; i++) c.fillRect(i * (w / 8) + 4, 0, w / 16, hh);
+    for (let i = 0; i < 8; i++) c.fillRect(i * (w / 8) + 4, 0, w / 16, hh / 2);
   });
-  const face = toon(color);
-  m = [toon('#ffffff', { map: edge }), face, face];
+  m = toon('#ffffff', { map: tex });
   chipMats.set(color, m);
   return m;
+}
+
+/** A stack of ${n} chips of one color, resting on y. */
+function stackMesh(
+  parent: THREE.Object3D,
+  x: number,
+  y: number,
+  z: number,
+  n: number,
+  color: string,
+  size: number,
+): void {
+  if (n <= 0) return;
+  addMesh(parent, stackGeometry(n), chipMaterial(color), { x, y, z }).scale.set(size, 1, size);
 }
 const cardGeo = new THREE.PlaneGeometry(0.34, 0.48);
 
@@ -144,9 +197,7 @@ export function chipStack(
   /** Smaller chips (e.g. to fit several players' stacks in a craps box). */
   size = 1,
 ): void {
-  const m = chipMaterials(color);
-  for (let i = 0; i < n; i++)
-    addMesh(parent, chipGeo, m, { x, y: y + 0.03 + i * 0.06, z }).scale.set(size, 1, size);
+  stackMesh(parent, x, y, z, n, color, size);
 }
 
 /**
@@ -161,13 +212,14 @@ export function valueStack(
   amount: number,
   size = 1,
 ): void {
-  chipBreakdown(amount, 10).forEach((value, i) =>
-    addMesh(parent, chipGeo, chipMaterials(chipColor(value)), {
-      x,
-      y: y + 0.03 + i * 0.06,
-      z,
-    }).scale.set(size, 1, size),
-  );
+  // Runs of one color are one stack each.
+  const colors = chipBreakdown(amount, 10).map(chipColor);
+  for (let i = 0; i < colors.length;) {
+    let j = i;
+    while (j < colors.length && colors[j] === colors[i]) j++;
+    stackMesh(parent, x, y + i * CHIP_STEP, z, j - i, colors[i]!, size);
+    i = j;
+  }
 }
 
 /** The dealer's chip tray: rows of stacks in every color, like a real table (just for show). */

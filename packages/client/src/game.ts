@@ -1231,6 +1231,7 @@ export class Game {
         return pose ? [{ id, x: pose.x, z: pose.z }] : [];
       }),
     );
+    this.casino.followShadow(focus);
     this.casino.update(time, dt);
     this.drinks.update(time);
     // The nearest TV in earshot, a few times a second.
