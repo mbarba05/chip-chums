@@ -12,7 +12,8 @@
  * migrates in order on startup.
  */
 import type { Avatar, Garage, PlayerStats } from '@chip-chums/shared';
-import type { AccountRow, AccountStore, LedgerEntry, LedgerKind } from './types';
+import type { SportsBetStatus, SportsPick } from '@chip-chums/shared';
+import type { AccountRow, AccountStore, LedgerEntry, LedgerKind, SportsBetRow } from './types';
 
 export type SqlValue = string | number | null;
 
@@ -71,7 +72,54 @@ export const MIGRATIONS: string[] = [
      PRIMARY KEY (track, account_id)
    );
    CREATE INDEX race_bests_by_time ON race_bests (track, ms, at);`,
+  // v5: sports bets (on real games, settled when they finish), and a small cache for the
+  // odds feed, so a restart doesn't spend the feed's allowance fetching them again
+  `CREATE TABLE sports_bets (
+     id         TEXT PRIMARY KEY,
+     account_id TEXT NOT NULL REFERENCES accounts (id),
+     placed_at  INTEGER NOT NULL,
+     stake      INTEGER NOT NULL CHECK (stake > 0),
+     picks      TEXT NOT NULL,
+     status     TEXT NOT NULL,
+     payout     INTEGER NOT NULL DEFAULT 0,
+     settled_at INTEGER,
+     seen       INTEGER NOT NULL DEFAULT 0
+   );
+   CREATE INDEX sports_bets_by_status ON sports_bets (status);
+   CREATE INDEX sports_bets_by_account ON sports_bets (account_id, placed_at);
+   CREATE TABLE feed_cache (
+     key  TEXT PRIMARY KEY,
+     body TEXT NOT NULL,
+     at   INTEGER NOT NULL
+   );`,
 ];
+
+interface RawBet {
+  id: string;
+  account_id: string;
+  placed_at: number;
+  stake: number;
+  picks: string;
+  status: string;
+  payout: number;
+  settled_at: number | null;
+  seen: number;
+}
+
+const fromRawBet = (r: RawBet): SportsBetRow => ({
+  id: r.id,
+  accountId: r.account_id,
+  placedAt: r.placed_at,
+  stake: r.stake,
+  picks: JSON.parse(r.picks) as SportsPick[],
+  status: r.status as SportsBetStatus,
+  payout: r.payout,
+  settledAt: r.settled_at,
+  seen: r.seen === 1,
+});
+
+const SELECT_BET =
+  'SELECT id, account_id, placed_at, stake, picks, status, payout, settled_at, seen FROM sports_bets';
 
 interface RawRow {
   id: string;
@@ -229,6 +277,83 @@ export class SqlAccountStore implements AccountStore {
        WHERE r.track = ? ORDER BY r.ms, r.at LIMIT ?`,
       track,
       limit,
+    );
+  }
+
+  addSportsBet(b: SportsBetRow): void {
+    this.db.run(
+      `INSERT INTO sports_bets (id, account_id, placed_at, stake, picks, status, payout, settled_at, seen)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      b.id,
+      b.accountId,
+      b.placedAt,
+      b.stake,
+      JSON.stringify(b.picks),
+      b.status,
+      b.payout,
+      b.settledAt,
+      b.seen ? 1 : 0,
+    );
+  }
+
+  openSportsBets(): SportsBetRow[] {
+    return this.db.all<RawBet>(`${SELECT_BET} WHERE status = 'open'`).map(fromRawBet);
+  }
+
+  settleSportsBet(
+    id: string,
+    status: Exclude<SportsBetStatus, 'open'>,
+    payout: number,
+    at: number,
+  ): void {
+    this.db.run(
+      `UPDATE sports_bets SET status = ?, payout = ?, settled_at = ? WHERE id = ? AND status = 'open'`,
+      status,
+      payout,
+      at,
+      id,
+    );
+  }
+
+  unseenSportsBets(accountId: string): SportsBetRow[] {
+    return this.db
+      .all<RawBet>(
+        `${SELECT_BET} WHERE account_id = ? AND status != 'open' AND seen = 0 ORDER BY settled_at`,
+        accountId,
+      )
+      .map(fromRawBet);
+  }
+
+  markSportsBetsSeen(ids: readonly string[]): void {
+    this.db.transaction(() => {
+      for (const id of ids) this.db.run('UPDATE sports_bets SET seen = 1 WHERE id = ?', id);
+    });
+  }
+
+  sportsBets(accountId: string, limit: number): SportsBetRow[] {
+    return this.db
+      .all<RawBet>(
+        `${SELECT_BET} WHERE account_id = ? ORDER BY placed_at DESC LIMIT ?`,
+        accountId,
+        limit,
+      )
+      .map(fromRawBet);
+  }
+
+  getCache(key: string): { body: string; at: number } | undefined {
+    return this.db.get<{ body: string; at: number }>(
+      'SELECT body, at FROM feed_cache WHERE key = ?',
+      key,
+    );
+  }
+
+  putCache(key: string, body: string, at: number): void {
+    this.db.run(
+      `INSERT INTO feed_cache (key, body, at) VALUES (?, ?, ?)
+       ON CONFLICT (key) DO UPDATE SET body = excluded.body, at = excluded.at`,
+      key,
+      body,
+      at,
     );
   }
 

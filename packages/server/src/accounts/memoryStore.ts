@@ -4,7 +4,8 @@
  * each save it hands a JSON snapshot to `onChange`, which the page keeps in
  * localStorage and passes back in next time.
  */
-import type { AccountRow, AccountStore, LedgerEntry, LedgerKind } from './types';
+import type { SportsBetStatus } from '@chip-chums/shared';
+import type { AccountRow, AccountStore, LedgerEntry, LedgerKind, SportsBetRow } from './types';
 
 interface StoredAccount {
   row: AccountRow;
@@ -41,6 +42,9 @@ export class MemoryAccountStore implements AccountStore {
   private ledgerRows: MemorySnapshot['ledger'] = [];
   /** "track:account" → that racer's best there. */
   private readonly bests = new Map<string, RaceBest>();
+  /** Sports bets and the feed cache: kept for the session only (offline play has no feed). */
+  private readonly bets = new Map<string, SportsBetRow>();
+  private readonly cache = new Map<string, { body: string; at: number }>();
 
   constructor(
     snapshot?: MemorySnapshot | null,
@@ -139,6 +143,57 @@ export class MemoryAccountStore implements AccountStore {
       .sort((a, b) => a.ms - b.ms || a.at - b.at)
       .slice(0, limit)
       .map((b) => ({ id: b.accountId, name: this.accounts.get(b.accountId)!.row.name, ms: b.ms }));
+  }
+
+  addSportsBet(bet: SportsBetRow): void {
+    if (this.bets.has(bet.id)) throw new Error('UNIQUE constraint failed: sports_bets.id');
+    this.bets.set(bet.id, clone(bet));
+  }
+
+  openSportsBets(): SportsBetRow[] {
+    return [...this.bets.values()].filter((b) => b.status === 'open').map(clone);
+  }
+
+  settleSportsBet(
+    id: string,
+    status: Exclude<SportsBetStatus, 'open'>,
+    payout: number,
+    at: number,
+  ): void {
+    const bet = this.bets.get(id);
+    if (!bet || bet.status !== 'open') return;
+    Object.assign(bet, { status, payout, settledAt: at });
+  }
+
+  unseenSportsBets(accountId: string): SportsBetRow[] {
+    return [...this.bets.values()]
+      .filter((b) => b.accountId === accountId && b.status !== 'open' && !b.seen)
+      .sort((a, b) => (a.settledAt ?? 0) - (b.settledAt ?? 0))
+      .map(clone);
+  }
+
+  markSportsBetsSeen(ids: readonly string[]): void {
+    for (const id of ids) {
+      const bet = this.bets.get(id);
+      if (bet) bet.seen = true;
+    }
+  }
+
+  sportsBets(accountId: string, limit: number): SportsBetRow[] {
+    return [...this.bets.values()]
+      .filter((b) => b.accountId === accountId)
+      .sort((a, b) => b.placedAt - a.placedAt)
+      .slice(0, limit)
+      .map(clone);
+  }
+
+  getCache(key: string): { body: string; at: number } | undefined {
+    const c = this.cache.get(key);
+    return c && { ...c };
+  }
+
+  putCache(key: string, body: string, at: number): void {
+    this.cache.set(key, { body, at });
   }
 
   snapshot(): MemorySnapshot {

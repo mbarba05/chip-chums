@@ -5,5 +5,6 @@
 export { GameServer, type GameServerOptions } from './gameServer';
 export { MIGRATIONS, SqlAccountStore, type SqlDriver, type SqlValue } from './accounts/sqlStore';
 export { SERVER_CONFIG } from './config';
+export { oddsApiFeed } from './sports/oddsApi';
 export type { Transport } from './session';
 export { PROTOCOL_VERSION } from '@chip-chums/shared';

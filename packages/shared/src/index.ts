@@ -37,6 +37,7 @@ export { WHEEL_SPIN_MS } from './wheel/wheel';
 export * as horses from './horses/horses';
 export * as craps from './craps/craps';
 
+export * from './sports/sportsbook';
 export * from './protocol/messages';
 export * from './protocol/views';
 export * from './world/layout';

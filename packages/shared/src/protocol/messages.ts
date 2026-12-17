@@ -13,6 +13,7 @@ import type { ExchangeDirection } from '../core/economy';
 import { EYEWEAR, FACIAL_HAIR, FITS, HAIRSTYLES, HATS, TOPS } from '../core/wardrobe';
 import type { TableView } from './views';
 import type { TrackId } from '../world/speedway';
+import { SPORTS_LIMITS, type SportsBet, type SportsBoard } from '../sports/sportsbook';
 import { CAR_MODEL_IDS, type CarModelId, type Garage, type TheftStage } from '../world/cars';
 import {
   JOB_IDS,
@@ -266,6 +267,17 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('restyle'), part: z.enum(['fur', 'outfit']), color: hexColor }),
   /** Buy a scratch-off ticket at the Corner Mart's register (paid in cash). */
   z.object({ type: z.literal('buyTicket'), ticket: z.enum(SCRATCH_TICKET_IDS) }),
+  /** At the sportsbook: send me the board (the games, their odds, my bets). */
+  z.object({ type: z.literal('sportsBoard') }),
+  /** Bet chips on real games: one pick is a straight bet, more is a parlay. */
+  z.object({
+    type: z.literal('sportsBet'),
+    picks: z
+      .array(z.object({ gameId: z.string().min(1).max(64), side: z.enum(['home', 'away']) }))
+      .min(1)
+      .max(SPORTS_LIMITS.maxLegs),
+    stake: z.number().int().min(SPORTS_LIMITS.minBet).max(SPORTS_LIMITS.maxBet),
+  }),
   /** Done scratching a ticket: collect whatever it won. */
   z.object({ type: z.literal('claimTicket'), ticketId: z.string().min(1).max(32) }),
   /** Order something at a food court stall (eaten on the spot, paid in cash). */
@@ -461,6 +473,10 @@ export type ServerMessage =
   | { type: 'tableUpdate'; table: TableInfo }
   /** Game state for one table, already filtered to what this player may see. */
   | ({ type: 'tableState'; tableId: string } & TableView)
+  /** The sportsbook: the games on the board with their odds, and your bets. */
+  | { type: 'sportsBoard'; board: SportsBoard }
+  /** Sports bets of yours that have been settled (already paid into your chips). */
+  | { type: 'sportsResults'; results: SportsBet[] }
   /** Your balances changed (a bet, a payout, the cashier). */
   | { type: 'wallet'; chips: number; cash: number }
   | { type: 'exchanged'; direction: ExchangeDirection; amount: number }

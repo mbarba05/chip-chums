@@ -118,7 +118,8 @@ export interface TableLayout extends OnLevel {
 /** Something to walk up to that isn't a game table: the cashier now, job stations and shops later. */
 export interface StationLayout extends OnLevel {
   id: string;
-  kind: 'cashier' | 'bar' | 'salon' | 'tailor' | 'mart' | 'dealership' | 'food' | 'jobs';
+  kind:
+    'cashier' | 'bar' | 'salon' | 'tailor' | 'mart' | 'dealership' | 'food' | 'jobs' | 'sportsbook';
   name: string;
   x: number;
   z: number;
@@ -273,6 +274,9 @@ const STAIRS: Stairs = {
 };
 
 const UP = { level: 1 } as const;
+
+/** The sportsbook counter, against the Games Floor's back wall, right of the stairwell. */
+export const SPORTSBOOK = { x: 12.5, z: -13.1 } as const;
 
 /** The casino's walkable floor; the front doors open onto the street on its maxZ side. */
 const BUILDING = { minX: -18, maxX: 18, minZ: -14, maxZ: 14 };
@@ -1021,6 +1025,18 @@ export const CASINO_FLOOR: AreaLayout = {
       rotY: 0,
       interactRadius: 2.6,
     },
+    // Upstairs on the Games Floor, in the back corner across from the race book: bets on
+    // real NFL games, under a big board of the odds.
+    {
+      id: 'sportsbook',
+      kind: 'sportsbook',
+      name: 'Sportsbook',
+      x: SPORTSBOOK.x,
+      z: SPORTSBOOK.z + 1.2,
+      rotY: 0,
+      interactRadius: 2.8,
+      level: 1,
+    },
     // Against the back wall, between the poker table and roulette.
     {
       id: 'cashier',
@@ -1048,6 +1064,8 @@ export const CASINO_FLOOR: AreaLayout = {
     { x: 8, z: 3, r: 1.6, level: 1 },
     // The race book's counter
     { x: -13, z: -12.6, r: 1, level: 1 },
+    // The sportsbook counter.
+    ...[-1.3, 0, 1.3].map((dx) => ({ x: SPORTSBOOK.x + dx, z: SPORTSBOOK.z, r: 0.75, level: 1 })),
     { x: -11, z: -12.6, r: 1, level: 1 },
     { x: -9, z: -12.6, r: 1, level: 1 },
     // The prize wheels' stands

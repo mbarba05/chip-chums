@@ -16,6 +16,7 @@ import {
   type TableLayout,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
+import { backWallOf, buildSportsbook, type SportsbookCounter } from './sportsbookCounter';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { buildBar, type BarModel } from './bar';
 import { buildCashier, type CashierModel } from './cashier';
@@ -41,6 +42,8 @@ export interface CasinoScene {
   cashier: CashierModel | null;
   /** The bar, if this area has one. */
   bar: BarModel | null;
+  /** The sportsbook counter and its odds board, if this area has one. */
+  sportsbook: SportsbookCounter | null;
   /** The dealer at each table that has one, by table id. */
   dealers: Map<string, Dealer>;
   /** The TVs, and what each one is showing. */
@@ -102,7 +105,12 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
   const labels = new Map<string, THREE.Object3D>();
   let cashier: CashierModel | null = null;
   let bar: BarModel | null = null;
+  let sportsbook: SportsbookCounter | null = null;
   for (const s of layout.stations) {
+    if (s.kind === 'sportsbook') {
+      sportsbook = buildSportsbook(s, backWallOf(layout.bounds.minZ));
+      on(s).add(sportsbook.group);
+    }
     if (s.kind === 'cashier') {
       cashier = buildCashier(s);
       on(s).add(cashier.group);
@@ -200,6 +208,7 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
     labels,
     cashier,
     bar,
+    sportsbook,
     dealers,
     outside,
     tvs,
