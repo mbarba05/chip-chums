@@ -17,6 +17,8 @@ import {
   SHOP_INTERIORS,
   STOREY_HEIGHT,
   type Avatar,
+  type JobId,
+  wornLook,
   type LobbyInfo,
   type TableInfo,
   type ShopKind,
@@ -195,6 +197,8 @@ export class Game {
   private myName = '';
   /** How you look (as the server has it), to put back after trying things on in a shop. */
   private myAvatar: Avatar | null = null;
+  /** The job I'm on a shift at: I wear its uniform until I clock off. */
+  private myJob: JobId | null = null;
   private readonly timer = new THREE.Timer();
 
   private conn: Connection | undefined;
@@ -320,7 +324,7 @@ export class Game {
         }),
       (look) => {
         // A drink in your paw lives on your critter: no trying things on while holding one.
-        const wear = look ?? this.myAvatar;
+        const wear = look ?? this.wornAvatar();
         if (wear && !this.holding) this.setLook(wear);
       },
       () => this.orbit.setShot(null),
@@ -449,6 +453,18 @@ export class Game {
     this.hint.hidden = true;
   }
 
+  /** Out of the uniform without waiting to hear it (left the lobby or the game). */
+  private clockOff(): void {
+    if (!this.myJob) return;
+    this.myJob = null;
+    if (this.myAvatar) this.setLook(this.myAvatar);
+  }
+
+  /** My look as everyone sees it: in uniform while on a shift. */
+  private wornAvatar(): Avatar | null {
+    return this.myAvatar && wornLook(this.myAvatar, this.myJob);
+  }
+
   private setLook(avatar: Avatar): void {
     const old = this.player.setRig(buildCharacter(avatar));
     this.scene.remove(old.root);
@@ -558,6 +574,7 @@ export class Game {
     this.martPanel.close();
     this.jobsPanel.close();
     this.jobs.reset();
+    this.clockOff();
     this.scratchCard.reset();
     this.cars.reset();
     this.races.reset();
@@ -579,6 +596,16 @@ export class Game {
     this.conn = conn;
     this.cars.listen(conn);
     conn.on('race', (m) => this.races.onRace(m.track, m.race));
+    conn.on('onShift', (m) => {
+      if (m.playerId !== this.me) {
+        this.remotes.dress(m.playerId, m.job);
+        this.applySeats();
+        return;
+      }
+      this.myJob = m.job;
+      if (this.myAvatar) this.setLook(this.wornAvatar()!);
+      if (m.job) showBubble(this.player.rig.root, { text: 'Uniform on! 🫡' });
+    });
     conn.on('job', (m) => {
       this.jobs.onJob(m.job);
       if (this.jobsPanel.open) this.jobsPanel.update(m.job);
@@ -593,6 +620,8 @@ export class Game {
     conn.on('lobbyJoined', (m) => {
       this.me = m.you;
       this.lobby = m.lobby;
+      // A new lobby: no shift here yet (the old one ended as we left).
+      this.clockOff();
       this.remotes.clear();
       const now = performance.now();
       this.drinks.clear();
@@ -740,7 +769,7 @@ export class Game {
     conn.on('restyled', (m) => {
       if (m.playerId === this.me) {
         this.myAvatar = m.avatar;
-        this.setLook(m.avatar);
+        this.setLook(this.wornAvatar()!);
         saveProfile({ name: this.myName, avatar: m.avatar });
         this.menu.setProfile({ name: this.myName, avatar: m.avatar });
         this.shopPanel.update(m.avatar, this.cash);

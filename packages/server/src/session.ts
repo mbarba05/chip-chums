@@ -5,6 +5,7 @@ import {
   type DrinkId,
   type DrinkStatus,
   type Intoxication,
+  type JobId,
 } from '@chip-chums/shared';
 import type { Avatar, ServerMessage } from '@chip-chums/shared';
 import { PlayerAccount } from './accounts/account';
@@ -40,6 +41,8 @@ export class Session {
   strikes = 0;
   /** AI patron run by the server rather than a connected player. */
   isNpc = false;
+  /** The job they're on a shift at, if any (everyone sees them in its uniform). */
+  job: JobId | null = null;
   /** The car this player is driving, if any. */
   carId: string | null = null;
   /** The bar stool or couch this player is sitting on, if any. */

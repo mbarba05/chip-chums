@@ -7,7 +7,9 @@ import {
   heightAt,
   type AreaLayout,
   type Avatar,
+  type JobId,
   type PlayerSnapshot,
+  wornLook,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { buildCharacter, type CharacterRig } from '../characters/character';
@@ -25,6 +27,9 @@ interface Remote {
   level: number;
   /** When their last jump started (seconds). */
   jumpedAt: number;
+  /** Their own look, and the job they're on a shift at (they wear its uniform over the look). */
+  avatar: Avatar;
+  job: JobId | null;
 }
 
 /** A floating name tag over a real player. */
@@ -93,7 +98,8 @@ export class RemotePlayers {
 
   add(p: PlayerSnapshot, now: number): void {
     this.remove(p.id);
-    const rig = buildCharacter(p.avatar);
+    const job = p.job ?? null;
+    const rig = buildCharacter(wornLook(p.avatar, job));
     // Real players get a name tag; NPC patrons are just part of the crowd.
     if (!p.npc) {
       const tag = nameTag(p.name);
@@ -102,7 +108,16 @@ export class RemotePlayers {
     }
     const buffer = new SnapshotBuffer();
     buffer.reset({ t: now, x: p.x, z: p.z, rotY: p.rotY });
-    this.players.set(p.id, { rig, buffer, seat: null, npc: p.npc, level: p.level, jumpedAt: -1e9 });
+    this.players.set(p.id, {
+      rig,
+      buffer,
+      seat: null,
+      npc: p.npc,
+      level: p.level,
+      jumpedAt: -1e9,
+      avatar: p.avatar,
+      job,
+    });
     this.scene.add(rig.root);
   }
 
@@ -116,7 +131,21 @@ export class RemotePlayers {
   restyle(id: string, avatar: Avatar): void {
     const r = this.players.get(id);
     if (!r) return;
-    const rig = buildCharacter(avatar);
+    r.avatar = avatar;
+    this.rebuild(r);
+  }
+
+  /** Someone clocked on or off a job: into the uniform, or back in their own clothes. */
+  dress(id: string, job: JobId | null): void {
+    const r = this.players.get(id);
+    if (!r || r.job === job) return;
+    r.job = job;
+    this.rebuild(r);
+  }
+
+  /** Swap their critter for one in their current look, in place. */
+  private rebuild(r: Remote): void {
+    const rig = buildCharacter(wornLook(r.avatar, r.job));
     // Changed look in a chair: the new critter sits there too.
     if (r.seat) rig.setSitting(true, r.seat.lift);
     rig.root.position.copy(r.rig.root.position);

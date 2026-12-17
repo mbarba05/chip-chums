@@ -14,7 +14,13 @@ import { EYEWEAR, FACIAL_HAIR, FITS, HAIRSTYLES, HATS, TOPS } from '../core/ward
 import type { TableView } from './views';
 import type { TrackId } from '../world/speedway';
 import { CAR_MODEL_IDS, type CarModelId, type Garage, type TheftStage } from '../world/cars';
-import { JOB_IDS, type JobView, type ValetGuestView, type ValetTask } from '../world/jobs';
+import {
+  JOB_IDS,
+  type JobId,
+  type JobView,
+  type ValetGuestView,
+  type ValetTask,
+} from '../world/jobs';
 
 // ---------------------------------------------------------------------------
 // shared pieces
@@ -333,6 +339,8 @@ export interface PlayerSnapshot {
   perch: string | null;
   /** Which floor they're on (0 is the ground floor). */
   level: number;
+  /** The job they're working, if on a shift (they wear its uniform). */
+  job?: JobId | null;
 }
 
 export type LobbyKind = 'public' | 'private';
@@ -453,6 +461,8 @@ export type ServerMessage =
   /** Someone jumped (everyone but the jumper sees this; they already did). */
   | { type: 'jumped'; playerId: string }
   | { type: 'restyled'; playerId: string; avatar: Avatar }
+  /** Someone clocked on (job) or off (null): dress them in the uniform, or back in their own look. */
+  | { type: 'onShift'; playerId: string; job: JobId | null }
   /** A scratch-off you bought: the nine amounts under the silver. */
   | { type: 'scratchTicket'; ticketId: string; ticket: ScratchTicketId; grid: number[] }
   /** A ticket you scratched paid out (0: no luck). */

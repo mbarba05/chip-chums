@@ -214,7 +214,7 @@ The street outside the casino opens onto a small town. Requested by the user on 
   park the car in a bay in the valet lot (west of the food court). Every so often a guest
   comes out to the valet stand: fetch their car round to the doors and they drive away. One
   shared desk for every valet on shift, first to take the keys does the car. 12 to 15 cash a car, plus a tip of up to 25 that drops a coin a
-  second past par and 8 for every dent. Still to come: others to choose from (bartender,
+  second past par and 8 for every dent. **Uniforms (done):** clocking on puts you in the job's uniform (valet: red vest and black cap) for everyone to see; clocking off, or leaving, puts your own clothes back. Your saved look never changes. Still to come: others to choose from (bartender,
   dealer's runner, delivery driver, park keeper).
 
 ### Phase 11: Polish and launch
