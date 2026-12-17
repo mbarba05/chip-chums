@@ -219,7 +219,9 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('buyDrink'), drink: z.enum(DRINK_IDS) }),
   /** Take a sip of the drink in your hand. */
   z.object({ type: z.literal('sip') }),
-  /** Put your drink down (it's gone). */
+  /** Take a bite of the food in your hand. */
+  z.object({ type: z.literal('bite') }),
+  /** Put your drink (or food) down (it's gone). */
   z.object({ type: z.literal('putDown') }),
   /** Get a one-time code to sign in to this account on another device. */
   z.object({ type: z.literal('getTransferCode') }),
@@ -468,8 +470,10 @@ export type ServerMessage =
   | { type: 'scratchTicket'; ticketId: string; ticket: ScratchTicketId; grid: number[] }
   /** A ticket you scratched paid out (0: no luck). */
   | { type: 'ticketPaid'; ticketId: string; prize: number }
-  /** Someone bought food: show them eating it. */
+  /** Someone bought food (it's in their paw now; their status says how much is left). */
   | { type: 'ate'; playerId: string; stall: string; item: string }
+  /** Someone finished their food, the last bite. */
+  | { type: 'finished'; playerId: string; stall: string; item: string }
   | { type: 'cars'; cars: CarSnapshot[] }
   | { type: 'carUpdate'; car: CarSnapshot }
   | { type: 'carGone'; carId: string }

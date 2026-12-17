@@ -14,14 +14,7 @@ import * as THREE from 'three';
 import { sound } from '../audio/sound';
 import type { Place } from '../audio/soundLogic';
 import { cardParts } from '../ui/cards';
-import {
-  AWAY_CHIP_COLOR,
-  DICE_ROLL_MS,
-  SEAT_CHIP_COLORS,
-  betSpot,
-  feltSpotKey,
-  stackHeight,
-} from '../ui/crapsLogic';
+import { DICE_ROLL_MS, betSpot, feltSpotKey } from '../ui/crapsLogic';
 import { ROULETTE_SPIN_MS, feltSpot, spotKey } from '../ui/rouletteLogic';
 import { REEL_STOP_MS, SYMBOL_ICONS } from '../ui/slotsLogic';
 import { angleAt, clickTimes, targetAngle } from '../ui/wheelLogic';
@@ -33,7 +26,6 @@ import {
   ROULETTE_FELT_Y,
   blackjackSpots,
   cardMesh,
-  chipStack,
   valueStack,
   type TableModel,
 } from './tables';
@@ -199,15 +191,14 @@ class CrapsVisual implements TableVisual {
     for (const [id, bets] of Object.entries(view.bets)) {
       const seat = seatOf.get(id);
       const slot = order(id);
-      const color =
-        seat === undefined ? AWAY_CHIP_COLOR : SEAT_CHIP_COLORS[seat % SEAT_CHIP_COLORS.length]!;
       // Along the line bets, your chips sit in front of your chair.
       const chair = seat === undefined ? undefined : this.model.seats[seat];
       const local = chair ? this.model.group.worldToLocal(chair.clone()) : null;
       const x = Math.max(-2.6, Math.min(2.6, local ? local.x : -2 + slot * 0.6));
       for (const bet of bets) {
         const at = betSpot(bet, x, onSpot.get(feltSpotKey(bet))!.indexOf(id));
-        chipStack(this.chips, at.x, CRAPS_FELT_Y, at.z, stackHeight(bet.amount), color, 0.72);
+        // The real chips that make the bet, each colored by its value.
+        valueStack(this.chips, at.x, CRAPS_FELT_Y, at.z, bet.amount, 0.72);
       }
     }
   }
@@ -360,15 +351,12 @@ class RouletteVisual implements TableVisual {
     // Players take turns on each spot (in seat order), so their stacks sit side by side.
     const onSpot = new Map<string, number>();
     for (const id of Object.keys(view.bets).sort((a, b) => order(a) - order(b))) {
-      const seat = seatOf.get(id);
-      const color =
-        seat === undefined ? AWAY_CHIP_COLOR : SEAT_CHIP_COLORS[seat % SEAT_CHIP_COLORS.length]!;
       for (const bet of view.bets[id]!) {
         const k = spotKey(bet);
         const slot = onSpot.get(k) ?? 0;
         onSpot.set(k, slot + 1);
         const at = feltSpot(bet, slot);
-        chipStack(this.chips, at.x, ROULETTE_FELT_Y, at.z, stackHeight(bet.amount), color, 0.55);
+        valueStack(this.chips, at.x, ROULETTE_FELT_Y, at.z, bet.amount, 0.55);
       }
     }
   }

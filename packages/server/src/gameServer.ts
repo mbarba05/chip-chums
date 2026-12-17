@@ -1,5 +1,7 @@
 import {
   BAR,
+  BITE_COOLDOWN_MS,
+  bitesOf,
   SEAT_REACH,
   DRINKS,
   ECONOMY,
@@ -396,9 +398,12 @@ export class GameServer {
         return this.onBuyDrink(session, message.drink);
       case 'sip':
         return this.onSip(session);
+      case 'bite':
+        return this.onBite(session);
       case 'putDown':
-        if (!session.drink) return;
+        if (!session.drink && !session.food) return;
         session.drink = null;
+        session.food = null;
         return this.broadcastDrink(session);
       case 'restyle':
         return this.onRestyle(session, message.part, message.color);
@@ -555,6 +560,8 @@ export class GameServer {
     }
     if (session.drink)
       return this.fail(session, 'illegal_action', 'Finish the drink in your hand first');
+    if (session.food)
+      return this.fail(session, 'illegal_action', 'Finish what you’re eating first');
     const drink = DRINKS[id];
     const { account } = session;
     if (account.cash < drink.price) {
@@ -689,18 +696,49 @@ export class GameServer {
     if (!stall || !this.within(session, stall, stall.interactRadius))
       return this.fail(session, 'too_far', `Walk up to ${found.stall.name} first`);
     const { item } = found;
+    // One thing in your paw at a time.
+    if (session.drink)
+      return this.fail(session, 'illegal_action', 'Finish the drink in your hand first');
+    if (session.food)
+      return this.fail(session, 'illegal_action', 'Finish what you’re eating first');
     const { account } = session;
     if (account.cash < item.price)
       return this.fail(session, 'insufficient_chips', `${item.name} costs ${item.price} cash`);
     account.cash -= item.price;
     account.dirty = true;
     if (account.id) this.accounts.store.log(account.id, 'food', 0, -item.price, now);
-    // Food takes the edge off: a few too many drinks wear off faster.
+    // Handed over: eaten a bite at a time.
+    const bites = bitesOf(item);
+    session.food = { stall: stallId, item: itemId, bites, bitesLeft: bites };
+    session.lastBiteAt = 0;
+    lobby.broadcast({ type: 'ate', playerId: session.id, stall: stallId, item: itemId });
+    this.broadcastDrink(session);
+  }
+
+  /** A bite of the food in your paw: each takes its share of the edge off a few too many drinks. */
+  private onBite(session: Session): void {
+    const now = this.now();
+    const food = session.food;
+    if (!food) return this.fail(session, 'illegal_action', 'You’re not holding any food');
+    if (session.asleep(now)) return this.fail(session, 'illegal_action', 'You’re napping');
+    if (now - session.lastBiteAt < BITE_COOLDOWN_MS) return; // still chewing
+    session.lastBiteAt = now;
+    const item = findFood(food.stall, food.item)?.item;
+    const sober = item ? item.sober / food.bites : 0;
     session.intoxication = {
-      level: Math.max(0, levelAt(session.intoxication, now) - item.sober),
+      level: Math.max(0, levelAt(session.intoxication, now) - sober),
       at: now,
     };
-    lobby.broadcast({ type: 'ate', playerId: session.id, stall: stallId, item: itemId });
+    food.bitesLeft -= 1;
+    if (food.bitesLeft <= 0) {
+      session.food = null;
+      this.lobbyOf(session)?.broadcast({
+        type: 'finished',
+        playerId: session.id,
+        stall: food.stall,
+        item: food.item,
+      });
+    }
     this.broadcastDrink(session);
   }
 

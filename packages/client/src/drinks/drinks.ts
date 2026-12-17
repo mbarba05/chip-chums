@@ -1,18 +1,21 @@
 /**
  * Everyone's drinks, as this client sees them: the glass in each critter's
- * paw (with its liquid level), the sip animation, and the drunk wobble or nap.
+ * paw (with its liquid level), or the food they're eating (bitten down),
+ * the sip or bite animation, and the drunk wobble or nap.
  * The server sends a status when anything changes; between updates, how drunk
  * someone is wears off locally with the same rule the server uses.
  */
-import type { DrinkStatus } from '@chip-chums/shared';
+import { findFood, type DrinkStatus } from '@chip-chums/shared';
 import { showBubble } from '../characters/bubble';
 import type { CharacterRig } from '../characters/character';
 import { buildGlass, type DrinkGlass } from '../characters/drinkGlass';
-import { drinkStateAt, sipped } from './drinkLogic';
+import { buildHeldFood, type HeldFood } from '../characters/foodHeld';
+import { bitten, drinkStateAt, sipped } from './drinkLogic';
 
 interface Entry {
   status: DrinkStatus;
   glass: DrinkGlass | null;
+  food: HeldFood | null;
   /** The rig the glass hangs on (rigs can be rebuilt). */
   rig: CharacterRig | null;
   nextSnore: number;
@@ -38,18 +41,24 @@ export class Drinks {
   }
 
   set(playerId: string, status: DrinkStatus, time: number): void {
-    const entry = this.entries.get(playerId) ?? { status, glass: null, rig: null, nextSnore: 0 };
+    const entry = this.entries.get(playerId) ?? {
+      status,
+      glass: null,
+      food: null,
+      rig: null,
+      nextSnore: 0,
+    };
     const before = this.entries.has(playerId) ? entry.status : undefined;
     entry.status = status;
     this.entries.set(playerId, entry);
     const rig = this.rigOf(playerId);
-    if (rig && sipped(before, status)) rig.sip(time);
+    if (rig && (sipped(before, status) || bitten(before, status))) rig.sip(time);
     this.syncGlass(entry, rig);
   }
 
   remove(playerId: string): void {
     const entry = this.entries.get(playerId);
-    if (entry?.glass) entry.rig?.hold(null);
+    if (entry?.glass || entry?.food) entry.rig?.hold(null);
     this.entries.delete(playerId);
   }
 
@@ -75,7 +84,24 @@ export class Drinks {
 
   private syncGlass(entry: Entry, rig: CharacterRig | undefined): void {
     const held = entry.status.held;
+    const food = entry.status.food;
     if (entry.rig && entry.rig !== rig) entry.rig.hold(null);
+    if (food && rig) {
+      // Food in the paw instead of a glass.
+      entry.glass = null;
+      const key = `${food.stall}:${food.item}`;
+      if (!entry.food || entry.food.key !== key || entry.rig !== rig) {
+        entry.food = buildHeldFood(key, findFood(food.stall, food.item)?.item?.icon ?? '🍪');
+        rig.hold(entry.food.group);
+      }
+      entry.food.setFill(food.fill);
+      entry.rig = rig;
+      return;
+    }
+    if (entry.food) {
+      rig?.hold(null);
+      entry.food = null;
+    }
     if (!held || !rig) {
       if (entry.glass) rig?.hold(null);
       entry.glass = null;

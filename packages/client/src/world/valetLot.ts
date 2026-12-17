@@ -11,7 +11,9 @@ import {
   VALET_CURB_ZONE,
   VALET_DRIVE,
   VALET_LOT,
+  VALET_PICKUP,
   VALET_STAND,
+  ROAD,
   STREET,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
@@ -26,8 +28,77 @@ export function buildValetLot(): THREE.Group {
   addLot(g);
   addDrive(g);
   addStand(g);
+  addPickup(g);
   addJobBoard(g);
   return g;
+}
+
+/**
+ * The valet pick-up: a red box painted along the curb west of the drive, lettered, with a
+ * sign on the sidewalk, where fetched cars wait for their guests.
+ */
+function addPickup(g: THREE.Group): void {
+  const P = VALET_PICKUP;
+  const w = P.maxX - P.minX;
+  const d = ROAD.minZ + 2.9 - ROAD.minZ;
+  const paint = canvasTexture(w * PX, d * PX, (c, cw, ch) => {
+    c.strokeStyle = '#e8414b';
+    c.lineWidth = 8;
+    c.strokeRect(4, 4, cw - 8, ch - 8);
+    // Hatching at each end, like a loading zone.
+    c.lineWidth = 4;
+    for (const end of [0, cw - 40])
+      for (let i = -2; i < 6; i++) {
+        c.beginPath();
+        c.moveTo(end + i * 10, ch);
+        c.lineTo(end + i * 10 + 30, 0);
+        c.stroke();
+      }
+    c.fillStyle = '#ffffff';
+    c.font = `900 34px ${FONT}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText('VALET PICK-UP', cw / 2, ch / 2 + 2);
+  });
+  // Above the road and its lane paint (clear of both, or they flicker).
+  flat(
+    g,
+    w,
+    d,
+    noOutline(toon('#ffffff', { map: paint, transparent: true, depthWrite: false })),
+    (P.minX + P.maxX) / 2,
+    ROAD.minZ + d / 2,
+    0.018,
+  );
+  // A sign on the sidewalk at the east end, where you pull in.
+  const x = P.maxX - 0.8;
+  const z = ROAD.minZ - 0.7;
+  addMesh(g, new THREE.CylinderGeometry(0.06, 0.06, 2.4, 8), toon('#2a1838'), { x, y: 1.2, z });
+  const sign = canvasTexture(256, 160, (c, sw, sh) => {
+    c.fillStyle = '#e8414b';
+    c.beginPath();
+    c.roundRect(4, 4, sw - 8, sh - 8, 18);
+    c.fill();
+    c.fillStyle = '#ffffff';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.font = `900 64px ${FONT}`;
+    c.fillText('🅿️', sw / 2, 52);
+    c.font = `900 34px ${FONT}`;
+    c.fillText('VALET PICK-UP', sw / 2, 118);
+  });
+  const material = noOutline(new THREE.MeshBasicMaterial({ map: sign, transparent: true }));
+  // Two faces back to back, clear of each other: readable from the street and the sidewalk.
+  for (const turn of [0, Math.PI]) {
+    const face = addMesh(g, new THREE.PlaneGeometry(0.9, 0.56), material, {
+      x,
+      y: 2.55,
+      z: z + (turn ? -0.08 : 0.08),
+    });
+    face.rotation.y = turn;
+    face.castShadow = false;
+  }
+  addMesh(g, new THREE.BoxGeometry(0.94, 0.6, 0.1), toon('#2a1838'), { x, y: 2.55, z });
 }
 
 function flat(

@@ -2,6 +2,9 @@
  * The food court: six stalls in a wing off the casino floor, each with a
  * short menu, paid in cash. Food is a treat and a remedy: every bite takes
  * the edge off a few too many drinks.
+ *
+ * What you buy is handed to you: you hold it (like a drink) and eat it a bite
+ * at a time, F for a bite or held down to keep eating till it's gone.
  */
 
 import { MART_STALL } from './mart';
@@ -13,7 +16,17 @@ export interface FoodItem {
   icon: string;
   /** How much a whole serving sobers you up (intoxication points). */
   sober: number;
+  /** Drunk rather than eaten (a soda, a coffee): sips, not bites. */
+  drink?: true;
 }
+
+/** How many bites (or sips) a serving takes: a cookie's two, a whole pie six. */
+export function bitesOf(item: FoodItem): number {
+  return Math.max(2, Math.min(6, Math.round(item.sober / 7)));
+}
+
+/** The time between bites, while you chew. */
+export const BITE_COOLDOWN_MS = 650;
 
 export interface FoodStall {
   id: string;
@@ -99,7 +112,7 @@ export const FOOD_STALLS: FoodStall[] = [
     cook: { species: 'bear', fur: '#5b5b6e', outfit: '#2fae64' },
     greeting: 'Need a pick-me-up?',
     menu: [
-      { id: 'coffee', name: 'Coffee', price: 6, icon: '☕', sober: 30 },
+      { id: 'coffee', name: 'Coffee', price: 6, icon: '☕', sober: 30, drink: true },
       { id: 'donut', name: 'Donut', price: 5, icon: '🍩', sober: 8 },
       { id: 'cookie', name: 'Cookie', price: 4, icon: '🍪', sober: 5 },
     ],

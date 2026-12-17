@@ -358,7 +358,7 @@ export class CarController {
           label: `get in the guest’s ${model}`,
           detail:
             car.guest?.where === 'stand'
-              ? '🙋 Its guest is waiting: bring it to the doors, or the curb on Main Street'
+              ? '🙋 Its guest is waiting: bring it to the valet pick-up on Main Street'
               : '🅿️ Drive carefully: dents cost tips',
         };
       return { ...point, label: `admire a guest’s ${model}`, detail: 'Another valet has the keys' };

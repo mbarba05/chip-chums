@@ -1,11 +1,9 @@
 import type { CrapsView, craps } from '@chip-chums/shared';
 import { describe, expect, it } from 'vitest';
 import {
-  SEAT_CHIP_COLORS,
   betFor,
   betSpot,
   pointBox,
-  stackHeight,
   comeOddsRoom,
   describeBet,
   resultBanner,
@@ -154,12 +152,5 @@ describe('chips on the felt', () => {
     // A come bet that moved to its number sits in that number's box too.
     const come = betSpot({ type: 'come', amount: 10, point: 9 }, 0, 0);
     expect(Math.abs(come.x - pointBox(9).x)).toBeLessThan(0.33);
-  });
-
-  it('gives each seat its own color and keeps stacks short', () => {
-    expect(new Set(SEAT_CHIP_COLORS).size).toBe(SEAT_CHIP_COLORS.length);
-    expect(stackHeight(5)).toBe(1);
-    expect(stackHeight(40)).toBeGreaterThan(stackHeight(10));
-    expect(stackHeight(1_000_000)).toBe(6);
   });
 });

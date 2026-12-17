@@ -62,3 +62,14 @@ export function sipped(before: DrinkStatus | undefined, after: DrinkStatus): boo
   }
   return after.held.drink === was.drink && after.held.fill < was.fill;
 }
+
+/**
+ * True when someone took a bite: there's less of their food. (The last bite comes as its own
+ * 'finished' message, since an empty paw could just as well be food put down.)
+ */
+export function bitten(before: DrinkStatus | undefined, after: DrinkStatus): boolean {
+  const was = before?.food;
+  const now = after.food;
+  if (!was || !now) return false;
+  return now.stall === was.stall && now.item === was.item && now.fill < was.fill - 1e-6;
+}

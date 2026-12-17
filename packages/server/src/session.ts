@@ -51,6 +51,9 @@ export class Session {
   tickets = new Map<string, { ticket: string; prize: number }>();
   /** The drink in hand, if any. */
   drink: { id: DrinkId; sipsLeft: number } | null = null;
+  /** Food in hand, if any (instead of a drink: one thing in your paw), and the bites left. */
+  food: { stall: string; item: string; bites: number; bitesLeft: number } | null = null;
+  lastBiteAt = 0;
   intoxication: Intoxication = SOBER;
   /** Napping (passed out) until this server time, or 0. */
   asleepUntil = 0;
@@ -90,6 +93,13 @@ export class Session {
     const d = this.drink;
     return {
       held: d ? { drink: d.id, fill: d.sipsLeft / DRINKS[d.id].sips } : null,
+      food: this.food
+        ? {
+            stall: this.food.stall,
+            item: this.food.item,
+            fill: this.food.bitesLeft / this.food.bites,
+          }
+        : null,
       intoxication: this.intoxication,
       asleepUntil: this.asleepUntil,
     };

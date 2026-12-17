@@ -5,15 +5,15 @@
  * The first job is valet. Every so often a guest drives in off Main Street,
  * round the half-circle valet drive to the front doors, and waits by their
  * car: take their keys, and park it in a bay in the valet lot (west of the
- * food court). Every so often a guest comes out and waits at the valet stand
- * for theirs: fetch it from its bay and bring it round to the doors, and they
- * drive off. The work is shared by every valet on shift: whoever takes the
+ * food court). Every so often a guest comes out and waits at the valet
+ * pick-up (its own stretch of curb on Main Street, west of the drive) for
+ * theirs: fetch it from its bay and leave it there, and they drive off. The work is shared by every valet on shift: whoever takes the
  * keys (or gets in to fetch a car) does that car, and is paid for it: a flat
  * fee, plus a tip that shrinks the longer the guest waits and with every dent.
  */
 import type { Avatar } from '../protocol/messages';
 import type { CarModelId } from './cars';
-import { ROAD, VALET_DRIVE, VALET_LOT, VALET_STAND } from './layout';
+import { ROAD, VALET_DRIVE, VALET_LOT } from './layout';
 
 export const JOB_IDS = ['valet'] as const;
 export type JobId = (typeof JOB_IDS)[number];
@@ -100,7 +100,7 @@ export const VALET_CURBS: Pose[] = [3.4, -3.4].map((x) => ({
   rotY: -Math.PI / 2,
 }));
 
-/** The stretch of the drive in front of the doors where a returned car counts as "brought round". */
+/** The stretch of the drive in front of the doors, where guests pull in. */
 export const VALET_CURB_ZONE = {
   minX: VALET_DRIVE.x - 8,
   maxX: VALET_DRIVE.x + 8,
@@ -109,19 +109,23 @@ export const VALET_CURB_ZONE = {
 };
 
 /**
- * The other place a fetched car can be left for its guest: at the curb on the casino's side
- * of Main Street, facing west with the traffic, short of where arriving guests turn in (so
- * nobody has to squeeze in beside the cars waiting at the doors).
+ * The valet pick-up: where a fetched car is left for its guest. Its own marked stretch of
+ * curb on Main Street, west of the drive (on the way from the lot), well away from the doors
+ * where guests pull in to be valeted, so a returning car never squeezes in beside them.
+ * Cars wait in it facing west with the traffic, room for two.
  */
-export const VALET_STREET_ZONE = {
-  minX: -26,
-  maxX: 8,
+export const VALET_PICKUP = {
+  minX: -27.2,
+  maxX: VALET_DRIVE.x - VALET_DRIVE.rx - 0.8,
   minZ: ROAD.minZ - 0.3,
-  maxZ: ROAD.minZ + 4,
+  maxZ: ROAD.minZ + 3.2,
 };
 
-/** Where a guest waits for their car: beside the valet stand. */
-export const VALET_WAIT_SPOT = { x: VALET_STAND.x + 1.2, z: VALET_STAND.z + 0.6 };
+/** Where a guest waits for their car: on the sidewalk beside the pick-up. */
+export const VALET_WAIT_SPOT = {
+  x: (VALET_PICKUP.minX + VALET_PICKUP.maxX) / 2 + 2,
+  z: ROAD.minZ - 1.6,
+};
 
 /** Main Street's near lane (clear of cars parked at the curb), where guests drive in and away. */
 const LANE_Z = ROAD.minZ + 3.4;
@@ -205,28 +209,11 @@ export function bayAt(pose: Pose): ValetBay | undefined {
   return VALET_BAYS.find((b) => Math.abs(pose.x - b.x) <= 0.9 && Math.abs(pose.z - b.z) <= 1.3);
 }
 
-/** A car brought round for its guest: lined up at the doors, or at the curb on Main Street facing west. */
-export function atValetCurb(pose: Pose): boolean {
-  return atValetDoors(pose) || atValetStreet(pose);
-}
-
-/** At the curb on the casino's side of Main Street, pointing west with the traffic. */
-export function atValetStreet(pose: Pose): boolean {
-  const c = VALET_STREET_ZONE;
+/** A fetched car left in the valet pick-up for its guest, pointing west with the traffic. */
+export function atValetPickup(pose: Pose): boolean {
+  const c = VALET_PICKUP;
   return (
     Math.sin(pose.rotY) < -0.94 &&
-    pose.x >= c.minX &&
-    pose.x <= c.maxX &&
-    pose.z >= c.minZ &&
-    pose.z <= c.maxZ
-  );
-}
-
-/** Lined up with the drive in front of the doors. */
-function atValetDoors(pose: Pose): boolean {
-  const c = VALET_CURB_ZONE;
-  return (
-    along(pose.rotY, 'x') &&
     pose.x >= c.minX &&
     pose.x <= c.maxX &&
     pose.z >= c.minZ &&

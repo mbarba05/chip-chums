@@ -12,10 +12,10 @@ export const MART_SNACKS: FoodItem[] = [
   { id: 'gummies', name: 'Gummy Bears', price: 3, icon: '🧸', sober: 4 },
   { id: 'nachos', name: 'Nachos', price: 6, icon: '🧀', sober: 12 },
   { id: 'hotdog', name: 'Roller Hot Dog', price: 4, icon: '🌭', sober: 12 },
-  { id: 'soda', name: 'Fizzy Soda', price: 3, icon: '🥤', sober: 5 },
-  { id: 'slushie', name: 'Slushie', price: 4, icon: '🧊', sober: 6 },
-  { id: 'energy', name: 'Energy Drink', price: 5, icon: '⚡', sober: 20 },
-  { id: 'water', name: 'Bottled Water', price: 2, icon: '💧', sober: 15 },
+  { id: 'soda', name: 'Fizzy Soda', price: 3, icon: '🥤', sober: 5, drink: true },
+  { id: 'slushie', name: 'Slushie', price: 4, icon: '🧊', sober: 6, drink: true },
+  { id: 'energy', name: 'Energy Drink', price: 5, icon: '⚡', sober: 20, drink: true },
+  { id: 'water', name: 'Bottled Water', price: 2, icon: '💧', sober: 15, drink: true },
 ];
 
 /** The mart's snack counter, sold like a food stall (but it isn't in the food court). */
