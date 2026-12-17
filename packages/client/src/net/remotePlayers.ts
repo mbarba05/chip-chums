@@ -103,6 +103,11 @@ export class RemotePlayers {
     return [...this.players.values()].map((r) => r.rig.root.position);
   }
 
+  /** Where the other real players are (not the NPC patrons): for the map. */
+  humanPositions(): Array<{ x: number; z: number }> {
+    return [...this.players.values()].filter((r) => !r.npc).map((r) => r.rig.root.position);
+  }
+
   ids(): string[] {
     return [...this.players.keys()];
   }
