@@ -81,6 +81,7 @@ import { RoulettePanel } from './ui/roulettePanel';
 import { SlotsPanel } from './ui/slotsPanel';
 import { WheelPanel } from './ui/wheelPanel';
 import { HorsesPanel } from './ui/horsesPanel';
+import { TownMap } from './ui/minimap';
 import { raceFeed } from './ui/horsesLogic';
 import type { FairnessProof, TableScreen } from './ui/tableKit';
 import { VerifyDialog } from './ui/verifyDialog';
@@ -100,7 +101,7 @@ const sitLift = (height: number) => height - 0.53;
 const CASINO_FLOOR_EDGE = 14.2;
 
 const HINT =
-  'WASD walk · Shift sprint · Space jump · drag to look · scroll to zoom · E interact · Enter chat · 1–6 emotes';
+  'WASD walk · Shift sprint · Space jump · drag to look · scroll to zoom · E interact · M map · Enter chat · 1–6 emotes';
 const PERCHED_HINT = 'Esc or WASD to stand up · drag to look · Enter chat · 1–6 emotes';
 /** How often to re-sync the server clock while in a lobby. */
 const PING_INTERVAL_MS = 10_000;
@@ -174,6 +175,8 @@ export class Game {
   private readonly menu: MainMenu;
   private readonly creator: CharacterCreator;
   private readonly hud: Hud;
+  /** The minimap in the corner, and the full town map (M). */
+  readonly townMap: TownMap;
   private readonly prompt: InteractPrompt;
   private readonly hint: HTMLElement;
   private readonly chat: ChatBox;
@@ -256,6 +259,7 @@ export class Game {
       () => this.settingsPanel.toggle(),
     );
     this.settingsPanel = new SettingsPanel(uiEl);
+    this.townMap = new TownMap(uiEl);
     sound.install();
     this.cashierPanel = new CashierPanel(
       uiEl,
@@ -1170,6 +1174,14 @@ export class Game {
     // The room tilts gently when you've had a few.
     if (drunkAmount > 0) this.camera.rotateZ(Math.sin(time * 0.7) * 0.07 * drunkAmount);
 
+    // The map: in a lobby, but not while sat at a table (its screen fills the corner).
+    const mapShown = inLobby && !this.player.seated && !this.fitting.active;
+    this.townMap.show(mapShown);
+    if (mapShown) {
+      if (this.input.wasPressed('KeyM')) this.townMap.toggleBig();
+      if (this.townMap.bigOpen && this.input.wasPressed('Escape')) this.townMap.closeBig();
+      this.townMap.update(focus, this.orbit.state.yaw, this.remotes.humanPositions(), dt);
+    }
     if (inLobby) this.lobbyFrame(dt);
     else this.prompt.show(undefined);
 
