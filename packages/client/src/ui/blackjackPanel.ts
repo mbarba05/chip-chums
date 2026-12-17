@@ -453,7 +453,7 @@ export class BlackjackPanel implements TableScreen<BlackjackView> {
 
     // The dealer shows an ace: insurance, for half your bet, before anyone plays.
     const cost = view.insurance?.cost;
-    if (cost != null) {
+    if (cost !== null && cost !== undefined) {
       this.actions.replaceChildren(
         h('div', { className: 'bj-insurance' }, '🛡 Dealer shows an ace. Insurance pays 2:1.'),
         btn(
