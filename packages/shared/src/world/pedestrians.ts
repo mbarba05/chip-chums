@@ -93,10 +93,14 @@ function sidewalkLines(): Line[] {
   const sideOf = (id: string) => SIDE_STREETS.find((s) => s.id === id)!;
   for (const street of SIDE_STREETS) {
     // A street that runs into another stops at that one's near sidewalk.
+    // The street it comes out of at its start (Main Street, for Maple Lane).
+    const outOf = SIDE_STREETS.find(
+      (o) => o.along !== street.along && Math.abs(o.at - street.from) <= LANE_ROAD,
+    );
     const start = street.joins.from
-      ? street.id === 'maple'
+      ? street.id === 'maple' || !outOf
         ? MAIN_NORTH
-        : sideOf('oak').at + WALK_OFFSET
+        : outOf.at + WALK_OFFSET
       : street.from + 2;
     // The street it runs into at its far end (Maple and Birch: Oak; Birch: Speedway Drive).
     const into = SIDE_STREETS.find(

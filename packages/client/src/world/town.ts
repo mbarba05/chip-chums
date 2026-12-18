@@ -355,27 +355,27 @@ function addSideStreet(g: THREE.Group, street: SideStreet): void {
       : street.from + LANE_SIDEWALK
     : street.from;
   const end = street.joins.to ? street.to - LANE_SIDEWALK : street.to;
-  const walkLength = end - start;
   const curb = toon('#b9b4cc');
   const cuts = junctionsOn(street);
   for (const side of [-1, 1] as const) {
-    strip(
-      g,
-      street,
-      start,
-      end,
-      side * (LANE_ROAD / 2 + LANE_SIDEWALK / 2),
-      LANE_SIDEWALK,
-      noOutline(toon('#ffffff', { map: sidewalkTexture([LANE_SIDEWALK / 2, walkLength / 2]) })),
-      0.005,
-    );
-    // The curb, cut where another street runs in.
+    // The sidewalk and its curb, both cut where another street runs in (that street's road
+    // fills the gap: laid over one another, the two would flicker).
     const gaps = cuts
       .filter((c) => c.side === side)
       .map((c) => [c.at - LANE_ROAD / 2, c.at + LANE_ROAD / 2] as const);
     let from = start;
     for (const [a, b] of [...gaps, [end, end] as const].sort((p, q) => p[0] - q[0])) {
       if (a > from) {
+        strip(
+          g,
+          street,
+          from,
+          a,
+          side * (LANE_ROAD / 2 + LANE_SIDEWALK / 2),
+          LANE_SIDEWALK,
+          noOutline(toon('#ffffff', { map: sidewalkTexture([LANE_SIDEWALK / 2, (a - from) / 2]) })),
+          0.005,
+        );
         const at = streetPoint(street, (from + a) / 2, side * (LANE_ROAD / 2));
         const long = a - from;
         addMesh(
@@ -389,9 +389,16 @@ function addSideStreet(g: THREE.Group, street: SideStreet): void {
       }
       from = Math.max(from, b);
     }
-    // A crosswalk across this street's road where another street runs in.
   }
-  for (const c of cuts) addCrosswalk(g, street, c.at);
+  // A crosswalk across the mouth of this street where it runs into another, in line with
+  // that one's sidewalk.
+  if (street.joins.from)
+    addCrosswalk(
+      g,
+      street,
+      fromMain ? (ROAD.maxZ + STREET.maxZ) / 2 : street.from + LANE_SIDEWALK / 2,
+    );
+  if (street.joins.to) addCrosswalk(g, street, street.to - LANE_SIDEWALK / 2);
 
   // The street sign, on the corner where it starts.
   if (street.joins.from) {
@@ -416,22 +423,37 @@ function addSideStreet(g: THREE.Group, street: SideStreet): void {
 
 /** Zebra stripes across a street's road, at `along`. */
 function addCrosswalk(g: THREE.Group, street: SideStreet, along: number): void {
-  const zebra = canvasTexture(128, 128, (c, w, h) => {
-    c.fillStyle = '#f3f0ff';
-    for (let i = 0; i < 4; i++) c.fillRect(0, i * (h / 4) + 6, w, h / 4 - 12);
-  });
-  const at = streetPoint(street, along, 0);
-  // A band 3 m wide reaching right across the road, its stripes running with the traffic.
-  const m = flat(
+  // Zebra stripes: thin white bars running with the traffic, side by side across the road.
+  const paint = noOutline(toon('#f3f0ff'));
+  const bars = 8;
+  const span = LANE_ROAD - 1.2;
+  const long = LANE_SIDEWALK - 0.5;
+  // Plain asphalt under it: the center line stops short of a crossing.
+  const mid = streetPoint(street, along, 0);
+  const patch = flat(
     g,
-    3,
-    LANE_ROAD - 1,
-    noOutline(toon('#ffffff', { map: zebra, transparent: true })),
-    at.x,
-    at.z,
-    0.01,
+    LANE_ROAD - 0.9,
+    LANE_SIDEWALK + 0.8,
+    noOutline(toon('#2e2a3a')),
+    mid.x,
+    mid.z,
+    0.009,
   );
-  if (street.along === 'z') m.rotation.z = Math.PI / 2;
+  if (street.along === 'x') patch.rotation.z = Math.PI / 2;
+  for (let i = 0; i < bars; i++) {
+    const across = -span / 2 + (span * (i + 0.5)) / bars;
+    const at = streetPoint(street, along, across);
+    const w = (span / bars) * 0.55;
+    const bar = addMesh(
+      g,
+      street.along === 'z'
+        ? new THREE.BoxGeometry(w, 0.02, long)
+        : new THREE.BoxGeometry(long, 0.02, w),
+      paint,
+      { ...at, y: 0.012 },
+    );
+    bar.castShadow = false;
+  }
 }
 
 function addStreetSign(g: THREE.Group, name: string, x: number, z: number, turn: number): void {
