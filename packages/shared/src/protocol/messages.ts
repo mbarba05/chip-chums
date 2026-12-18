@@ -554,7 +554,9 @@ export type ServerMessage =
   /** Your job, and what it wants doing now (null: not working). */
   | { type: 'job'; job: JobView | null }
   /** A job just paid you: the fee, and the tip. */
-  | { type: 'jobPaid'; fee: number; tip: number; roundDone?: boolean }
+  | { type: 'jobPaid'; fee: number; tip: number; roundDone?: boolean; shiftDone?: boolean }
+  /** The shift's over: what it came to, and how long until you can work that job again. */
+  | { type: 'shiftEnded'; job: JobId; earned: number; done: number; restMs: number }
   /** The cars that need a valet (sent to every valet on shift when it changes). */
   | { type: 'valetDesk'; tasks: ValetTask[] }
   /** A player's drink or drunkenness changed (sent to everyone in the lobby). */
