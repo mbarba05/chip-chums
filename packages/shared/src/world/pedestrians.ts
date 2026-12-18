@@ -262,13 +262,22 @@ const WINDOWS: Array<Point & { rotY: number }> = STOREFRONTS.map((_, i) => ({
   rotY: 0,
 }));
 
-export const SIDEWALKS = new Sidewalks(sidewalkLines(), [
-  ...HOUSES.map((h) => h.gate),
-  ...BENCH_SPOTS.map((b) => b.front),
-  ...WINDOWS,
-]);
-// A house's path runs from its gate on to the doorstep.
-for (const h of HOUSES) SIDEWALKS.join(h.gate, h.door);
+let sidewalkNetwork: Sidewalks | null = null;
+/**
+ * The town's sidewalk network. Built the first time it's asked for, not when this module
+ * loads: it's a lot of work, and the server (which never needs it) must start up fast.
+ */
+export function sidewalks(): Sidewalks {
+  if (sidewalkNetwork) return sidewalkNetwork;
+  const net = new Sidewalks(sidewalkLines(), [
+    ...HOUSES.map((h) => h.gate),
+    ...BENCH_SPOTS.map((b) => b.front),
+    ...WINDOWS,
+  ]);
+  // A house's path runs from its gate on to the doorstep.
+  for (const h of HOUSES) net.join(h.gate, h.door);
+  return (sidewalkNetwork = net);
+}
 
 // ------------------------------------------------------------------ their days
 
@@ -391,7 +400,7 @@ function benchNear(home: House): BenchSpot {
   let bestLength = Infinity;
   for (const b of BENCH_SPOTS) {
     if (taken.has(b)) continue;
-    const length = pathLength(SIDEWALKS.route(home.door, b.front));
+    const length = pathLength(sidewalks().route(home.door, b.front));
     if (length < bestLength) [best, bestLength] = [b, length];
   }
   taken.add(best!);
@@ -436,7 +445,7 @@ function planOuting(p: Pedestrian, k: number): Outing {
   if (random() < 0.08 + p.homebody * 0.15) return { leave: OUTING_SECONDS, legs: [] };
   const home = p.home;
   // Time to spend out, leaving some at home either side.
-  const benchTrip = (2 * pathLength(SIDEWALKS.route(home.door, p.bench.front))) / p.speed;
+  const benchTrip = (2 * pathLength(sidewalks().route(home.door, p.bench.front))) / p.speed;
   // Always time enough to get to their bench and read a while, however far it is.
   const budget = Math.min(
     OUTING_SECONDS - 40,
@@ -446,7 +455,7 @@ function planOuting(p: Pedestrian, k: number): Outing {
   let here: Point = home.door;
   let used = 0;
   const walk = (from: Point, to: Point): Leg => {
-    const path = SIDEWALKS.route(from, to);
+    const path = sidewalks().route(from, to);
     return { kind: 'walk', path, seconds: pathLength(path) / p.speed, speed: p.speed };
   };
   /** Add an errand if there's time to do it and still walk home; false if not. */
@@ -526,9 +535,11 @@ function outingOf(p: Pedestrian, k: number): Outing {
   return outing;
 }
 
-export const PEDESTRIANS: Pedestrian[] = Array.from({ length: PEDESTRIAN_COUNT }, (_, i) =>
-  townsperson(i),
-);
+let townspeople: Pedestrian[] | null = null;
+/** Everyone who lives in town (worked out on first use, like the sidewalks). */
+export function pedestrians(): Pedestrian[] {
+  return (townspeople ??= Array.from({ length: PEDESTRIAN_COUNT }, (_, i) => townsperson(i)));
+}
 
 /** Where a townsperson is, and what they're doing, at `seconds` on the shared clock. */
 export function pedestrianPose(p: Pedestrian, seconds: number): PedestrianPose {
