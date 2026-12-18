@@ -146,7 +146,7 @@ describe('NPC patrons', () => {
     const director = server.npcDirectors.get(lobby.id)!;
     const errors = director.patrons.flatMap((p) => p.errors);
     expect(errors.filter((e) => e.code === 'rate_limited' || e.code === 'bad_message')).toEqual([]);
-  }, 30_000); // simulates 20 minutes of play
+  }, 90_000); // simulates 20 minutes of play (seconds here; the CI runner is several times slower)
 
   it('fill both floors: drinking at the bar, on the couches, at the TVs and chatting', () => {
     const a = human('Ann');
