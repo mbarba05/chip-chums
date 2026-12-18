@@ -1,0 +1,400 @@
+/**
+ * Paintball matches at Splat Park, one per lobby (see the shared paintball.ts).
+ *
+ * Players sign up at the desk and are put on the field. Computer players (bots) fill the
+ * field up to PAINT_FIGHTERS: they run between spots in the open, and fire at whoever they
+ * can see, not always straight. Every shot (a player's or a bot's) is settled here: the
+ * first fighter or bunker along its line. A tagged fighter is out for a moment (a player
+ * can't move), then back in at the edge of the field furthest from whoever tagged them.
+ */
+import {
+  BOT_NAMES,
+  PAINT_COLORS,
+  PAINT_COVER,
+  PAINT_FEE,
+  PAINT_FIELD,
+  PAINT_FIGHTERS,
+  PAINT_FIRE_MS,
+  PAINT_LATE_MS,
+  PAINT_MATCH_MS,
+  PAINT_OUT_MS,
+  PAINT_SAFE_MS,
+  PAINT_SPAWNS,
+  atPaintDesk,
+  clearShot,
+  isWalkable,
+  onField,
+  paintPrize,
+  paintRay,
+  type PaintMatchView,
+} from '@chip-chums/shared';
+import { SERVER_CONFIG } from './config';
+import type { Lobby } from './lobby';
+import { randomInt } from './random';
+import type { Session } from './session';
+
+/** A bot's running speed (m/s): a little slower than a player's sprint. */
+const BOT_SPEED = 3.6;
+/** How far a bot looks for someone to shoot at. */
+const BOT_SIGHT = 22;
+/** Cover grown by this, for walking round it rather than through. */
+const WALK_CLEAR = 0.7;
+const WALK_COVER = PAINT_COVER.map((c) => ({ ...c, r: c.r + WALK_CLEAR }));
+
+const random = () => randomInt(1_000_000) / 1_000_000;
+
+interface Fighter {
+  id: string;
+  name: string;
+  bot: boolean;
+  color: string;
+  score: number;
+  outs: number;
+  /** Tagged: out until then; and safe (just back in) until then. */
+  outUntil: number;
+  safeUntil: number;
+  /** Not yet put back on the field after being out. */
+  waiting: boolean;
+  lastShotAt: number;
+  /** Bots only: where they are and are heading, and when they next think of firing. */
+  x: number;
+  z: number;
+  rotY: number;
+  goal: { x: number; z: number } | null;
+  pauseUntil: number;
+  nextShotAt: number;
+}
+
+interface Match {
+  endsAt: number;
+  fighters: Map<string, Fighter>;
+}
+
+export interface PaintHost {
+  now(): number;
+  fail(
+    session: Session,
+    code: 'too_far' | 'illegal_action' | 'insufficient_chips',
+    message: string,
+  ): void;
+  log(session: Session, cashDelta: number): void;
+}
+
+export class PaintballArena {
+  private match: Match | null = null;
+  private botCount = 0;
+  private ticks = 0;
+
+  constructor(
+    private readonly lobby: Lobby,
+    private readonly host: PaintHost,
+  ) {}
+
+  /** In the match now (and so not free to wander off the field). */
+  playing(session: Session): boolean {
+    return !!this.match?.fighters.has(session.id);
+  }
+
+  view(): PaintMatchView | null {
+    const m = this.match;
+    if (!m) return null;
+    return {
+      endsAt: m.endsAt,
+      fighters: [...m.fighters.values()].map((f) => ({
+        id: f.id,
+        name: f.name,
+        bot: f.bot,
+        color: f.color,
+        score: f.score,
+      })),
+    };
+  }
+
+  /** Tell a player joining the lobby what's going on at the field. */
+  hello(session: Session): void {
+    if (this.match) session.send({ type: 'paintMatch', match: this.view() });
+  }
+
+  join(session: Session): void {
+    const now = this.host.now();
+    if (session.isNpc || this.playing(session)) return;
+    if (session.carId || session.tableId || session.perchId)
+      return this.host.fail(session, 'illegal_action', 'Not from there');
+    if (session.level !== 0 || !atPaintDesk(session, SERVER_CONFIG.moveTolerance))
+      return this.host.fail(session, 'too_far', 'Sign up at the paintball desk');
+    const m = this.match;
+    if (m && m.endsAt - now < PAINT_LATE_MS)
+      return this.host.fail(session, 'illegal_action', 'This match is nearly over: next one soon');
+    const humans = m ? [...m.fighters.values()].filter((f) => !f.bot).length : 0;
+    if (humans >= PAINT_FIGHTERS)
+      return this.host.fail(session, 'illegal_action', 'The field’s full: wait for the next match');
+    if (session.account.cash < PAINT_FEE)
+      return this.host.fail(session, 'insufficient_chips', `A match costs ${PAINT_FEE} cash`);
+    session.account.cash -= PAINT_FEE;
+    session.account.dirty = true;
+    this.host.log(session, -PAINT_FEE);
+    const match = (this.match ??= { endsAt: now + PAINT_MATCH_MS, fighters: new Map() });
+    // Someone joining takes a bot's place.
+    const bot = [...match.fighters.values()].find((f) => f.bot);
+    if (bot && match.fighters.size >= PAINT_FIGHTERS) match.fighters.delete(bot.id);
+    const f = this.fighter(session.id, session.name ?? 'Player', false);
+    match.fighters.set(f.id, f);
+    this.fillBots(now);
+    this.respawn(f, session, now, null);
+    this.sendMatch();
+  }
+
+  /** Quit (walked off the field, or asked to): no refund, no prize. */
+  leave(session: Session): void {
+    const m = this.match;
+    if (!m?.fighters.delete(session.id)) return;
+    session.knockedUntil = 0;
+    session.send({ type: 'paintMatch', match: null });
+    if (![...m.fighters.values()].some((f) => !f.bot)) return this.end(this.host.now());
+    this.fillBots(this.host.now());
+    this.sendMatch();
+  }
+
+  /** A player fires. */
+  shoot(session: Session, yaw: number): void {
+    const m = this.match;
+    const f = m?.fighters.get(session.id);
+    const now = this.host.now();
+    if (!m || !f || now < f.outUntil || now - f.lastShotAt < PAINT_FIRE_MS) return;
+    f.lastShotAt = now;
+    this.fire(f, { x: session.x, z: session.z }, yaw, now);
+  }
+
+  tick(now: number): void {
+    const m = this.match;
+    if (!m) return;
+    if (now >= m.endsAt) return this.end(now);
+    for (const f of m.fighters.values()) {
+      const session = f.bot ? undefined : this.lobby.members.get(f.id);
+      if (!f.bot && !session) {
+        m.fighters.delete(f.id);
+        continue;
+      }
+      if (f.waiting && now >= f.outUntil) this.respawn(f, session, now, null);
+      if (f.bot && !f.waiting) this.thinkBot(f, now);
+    }
+    // The bots' places, every other tick.
+    if (++this.ticks % 2 === 0) {
+      const bots = [...m.fighters.values()]
+        .filter((f) => f.bot)
+        .map((f) => ({ id: f.id, x: round(f.x), z: round(f.z), rotY: round(f.rotY) }));
+      this.lobby.broadcast({ type: 'paintBots', bots });
+    }
+  }
+
+  // ---------------------------------------------------------------- the match
+
+  private fighter(id: string, name: string, bot: boolean): Fighter {
+    const used = new Set([...(this.match?.fighters.values() ?? [])].map((f) => f.color));
+    const color = PAINT_COLORS.find((c) => !used.has(c)) ?? PAINT_COLORS[0];
+    return {
+      id,
+      name,
+      bot,
+      color,
+      score: 0,
+      outs: 0,
+      outUntil: 0,
+      safeUntil: 0,
+      waiting: false,
+      lastShotAt: 0,
+      x: 0,
+      z: 0,
+      rotY: 0,
+      goal: null,
+      pauseUntil: 0,
+      nextShotAt: 0,
+    };
+  }
+
+  private fillBots(now: number): void {
+    const m = this.match!;
+    while (m.fighters.size < PAINT_FIGHTERS) {
+      const n = this.botCount++;
+      const used = new Set([...m.fighters.values()].map((f) => f.name));
+      const name = BOT_NAMES.find((b) => !used.has(b)) ?? `Bot ${n}`;
+      const bot = this.fighter(`paintbot-${n}`, name, true);
+      bot.nextShotAt = now + 1500 + random() * 1500;
+      m.fighters.set(bot.id, bot);
+      this.respawn(bot, undefined, now, null);
+    }
+  }
+
+  /** Onto the field at the spawn furthest from `away` (whoever tagged them), or any free one. */
+  private respawn(
+    f: Fighter,
+    session: Session | undefined,
+    now: number,
+    away: string | null,
+  ): void {
+    const m = this.match!;
+    const others = [...m.fighters.values()].filter((o) => o !== f).map((o) => this.where(o));
+    const threat = away ? m.fighters.get(away) : undefined;
+    const from = threat ? this.where(threat) : null;
+    // Furthest from the one who tagged you; else furthest from everyone.
+    const score = (p: { x: number; z: number }) =>
+      from
+        ? Math.hypot(p.x - from.x, p.z - from.z)
+        : Math.min(99, ...others.map((o) => Math.hypot(p.x - o.x, p.z - o.z)));
+    const spot = [...PAINT_SPAWNS].sort((a, b) => score(b) - score(a))[random() < 0.7 ? 0 : 1]!;
+    f.waiting = false;
+    f.safeUntil = now + PAINT_SAFE_MS;
+    f.goal = null;
+    f.pauseUntil = now + 400;
+    if (session) {
+      session.x = spot.x;
+      session.z = spot.z;
+      session.level = 0;
+      session.lastMoveAt = now;
+      session.knockedUntil = 0;
+      this.lobby.moved.add(session.id);
+    } else {
+      f.x = spot.x;
+      f.z = spot.z;
+    }
+    this.lobby.broadcast({ type: 'paintRespawn', id: f.id, x: spot.x, z: spot.z });
+  }
+
+  private where(f: Fighter): { x: number; z: number } {
+    const s = f.bot ? undefined : this.lobby.members.get(f.id);
+    return s ? { x: s.x, z: s.z } : { x: f.x, z: f.z };
+  }
+
+  /** A ball from `from` heading `yaw`: who (if anyone) it tags. */
+  private fire(f: Fighter, from: { x: number; z: number }, yaw: number, now: number): void {
+    const m = this.match!;
+    const targets = [...m.fighters.values()]
+      .filter((o) => o !== f && !o.waiting && now >= o.safeUntil)
+      .map((o) => ({ id: o.id, ...this.where(o) }));
+    const { hit, end } = paintRay(from, yaw, targets);
+    this.lobby.broadcast({ type: 'paintSplat', by: f.id, from, to: end, hit });
+    const victim = hit ? m.fighters.get(hit) : undefined;
+    if (!victim) return;
+    f.score++;
+    victim.outs++;
+    victim.waiting = true;
+    victim.outUntil = now + PAINT_OUT_MS;
+    victim.goal = null;
+    // A tagged player can't move till they're back in.
+    const session = victim.bot ? undefined : this.lobby.members.get(victim.id);
+    if (session) session.knockedUntil = victim.outUntil;
+    this.sendMatch();
+  }
+
+  private end(now: number): void {
+    const m = this.match;
+    if (!m) return;
+    this.match = null;
+    const board = [...m.fighters.values()].sort((a, b) => b.score - a.score || a.outs - b.outs);
+    const top = board[0];
+    board.forEach((f, i) => {
+      if (f.bot) return;
+      const session = this.lobby.members.get(f.id);
+      if (!session) return;
+      const won = f === top && f.score > 0;
+      const prize = paintPrize(f.score, won);
+      if (prize > 0) {
+        session.account.cash += prize;
+        session.account.dirty = true;
+        this.host.log(session, prize);
+      }
+      session.knockedUntil = 0;
+      session.send({
+        type: 'paintResult',
+        tags: f.score,
+        outs: f.outs,
+        rank: i + 1,
+        prize,
+        board: board.map((b) => ({ name: b.name, score: b.score, bot: b.bot })),
+      });
+    });
+    void now;
+    this.lobby.broadcast({ type: 'paintMatch', match: null });
+    this.lobby.broadcast({ type: 'paintBots', bots: [] });
+  }
+
+  private sendMatch(): void {
+    this.lobby.broadcast({ type: 'paintMatch', match: this.view() });
+  }
+
+  // ---------------------------------------------------------------- the bots
+
+  private thinkBot(f: Fighter, now: number): void {
+    const m = this.match!;
+    const dt = 1 / SERVER_CONFIG.tickRate;
+    // Someone to shoot at: the nearest in sight (players first, if about as near).
+    if (now >= f.nextShotAt) {
+      const seen = [...m.fighters.values()]
+        .filter((o) => o !== f && !o.waiting && now >= o.safeUntil)
+        .map((o) => ({ o, at: this.where(o) }))
+        .map((t) => ({ ...t, d: Math.hypot(t.at.x - f.x, t.at.z - f.z) - (t.o.bot ? 0 : 4) }))
+        .filter((t) => t.d < BOT_SIGHT && clearShot(f, t.at))
+        .sort((a, b) => a.d - b.d)[0];
+      if (seen) {
+        const exact = Math.atan2(seen.at.x - f.x, seen.at.z - f.z);
+        const d = Math.hypot(seen.at.x - f.x, seen.at.z - f.z);
+        // Better up close; never perfect.
+        const onTarget = random() < Math.max(0.2, 0.7 - d / 35);
+        const wobble = onTarget ? 0 : (0.06 + random() * 0.14) * (random() < 0.5 ? -1 : 1);
+        f.rotY = exact + wobble;
+        f.lastShotAt = now;
+        this.fire(f, { x: f.x, z: f.z }, f.rotY, now);
+        f.nextShotAt = now + 750 + random() * 900;
+        f.pauseUntil = Math.max(f.pauseUntil, now + 250);
+        return;
+      }
+      f.nextShotAt = now + 300;
+    }
+    if (now < f.pauseUntil) return;
+    if (!f.goal) {
+      f.goal = this.pickGoal(f);
+      if (!f.goal) {
+        f.pauseUntil = now + 500;
+        return;
+      }
+    }
+    const dx = f.goal.x - f.x;
+    const dz = f.goal.z - f.z;
+    const d = Math.hypot(dx, dz);
+    const step = BOT_SPEED * dt;
+    if (d <= step) {
+      f.x = f.goal.x;
+      f.z = f.goal.z;
+      f.goal = null;
+      // A breather (behind cover, with luck) before moving on.
+      f.pauseUntil = now + 500 + random() * 1600;
+      return;
+    }
+    const nx = f.x + (dx / d) * step;
+    const nz = f.z + (dz / d) * step;
+    if (!isWalkable(this.lobby.layout, nx, nz, 0) || !onField({ x: nx, z: nz })) {
+      f.goal = null;
+      return;
+    }
+    f.x = nx;
+    f.z = nz;
+    f.rotY = Math.atan2(dx, dz);
+  }
+
+  /** Somewhere on the field a few meters off that's a straight, clear run from here. */
+  private pickGoal(f: Fighter): { x: number; z: number } | null {
+    const F = PAINT_FIELD;
+    for (let i = 0; i < 12; i++) {
+      const a = random() * Math.PI * 2;
+      const r = 4 + random() * 9;
+      const p = { x: f.x + Math.sin(a) * r, z: f.z + Math.cos(a) * r };
+      if (p.x < F.minX + 1.5 || p.x > F.maxX - 1.5 || p.z < F.minZ + 1.5 || p.z > F.maxZ - 1.5)
+        continue;
+      if (!isWalkable(this.lobby.layout, p.x, p.z, 0)) continue;
+      if (clearShot(f, p, WALK_COVER)) return p;
+    }
+    return null;
+  }
+}
+
+const round = (n: number) => Math.round(n * 100) / 100;

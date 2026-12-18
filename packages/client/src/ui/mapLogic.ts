@@ -19,7 +19,7 @@ import {
   SPEEDWAY,
   VALET_LOT,
   WEST_END,
-  FUTURE_LOT,
+  PAINTBALL_LOT,
   RANGE_LOT,
 } from '@chip-chums/shared';
 
@@ -122,9 +122,9 @@ export const LANDMARKS: Landmark[] = [
   },
   {
     icon: '🚧',
-    name: 'Coming soon: Paintball',
-    x: (FUTURE_LOT.minX + FUTURE_LOT.maxX) / 2,
-    z: (FUTURE_LOT.minZ + FUTURE_LOT.maxZ) / 2,
+    name: '🎨 Paintball',
+    x: (PAINTBALL_LOT.minX + PAINTBALL_LOT.maxX) / 2,
+    z: (PAINTBALL_LOT.minZ + PAINTBALL_LOT.maxZ) / 2,
   },
   {
     icon: '📮',

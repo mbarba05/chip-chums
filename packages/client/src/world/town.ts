@@ -35,7 +35,17 @@ import {
   type AreaLayout,
   type House,
   type SideStreet,
-  FUTURE_LOT,
+  PAINTBALL_LOT,
+  PAINT_BUNKERS,
+  PAINT_DECK,
+  PAINT_DESK,
+  PAINT_ENTRY,
+  PAINT_FEE,
+  PAINT_FIELD,
+  PAINT_GATE,
+  PAINT_MATCH_MS,
+  PAINT_TAG_CASH,
+  PAINT_WIN_CASH,
   RANGE_DISTANCES,
   RANGE_GATE,
   RANGE_LANES,
@@ -63,7 +73,7 @@ export function buildTown(layout: AreaLayout): Town {
   addPark(g, layout);
   addDealership(g);
   addPostOffice(g);
-  addFutureLot(g);
+  addPaintball(g);
   addRange(g);
   const blockers = mergeStatic(g);
   return { root: g, blockers };
@@ -72,31 +82,59 @@ export function buildTown(layout: AreaLayout): Town {
 // ------------------------------------------------------------------ the lot out west
 
 /**
- * The fenced lot off the west end of Oak Street, waiting for the range and paintball:
- * packed dirt, a chain-link fence round it, a locked gate onto Oak Street's sidewalk and
- * a big "coming soon" sign behind it.
+ * The paintball course off the west end of Oak Street: a chain-link fence round it, an arch
+ * over the open gate, a wooden deck with the sign-up desk, tall netting round the field (a
+ * gap to walk on through), and the field's bunkers: inflatable cans and wedges, barrels and
+ * plywood walls, already well splattered.
  */
-function addFutureLot(g: THREE.Group): void {
-  const { minX, maxX, minZ, maxZ } = FUTURE_LOT;
-  const cx = (minX + maxX) / 2;
+function addPaintball(g: THREE.Group): void {
+  const { minX, maxX, minZ, maxZ } = PAINTBALL_LOT;
+  const cx = (PAINT_GATE.minX + PAINT_GATE.maxX) / 2;
   const w = maxX - minX;
   const d = maxZ - minZ;
   const dirt = addMesh(g, new THREE.PlaneGeometry(w, d), noOutline(toon('#7a5a3a')), {
-    x: cx,
+    x: (minX + maxX) / 2,
     y: 0.004,
     z: (minZ + maxZ) / 2,
   });
   dirt.rotation.x = -Math.PI / 2;
   dirt.castShadow = false;
-  // Chain-link: posts every few meters, a top rail, and a see-through mesh between.
+  // The deck: wooden boards.
+  const deck = PAINT_DECK;
+  flat(
+    g,
+    deck.maxX - deck.minX,
+    deck.maxZ - deck.minZ + 1,
+    noOutline(toon('#b98a5a')),
+    (deck.minX + deck.maxX) / 2,
+    (deck.minZ + deck.maxZ) / 2,
+    0.02,
+  );
+  for (let x = deck.minX + 1.5; x < deck.maxX; x += 1.5)
+    flat(
+      g,
+      0.06,
+      deck.maxZ - deck.minZ + 1,
+      noOutline(toon('#8a623c')),
+      x,
+      (deck.minZ + deck.maxZ) / 2,
+      0.025,
+    );
+  // Chain-link round the lot: posts every few meters, a top rail, and a see-through mesh.
   const post = toon('#8c93a3');
-  const mesh = noOutline(
+  const chain = noOutline(
     toon('#aab2c2', { transparent: true, opacity: 0.35, side: THREE.DoubleSide }),
   );
-  const H = 2.6;
-  const GATE = 10; // the gate's width, in the middle of the Oak Street side
-  const side = (ax: number, az: number, bx: number, bz: number) => {
+  const fence = (
+    ax: number,
+    az: number,
+    bx: number,
+    bz: number,
+    H: number,
+    mesh: THREE.Material,
+  ) => {
     const len = Math.hypot(bx - ax, bz - az);
+    if (len < 0.1) return;
     const rotY = Math.atan2(bx - ax, bz - az) - Math.PI / 2;
     const n = Math.max(1, Math.round(len / 4));
     for (let i = 0; i <= n; i++)
@@ -113,56 +151,182 @@ function addFutureLot(g: THREE.Group): void {
     net.rotation.y = rotY;
     net.castShadow = false;
   };
-  side(minX, minZ, maxX, minZ);
-  side(minX, minZ, minX, maxZ);
-  side(maxX, minZ, maxX, maxZ);
-  side(minX, maxZ, cx - GATE / 2, maxZ);
-  side(cx + GATE / 2, maxZ, maxX, maxZ);
-  // The gate, shut and chained, in yellow.
-  const gate = toon('#ffd84d');
-  for (const k of [-1, 1]) {
-    addMesh(g, new THREE.BoxGeometry(GATE / 2 - 0.2, 0.12, 0.12), gate, {
-      x: cx + (k * GATE) / 4,
-      y: 2.2,
-      z: maxZ,
-    });
-    addMesh(g, new THREE.BoxGeometry(GATE / 2 - 0.2, 0.12, 0.12), gate, {
-      x: cx + (k * GATE) / 4,
-      y: 0.5,
-      z: maxZ,
-    });
-    for (let i = 0; i < 6; i++)
-      addMesh(g, new THREE.BoxGeometry(0.08, 1.7, 0.08), gate, {
-        x: cx + k * (0.4 + i * 0.85),
-        y: 1.35,
-        z: maxZ,
-      });
-  }
-  // The sign: on two legs just inside the gate, facing the street.
-  const sign = canvasTexture(1024, 384, (c, cw, ch) => {
+  fence(minX, minZ, maxX, minZ, 2.6, chain);
+  fence(minX, minZ, minX, maxZ, 2.6, chain);
+  fence(maxX, minZ, maxX, maxZ, 2.6, chain);
+  fence(minX, maxZ, PAINT_GATE.minX, maxZ, 2.6, chain);
+  fence(PAINT_GATE.maxX, maxZ, maxX, maxZ, 2.6, chain);
+  // Tall netting between the deck and the field (stray paint stays on the field), open at
+  // the entry.
+  const netting = noOutline(
+    toon('#1f2a24', { transparent: true, opacity: 0.45, side: THREE.DoubleSide }),
+  );
+  const nz = (PAINT_FIELD.maxZ + PAINT_DECK.minZ) / 2;
+  fence(PAINT_FIELD.minX, nz, PAINT_ENTRY.minX, nz, 4, netting);
+  fence(PAINT_ENTRY.maxX, nz, PAINT_FIELD.maxX, nz, 4, netting);
+  // The arch over the gate.
+  const sign = canvasTexture(1024, 256, (c, cw, ch) => {
     c.fillStyle = '#2a1f3d';
     c.fillRect(0, 0, cw, ch);
-    c.strokeStyle = '#ffd84d';
-    c.lineWidth = 18;
-    c.strokeRect(9, 9, cw - 18, ch - 18);
+    c.strokeStyle = '#ff7aa8';
+    c.lineWidth = 16;
+    c.strokeRect(8, 8, cw - 16, ch - 16);
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    c.fillStyle = '#ffd84d';
-    c.font = `900 78px ${FONT}`;
-    c.fillText('COMING SOON', cw / 2, ch * 0.3);
+    c.font = `900 96px ${FONT}`;
+    const words = ['SPLAT', ' PARK'];
+    const colors = ['#5fe08a', '#ffd84d'];
+    const widths = words.map((t) => c.measureText(t).width);
+    let x = cw / 2 - (widths[0]! + widths[1]!) / 2;
+    words.forEach((t, i) => {
+      c.fillStyle = colors[i]!;
+      c.textAlign = 'left';
+      c.fillText(t, x, ch * 0.42);
+      x += widths[i]!;
+    });
+    c.textAlign = 'center';
     c.fillStyle = '#ffffff';
-    c.font = `900 64px ${FONT}`;
-    c.fillText('🎨 PAINTBALL', cw / 2, ch * 0.68);
+    c.font = `900 52px ${FONT}`;
+    c.fillText('🎨 PAINTBALL', cw / 2, ch * 0.8);
   });
-  const signZ = maxZ - 4;
-  addMesh(g, new THREE.PlaneGeometry(10, 3.75), noOutline(toon('#ffffff', { map: sign })), {
+  const archW = PAINT_GATE.maxX - PAINT_GATE.minX + 1.2;
+  addMesh(g, new THREE.PlaneGeometry(archW - 0.6, 2.2), noOutline(toon('#ffffff', { map: sign })), {
     x: cx,
-    y: 4.4,
-    z: signZ + 0.08,
+    y: 4.6,
+    z: maxZ + 0.08,
   }).castShadow = false;
-  addMesh(g, new THREE.BoxGeometry(10.4, 4.1, 0.12), toon('#3a2c55'), { x: cx, y: 4.4, z: signZ });
+  addMesh(g, new THREE.BoxGeometry(archW, 2.5, 0.14), toon('#3a2c55'), { x: cx, y: 4.6, z: maxZ });
   for (const k of [-1, 1])
-    addMesh(g, new THREE.BoxGeometry(0.25, 2.5, 0.25), post, { x: cx + k * 4, y: 1.25, z: signZ });
+    addMesh(g, new THREE.BoxGeometry(0.4, 5.9, 0.4), toon('#ff7aa8'), {
+      x: cx + (k * archW) / 2,
+      y: 2.95,
+      z: maxZ,
+    });
+  // The desk: a counter with masks on top and a board of the prices.
+  const desk = toon('#3cc6c0');
+  addMesh(g, new THREE.BoxGeometry(3.4, 1.1, 1), desk, {
+    x: PAINT_DESK.x + 0.8,
+    y: 0.55,
+    z: PAINT_DESK.z - 0.3,
+  });
+  addMesh(g, new THREE.BoxGeometry(3.6, 0.1, 1.2), toon('#f3f0ff'), {
+    x: PAINT_DESK.x + 0.8,
+    y: 1.15,
+    z: PAINT_DESK.z - 0.3,
+  });
+  ['#e8414b', '#4b8bff', '#ffc83d', '#7be08a'].forEach((col, i) => {
+    addMesh(g, new THREE.BoxGeometry(0.42, 0.24, 0.2), toon(col), {
+      x: PAINT_DESK.x - 0.4 + i * 0.8,
+      y: 1.32,
+      z: PAINT_DESK.z - 0.3,
+    });
+  });
+  const board = canvasTexture(512, 256, (c, cw, ch) => {
+    c.fillStyle = '#ffffff';
+    c.fillRect(0, 0, cw, ch);
+    c.fillStyle = '#2a1f3d';
+    c.textAlign = 'center';
+    c.font = `900 54px ${FONT}`;
+    c.fillText('SIGN UP HERE', cw / 2, 70);
+    c.font = `700 34px ${FONT}`;
+    c.fillText(`${PAINT_FEE} cash · ${PAINT_MATCH_MS / 60_000} min match`, cw / 2, 140);
+    c.fillText(`${PAINT_TAG_CASH} cash a tag · win +${PAINT_WIN_CASH}`, cw / 2, 200);
+  });
+  addMesh(g, new THREE.PlaneGeometry(2.6, 1.3), noOutline(toon('#ffffff', { map: board })), {
+    x: PAINT_DESK.x + 0.8,
+    y: 2.6,
+    z: PAINT_DESK.z - 0.75,
+  }).rotation.y = Math.PI;
+  for (const k of [-1, 1])
+    addMesh(g, new THREE.BoxGeometry(0.12, 2.6, 0.12), post, {
+      x: PAINT_DESK.x + 0.8 + k * 1.2,
+      y: 1.3,
+      z: PAINT_DESK.z - 0.8,
+    });
+  // The bunkers, each with a few old splats on it.
+  const splats = ['#e8414b', '#4b8bff', '#ffc83d', '#7be08a', '#ff7aa8', '#b07be0'].map((c) =>
+    noOutline(toon(c)),
+  );
+  let n = 0;
+  const splat = (x: number, y: number, z: number, face: number, size: number) => {
+    const m = addMesh(g, new THREE.CircleGeometry(size, 7), splats[n++ % splats.length]!, {
+      x,
+      y,
+      z,
+    });
+    m.rotation.y = face;
+    m.castShadow = false;
+  };
+  for (const b of PAINT_BUNKERS) {
+    const seed = Math.abs(Math.round(b.x * 7 + b.z * 13));
+    if (b.kind === 'wall') {
+      const along = b.along === 'x';
+      addMesh(
+        g,
+        new THREE.BoxGeometry(along ? b.length : 1, 1.5, along ? 1 : b.length),
+        toon('#c9a06a'),
+        {
+          x: b.x,
+          y: 0.75,
+          z: b.z,
+        },
+      ).userData.blocker = true;
+      for (const sgn of [-1, 1])
+        splat(
+          b.x + (along ? ((seed % 5) - 2) * 0.5 : sgn * 0.51),
+          0.5 + (seed % 3) * 0.3,
+          b.z + (along ? sgn * 0.51 : ((seed % 5) - 2) * 0.5),
+          along ? (sgn > 0 ? 0 : Math.PI) : sgn > 0 ? Math.PI / 2 : -Math.PI / 2,
+          0.25,
+        );
+      continue;
+    }
+    const color = ['#e8414b', '#4b8bff', '#ffc83d', '#3cc6c0'][seed % 4]!;
+    if (b.kind === 'can') {
+      addMesh(g, new THREE.CylinderGeometry(b.r, b.r, 2, 20), toon(color), {
+        x: b.x,
+        y: 1,
+        z: b.z,
+      });
+      addMesh(
+        g,
+        new THREE.SphereGeometry(b.r, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+        toon(color),
+        {
+          x: b.x,
+          y: 2,
+          z: b.z,
+        },
+      );
+      addMesh(g, new THREE.CylinderGeometry(b.r + 0.02, b.r + 0.02, 0.3, 20), toon('#ffffff'), {
+        x: b.x,
+        y: 1.2,
+        z: b.z,
+      });
+    } else if (b.kind === 'wedge') {
+      addMesh(g, new THREE.ConeGeometry(b.r + 0.3, 2, 3), toon(color), {
+        x: b.x,
+        y: 1,
+        z: b.z,
+      }).rotation.y = seed;
+    } else {
+      addMesh(g, new THREE.CylinderGeometry(b.r, b.r, 1.1, 14), toon('#4b6a9a'), {
+        x: b.x,
+        y: 0.55,
+        z: b.z,
+      });
+      addMesh(g, new THREE.CylinderGeometry(b.r + 0.02, b.r + 0.02, 0.08, 14), toon('#2a3a5a'), {
+        x: b.x,
+        y: 0.75,
+        z: b.z,
+      });
+    }
+    for (let i = 0; i < 2; i++) {
+      const a = seed + i * 2.4;
+      const rr = b.kind === 'wedge' ? b.r * 0.75 : b.r + 0.02;
+      splat(b.x + Math.sin(a) * rr, 0.6 + i * 0.5, b.z + Math.cos(a) * rr, a, 0.22);
+    }
+  }
 }
 
 // ------------------------------------------------------------------ Chip Range

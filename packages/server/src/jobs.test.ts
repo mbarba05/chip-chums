@@ -370,6 +370,11 @@ describe('the valet job', () => {
       expect(new Set(claimed).size).toBe(claimed.length);
 
       const c = valets[round % valets.length]!;
+      // Done a whole shift: clocked off, so no more cars for them.
+      if (!c.session.job) {
+        run(1000);
+        continue;
+      }
       const free = desk(c).find((t) => t.valetId === null);
       if (free?.kind === 'park' && lot().get(free.carId)?.guest) {
         takeKeys(c, free);

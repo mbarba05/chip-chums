@@ -40,7 +40,7 @@ import {
   streetArea,
   type Rect,
   type SideStreet,
-  FUTURE_LOT,
+  PAINTBALL_LOT,
   RANGE_FLOOR,
   RANGE_GATE,
   RANGE_LINE_Z,
@@ -158,7 +158,7 @@ export function drawTownPicture(): HTMLCanvasElement {
   rect(c, DOWNS_BARN, '#b8323a', EDGE);
 
   // The lot out west, fenced off for now.
-  rect(c, FUTURE_LOT, MAP_COLORS.dirt, EDGE);
+  rect(c, PAINTBALL_LOT, MAP_COLORS.dirt, EDGE);
   rect(c, RANGE_LOT, MAP_COLORS.lawn, EDGE);
   rect(c, { ...RANGE_FLOOR, minZ: RANGE_LINE_Z - 0.4 }, MAP_COLORS.sidewalk);
   rect(c, RANGE_GATE, MAP_COLORS.sidewalk);

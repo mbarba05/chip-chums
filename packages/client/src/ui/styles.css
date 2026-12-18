@@ -3125,3 +3125,20 @@ body {
   opacity: 0.8;
   font-size: 13px;
 }
+
+/* Paintball: the crosshair sits in the middle of the view (the camera aims). */
+.paint-cross {
+  left: calc(50% - 18px);
+  top: calc(50% - 18px);
+  border-color: #3ddc84;
+}
+.paint-cross::before,
+.paint-cross::after {
+  background: #3ddc84;
+}
+.paint-board {
+  margin: 4px 0;
+  padding-left: 22px;
+  text-align: left;
+  font-weight: 700;
+}

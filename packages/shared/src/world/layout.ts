@@ -671,10 +671,83 @@ export const SIDE_STREETS: SideStreet[] = [
 ];
 
 /**
- * A fenced lot off the west end of Oak Street, kept clear for what's coming: the paintball
- * course. For now: a fence, a gate and a sign.
+ * The paintball course: a fenced lot off the west end of Oak Street (see paintball.ts). In
+ * from Oak Street's sidewalk through the gate onto the deck, where you sign up at the desk;
+ * a netted gap from the deck onto the field, its bunkers to hide behind.
  */
-export const FUTURE_LOT: Rect = { minX: WEST_END + 8, maxX: -170, minZ: 48, maxZ: 96 };
+export const PAINTBALL_LOT: Rect = { minX: WEST_END + 8, maxX: -170, minZ: 48, maxZ: 96 };
+/** The field, inside the netting. */
+export const PAINT_FIELD: Rect = {
+  minX: PAINTBALL_LOT.minX + 2,
+  maxX: PAINTBALL_LOT.maxX - 2,
+  minZ: PAINTBALL_LOT.minZ + 2,
+  maxZ: 82,
+};
+/** The deck along the front, between the gate and the field. */
+export const PAINT_DECK: Rect = {
+  minX: PAINTBALL_LOT.minX + 2,
+  maxX: PAINTBALL_LOT.maxX - 2,
+  minZ: 84,
+  maxZ: PAINTBALL_LOT.maxZ - 1,
+};
+/** The gap in the netting from the deck onto the field. */
+export const PAINT_ENTRY: Rect = { minX: -201, maxX: -197, minZ: 81, maxZ: 85 };
+/** In from Oak Street's sidewalk. */
+export const PAINT_GATE: Rect = {
+  minX: -203,
+  maxX: -195,
+  minZ: PAINT_DECK.maxZ - 1,
+  maxZ: OAK_STREET.at - LANE_HALF + 1,
+};
+/** The sign-up desk on the deck. */
+export const PAINT_DESK = { x: -186, z: 90.5 };
+
+/** Cover on the field: big cans, wedges, barrels, and low walls (along x or z). */
+export type PaintBunker =
+  | { kind: 'can' | 'wedge' | 'barrel'; x: number; z: number; r: number }
+  | { kind: 'wall'; x: number; z: number; length: number; along: 'x' | 'z' };
+const FIELD_X = (PAINT_FIELD.minX + PAINT_FIELD.maxX) / 2;
+const FIELD_Z = (PAINT_FIELD.minZ + PAINT_FIELD.maxZ) / 2;
+/** Mirrored left to right and front to back, so no side has the better spots. */
+function mirrored(b: PaintBunker): PaintBunker[] {
+  const out: PaintBunker[] = [];
+  for (const sx of b.x ? [1, -1] : [1])
+    for (const sz of b.z ? [1, -1] : [1])
+      out.push({ ...b, x: FIELD_X + sx * b.x, z: FIELD_Z + sz * b.z });
+  return out;
+}
+export const PAINT_BUNKERS: PaintBunker[] = (
+  [
+    { kind: 'can', x: 0, z: 0, r: 1.6 },
+    { kind: 'wedge', x: 8, z: 6, r: 1 },
+    { kind: 'wedge', x: 16, z: 11, r: 1 },
+    { kind: 'can', x: 10, z: 0, r: 1.1 },
+    { kind: 'wall', x: 15, z: 0, length: 6, along: 'z' },
+    { kind: 'wall', x: 0, z: 10, length: 6, along: 'x' },
+    { kind: 'wall', x: 21, z: 8, length: 4, along: 'x' },
+    { kind: 'barrel', x: 5, z: 12, r: 0.6 },
+    { kind: 'barrel', x: 19, z: 3, r: 0.6 },
+    { kind: 'barrel', x: 23, z: 0, r: 0.6 },
+  ] as PaintBunker[]
+).flatMap(mirrored);
+/** Each bunker as the circles that stop paint (walls: a row of them). */
+export const PAINT_COVER: Circle[] = PAINT_BUNKERS.flatMap((b) =>
+  b.kind === 'wall'
+    ? Array.from({ length: Math.round(b.length / 1.2) + 1 }, (_, i) => {
+        const t = (i / Math.round(b.length / 1.2) - 0.5) * (b.length - 0.6);
+        return b.along === 'x' ? { x: b.x + t, z: b.z, r: 0.6 } : { x: b.x, z: b.z + t, r: 0.6 };
+      })
+    : [{ x: b.x, z: b.z, r: b.r }],
+);
+/** Where players come back in after being tagged: round the edge of the field. */
+export const PAINT_SPAWNS = [
+  [-25, -13],
+  [25, 13],
+  [-25, 13],
+  [25, -13],
+  [0, -14],
+  [0, 14],
+].map(([x, z]) => ({ x: FIELD_X + x!, z: FIELD_Z + z! }));
 
 /**
  * Chip Range, beside it off Oak Street (see range.ts): a firing line of lanes facing south,
@@ -1361,6 +1434,11 @@ export const CASINO_FLOOR: AreaLayout = {
     ...BALCONY_COUCHES.flatMap((c) => c.obstacles),
     ...TOWN_BENCHES.flatMap((c) => c.obstacles),
     ...SHOP_INTERIORS.flatMap((s) => s.obstacles),
+    // The paintball field's bunkers (a critter's half-width more, so you stop at their edge),
+    // and the sign-up desk.
+    ...PAINT_COVER.map((c) => ({ ...c, r: c.r + 0.35 })),
+    { ...PAINT_DESK, r: 1.2 },
+    { x: PAINT_DESK.x + 1.6, z: PAINT_DESK.z, r: 1.2 },
     // The food court: stall counters with the cook's space behind, and the café tables.
     ...FOOD_STALL_SPOTS.flatMap((s) =>
       [-1.4, 0, 1.4].flatMap((lx) => [
@@ -1442,6 +1520,10 @@ export const CASINO_FLOOR: AreaLayout = {
         POST_OFFICE_BAY,
         RANGE_FLOOR,
         RANGE_GATE,
+        PAINT_FIELD,
+        PAINT_DECK,
+        PAINT_ENTRY,
+        PAINT_GATE,
         PARK,
         PARK_GATE,
         CHIP_DOWNS,

@@ -208,6 +208,11 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('emote'), emote: z.enum(EMOTES) }),
   /** Slap the player beside you (see slap.ts). */
   z.object({ type: z.literal('slap'), targetId: z.string().max(64) }),
+  /** Sign up at Splat Park's desk for a paintball match (see paintball.ts), or quit it. */
+  z.object({ type: z.literal('paintJoin') }),
+  z.object({ type: z.literal('paintLeave') }),
+  /** Fire a paint ball the way you face (rotY). */
+  z.object({ type: z.literal('paintShot'), yaw: z.number().min(-20).max(20) }),
   /** Pay for a round at a Chip Range lane (see range.ts). */
   z.object({ type: z.literal('rangeStart'), lane: z.number().int().min(0).max(9) }),
   /** A shot, `t` ms into the round: at a target (where on it, m from its middle) or at nothing. */
@@ -459,6 +464,12 @@ export interface LeaderboardEntry {
   you: boolean;
 }
 
+/** A paintball match, as everyone sees it. */
+export interface PaintMatchView {
+  endsAt: number;
+  fighters: Array<{ id: string; name: string; bot: boolean; color: string; score: number }>;
+}
+
 export type ServerMessage =
   | {
       type: 'welcome';
@@ -514,6 +525,29 @@ export type ServerMessage =
   | { type: 'jumped'; playerId: string }
   /** Your round at the range: its targets come from `seed` (rangeTargets). */
   | { type: 'rangeRound'; lane: number; seed: number }
+  /** The paintball match on now (or none): when it ends (server ms), and who's in it. */
+  | { type: 'paintMatch'; match: PaintMatchView | null }
+  /** Where the computer players are on the field. */
+  | { type: 'paintBots'; bots: Array<{ id: string; x: number; z: number; rotY: number }> }
+  /** A paint ball: who fired it, from and to, and who it splatted (if anyone). */
+  | {
+      type: 'paintSplat';
+      by: string;
+      from: { x: number; z: number };
+      to: { x: number; z: number };
+      hit: string | null;
+    }
+  /** Back in after a tag, here (or, joining, put on the field). */
+  | { type: 'paintRespawn'; id: string; x: number; z: number }
+  /** Your match is over: how you did, what it paid, and the scoreboard. */
+  | {
+      type: 'paintResult';
+      tags: number;
+      outs: number;
+      rank: number;
+      prize: number;
+      board: Array<{ name: string; score: number; bot: boolean }>;
+    }
   /** Your round's over: what it scored and paid, and your best this visit. */
   | { type: 'rangeResult'; score: number; hits: number; shots: number; prize: number; best: number }
   /** Someone fired at the range (for the bang). */

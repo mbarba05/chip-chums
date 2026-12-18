@@ -35,7 +35,8 @@ export interface InteractionPoint {
     | 'seat'
     | 'tv'
     | 'mail'
-    | 'range';
+    | 'range'
+    | 'paint';
   /** Which floor it's on. */
   level: number;
 }

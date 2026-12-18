@@ -14,6 +14,7 @@ import {
   MART_STALL,
   MAX_UNSCRATCHED,
   SCRATCH_TICKETS,
+  onField,
   SPORTS_LIMITS,
   drawPrize,
   scratchGrid,
@@ -50,6 +51,7 @@ import type { AccountStore } from './accounts/types';
 import { SERVER_CONFIG } from './config';
 import { CarLot } from './cars/carLot';
 import { RangeKeeper } from './range';
+import { PaintballArena } from './paintball';
 import { Lobby } from './lobby';
 import { LobbyManager } from './lobbyManager';
 import { NpcDirector } from './npc/director';
@@ -241,6 +243,7 @@ export class GameServer {
       for (const table of lobby.tables.values()) table.update(now);
       if (this.npcsEnabled) this.directorFor(lobby).tick(now);
       this.carsFor(lobby).tick(now);
+      this.paintballs.get(lobby.id)?.tick(now);
       this.broadcastPositions(lobby);
     }
     if (now - this.lastSaveAt >= SERVER_CONFIG.saveIntervalMs) this.saveAccounts();
@@ -264,6 +267,23 @@ export class GameServer {
   // ---------------------------------------------------------------- cars
 
   private readonly carLots = new Map<string, CarLot>();
+  /** Splat Park's paintball match, per lobby (made when someone first signs up). */
+  private readonly paintballs = new Map<string, PaintballArena>();
+  private paintballFor(lobby: Lobby): PaintballArena {
+    let arena = this.paintballs.get(lobby.id);
+    if (!arena) {
+      arena = new PaintballArena(lobby, {
+        now: () => this.now(),
+        fail: (session, code, message) => this.fail(session, code, message),
+        log: (session, cashDelta) => {
+          const id = session.account.id;
+          if (id) this.accounts.store.log(id, 'paintball', 0, cashDelta, this.now());
+        },
+      });
+      this.paintballs.set(lobby.id, arena);
+    }
+    return arena;
+  }
 
   /** The cars in a lobby (made the first time someone needs them). */
   carsFor(lobby: Lobby): CarLot {
@@ -408,6 +428,9 @@ export class GameServer {
     lobby.moved.add(session.id);
     // Walked off the firing line: that's the round over.
     if (this.range.awayFromLane(session)) this.range.done(session);
+    // Walked off the paintball field: out of the match.
+    const arena = this.paintballs.get(lobby.id);
+    if (arena?.playing(session) && !onField(session)) arena.leave(session);
   }
 
   /** Route a validated message from a ready player. */
@@ -539,6 +562,18 @@ export class GameServer {
       case 'rangeStart':
         if (!this.lobbyOf(session)) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
         return this.range.start(session, message.lane);
+      case 'paintJoin': {
+        const lobby = this.lobbyOf(session);
+        return lobby && this.paintballFor(lobby).join(session);
+      }
+      case 'paintLeave': {
+        const lobby = this.lobbyOf(session);
+        return lobby && this.paintballs.get(lobby.id)?.leave(session);
+      }
+      case 'paintShot': {
+        const lobby = this.lobbyOf(session);
+        return lobby && this.paintballs.get(lobby.id)?.shoot(session, message.yaw);
+      }
       case 'rangeShot':
         return this.range.shot(session, message.t, message.hit);
       case 'rangeDone':
@@ -1063,6 +1098,7 @@ export class GameServer {
       session.send({ type: 'tableState', tableId: table.id, ...table.viewFor(session.id) });
     }
     this.carsFor(lobby).join(session);
+    this.paintballs.get(lobby.id)?.hello(session);
   }
 
   protected leaveLobby(session: Session): void {
@@ -1073,6 +1109,7 @@ export class GameServer {
     this.range.leave(session);
     if (!lobby) return;
     this.carsFor(lobby).leave(session);
+    this.paintballs.get(lobby.id)?.leave(session);
     lobby.members.delete(session.id);
     lobby.moved.delete(session.id);
     lobby.broadcast({ type: 'playerLeft', playerId: session.id });
@@ -1081,6 +1118,7 @@ export class GameServer {
       this.npcDirectors.get(lobby.id)?.dispose();
       this.npcDirectors.delete(lobby.id);
       this.carLots.delete(lobby.id);
+      this.paintballs.delete(lobby.id);
     }
     this.lobbies.removeIfEmpty(lobby);
   }

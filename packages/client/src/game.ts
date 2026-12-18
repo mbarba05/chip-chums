@@ -64,6 +64,7 @@ import { ServerClock } from './net/clock';
 import { Connection } from './net/connection';
 import { Knockouts } from './player/knockouts';
 import { RangeClient } from './world/rangeClient';
+import { PaintballClient } from './world/paintballClient';
 import { RemotePlayers } from './net/remotePlayers';
 import { PlayerController } from './player/playerController';
 import { createOutlineEffect } from './style/toon';
@@ -221,6 +222,7 @@ export class Game {
   private readonly fans = new SpeedwayFans();
   /** A round at Chip Range, when you're shooting one. */
   private range!: RangeClient;
+  private paint!: PaintballClient;
   /** Each lane at Chip Range: step up and press E. */
   private readonly rangeLanes: InteractionPoint[] = RANGE_LANES.map((l) => ({
     id: `lane-${l.lane}`,
@@ -352,6 +354,15 @@ export class Game {
       this.conn?.send({ type: 'rangeShot', t, hit }),
     );
     this.scene.add(this.range.group);
+    this.paint = new PaintballClient(this.camera, this.renderer.domElement, uiEl, {
+      me: () => this.me,
+      rigOf: (id) => this.rigOf(id),
+      teleport: (x, z) => this.player.teleport(x, z, this.player.rotY, 0),
+      toast: (text) => toast(this.ui, text),
+      now: () => this.clock.now(),
+      send: (message) => this.conn?.send(message),
+    });
+    this.scene.add(this.paint.group);
     this.jobsPanel = new JobsPanel(
       uiEl,
       (job) => this.conn?.send({ type: 'startJob', job }),
@@ -900,6 +911,11 @@ export class Game {
       this.player.rig.root.visible = true;
     });
     conn.on('rangeFired', (m) => this.range.heard(m.lane));
+    conn.on('paintMatch', (m) => this.paint.onMatch(m.match));
+    conn.on('paintBots', (m) => this.paint.onBots(m.bots));
+    conn.on('paintSplat', (m) => this.paint.onSplat(m));
+    conn.on('paintRespawn', (m) => this.paint.onRespawn(m));
+    conn.on('paintResult', (m) => this.paint.onResult(m));
     conn.on('slapped', (m) => {
       const time = this.timer.getElapsed();
       if (m.target.startsWith('townie-'))
@@ -1400,7 +1416,8 @@ export class Game {
       this.cars.heist.open ||
       this.fitting.active ||
       knocked ||
-      this.range.busy;
+      this.range.busy ||
+      this.paint.out;
     // GTA-style: walking always goes the way the camera points, so dragging while walking
     // steers you (the critter turns smoothly). The camera stays wherever you leave it.
     this.player.update(this.input, this.orbit.state.yaw, time, dt);
@@ -1588,6 +1605,7 @@ export class Game {
       return;
     }
     // At the range: shooting, nothing else (Esc to stop early).
+    this.paint.frame(dt, this.timer.getElapsed());
     if (this.range.frame(dt)) conn.send({ type: 'rangeDone' });
     if (this.range.busy) {
       this.prompt.show(undefined);
@@ -1601,13 +1619,20 @@ export class Game {
     );
     const near =
       findNearest(
-        [...free, ...this.jobs.mailPoints(), ...this.rangeLanes],
+        [
+          ...free,
+          ...this.jobs.mailPoints(),
+          ...this.rangeLanes,
+          ...(this.paint.playing ? [] : [this.paint.desk]),
+        ],
         this.player.x,
         this.player.z,
         this.player.level,
       ) ?? this.cars.nearbyCar();
     if (this.input.wasPressed('Space') && this.player.jump()) conn.send({ type: 'jump' });
     if (this.input.wasPressed('KeyF')) this.trySlap(conn);
+    // Playing paintball: Esc quits the match (walking off the field does too).
+    if (this.paint.playing && this.input.wasPressed('Escape')) this.paint.quit();
     const cashier = this.casino.cashier;
     const atCashier = near?.kind === 'cashier';
     if (atCashier && !this.atCashier && cashier) {
@@ -1704,6 +1729,8 @@ export class Game {
           sound.play('tv');
         } else if (near.kind === 'seat') {
           conn.send({ type: 'perch', seatId: near.id });
+        } else if (near.kind === 'paint') {
+          conn.send({ type: 'paintJoin' });
         } else if (near.kind === 'range') {
           conn.send({ type: 'rangeStart', lane: Number(near.id.replace('lane-', '')) });
         } else if (near.kind === 'mail') {

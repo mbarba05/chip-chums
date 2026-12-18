@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ASH_STREET,
-  FUTURE_LOT,
+  PAINTBALL_LOT,
   WEST_END,
   CASINO_FLOOR,
   HOUSES,
@@ -56,7 +56,7 @@ describe('the neighborhoods', () => {
       expect(isWalkable(CASINO_FLOOR, a.x, a.z)).toBe(false);
       expect(isWalkable(CASINO_FLOOR, a.gate.x, a.gate.z), a.id).toBe(true);
       expect(overlap(plot(a), PARK)).toBe(false);
-      expect(overlap(plot(a), FUTURE_LOT), a.id).toBe(false);
+      expect(overlap(plot(a), PAINTBALL_LOT), a.id).toBe(false);
       for (const r of [POST_OFFICE, POST_OFFICE_YARD, POST_OFFICE_BAY])
         expect(overlap(plot(a), r), `${a.id} at the post office`).toBe(false);
       for (const b of HOUSES.slice(i + 1))
@@ -110,7 +110,7 @@ describe('the neighborhoods', () => {
     expect(isWalkable(CASINO_FLOOR, -6, 196)).toBe(false); // between the yards off Birch
     expect(isWalkable(CASINO_FLOOR, ASH_STREET.to + 4, ASH_STREET.at)).toBe(false); // Ash's east end
     expect(isWalkable(CASINO_FLOOR, WEST_END - 3, 170)).toBe(false); // Elm's west end is fenced
-    expect(isWalkable(CASINO_FLOOR, (FUTURE_LOT.minX + FUTURE_LOT.maxX) / 2, 70)).toBe(false); // the lot's fenced
+    expect(isWalkable(CASINO_FLOOR, -190, 83)).toBe(false); // the netting between deck and field
     expect(isWalkable(CASINO_FLOOR, 6, 92)).toBe(false); // inside the post office
   });
 
