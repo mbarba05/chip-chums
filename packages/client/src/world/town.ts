@@ -10,6 +10,8 @@
  * windows, and their walls keep the camera out.
  */
 import {
+  GARAGE_OFFSET,
+  GARAGE_WIDTH,
   DEALERSHIP,
   FOUNTAIN,
   HOUSES,
@@ -796,6 +798,63 @@ function addStreetEnd(g: THREE.Group, street: SideStreet, along: number, dir: 1 
 }
 
 /** A cartoon house facing its street: a painted box, a roof, a door, windows and a path. */
+/**
+ * A house's garage: a roll-up door in one end of the front and a driveway across the yard.
+ * With a car home, the door's up and the car sits nose-out.
+ */
+function addGarage(h: THREE.Group, house: House, front: number, gz: number): void {
+  const doorH = 2.6;
+  flat(h, HOUSE_YARD, GARAGE_WIDTH, noOutline(toon('#a29eb4')), front + HOUSE_YARD / 2, gz, 0.012);
+  if (house.parked === 'garage') {
+    const dark = addMesh(
+      h,
+      new THREE.PlaneGeometry(GARAGE_WIDTH, doorH),
+      noOutline(toon('#241c30')),
+      {
+        x: front + 0.03,
+        y: doorH / 2,
+        z: gz,
+      },
+    );
+    dark.rotation.y = Math.PI / 2;
+    const i = Number(house.id.replace('house-', ''));
+    const car = buildCarMesh(
+      (['sedan', 'bubble', 'roadster', 'pickup'] as const)[i % 4]!,
+      ['#4b8bff', '#e8414b', '#ffc83d', '#7be08a', '#b07be0'][i % 5]!,
+    ).root;
+    car.position.set(front - 1.1, 0, gz);
+    car.rotation.y = Math.PI / 2;
+    h.add(car);
+  } else {
+    const door = addMesh(h, new THREE.PlaneGeometry(GARAGE_WIDTH, doorH), toon('#f3f0ff'), {
+      x: front + 0.03,
+      y: doorH / 2,
+      z: gz,
+    });
+    door.rotation.y = Math.PI / 2;
+    // The panels' seams.
+    for (let y = 0.65; y < doorH; y += 0.65)
+      addMesh(h, new THREE.BoxGeometry(0.04, 0.05, GARAGE_WIDTH), toon('#c9c4dc'), {
+        x: front + 0.05,
+        y,
+        z: gz,
+      }).castShadow = false;
+  }
+  // The trim round the door.
+  const trim = toon(house.roof);
+  for (const s of [-1, 1])
+    addMesh(h, new THREE.BoxGeometry(0.12, doorH + 0.1, 0.15), trim, {
+      x: front + 0.04,
+      y: doorH / 2,
+      z: gz + s * (GARAGE_WIDTH / 2 + 0.05),
+    }).castShadow = false;
+  addMesh(h, new THREE.BoxGeometry(0.12, 0.15, GARAGE_WIDTH + 0.3), trim, {
+    x: front + 0.04,
+    y: doorH + 0.05,
+    z: gz,
+  }).castShadow = false;
+}
+
 function addHouse(g: THREE.Group, house: House): void {
   const width = HOUSE_WIDTH; // along the street
   const depth = HOUSE_DEPTH; // away from it
@@ -804,6 +863,14 @@ function addHouse(g: THREE.Group, house: House): void {
   h.position.set(house.x, 0, house.z);
   // Built facing +x (rotY π/2), then turned to face the street.
   h.rotation.y = house.rotY - Math.PI / 2;
+  // Which end of the front the garage is at, in the house's own frame (z along the street).
+  const turn = h.rotation.y;
+  const gz =
+    Math.sign(
+      (house.garage.door.x - house.x) * Math.sin(turn) +
+        (house.garage.door.z - house.z) * Math.cos(turn),
+    ) * GARAGE_OFFSET;
+  const onGarageSide = (z: number) => Math.sign(z) === Math.sign(gz);
   addMesh(h, new THREE.BoxGeometry(depth, height, width), toon(house.color), {
     y: height / 2,
   }).userData.blocker = true;
@@ -842,6 +909,7 @@ function addHouse(g: THREE.Group, house: House): void {
   knob.castShadow = false;
   const glow = noOutline(new THREE.MeshBasicMaterial({ color: '#ffe7a0' }));
   for (const wz of [-2.8, 2.8]) {
+    if (onGarageSide(wz)) continue;
     const win = addMesh(h, new THREE.PlaneGeometry(1.8, 1.4), glow, { x: front, y: 2.6, z: wz });
     win.rotation.y = Math.PI / 2;
     const frame = addMesh(h, new THREE.BoxGeometry(0.08, 1.6, 2), toon('#ffffff'), {
@@ -867,23 +935,24 @@ function addHouse(g: THREE.Group, house: House): void {
   addMesh(h, new THREE.BoxGeometry(0.12, 1.1, 0.12), post, {
     x: front + pathLength - 0.6,
     y: 0.55,
-    z: 1.4,
+    z: -Math.sign(gz) * 1.4,
   });
   addMesh(h, new THREE.BoxGeometry(0.6, 0.4, 0.35), toon(house.roof), {
     x: front + pathLength - 0.6,
     y: 1.25,
-    z: 1.4,
+    z: -Math.sign(gz) * 1.4,
   });
+  addGarage(h, house, front, gz);
   // A picket fence along the front of the yard, open at the path.
   const white = toon('#f3f0ff');
   const fenceX = front + pathLength - 0.2;
   for (let pz = -width / 2 - 1; pz <= width / 2 + 1.01; pz += 0.7) {
-    if (Math.abs(pz) < 1) continue;
+    if (Math.abs(pz) < 1 || Math.abs(pz - gz) < GARAGE_WIDTH / 2 + 0.2) continue;
     addMesh(h, new THREE.BoxGeometry(0.1, 0.8, 0.1), white, { x: fenceX, y: 0.4, z: pz });
   }
   // Bushes either side of the door.
   const leaf = toon('#3fbf6e');
-  for (const bz of [-1.6, 1.6])
+  for (const bz of [-1.6, 1.6].filter((z) => !onGarageSide(z)))
     addMesh(h, new THREE.IcosahedronGeometry(0.55, 0), leaf, { x: front + 0.5, y: 0.4, z: bz });
   // The house number, above the door.
   const number = canvasTexture(64, 64, (c, w, hh) => {

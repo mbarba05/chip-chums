@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CAR_MODELS, CAR_OBSTACLES, onRoad, stepCar } from './cars';
+import { BOOST, CAR_MODELS, CAR_OBSTACLES, onRoad, stepCar } from './cars';
 import { CASINO_FLOOR } from './layout';
 import { heightAt, isWalkable } from './movement';
 import {
@@ -179,11 +179,13 @@ describe('Chip Speedway', () => {
       const slow = Math.min(...t.rivals.map((r) => r.speed));
       // A tight field: the back marker isn't far off the leader.
       expect(slow / lead).toBeGreaterThan(0.8);
-      // A faster car brings out faster rivals; the leader runs just under its top speed.
+      // A faster car brings out faster rivals; the leader runs past its top speed, but under
+      // its boost.
       const bubble = racePace(t, CAR_MODELS.bubble.maxSpeed);
       const roadster = racePace(t, CAR_MODELS.roadster.maxSpeed);
       expect(roadster).toBeGreaterThan(bubble);
-      expect(lead * roadster).toBeLessThan(CAR_MODELS.roadster.maxSpeed);
+      expect(lead * roadster).toBeGreaterThan(CAR_MODELS.roadster.maxSpeed);
+      expect(lead * roadster).toBeLessThan(CAR_MODELS.roadster.maxSpeed * BOOST);
       // And they finish sooner for it.
       expect(rivalFinish(t, t.rivals[0]!, 2, roadster)).toBeLessThan(
         rivalFinish(t, t.rivals[0]!, 2, bubble),

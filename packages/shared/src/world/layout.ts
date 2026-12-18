@@ -752,7 +752,23 @@ export interface House {
   roof: string;
   door: { x: number; z: number };
   gate: { x: number; z: number };
+  /**
+   * The garage built into one end of the front: which way along the street from the house's
+   * middle (+1: up the street), its door (on the house front), and where a car in it parks
+   * (nose out, facing the street). Later, a player's own house keeps their cars here.
+   */
+  garage: {
+    side: 1 | -1;
+    door: { x: number; z: number };
+    bay: { x: number; z: number; rotY: number };
+  };
+  /** A car of theirs: in the garage (door open), at the curb out front, or none home. */
+  parked: 'garage' | 'curb' | null;
 }
+/** How far along the street the garage door's middle is from the house's. */
+export const GARAGE_OFFSET = 2.6;
+/** The garage door's width. */
+export const GARAGE_WIDTH = 3.2;
 /** A house is this wide along the street and deep away from it; its yard is in front. */
 export const HOUSE_WIDTH = 9;
 export const HOUSE_DEPTH = 8;
@@ -788,6 +804,12 @@ const HOUSE_PLOTS: Array<[SideStreet, side: 1 | -1, along: number[]]> = [
 export const HOUSES: House[] = HOUSE_PLOTS.flatMap(([street, side, spots]) =>
   spots.map((along) => {
     const offset = LANE_HALF + HOUSE_YARD + HOUSE_DEPTH / 2;
+    // Mix up which end the garage is at, and who's home with a car, by where the house is.
+    const n = Math.round(Math.abs(along) + Math.abs(street.at) + (side > 0 ? 7 : 0));
+    const gSide: 1 | -1 = n % 2 ? 1 : -1;
+    const gAlong = along + gSide * GARAGE_OFFSET;
+    const parked: House['parked'] =
+      n % 5 === 1 || n % 5 === 3 ? 'curb' : n % 5 === 2 ? 'garage' : null;
     // Facing back across the yard to the street.
     const rotY =
       street.along === 'z' ? (side === 1 ? -Math.PI / 2 : Math.PI / 2) : side === 1 ? Math.PI : 0;
@@ -797,6 +819,12 @@ export const HOUSES: House[] = HOUSE_PLOTS.flatMap(([street, side, spots]) =>
       rotY,
       door: streetPoint(street, along, side * (LANE_HALF + HOUSE_YARD - 0.4)),
       gate: streetPoint(street, along, side * (LANE_HALF - 0.6)),
+      garage: {
+        side: gSide,
+        door: streetPoint(street, gAlong, side * (LANE_HALF + HOUSE_YARD)),
+        bay: { ...streetPoint(street, gAlong, side * (LANE_HALF + HOUSE_YARD + 1.1)), rotY },
+      },
+      parked,
     };
   }),
 ).map((h, i) => ({

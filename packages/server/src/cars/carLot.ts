@@ -19,6 +19,7 @@ import {
   STOLEN_CAR_KEEP_MS,
   STOLEN_CAR_RETURN_MS,
   STREET_CARS,
+  HOME_CARS,
   TRACK_IDS,
   THEFT_MAX_MS,
   THEFT_MIN_MS,
@@ -131,7 +132,7 @@ export class CarLot {
     });
     this.jobs = new JobCenter(lobby, this, host);
     const now = host.now();
-    for (const c of STREET_CARS) {
+    for (const c of [...STREET_CARS, ...HOME_CARS]) {
       const home = { x: c.x, z: c.z, rotY: c.rotY };
       this.cars.set(c.id, {
         ...home,

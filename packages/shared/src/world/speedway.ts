@@ -621,13 +621,14 @@ const RIVAL_ACCEL = 7;
 
 /**
  * How hard the rivals push in a race, as a multiple of their speeds: set so the fastest of
- * them can run with the fastest car on the grid (a touch slower, since rivals don't brake
- * for the bends and you have a boost). A race in a Bubble is as close as one in a Roadster.
+ * them runs faster than the fastest car on the grid flat out, but slower than it on boost.
+ * To win you hold the boost and keep to a good line; a sloppy lap loses. A race in a Bubble
+ * is as close as one in a Roadster.
  */
-export const PACE_MATCH = 0.95;
+export const PACE_MATCH = 1.12;
 export function racePace(track: RaceTrack, topSpeed: number): number {
   const lead = Math.max(...track.rivals.map((r) => r.speed));
-  return Math.min(1.35, Math.max(0.6, (topSpeed * PACE_MATCH) / lead));
+  return Math.min(1.6, Math.max(0.6, (topSpeed * PACE_MATCH) / lead));
 }
 
 /** How far a rival has driven since the green light, `seconds` after it. */

@@ -284,6 +284,9 @@ function ownerTag(text: string): THREE.Sprite {
   return sprite;
 }
 
+/** Cars further than this from the camera aren't drawn (the fog hides them anyway). */
+const CAR_DRAWN_WITHIN = 130;
+
 export class CarFleet {
   private readonly cars = new Map<string, Entry>();
   private readonly group = new THREE.Group();
@@ -434,9 +437,17 @@ export class CarFleet {
     return best;
   }
 
+  /** Where the camera is: cars far past the fog aren't drawn. */
+  viewer: { x: number; z: number } | null = null;
+
   update(nowMs: number, time: number, dt: number): void {
     for (const [id, e] of this.cars) {
       const root = e.parts.root;
+      const v = this.viewer;
+      root.visible =
+        !v ||
+        this.mine?.id === id ||
+        Math.hypot(root.position.x - v.x, root.position.z - v.z) < CAR_DRAWN_WITHIN;
       if (this.mine?.id === id) {
         setOnGround(root, this.mine.x, this.mine.z, this.mine.rotY);
       } else {

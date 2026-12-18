@@ -5,6 +5,7 @@ import {
   STOLEN_CAR_KEEP_MS,
   STOLEN_CAR_RETURN_MS,
   STREET_CARS,
+  HOME_CARS,
   THEFT_MIN_MS,
   isWalkable,
 } from '@chip-chums/shared';
@@ -43,12 +44,15 @@ function steal(c: FakeClient, carId = street.id): void {
 describe('cars', () => {
   it('shows a new arrival the cars parked along the street', () => {
     const a = joined(newServer());
-    expect(a.last('cars')!.cars.map((c) => c.id)).toEqual(STREET_CARS.map((c) => c.id));
+    expect(a.last('cars')!.cars.map((c) => c.id)).toEqual(
+      [...STREET_CARS, ...HOME_CARS].map((c) => c.id),
+    );
   });
 
   it('parks every street car on the road', async () => {
     const { onRoad } = await import('@chip-chums/shared');
-    for (const c of STREET_CARS) expect(onRoad(c, CAR_MODELS[c.model].length), c.id).toBe(true);
+    for (const c of [...STREET_CARS, ...HOME_CARS])
+      expect(onRoad(c, CAR_MODELS[c.model].length), c.id).toBe(true);
   });
 
   it('is locked: you break in with two mini-games, then you’re driving', () => {
