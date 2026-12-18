@@ -3270,3 +3270,19 @@ body {
   font-size: 18px;
   color: #ffd84d;
 }
+
+/* Paintball: aiming down the sights shrinks the crosshair to a dot; a hit flashes it white. */
+.paint-cross {
+  transition: transform 0.08s;
+}
+.paint-cross.ads {
+  transform: scale(0.3);
+}
+.paint-cross.hit {
+  border-color: #ffffff;
+  transform: rotate(45deg) scale(1.15);
+}
+.paint-cross.hit::before,
+.paint-cross.hit::after {
+  background: #ffffff;
+}

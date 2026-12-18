@@ -4,10 +4,14 @@
  * balls flying and bursting, splats on the bunkers and the ground, the crosshair, the match
  * clock and scores, and the scoreboard at the end.
  *
- * You play it in first person, like the range but on your feet: the view is your critter's
- * eyes, the blaster in the corner of it. Click to grab the mouse (Esc lets go), then the
- * mouse looks round, a click fires through the crosshair, WASD moves, Shift runs and holding
- * C crouches (slower, and a smaller target behind a bunker).
+ * You play it in first person, with shooter controls (Call of Duty style). Click to grab the
+ * mouse (Esc lets go), then:
+ * - mouse: look round; hold left button to fire (as fast as the blaster goes);
+ * - hold right button: aim down the sights (zoom in, dead-on shots, slower steps);
+ *   firing from the hip sprays a little;
+ * - WASD move, Shift sprint (no firing on the run), Space jump;
+ * - C: crouch, or stand back up (slower, steadier, and a smaller target behind a bunker);
+ * - R: reload (it reloads by itself when the hopper's empty).
  */
 import * as THREE from 'three';
 import {
@@ -30,6 +34,15 @@ import type { InteractionPoint } from './interactions';
 import { buildBlaster } from './rangeClient';
 import type { CameraShot } from '../engine/orbitCamera';
 
+/** Balls in the hopper, and how long a reload takes. */
+const MAG = 20;
+const RELOAD_MS = 1500;
+/** How far off a ball can go fired from the hip (radians either way); aimed, it goes true. */
+const HIP_SPREAD = 0.045;
+/** The field of view (degrees): first person, aiming down the sights, and the usual camera. */
+const FOV_HIP = 72;
+const FOV_ADS = 46;
+const FOV_NORMAL = 50;
 /** How high your eyes are, standing and crouched. */
 const EYE_STANDING = 1.55;
 const EYE_CROUCHED = 0.95;
@@ -110,6 +123,18 @@ export class PaintballClient {
   private readonly viewGun = buildBlaster();
   private kick = 0;
   private crouched = false;
+  /** Holding the fire and aim buttons; how far into aiming (0–1, eased). */
+  private triggerHeld = false;
+  private aimHeld = false;
+  private ads = 0;
+  private sprinting = false;
+  private ammo = MAG;
+  private reloadUntil = 0;
+  /** A hit marker on the crosshair until then. */
+  private hitUntil = 0;
+  /** Other players' crouches, and whose critters we've put in the paintball stance. */
+  private readonly crouches = new Map<string, boolean>();
+  private readonly stanced = new Set<string>();
   /** When Esc last let go of the mouse (so that same Esc doesn't also quit the match). */
   private unlockedAt = 0;
   /** How low the eye is (0 standing, 1 crouched), eased. */
@@ -145,15 +170,32 @@ export class PaintballClient {
     this.gun.traverse((o) => (o.renderOrder = 0));
     this.viewGun.visible = false;
     this.group.add(this.viewGun);
-    // Click to grab the mouse for looking round; once it's grabbed, a click fires.
+    // Click to grab the mouse for looking round; once it's grabbed, left fires and right aims.
     canvas.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || !this.playing) return;
-      if (document.pointerLockElement === canvas) this.fire();
-      else void canvas.requestPointerLock?.();
+      if (!this.playing) return;
+      if (document.pointerLockElement !== canvas) {
+        if (e.button === 0) void canvas.requestPointerLock?.();
+        return;
+      }
+      if (e.button === 0) {
+        this.triggerHeld = true;
+        this.fire();
+      }
+      if (e.button === 2) this.aimHeld = true;
+    });
+    window.addEventListener('pointerup', (e) => {
+      if (e.button === 0) this.triggerHeld = false;
+      if (e.button === 2) this.aimHeld = false;
+    });
+    canvas.addEventListener('contextmenu', (e) => {
+      if (this.playing) e.preventDefault();
     });
     this.canvas = canvas;
     document.addEventListener('pointerlockchange', () => {
-      if (document.pointerLockElement !== canvas) this.unlockedAt = performance.now();
+      if (document.pointerLockElement !== canvas) {
+        this.unlockedAt = performance.now();
+        this.triggerHeld = this.aimHeld = false;
+      }
     });
   }
 
@@ -174,8 +216,23 @@ export class PaintballClient {
     const now = this.playing;
     if (now && !was) {
       this.host.rigOf(this.host.me()!)?.hold(this.gun);
+      this.ammo = MAG;
+      this.reloadUntil = 0;
       sound.play('countdown');
     }
+    // Other players in the match hold their blasters up (and crouch); out of it, they don't.
+    const me = this.host.me();
+    const fighting = new Set(match?.fighters.filter((f) => !f.bot && f.id !== me).map((f) => f.id));
+    for (const id of fighting) {
+      this.host.rigOf(id)?.setStance(this.crouches.get(id) ? 1 : 0, true);
+      this.stanced.add(id);
+    }
+    for (const id of this.stanced)
+      if (!fighting.has(id)) {
+        this.host.rigOf(id)?.setStance(0, false);
+        this.stanced.delete(id);
+        this.crouches.delete(id);
+      }
     if (!now && was) this.stopPlaying();
     // Bots no longer in the match go.
     const ids = new Set(match?.fighters.filter((f) => f.bot).map((f) => f.id));
@@ -188,6 +245,8 @@ export class PaintballClient {
 
   private stopPlaying(): void {
     this.outUntil = 0;
+    this.triggerHeld = this.aimHeld = false;
+    this.host.rigOf(this.host.me() ?? '')?.setStance(0, false);
     this.viewGun.visible = false;
     this.crouch(false);
     if (document.pointerLockElement === this.canvas) document.exitPointerLock();
@@ -197,7 +256,32 @@ export class PaintballClient {
     this.cross.hidden = true;
   }
 
-  /** Hold C to crouch: tell the server (it makes you a smaller target). */
+  /**
+   * Every frame we're playing: C crouches (or stands), R reloads, a held trigger keeps firing,
+   * and sprinting stands you up and lowers the blaster.
+   */
+  controls(input: { wasPressed(code: string): boolean }, sprinting: boolean): void {
+    this.sprinting = sprinting;
+    if (this.out) return;
+    if (input.wasPressed('KeyC')) this.crouch(!this.crouched);
+    if (sprinting && this.crouched) this.crouch(false);
+    if (input.wasPressed('KeyR')) this.reload();
+    if (this.triggerHeld && !sprinting) this.fire();
+  }
+
+  /** Aiming down the sights now (for slower steps). */
+  get aiming(): boolean {
+    return this.playing && this.aimHeld && !this.sprinting && !this.out;
+  }
+
+  private reload(): void {
+    const now = performance.now();
+    if (this.ammo >= MAG || now < this.reloadUntil) return;
+    this.reloadUntil = now + RELOAD_MS;
+    sound.play('click');
+  }
+
+  /** C: crouch or stand: tell the server (crouched, you're a smaller target). */
   crouch(on: boolean): void {
     if (on === this.crouched || (on && !this.playing)) return;
     this.crouched = on;
@@ -210,11 +294,9 @@ export class PaintballClient {
 
   /** Someone else crouched or stood up. */
   onCrouch(id: string, on: boolean): void {
-    if (id !== this.host.me()) this.squash(this.host.rigOf(id), on);
-  }
-
-  private squash(rig: CharacterRig | undefined, on: boolean): void {
-    if (rig) rig.root.scale.y = on ? 0.7 : 1;
+    if (id === this.host.me()) return;
+    this.crouches.set(id, on);
+    this.host.rigOf(id)?.setStance(on ? 1 : 0, true);
   }
 
   /** The first-person view: our eyes, looking where the mouse points. */
@@ -241,9 +323,10 @@ export class PaintballClient {
     const down = new THREE.Vector3().crossVectors(right, forward).normalize().negate();
     const at = cam.position
       .clone()
-      .addScaledVector(forward, 0.75 - this.kick * 0.08)
-      .addScaledVector(right, 0.3)
-      .addScaledVector(down, 0.26);
+      // From the hip (low on the right) up to the eye to aim down the sights; lowered running.
+      .addScaledVector(forward, 0.75 - this.kick * 0.08 - this.ads * 0.15)
+      .addScaledVector(right, 0.3 * (1 - this.ads))
+      .addScaledVector(down, 0.26 - this.ads * 0.09 + (this.sprinting ? 0.12 : 0));
     this.viewGun.position.copy(at);
     this.viewGun.lookAt(at.clone().addScaledVector(forward, 10));
     this.viewGun.rotateX(this.kick * 0.25);
@@ -270,7 +353,7 @@ export class PaintballClient {
       }
       bot.want.set(b.x, b.z);
       bot.rotY = b.rotY;
-      this.squash(bot.rig, !!b.crouched);
+      bot.rig.setStance(b.crouched ? 1 : 0, true);
     }
     if (!list.length) {
       for (const bot of this.bots.values()) this.group.remove(bot.rig.root);
@@ -333,6 +416,11 @@ export class PaintballClient {
     // Face the way they fired.
     const bot = this.bots.get(m.by);
     if (bot) bot.rotY = Math.atan2(m.to.x - m.from.x, m.to.z - m.from.z);
+    // We tagged someone: a hit marker on the crosshair.
+    if (m.hit && m.by === this.host.me()) {
+      this.hitUntil = performance.now() + 280;
+      sound.play('chips');
+    }
     if (m.hit && m.hit === this.host.me()) {
       this.outUntil = performance.now() + PAINT_OUT_MS;
       const by = this.match?.fighters.find((f) => f.id === m.by)?.name ?? 'Someone';
@@ -393,9 +481,15 @@ export class PaintballClient {
   /** Fire the way we're looking (through the crosshair). */
   private fire(): void {
     const now = performance.now();
-    if (this.out || now - this.lastFire < PAINT_FIRE_MS) return;
+    if (this.out || this.sprinting || now - this.lastFire < PAINT_FIRE_MS) return;
+    if (now < this.reloadUntil) return;
+    if (this.ammo <= 0) return this.reload();
     this.lastFire = now;
-    const { yaw } = this.host.look();
+    this.ammo--;
+    if (this.ammo === 0) this.reload();
+    // From the hip it sprays a little (less crouched); aimed, it goes where you point.
+    const spread = HIP_SPREAD * (1 - this.ads) * (this.crouched ? 0.6 : 1);
+    const yaw = this.host.look().yaw + (Math.random() * 2 - 1) * spread;
     const me = this.host.rigOf(this.host.me() ?? '');
     if (me) me.root.rotation.y = yaw;
     this.kick = 1;
@@ -406,6 +500,18 @@ export class PaintballClient {
   /** Every frame: balls, splats, bots, the HUD. */
   frame(dt: number, time: number): void {
     this.kick = Math.max(0, this.kick - dt * 9);
+    // Aiming down the sights: ease the zoom in and out.
+    this.ads += ((this.aiming ? 1 : 0) - this.ads) * Math.min(1, dt * 14);
+    const fov = this.playing ? FOV_HIP + (FOV_ADS - FOV_HIP) * this.ads : FOV_NORMAL;
+    if (Math.abs(this.camera.fov - fov) > 0.05) {
+      this.camera.fov += (fov - this.camera.fov) * Math.min(1, dt * 14);
+      this.camera.updateProjectionMatrix();
+    }
+    if (this.reloadUntil && performance.now() >= this.reloadUntil) {
+      this.reloadUntil = 0;
+      this.ammo = MAG;
+      sound.play('register');
+    }
     this.dip += ((this.crouched ? 1 : 0) - this.dip) * Math.min(1, dt * 12);
     this.viewGun.visible = this.playing && !this.out;
     if (this.viewGun.visible) this.placeViewGun();
@@ -446,16 +552,20 @@ export class PaintballClient {
     const outFor = Math.ceil((this.outUntil - performance.now()) / 1000);
     const line =
       `🎨 ${clock}   You ${mine?.score ?? 0}   Top: ${top?.id === me ? 'you!' : `${top?.name} ${top?.score}`}` +
+      `   ${this.reloadUntil ? '🔄 Reloading…' : `🟢 ${this.ammo} / ${MAG}`}` +
       (outFor > 0 ? `\nOUT: back in ${outFor}…` : '') +
       (document.pointerLockElement === this.canvas
         ? ''
-        : '\nClick to aim · C crouch · Esc again to quit');
+        : '\nClick to play · Left fire · Right aim · C crouch · R reload · Esc again to quit');
     if (line !== this.lastHud) {
       this.lastHud = line;
       this.hud.textContent = line;
     }
     this.hud.hidden = false;
     this.cross.hidden = this.out;
+    // Aiming down the sights: just a dot; a hit: the marker flashes.
+    this.cross.classList.toggle('ads', this.ads > 0.5);
+    this.cross.classList.toggle('hit', performance.now() < this.hitUntil);
   }
 
   /** A ball bursts: on someone, a bunker, or the ground. */

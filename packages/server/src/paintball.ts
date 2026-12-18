@@ -45,7 +45,7 @@ const BOT_REACT_BOT_MS = 400;
 const BOT_FIRE_MS = 1100;
 const BOT_FIRE_SPREAD_MS = 1000;
 /** How far a bot looks for someone to shoot at. */
-const BOT_SIGHT = 22;
+const BOT_SIGHT = 26;
 /** Cover grown by this, for walking round it rather than through. */
 const WALK_CLEAR = 0.7;
 const WALK_COVER = PAINT_COVER.map((c) => ({ ...c, r: c.r + WALK_CLEAR }));

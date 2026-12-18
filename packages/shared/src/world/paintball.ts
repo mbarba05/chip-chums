@@ -68,14 +68,21 @@ interface Point {
 }
 
 /** Inside the field (the netting round it). */
-export function onField(p: Point): boolean {
+export function onField(p: Point, slack = 0): boolean {
   return (
-    p.x > PAINT_FIELD.minX &&
-    p.x < PAINT_FIELD.maxX &&
-    p.z > PAINT_FIELD.minZ &&
-    p.z < PAINT_FIELD.maxZ
+    p.x > PAINT_FIELD.minX - slack &&
+    p.x < PAINT_FIELD.maxX + slack &&
+    p.z > PAINT_FIELD.minZ - slack &&
+    p.z < PAINT_FIELD.maxZ + slack
   );
 }
+
+/**
+ * Walked off the field (out through the gap onto the deck). Up against the netting counts as
+ * still on it: you can stand right on the field's edge, and that mustn't end your match.
+ */
+export const PAINT_LEAVE_SLACK = 1;
+export const offField = (p: Point) => !onField(p, PAINT_LEAVE_SLACK);
 
 /** Standing at the sign-up desk. */
 export function atPaintDesk(p: Point, slack = 0): boolean {

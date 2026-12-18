@@ -44,6 +44,11 @@ export interface CharacterRig {
   sip(time: number): void;
   /** How drunk this critter looks (0–100), and whether it's nodded off. */
   setDrunk(level: number, asleep: boolean): void;
+  /**
+   * Paintball's stance: how far down in a crouch (0 standing, 1 kneeling; eased toward), and
+   * whether the blaster's up at the shoulder in both paws.
+   */
+  setStance(crouch: number, aim: boolean): void;
   /** A dealer's arm motion: flick out cards, spin the wheel, or sweep in chips. */
   gesture(kind: Gesture, time: number): void;
 }
@@ -292,6 +297,7 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
   let drunk = 0;
   let asleep = false;
   let gesture: { kind: Gesture; start: number } | null = null;
+  const stance = { want: 0, crouch: 0, aim: false, at: 0 };
 
   /** Holding a drink and sipping it, drunk wobble, and napping, on top of any pose. */
   const overlay = (time: number) => {
@@ -360,6 +366,10 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
     gesture(kind, time) {
       gesture = { kind, start: time };
     },
+    setStance(crouch, aim) {
+      stance.want = crouch;
+      stance.aim = aim;
+    },
     animate(time, speed) {
       tail.rotation.y = Math.sin(time * 3 + phase) * 0.3;
       pose.rotation.set(0, 0, 0);
@@ -417,6 +427,25 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
           pose.rotation.x = 0.12 * ease;
         }
       } else gesture = null;
+      // Paintball: down on one knee, and/or the blaster up at the shoulder.
+      const dt = Math.min(0.1, Math.max(0, time - stance.at));
+      stance.at = time;
+      stance.crouch += (stance.want - stance.crouch) * Math.min(1, dt * 12);
+      const c = stance.crouch;
+      if (c > 0.01) {
+        // The front leg out ahead, the back knee down, a lean forward; a shuffle if moving.
+        const shuffle = s * 0.25 * walk;
+        legs[0]!.rotation.x = legs[0]!.rotation.x * (1 - c) + (-1.25 + shuffle) * c;
+        legs[1]!.rotation.x = legs[1]!.rotation.x * (1 - c) + (1.1 - shuffle) * c;
+        pose.position.y = -0.3 * c;
+        pose.rotation.x = Math.max(pose.rotation.x, 0.22 * c);
+        body.position.y *= 1 - c;
+      }
+      if (stance.aim && !g) {
+        // Both paws on the blaster, held out in front.
+        arms[0]!.rotation.set(-1.35, 0, 0.45);
+        arms[1]!.rotation.set(-1.45, 0, -0.1);
+      }
       if (!e) return overlay(time);
       const t = (time - e.start) / EMOTE_SECONDS; // 0 → 1
       switch (e.kind) {

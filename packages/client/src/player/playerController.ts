@@ -24,6 +24,8 @@ const GLIDE_SECONDS = 0.35;
 
 /** Creeping, crouched: this share of walking pace. */
 const CROUCH_SPEED = 0.5;
+/** Aiming down the sights: this share of walking pace. */
+const AIM_SPEED = 0.65;
 
 export class PlayerController {
   x: number;
@@ -149,10 +151,13 @@ export class PlayerController {
   canSprint = true;
   /** Crouched (in paintball): creeping along. */
   crouching = false;
+  /** Aiming down the sights (in paintball): careful steps. */
+  aiming = false;
 
   /** How fast we move now: walking, or running with Shift held (drinks slow both). */
   private pace(input: Input): number {
     if (this.crouching) return WALK_SPEED * CROUCH_SPEED * this.speedScale;
+    if (this.aiming) return WALK_SPEED * AIM_SPEED * this.speedScale;
     return (input.sprinting && this.canSprint ? SPRINT_SPEED : WALK_SPEED) * this.speedScale;
   }
 

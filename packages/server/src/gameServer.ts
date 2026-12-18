@@ -14,7 +14,7 @@ import {
   MART_STALL,
   MAX_UNSCRATCHED,
   SCRATCH_TICKETS,
-  onField,
+  offField,
   SLAP_THROW,
   slapDamage,
   slapThrowScale,
@@ -447,7 +447,7 @@ export class GameServer {
     if (this.range.awayFromLane(session)) this.range.done(session);
     // Walked off the paintball field: out of the match.
     const arena = this.paintballs.get(lobby.id);
-    if (arena?.playing(session) && !onField(session)) arena.leave(session);
+    if (arena?.playing(session) && offField(session)) arena.leave(session);
     // Off the gym machine: the set's off.
     this.body.moved(session);
   }
