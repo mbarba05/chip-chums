@@ -1677,6 +1677,8 @@ export class Game {
       this.player.crouching = this.paint.crouching;
       this.player.aiming = this.paint.aiming;
       this.player.rig.root.visible = false;
+      // First person: look (and fire) almost straight up.
+      this.orbit.minPitch = -1.4;
       this.orbit.setShot(this.paint.view());
       this.paintView = true;
     } else if (this.paintView) {
@@ -1686,6 +1688,7 @@ export class Game {
       this.player.crouching = false;
       this.player.aiming = false;
       this.player.rig.root.visible = true;
+      this.orbit.resetLookLimit();
       this.orbit.setShot(null);
     }
     // On a gym machine: the workout, nothing else (Esc to stop).

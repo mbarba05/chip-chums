@@ -27,11 +27,17 @@ export interface OrbitState {
 }
 
 /** Apply a mouse drag and wheel steps, respecting the limits. Pure, for testing. */
-export function applyLook(state: OrbitState, dx: number, dy: number, wheel: number): OrbitState {
+export function applyLook(
+  state: OrbitState,
+  dx: number,
+  dy: number,
+  wheel: number,
+  minPitch: number = CAMERA_LIMITS.minPitch,
+): OrbitState {
   const L = CAMERA_LIMITS;
   return {
     yaw: state.yaw - dx * L.sensitivity,
-    pitch: Math.min(L.maxPitch, Math.max(L.minPitch, state.pitch + dy * L.sensitivity)),
+    pitch: Math.min(L.maxPitch, Math.max(minPitch, state.pitch + dy * L.sensitivity)),
     distance: Math.min(
       L.maxDistance,
       Math.max(L.minDistance, state.distance * L.zoomStep ** wheel),
@@ -90,8 +96,20 @@ export class OrbitCamera {
     private readonly floorY = 0.3,
   ) {}
 
+  /**
+   * How far up you can look (most negative pitch). The usual camera behind you stops a little
+   * above the horizon; first person (paintball) lets you look almost straight up.
+   */
+  minPitch: number = CAMERA_LIMITS.minPitch;
+
   look(dx: number, dy: number, wheel: number): void {
-    this.state = applyLook(this.state, dx, dy, wheel);
+    this.state = applyLook(this.state, dx, dy, wheel, this.minPitch);
+  }
+
+  /** Back to the usual limit (and inside it). */
+  resetLookLimit(): void {
+    this.minPitch = CAMERA_LIMITS.minPitch;
+    this.state.pitch = Math.max(this.minPitch, this.state.pitch);
   }
 
   update(focus: THREE.Vector3, dt: number): void {

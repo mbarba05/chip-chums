@@ -218,7 +218,12 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('paintJoin') }),
   z.object({ type: z.literal('paintLeave') }),
   /** Fire a paint ball the way you face (rotY). */
-  z.object({ type: z.literal('paintShot'), yaw: z.number().min(-20).max(20) }),
+  z.object({
+    type: z.literal('paintShot'),
+    yaw: z.number().min(-20).max(20),
+    /** Up (+) or down (−) the ball goes, in radians (level when left out). */
+    pitch: z.number().min(-1.6).max(1.6).optional(),
+  }),
   /** Crouching down (behind a bunker), or standing back up. */
   z.object({ type: z.literal('paintCrouch'), on: z.boolean() }),
   /** Pay for a round at a Chip Range lane (see range.ts). */
@@ -563,6 +568,9 @@ export type ServerMessage =
       by: string;
       from: { x: number; z: number };
       to: { x: number; z: number };
+      /** How high it left and where it ended (meters off the ground). */
+      fromY: number;
+      toY: number;
       hit: string | null;
     }
   /** Back in after a tag, here (or, joining, put on the field). */

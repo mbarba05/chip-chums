@@ -784,14 +784,26 @@ export const PAINT_BUNKERS: PaintBunker[] = (
     { kind: 'can', x: 23, z: 29, r: 1.1 },
   ] as PaintBunker[]
 ).flatMap(mirrored);
-/** Each bunker as the circles that stop paint (walls: a row of them). */
-export const PAINT_COVER: Circle[] = PAINT_BUNKERS.flatMap((b) =>
+/** How tall each kind of bunker stands (a ball aimed high enough sails over). */
+const BUNKER_HEIGHT: Record<PaintBunker['kind'], number> = {
+  can: 2.6,
+  wedge: 1.6,
+  barrel: 1.1,
+  wall: 1.5,
+};
+/** Each bunker as the circles that stop paint (walls: a row of them), and how tall it is. */
+export const PAINT_COVER: (Circle & { h: number })[] = PAINT_BUNKERS.flatMap<
+  Circle & { h: number }
+>((b) =>
   b.kind === 'wall'
     ? Array.from({ length: Math.round(b.length / 1.2) + 1 }, (_, i) => {
         const t = (i / Math.round(b.length / 1.2) - 0.5) * (b.length - 0.6);
-        return b.along === 'x' ? { x: b.x + t, z: b.z, r: 0.6 } : { x: b.x, z: b.z + t, r: 0.6 };
+        const h: number = BUNKER_HEIGHT.wall;
+        return b.along === 'x'
+          ? { x: b.x + t, z: b.z, r: 0.6, h }
+          : { x: b.x, z: b.z + t, r: 0.6, h };
       })
-    : [{ x: b.x, z: b.z, r: b.r }],
+    : [{ x: b.x, z: b.z, r: b.r, h: BUNKER_HEIGHT[b.kind] }],
 );
 /** Where players come back in after being tagged: round the edge of the field. */
 export const PAINT_SPAWNS = [

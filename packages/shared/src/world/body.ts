@@ -10,7 +10,8 @@
  * you're down to a walk until you've got some breath back. It's worked out on your own
  * screen (it only ever slows you down), but how much you have comes from your fitness.
  *
- * Fitness is two levels, 0 to 10, earned with workouts at the gym and saved to your account:
+ * Fitness is two levels, 1 to 10, earned with workouts at the gym and saved to your account
+ * (counted from 0 inside, for the sums; shown from 1 with shownLevel):
  * - Endurance (the treadmill): more stamina, and it comes back faster.
  * - Strength (the bench press and the punching bag): your slaps throw people further and
  *   hurt more.
@@ -47,9 +48,11 @@ export interface BodyView {
   strengthNext: number;
 }
 
-/** Experience needed for each level (level 10 is the top). */
-export const LEVEL_XP = [0, 10, 25, 45, 70, 100, 140, 190, 250, 320, 400] as const;
+/** Experience needed for each level (shown as levels 1 to 10). */
+export const LEVEL_XP = [0, 10, 25, 45, 70, 100, 140, 190, 250, 320] as const;
 export const MAX_LEVEL = LEVEL_XP.length - 1;
+/** A level the way players see it: everyone starts at level 1. */
+export const shownLevel = (level: number) => level + 1;
 
 export function fitnessLevel(xp: number): number {
   let level = 0;

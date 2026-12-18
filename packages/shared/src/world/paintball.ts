@@ -105,6 +105,14 @@ function rayCircle(from: Point, dir: Point, c: Circle, r = c.r): number | null {
 
 /** Crouched, you're a smaller target. */
 export const PAINT_CROUCH_RADIUS = 0.4;
+/** Where a ball leaves from (your eyes: the crosshair), standing and crouched. */
+export const PAINT_EYE = 1.55;
+export const PAINT_EYE_CROUCHED = 0.95;
+/** How tall a player is to a ball, standing and crouched (and the middle, to aim at). */
+export const PAINT_BODY = 1.85;
+export const PAINT_BODY_CROUCHED = 1.2;
+/** How far up or down you can fire (radians). */
+export const PAINT_MAX_PITCH = 1.45;
 
 /** The way a heading (rotY: 0 is +z) points. */
 export function headingDir(yaw: number): Point {
@@ -120,10 +128,20 @@ export function paintRay(
   from: Point,
   yaw: number,
   targets: ReadonlyArray<Point & { id: string; crouched?: boolean }>,
-  cover: readonly Circle[] = PAINT_COVER,
-): { hit: string | null; end: Point } {
+  cover: ReadonlyArray<Circle & { h?: number }> = PAINT_COVER,
+  pitch = 0,
+  eye = PAINT_EYE,
+): { hit: string | null; end: Point; endY: number } {
   const dir = headingDir(yaw);
-  let best = PAINT_RANGE;
+  // Straight along where you look: up (or down) this much for each meter across.
+  const p = Math.max(-PAINT_MAX_PITCH, Math.min(PAINT_MAX_PITCH, pitch));
+  const climb = Math.tan(p);
+  const cos = Math.cos(p);
+  const yAt = (t: number) => eye + climb * t;
+  // Its range is along the ball's path, not across the ground.
+  let best = PAINT_RANGE * cos;
+  // Aimed down, it hits the ground.
+  if (climb < 0) best = Math.min(best, eye / -climb);
   // The field's edge (the netting).
   const edges: number[] = [];
   if (dir.x > 0) edges.push((PAINT_FIELD.maxX - from.x) / dir.x);
@@ -131,20 +149,32 @@ export function paintRay(
   if (dir.z > 0) edges.push((PAINT_FIELD.maxZ - from.z) / dir.z);
   if (dir.z < 0) edges.push((PAINT_FIELD.minZ - from.z) / dir.z);
   for (const e of edges) if (e >= 0) best = Math.min(best, e);
+  // Bunkers, unless it's high enough to clear them where it gets there.
   for (const c of cover) {
     const t = rayCircle(from, dir, c);
-    if (t !== null && t < best) best = t;
+    if (t !== null && t < best && yAt(t) <= (c.h ?? Infinity)) best = t;
   }
   let hit: string | null = null;
   for (const target of targets) {
     const r = target.crouched ? PAINT_CROUCH_RADIUS : PAINT_HIT_RADIUS;
     const t = rayCircle(from, dir, { x: target.x, z: target.z, r });
-    if (t !== null && t < best) {
-      best = t;
-      hit = target.id;
-    }
+    if (t === null || t >= best) continue;
+    const y = yAt(t);
+    if (y < 0 || y > (target.crouched ? PAINT_BODY_CROUCHED : PAINT_BODY)) continue;
+    best = t;
+    hit = target.id;
   }
-  return { hit, end: { x: from.x + dir.x * best, z: from.z + dir.z * best } };
+  return {
+    hit,
+    end: { x: from.x + dir.x * best, z: from.z + dir.z * best },
+    endY: Math.max(0, yAt(best)),
+  };
+}
+
+/** The pitch that sends a ball from your eyes at a player's middle, `d` meters away. */
+export function pitchAt(d: number, eye: number, crouched: boolean): number {
+  const mid = (crouched ? PAINT_BODY_CROUCHED : PAINT_BODY) / 2;
+  return Math.atan2(mid - eye, Math.max(0.01, d));
 }
 
 /** Whether a ball from `a` would reach `b` without a bunker in the way. */
