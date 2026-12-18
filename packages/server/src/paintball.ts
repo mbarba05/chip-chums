@@ -35,6 +35,15 @@ import type { Session } from './session';
 
 /** A bot's running speed (m/s): a little slower than a player's sprint. */
 const BOT_SPEED = 3.6;
+/**
+ * Bots take this long (plus up to the spread) to aim at a player they've just seen, and a
+ * moment at another bot; then fire every BOT_FIRE_MS or so.
+ */
+const BOT_REACT_MS = 1100;
+const BOT_REACT_SPREAD_MS = 700;
+const BOT_REACT_BOT_MS = 400;
+const BOT_FIRE_MS = 1100;
+const BOT_FIRE_SPREAD_MS = 1000;
 /** How far a bot looks for someone to shoot at. */
 const BOT_SIGHT = 22;
 /** Cover grown by this, for walking round it rather than through. */
@@ -63,6 +72,10 @@ interface Fighter {
   goal: { x: number; z: number } | null;
   pauseUntil: number;
   nextShotAt: number;
+  /** Down behind cover (a smaller target). */
+  crouched: boolean;
+  /** Bots only: who they've got their eye on, and since when (they take a moment to aim). */
+  spotted: { id: string; since: number; warned: boolean } | null;
 }
 
 interface Match {
@@ -155,6 +168,14 @@ export class PaintballArena {
     this.sendMatch();
   }
 
+  /** A player crouches or stands. */
+  crouch(session: Session, on: boolean): void {
+    const f = this.match?.fighters.get(session.id);
+    if (!f || f.crouched === on) return;
+    f.crouched = on;
+    this.lobby.broadcast({ type: 'paintCrouch', id: f.id, on });
+  }
+
   /** A player fires. */
   shoot(session: Session, yaw: number): void {
     const m = this.match;
@@ -182,7 +203,13 @@ export class PaintballArena {
     if (++this.ticks % 2 === 0) {
       const bots = [...m.fighters.values()]
         .filter((f) => f.bot)
-        .map((f) => ({ id: f.id, x: round(f.x), z: round(f.z), rotY: round(f.rotY) }));
+        .map((f) => ({
+          id: f.id,
+          x: round(f.x),
+          z: round(f.z),
+          rotY: round(f.rotY),
+          crouched: f.crouched,
+        }));
       this.lobby.broadcast({ type: 'paintBots', bots });
     }
   }
@@ -209,6 +236,8 @@ export class PaintballArena {
       goal: null,
       pauseUntil: 0,
       nextShotAt: 0,
+      crouched: false,
+      spotted: null,
     };
   }
 
@@ -270,7 +299,7 @@ export class PaintballArena {
     const m = this.match!;
     const targets = [...m.fighters.values()]
       .filter((o) => o !== f && !o.waiting && now >= o.safeUntil)
-      .map((o) => ({ id: o.id, ...this.where(o) }));
+      .map((o) => ({ id: o.id, crouched: o.crouched, ...this.where(o) }));
     const { hit, end } = paintRay(from, yaw, targets);
     this.lobby.broadcast({ type: 'paintSplat', by: f.id, from, to: end, hit });
     const victim = hit ? m.fighters.get(hit) : undefined;
@@ -336,18 +365,34 @@ export class PaintballArena {
         .filter((t) => t.d < BOT_SIGHT && clearShot(f, t.at))
         .sort((a, b) => a.d - b.d)[0];
       if (seen) {
-        const exact = Math.atan2(seen.at.x - f.x, seen.at.z - f.z);
+        f.rotY = Math.atan2(seen.at.x - f.x, seen.at.z - f.z);
+        // Someone new in sight: it takes a moment to turn and aim (longer at a player).
+        if (f.spotted?.id !== seen.o.id) {
+          const react = seen.o.bot
+            ? BOT_REACT_BOT_MS
+            : BOT_REACT_MS + random() * BOT_REACT_SPREAD_MS;
+          f.spotted = { id: seen.o.id, since: now + react, warned: seen.o.bot };
+          f.nextShotAt = now + react;
+          return;
+        }
+        const exact = f.rotY;
         const d = Math.hypot(seen.at.x - f.x, seen.at.z - f.z);
-        // Better up close; never perfect.
-        const onTarget = random() < Math.max(0.2, 0.7 - d / 35);
+        // Better up close; never perfect; worse at a player, and worse still at one crouched.
+        // The first ball at a player always goes wide: a warning to duck.
+        const skill =
+          Math.max(0.15, 0.7 - d / 35) * (seen.o.bot ? 1 : 0.7) * (seen.o.crouched ? 0.55 : 1);
+        const onTarget = f.spotted.warned && random() < skill;
+        f.spotted.warned = true;
+        f.crouched = false;
         const wobble = onTarget ? 0 : (0.06 + random() * 0.14) * (random() < 0.5 ? -1 : 1);
         f.rotY = exact + wobble;
         f.lastShotAt = now;
         this.fire(f, { x: f.x, z: f.z }, f.rotY, now);
-        f.nextShotAt = now + 750 + random() * 900;
+        f.nextShotAt = now + BOT_FIRE_MS + random() * BOT_FIRE_SPREAD_MS;
         f.pauseUntil = Math.max(f.pauseUntil, now + 250);
         return;
       }
+      f.spotted = null;
       f.nextShotAt = now + 300;
     }
     if (now < f.pauseUntil) return;
@@ -366,8 +411,9 @@ export class PaintballArena {
       f.x = f.goal.x;
       f.z = f.goal.z;
       f.goal = null;
-      // A breather (behind cover, with luck) before moving on.
+      // A breather (crouched behind cover, with luck) before moving on.
       f.pauseUntil = now + 500 + random() * 1600;
+      f.crouched = true;
       return;
     }
     const nx = f.x + (dx / d) * step;
@@ -378,6 +424,7 @@ export class PaintballArena {
     }
     f.x = nx;
     f.z = nz;
+    f.crouched = false;
     f.rotY = Math.atan2(dx, dz);
   }
 

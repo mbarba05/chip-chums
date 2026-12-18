@@ -1,9 +1,9 @@
 name: Release
 
-# Every change to main that touches the game builds the desktop app and
-# publishes it as a new GitHub Release (Windows installer and Linux AppImage).
-# Installed apps find the newest release and update themselves (see
-# packages/desktop/src/updater.ts), so players get every update.
+# A change to the desktop app itself builds it and publishes a new GitHub Release
+# (Windows installer and Linux AppImage). Game changes don't need one: installed
+# apps update the game in place from GitHub Pages (see
+# packages/desktop/src/gameUpdater.ts), because Windows blocks unsigned installers.
 #
 # The version is MAJOR.MINOR from packages/desktop/package.json, with this
 # workflow's run number as the patch, so it always goes up. Bump MINOR there
@@ -11,7 +11,7 @@ name: Release
 on:
   push:
     branches: [main]
-    paths-ignore: ['docs/**', '**/*.md']
+    paths: ['packages/desktop/**', '.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:

@@ -9,6 +9,9 @@ import {
   PAINT_SAFE_MS,
   PAINT_TAG_CASH,
   PAINT_WIN_CASH,
+  CASINO_FLOOR,
+  clearShot,
+  isWalkable,
 } from '@chip-chums/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MemoryAccountStore } from './accounts/memoryStore';
@@ -47,6 +50,8 @@ interface Fighter {
   z: number;
   safeUntil: number;
   nextShotAt: number;
+  pauseUntil: number;
+  goal: unknown;
 }
 const fighters = (): Map<string, Fighter> =>
   [
@@ -192,5 +197,26 @@ describe('paintball', () => {
         expect(f.z).toBeGreaterThan(PAINT_FIELD.minZ);
         expect(f.z).toBeLessThan(PAINT_FIELD.maxZ);
       }
+  });
+
+  it('gives you a moment when a bot spots you, and its first ball goes wide', () => {
+    const a = player('Ann');
+    unsafe();
+    // One bot, standing still in clear sight 8 m away.
+    const bot = [...fighters().values()].find((f) => f.bot)!;
+    for (const [id, f] of fighters()) if (f.bot && f !== bot) fighters().delete(id);
+    let spot: { x: number; z: number } | null = null;
+    for (let x = PAINT_FIELD.minX + 3; x < PAINT_FIELD.maxX - 11 && !spot; x += 0.5)
+      for (let z = PAINT_FIELD.minZ + 3; z < PAINT_FIELD.maxZ - 3 && !spot; z += 0.5)
+        if (clearShot({ x, z }, { x: x + 8, z }) && isWalkable(CASINO_FLOOR, x + 8, z, 0))
+          spot = { x, z };
+    Object.assign(bot, { ...spot!, pauseUntil: Infinity, goal: null, nextShotAt: 0 });
+    Object.assign(a.session, { x: spot!.x + 8, z: spot!.z });
+    run(1000);
+    expect(a.received('paintSplat').filter((s) => s.by === bot.id)).toHaveLength(0);
+    run(4000);
+    const shots = a.received('paintSplat').filter((s) => s.by === bot.id);
+    expect(shots.length).toBeGreaterThan(0);
+    expect(shots[0]!.hit).toBeNull();
   });
 });

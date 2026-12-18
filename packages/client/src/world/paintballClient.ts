@@ -4,8 +4,10 @@
  * balls flying and bursting, splats on the bunkers and the ground, the crosshair, the match
  * clock and scores, and the scoreboard at the end.
  *
- * Aiming is the camera: a ball flies the way the camera looks (through the crosshair in the
- * middle of the view). Click (without dragging) to fire; drag to look round as usual.
+ * You play it in first person, like the range but on your feet: the view is your critter's
+ * eyes, the blaster in the corner of it. Click to grab the mouse (Esc lets go), then the
+ * mouse looks round, a click fires through the crosshair, WASD moves, Shift runs and holding
+ * C crouches (slower, and a smaller target behind a bunker).
  */
 import * as THREE from 'three';
 import {
@@ -26,6 +28,11 @@ import { h } from '../ui/dom';
 import { noOutline, toon } from '../style/toon';
 import type { InteractionPoint } from './interactions';
 import { buildBlaster } from './rangeClient';
+import type { CameraShot } from '../engine/orbitCamera';
+
+/** How high your eyes are, standing and crouched. */
+const EYE_STANDING = 1.55;
+const EYE_CROUCHED = 0.95;
 
 /** The most splats left lying about (the oldest go first). */
 const MAX_SPLATS = 80;
@@ -61,8 +68,16 @@ export interface PaintHost {
   toast(text: string): void;
   /** The server's clock (ms). */
   now(): number;
+  /** Which way we're looking (rotY: 0 is +z) and up/down (radians, up is positive). */
+  look(): { yaw: number; pitch: number };
+  /** Where we stand. */
+  feet(): THREE.Vector3;
   send(
-    message: { type: 'paintJoin' } | { type: 'paintLeave' } | { type: 'paintShot'; yaw: number },
+    message:
+      | { type: 'paintJoin' }
+      | { type: 'paintLeave' }
+      | { type: 'paintShot'; yaw: number }
+      | { type: 'paintCrouch'; on: boolean },
   ): void;
 }
 
@@ -91,7 +106,14 @@ export class PaintballClient {
   /** We're out (tagged) until then (performance.now ms). */
   private outUntil = 0;
   private lastFire = 0;
-  private down: { x: number; y: number } | null = null;
+  /** The blaster in your view (first person), and its kick after a shot. */
+  private readonly viewGun = buildBlaster();
+  private kick = 0;
+  private crouched = false;
+  /** When Esc last let go of the mouse (so that same Esc doesn't also quit the match). */
+  private unlockedAt = 0;
+  /** How low the eye is (0 standing, 1 crouched), eased. */
+  private dip = 0;
   private readonly hud = h('div', { className: 'range-hud', hidden: true });
   private readonly cross = h('div', { className: 'range-cross paint-cross', hidden: true });
   private readonly card = h('div', { className: 'range-card', hidden: true });
@@ -110,6 +132,8 @@ export class PaintballClient {
     level: 0,
   };
 
+  private readonly canvas: HTMLElement;
+
   constructor(
     private readonly camera: THREE.PerspectiveCamera,
     canvas: HTMLElement,
@@ -119,15 +143,17 @@ export class PaintballClient {
     ui.append(this.hud, this.cross, this.card);
     this.gun.scale.setScalar(2.6);
     this.gun.traverse((o) => (o.renderOrder = 0));
-    // A click (not a drag) fires.
+    this.viewGun.visible = false;
+    this.group.add(this.viewGun);
+    // Click to grab the mouse for looking round; once it's grabbed, a click fires.
     canvas.addEventListener('pointerdown', (e) => {
-      if (e.button === 0) this.down = { x: e.clientX, y: e.clientY };
+      if (e.button !== 0 || !this.playing) return;
+      if (document.pointerLockElement === canvas) this.fire();
+      else void canvas.requestPointerLock?.();
     });
-    canvas.addEventListener('pointerup', (e) => {
-      const d = this.down;
-      this.down = null;
-      if (!d || e.button !== 0 || !this.playing) return;
-      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) this.fire();
+    this.canvas = canvas;
+    document.addEventListener('pointerlockchange', () => {
+      if (document.pointerLockElement !== canvas) this.unlockedAt = performance.now();
     });
   }
 
@@ -162,13 +188,70 @@ export class PaintballClient {
 
   private stopPlaying(): void {
     this.outUntil = 0;
+    this.viewGun.visible = false;
+    this.crouch(false);
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock();
     const rig = this.host.rigOf(this.host.me() ?? '');
     rig?.hold(null);
     this.hud.hidden = true;
     this.cross.hidden = true;
   }
 
-  onBots(list: Array<{ id: string; x: number; z: number; rotY: number }>): void {
+  /** Hold C to crouch: tell the server (it makes you a smaller target). */
+  crouch(on: boolean): void {
+    if (on === this.crouched || (on && !this.playing)) return;
+    this.crouched = on;
+    this.host.send({ type: 'paintCrouch', on });
+  }
+
+  get crouching(): boolean {
+    return this.crouched;
+  }
+
+  /** Someone else crouched or stood up. */
+  onCrouch(id: string, on: boolean): void {
+    if (id !== this.host.me()) this.squash(this.host.rigOf(id), on);
+  }
+
+  private squash(rig: CharacterRig | undefined, on: boolean): void {
+    if (rig) rig.root.scale.y = on ? 0.7 : 1;
+  }
+
+  /** The first-person view: our eyes, looking where the mouse points. */
+  view(): CameraShot | null {
+    if (!this.playing) return null;
+    const { yaw, pitch } = this.host.look();
+    const eye = this.host
+      .feet()
+      .clone()
+      .add(new THREE.Vector3(0, EYE_STANDING - (EYE_STANDING - EYE_CROUCHED) * this.dip, 0));
+    const dir = new THREE.Vector3(
+      Math.sin(yaw) * Math.cos(pitch),
+      Math.sin(pitch) + this.kick * 0.03,
+      Math.cos(yaw) * Math.cos(pitch),
+    );
+    return { position: eye, lookAt: eye.clone().add(dir) };
+  }
+
+  /** The blaster low on the right of the view, pointing through the crosshair. */
+  private placeViewGun(): void {
+    const cam = this.camera;
+    const forward = cam.getWorldDirection(new THREE.Vector3());
+    const right = new THREE.Vector3().crossVectors(forward, cam.up).normalize();
+    const down = new THREE.Vector3().crossVectors(right, forward).normalize().negate();
+    const at = cam.position
+      .clone()
+      .addScaledVector(forward, 0.75 - this.kick * 0.08)
+      .addScaledVector(right, 0.3)
+      .addScaledVector(down, 0.26);
+    this.viewGun.position.copy(at);
+    this.viewGun.lookAt(at.clone().addScaledVector(forward, 10));
+    this.viewGun.rotateX(this.kick * 0.25);
+  }
+
+  onBots(
+    list: Array<{ id: string; x: number; z: number; rotY: number; crouched?: boolean }>,
+  ): void {
     for (const b of list) {
       let bot = this.bots.get(b.id);
       if (!bot) {
@@ -187,6 +270,7 @@ export class PaintballClient {
       }
       bot.want.set(b.x, b.z);
       bot.rotY = b.rotY;
+      this.squash(bot.rig, !!b.crouched);
     }
     if (!list.length) {
       for (const bot of this.bots.values()) this.group.remove(bot.rig.root);
@@ -306,23 +390,25 @@ export class PaintballClient {
     sound.play(m.prize > 0 ? 'chips' : 'click');
   }
 
-  /** Fire the way the camera looks. */
+  /** Fire the way we're looking (through the crosshair). */
   private fire(): void {
     const now = performance.now();
     if (this.out || now - this.lastFire < PAINT_FIRE_MS) return;
     this.lastFire = now;
+    const { yaw } = this.host.look();
     const me = this.host.rigOf(this.host.me() ?? '');
-    if (!me) return;
-    const p = me.root.position;
-    const c = this.camera.position;
-    const yaw = Math.atan2(p.x - c.x, p.z - c.z);
-    me.root.rotation.y = yaw;
+    if (me) me.root.rotation.y = yaw;
+    this.kick = 1;
     this.host.send({ type: 'paintShot', yaw });
     sound.play('pop');
   }
 
   /** Every frame: balls, splats, bots, the HUD. */
   frame(dt: number, time: number): void {
+    this.kick = Math.max(0, this.kick - dt * 9);
+    this.dip += ((this.crouched ? 1 : 0) - this.dip) * Math.min(1, dt * 12);
+    this.viewGun.visible = this.playing && !this.out;
+    if (this.viewGun.visible) this.placeViewGun();
     // Balls in flight.
     for (let i = this.balls.length - 1; i >= 0; i--) {
       const b = this.balls[i]!;
@@ -360,7 +446,10 @@ export class PaintballClient {
     const outFor = Math.ceil((this.outUntil - performance.now()) / 1000);
     const line =
       `🎨 ${clock}   You ${mine?.score ?? 0}   Top: ${top?.id === me ? 'you!' : `${top?.name} ${top?.score}`}` +
-      (outFor > 0 ? `\nOUT: back in ${outFor}…` : '');
+      (outFor > 0 ? `\nOUT: back in ${outFor}…` : '') +
+      (document.pointerLockElement === this.canvas
+        ? ''
+        : '\nClick to aim · C crouch · Esc again to quit');
     if (line !== this.lastHud) {
       this.lastHud = line;
       this.hud.textContent = line;
@@ -404,6 +493,13 @@ export class PaintballClient {
   }
 
   /** Quit the match (Esc). */
+  /** Esc: lets go of the mouse first; with it already free, quits the match. */
+  escape(): void {
+    if (document.pointerLockElement === this.canvas) return document.exitPointerLock();
+    if (performance.now() - this.unlockedAt < 400) return;
+    this.quit();
+  }
+
   quit(): void {
     if (this.playing) this.host.send({ type: 'paintLeave' });
   }

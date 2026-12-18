@@ -96,6 +96,9 @@ function rayCircle(from: Point, dir: Point, c: Circle, r = c.r): number | null {
   return t >= 0 ? t : along >= 0 ? 0 : null;
 }
 
+/** Crouched, you're a smaller target. */
+export const PAINT_CROUCH_RADIUS = 0.4;
+
 /** The way a heading (rotY: 0 is +z) points. */
 export function headingDir(yaw: number): Point {
   return { x: Math.sin(yaw), z: Math.cos(yaw) };
@@ -109,7 +112,7 @@ export function headingDir(yaw: number): Point {
 export function paintRay(
   from: Point,
   yaw: number,
-  targets: ReadonlyArray<Point & { id: string }>,
+  targets: ReadonlyArray<Point & { id: string; crouched?: boolean }>,
   cover: readonly Circle[] = PAINT_COVER,
 ): { hit: string | null; end: Point } {
   const dir = headingDir(yaw);
@@ -127,7 +130,8 @@ export function paintRay(
   }
   let hit: string | null = null;
   for (const target of targets) {
-    const t = rayCircle(from, dir, { ...target, r: PAINT_HIT_RADIUS });
+    const r = target.crouched ? PAINT_CROUCH_RADIUS : PAINT_HIT_RADIUS;
+    const t = rayCircle(from, dir, { x: target.x, z: target.z, r });
     if (t !== null && t < best) {
       best = t;
       hit = target.id;

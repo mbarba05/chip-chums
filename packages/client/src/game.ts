@@ -226,6 +226,8 @@ export class Game {
   private range!: RangeClient;
   private paint!: PaintballClient;
   private gym!: GymClient;
+  /** Showing paintball's first-person view. */
+  private paintView = false;
   private bodyHud!: BodyHud;
   /** Each lane at Chip Range: step up and press E. */
   private readonly rangeLanes: InteractionPoint[] = RANGE_LANES.map((l) => ({
@@ -364,6 +366,9 @@ export class Game {
       teleport: (x, z) => this.player.teleport(x, z, this.player.rotY, 0),
       toast: (text) => toast(this.ui, text),
       now: () => this.clock.now(),
+      // The orbit camera sits behind, looking forward: we look the opposite way it sits.
+      look: () => ({ yaw: this.orbit.state.yaw + Math.PI, pitch: -this.orbit.state.pitch }),
+      feet: () => this.player.rig.root.position,
       send: (message) => this.conn?.send(message),
     });
     this.scene.add(this.paint.group);
@@ -946,6 +951,7 @@ export class Game {
     });
     conn.on('paintMatch', (m) => this.paint.onMatch(m.match));
     conn.on('paintBots', (m) => this.paint.onBots(m.bots));
+    conn.on('paintCrouch', (m) => this.paint.onCrouch(m.id, m.on));
     conn.on('paintSplat', (m) => this.paint.onSplat(m));
     conn.on('paintRespawn', (m) => this.paint.onRespawn(m));
     conn.on('paintResult', (m) => this.paint.onResult(m));
@@ -1420,6 +1426,8 @@ export class Game {
     const look = this.input.consumeLook();
     if (inLobby && this.standView) this.lookFromStand(look.dx, look.dy);
     else if (inLobby && this.tableView) this.lookAtTable(look.dx, look.dy, look.wheel);
+    // Paintball's first person: the mouse turns your head (no zoom).
+    else if (inLobby && this.paint.playing) this.orbit.look(look.dx, look.dy, 0);
     else if (inLobby && !this.orbit.inShot) this.orbit.look(look.dx, look.dy, look.wheel);
     else if (!inLobby) this.orbit.state.yaw += dt * 0.15; // slow showcase spin behind the menu
 
@@ -1646,6 +1654,21 @@ export class Game {
     }
     // At the range: shooting, nothing else (Esc to stop early).
     this.paint.frame(dt, this.timer.getElapsed());
+    // Paintball: in first person, and hold C to crouch.
+    if (this.paint.playing) {
+      this.paint.crouch(this.input.isDown('KeyC') && !this.paint.out);
+      this.player.crouching = this.paint.crouching;
+      this.player.rig.root.visible = false;
+      this.orbit.setShot(this.paint.view());
+      this.paintView = true;
+    } else if (this.paintView) {
+      // The match is over (or we quit): back to the usual camera.
+      this.paintView = false;
+      this.paint.crouch(false);
+      this.player.crouching = false;
+      this.player.rig.root.visible = true;
+      this.orbit.setShot(null);
+    }
     // On a gym machine: the workout, nothing else (Esc to stop).
     if (this.gym.busy) {
       this.prompt.show(undefined);
@@ -1679,7 +1702,7 @@ export class Game {
     if (this.input.wasPressed('Space') && this.player.jump()) conn.send({ type: 'jump' });
     if (this.input.wasPressed('KeyF')) this.trySlap(conn);
     // Playing paintball: Esc quits the match (walking off the field does too).
-    if (this.paint.playing && this.input.wasPressed('Escape')) this.paint.quit();
+    if (this.paint.playing && this.input.wasPressed('Escape')) this.paint.escape();
     const cashier = this.casino.cashier;
     const atCashier = near?.kind === 'cashier';
     if (atCashier && !this.atCashier && cashier) {

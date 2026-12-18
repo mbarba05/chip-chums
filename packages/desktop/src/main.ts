@@ -9,8 +9,8 @@
  * preload), a strict Content-Security-Policy, and can't navigate away or open
  * new windows. Outside links open in the real browser.
  *
- * Updates: a released app checks GitHub for a newer version and installs it
- * (see updater.ts).
+ * Updates: the game updates in place from GitHub Pages (see gameUpdater.ts); the
+ * app around it, rarely, from GitHub Releases (see updater.ts).
  */
 import { app, BrowserWindow, net, protocol, shell } from 'electron';
 import { existsSync } from 'node:fs';
@@ -18,6 +18,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { clientDir, contentSecurityPolicy, safeAssetPath } from './paths.js';
 import { startAutoUpdates } from './updater.js';
+import { gameFolder, startGameUpdates } from './gameUpdater.js';
 
 const SCHEME = 'app';
 const HOST = 'chip-chums';
@@ -37,8 +38,9 @@ const MIME: Record<string, string> = {
   '.json': 'application/json',
 };
 
-function serveClient(root: string): void {
+function serveClient(rootOf: () => string): void {
   protocol.handle(SCHEME, async (request) => {
+    const root = rootOf();
     const url = new URL(request.url);
     const relative = safeAssetPath(url.pathname);
     if (url.host !== HOST || relative === null) return new Response('Not found', { status: 404 });
@@ -88,9 +90,17 @@ if (!app.requestSingleInstanceLock()) {
     }
   });
   void app.whenReady().then(() => {
-    serveClient(clientDir(app.isPackaged, process.resourcesPath, import.meta.dirname));
+    const bundled = clientDir(app.isPackaged, process.resourcesPath, import.meta.dirname);
+    let root = app.isPackaged ? gameFolder(bundled) : bundled;
+    serveClient(() => root);
     createWindow();
-    startAutoUpdates(() => BrowserWindow.getAllWindows()[0]);
+    const win = () => BrowserWindow.getAllWindows()[0];
+    startGameUpdates(
+      () => root,
+      (folder) => (root = folder),
+      win,
+    );
+    startAutoUpdates(win);
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });

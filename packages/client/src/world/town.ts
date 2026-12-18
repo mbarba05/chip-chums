@@ -190,11 +190,17 @@ function addPaintball(g: THREE.Group): void {
     c.fillText('🎨 PAINTBALL', cw / 2, ch * 0.8);
   });
   const archW = PAINT_GATE.maxX - PAINT_GATE.minX + 1.2;
-  addMesh(g, new THREE.PlaneGeometry(archW - 0.6, 2.2), noOutline(toon('#ffffff', { map: sign })), {
-    x: cx,
-    y: 4.6,
-    z: maxZ + 0.08,
-  }).castShadow = false;
+  // On both faces of the arch, reading the right way round from either side.
+  for (const side of [1, -1]) {
+    const face = addMesh(
+      g,
+      new THREE.PlaneGeometry(archW - 0.6, 2.2),
+      noOutline(toon('#ffffff', { map: sign })),
+      { x: cx, y: 4.6, z: maxZ + side * 0.08 },
+    );
+    face.rotation.y = side > 0 ? 0 : Math.PI;
+    face.castShadow = false;
+  }
   addMesh(g, new THREE.BoxGeometry(archW, 2.5, 0.14), toon('#3a2c55'), { x: cx, y: 4.6, z: maxZ });
   for (const k of [-1, 1])
     addMesh(g, new THREE.BoxGeometry(0.4, 5.9, 0.4), toon('#ff7aa8'), {

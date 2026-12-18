@@ -1,3 +1,4 @@
+import { parseFileList } from './gameFiles';
 import { describe, expect, it } from 'vitest';
 import { contentSecurityPolicy, safeAssetPath } from './paths';
 
@@ -22,5 +23,21 @@ describe('contentSecurityPolicy', () => {
     expect(contentSecurityPolicy).toContain("script-src 'self'");
     expect(contentSecurityPolicy).not.toContain('unsafe-eval');
     expect(contentSecurityPolicy).toContain('connect-src');
+  });
+});
+
+describe('the game file list', () => {
+  const hash = 'a'.repeat(64);
+  it('takes a good list', () => {
+    const list = { build: 'abc123', files: { 'index.html': hash, 'assets/x.js': hash } };
+    expect(parseFileList(list)).toEqual(list);
+  });
+  it('refuses paths that leave the folder, bad hashes and odd build names', () => {
+    expect(parseFileList({ build: 'a', files: { 'index.html': hash, '../x': hash } })).toBeNull();
+    expect(parseFileList({ build: 'a', files: { 'index.html': hash, 'C:/x': hash } })).toBeNull();
+    expect(parseFileList({ build: 'a', files: { 'index.html': 'nope' } })).toBeNull();
+    expect(parseFileList({ build: '../a', files: { 'index.html': hash } })).toBeNull();
+    expect(parseFileList({ build: 'a', files: { 'x.js': hash } })).toBeNull();
+    expect(parseFileList(null)).toBeNull();
   });
 });
