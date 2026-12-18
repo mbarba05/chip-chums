@@ -15,6 +15,7 @@ import {
   PAINT_FIELD,
   PAINT_FIGHTERS,
   PAINT_FIRE_MS,
+  PAINT_HIT_RADIUS,
   PAINT_LATE_MS,
   PAINT_MATCH_MS,
   PAINT_OUT_MS,
@@ -384,7 +385,9 @@ export class PaintballArena {
         const onTarget = f.spotted.warned && random() < skill;
         f.spotted.warned = true;
         f.crouched = false;
-        const wobble = onTarget ? 0 : (0.06 + random() * 0.14) * (random() < 0.5 ? -1 : 1);
+        // A miss really misses: wide enough at any range to clear them (and a bit more).
+        const wide = Math.atan2(PAINT_HIT_RADIUS + 0.5, d) + random() * 0.12;
+        const wobble = onTarget ? 0 : wide * (random() < 0.5 ? -1 : 1);
         f.rotY = exact + wobble;
         f.lastShotAt = now;
         this.fire(f, { x: f.x, z: f.z }, f.rotY, now);

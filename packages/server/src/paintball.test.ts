@@ -193,7 +193,8 @@ describe('paintball', () => {
   it('has bots that run about and fire at people', () => {
     const a = player('Ann');
     const start = new Map([...fighters()].map(([id, f]) => [id, { x: f.x, z: f.z }]));
-    run(20_000);
+    // Long enough on the big field, with bots taking a moment to aim at whoever they spot.
+    run(30_000);
     const shots = a.received('paintSplat').filter((s) => s.by.startsWith('paintbot-'));
     expect(shots.length).toBeGreaterThan(5);
     const moved = [...fighters().values()].filter(
