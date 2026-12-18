@@ -2,7 +2,7 @@
  * Jobs: work a shift for cash. Pick one at the job board beside the casino's
  * front doors, switch to another or quit any time there.
  *
- * There are two: valet, and mail carrier (see mail.ts).
+ * There are three: valet, mail carrier (see mail.ts) and mover (see moving.ts).
  *
  * Valet: Every so often a guest drives in off Main Street,
  * round the half-circle valet drive to the front doors, and waits by their
@@ -17,8 +17,9 @@ import type { Avatar } from '../protocol/messages';
 import type { CarModelId } from './cars';
 import { ROAD, VALET_DRIVE, VALET_LOT } from './layout';
 import type { MailRoundView } from './mail';
+import type { MoveView } from './moving';
 
-export const JOB_IDS = ['valet', 'mail'] as const;
+export const JOB_IDS = ['valet', 'mail', 'moving'] as const;
 export type JobId = (typeof JOB_IDS)[number];
 
 export interface JobInfo {
@@ -35,6 +36,7 @@ export interface JobInfo {
 export const JOB_BOARDS: Record<JobId, { station: string; where: string }> = {
   valet: { station: 'job-board', where: 'the job board outside the casino' },
   mail: { station: 'post-board', where: 'the post office on Oak St' },
+  moving: { station: 'post-board', where: 'the post office on Oak St' },
 };
 
 export const JOBS: Record<JobId, JobInfo> = {
@@ -54,6 +56,14 @@ export const JOBS: Record<JobId, JobInfo> = {
       'Take the mail truck from the post office on Oak St and post a round of letters round town; your map pins the next one.',
     pay: '8 cash a letter, plus up to 30 for a round done fast · 8 letters a shift',
   },
+  moving: {
+    id: 'moving',
+    name: 'Mover',
+    emoji: '📦',
+    blurb:
+      'Drive the Paws Movers truck: load a family’s boxes and furniture at their old house and carry it all into their new one.',
+    pay: '6 cash a piece, plus up to 40 for a move done fast (breakages cost you) · 3 moves a shift',
+  },
 };
 
 /**
@@ -68,7 +78,7 @@ export type Uniform = Pick<Avatar, 'outfit' | 'top' | 'fit' | 'hat' | 'hatColor'
  * rounds). Then it's over (a mail carrier brings the truck back first), and you rest a while
  * before you can sign on for that job again.
  */
-export const SHIFT_WORK: Record<JobId, number> = { valet: 8, mail: 8 };
+export const SHIFT_WORK: Record<JobId, number> = { valet: 8, mail: 8, moving: 3 };
 /** The break between shifts of the same job. */
 export const SHIFT_REST_MS = 5 * 60_000;
 
@@ -77,6 +87,8 @@ export const JOB_UNIFORMS: Record<JobId, Uniform> = {
   valet: { outfit: '#c0263a', top: 'vest', fit: 'slim', hat: 'cap', hatColor: '#1d1d2b' },
   // A blue mail carrier's polo and cap.
   mail: { outfit: '#3a6fd8', top: 'polo', fit: 'regular', hat: 'cap', hatColor: '#1f3f8a' },
+  // Orange movers' overalls-ish polo and a brown cap.
+  moving: { outfit: '#ff9f3a', top: 'polo', fit: 'baggy', hat: 'cap', hatColor: '#6b4a2f' },
 };
 
 /** How someone looks on a shift: their own look in the job's uniform (or just their look, off shift). */
@@ -307,10 +319,14 @@ export interface JobView {
   done: number;
   /** How many make a shift (see SHIFT_WORK). */
   goal: number;
-  /** A mail carrier whose bag is empty: bring the truck back to the post office. */
+  /** A mail carrier whose bag is empty (or a mover done for the shift): bring the truck back. */
   returning?: boolean;
   /** A mail carrier's round. */
   mail?: MailRoundView;
+  /** A mover's move. */
+  moving?: MoveView;
+  /** The truck that came with the job (mail carriers and movers). */
+  truckId?: string;
 }
 
 /** A car that needs a valet, on the valet desk's list (every valet sees the same list). */

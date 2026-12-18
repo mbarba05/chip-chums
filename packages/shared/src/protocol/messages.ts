@@ -6,6 +6,7 @@
  * (never just casts) incoming data with `parseClientMessage`. Server
  * messages are plain TypeScript types: the client trusts its own server.
  */
+import type { MoveItem } from '../world/moving';
 import type { BodyStats, BodyView, GymStation } from '../world/body';
 import { z } from 'zod';
 import { SCRATCH_TICKET_IDS, type ScratchTicketId } from '../core/lottery';
@@ -295,6 +296,9 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   /** Valet: take a guest's keys, at their car by the front doors. */
   z.object({ type: z.literal('takeKeys'), carId: z.string().max(32) }),
   /** A mail carrier at a mailbox: post the letter for that house. */
+  /** A mover: pick up the next thing (from the pile or the truck), or put it down (in the truck or at the new door). */
+  z.object({ type: z.literal('moveTake') }),
+  z.object({ type: z.literal('movePut') }),
   z.object({ type: z.literal('deliverMail'), houseId: z.string().max(32) }),
   z.object({ type: z.literal('stealCar'), carId: z.string().max(32) }),
   z.object({ type: z.literal('theftResult'), carId: z.string().max(32), ok: z.boolean() }),
@@ -534,6 +538,8 @@ export type ServerMessage =
   | { type: 'jumped'; playerId: string }
   /** Your round at the range: its targets come from `seed` (rangeTargets). */
   | { type: 'rangeRound'; lane: number; seed: number }
+  /** Someone's arms are full (a mover carrying something), or empty again. */
+  | { type: 'carrying'; playerId: string; item: MoveItem | null }
   /** Your health and fitness (see body.ts). */
   | { type: 'body'; body: BodyView }
   /** Someone ran out of health and keeled over where they stood. */

@@ -76,6 +76,7 @@ import { MartPanel } from './ui/martPanel';
 import { JobsPanel } from './ui/jobsPanel';
 import { SportsbookPanel, showSportsResults } from './ui/sportsbookPanel';
 import { JobClient } from './jobs/jobClient';
+import { MovingProps } from './jobs/movingProps';
 import { Townsfolk } from './world/townsfolk';
 import { RaceClient } from './cars/raceClient';
 import { SpeedwayFans } from './world/speedwayFans';
@@ -176,6 +177,8 @@ export class Game {
   private readonly jobsPanel: JobsPanel;
   private readonly sportsPanel: SportsbookPanel;
   private readonly jobs: JobClient;
+  /** The moving job's boxes and furniture, piled up and carried about. */
+  private readonly moving: MovingProps;
   private readonly scratchCard: ScratchCard;
   private readonly shopPanel: ShopPanel;
   /** Trying things on at a shop: on a spot, facing the camera, on your own. */
@@ -390,6 +393,8 @@ export class Game {
     this.sportsPanel = new SportsbookPanel(uiEl, (picks, stake) =>
       this.conn?.send({ type: 'sportsBet', picks, stake }),
     );
+    this.moving = new MovingProps((id) => this.rigOf(id));
+    this.scene.add(this.moving.group);
     this.jobs = new JobClient(this.scene, uiEl, {
       me: () => this.me,
       drivingId: () => this.cars.drivingPose()?.carId ?? null,
@@ -670,6 +675,7 @@ export class Game {
     this.jobsPanel.close();
     this.sportsPanel.close();
     this.jobs.reset();
+    this.moving.reset();
     this.clockOff();
     this.scratchCard.reset();
     this.cars.reset();
@@ -713,11 +719,12 @@ export class Game {
     });
     conn.on('job', (m) => {
       this.jobs.onJob(m.job);
+      this.moving.show(m.job?.moving);
       if (this.jobsPanel.open) this.jobsPanel.update(m.job);
     });
     conn.on('jobPaid', (m) => this.jobs.onPaid(m.fee, m.tip, m.roundDone, m.shiftDone));
     conn.on('shiftEnded', (m) => {
-      const what = m.job === 'mail' ? 'letters' : 'cars';
+      const what = m.job === 'mail' ? 'letters' : m.job === 'moving' ? 'moves' : 'cars';
       const mins = Math.round(m.restMs / 60_000);
       toast(
         this.ui,
@@ -725,6 +732,7 @@ export class Game {
       );
     });
     conn.on('valetDesk', (m) => this.jobs.onDesk(m.tasks));
+    conn.on('carrying', (m) => this.moving.onCarrying(m.playerId, m.item));
     conn.onClose = (reason) => {
       if (this.conn !== conn) return;
       this.disconnect();
@@ -1451,7 +1459,10 @@ export class Game {
         new Set(this.perches.values()),
       );
     }
-    if (inLobby) this.jobs.frame(time);
+    if (inLobby) {
+      this.jobs.frame(time);
+      this.moving.frame();
+    }
     const knocked = this.knockouts.isDown(this.me, time);
     this.player.frozen =
       !inLobby ||
@@ -1469,7 +1480,8 @@ export class Game {
     const walking = this.input.moveAxes();
     const running =
       this.input.sprinting && (walking.x !== 0 || walking.y !== 0) && !this.player.frozen;
-    this.player.canSprint = this.bodyHud.frame(running, dt);
+    // Arms full (a mover carrying something): no running.
+    this.player.canSprint = this.bodyHud.frame(running, dt) && !this.moving.isCarrying(this.me);
     this.player.update(this.input, this.orbit.state.yaw, time, dt);
     if (knocked) {
       // Flying: the camera follows you through the air.
@@ -1698,6 +1710,7 @@ export class Game {
         [
           ...free,
           ...this.jobs.mailPoints(),
+          ...this.jobs.movePoints(),
           ...this.rangeLanes,
           ...(this.paint.playing ? [] : [this.paint.desk]),
           ...this.gym.points(this.me),
@@ -1814,6 +1827,8 @@ export class Game {
           conn.send({ type: 'paintJoin' });
         } else if (near.kind === 'range') {
           conn.send({ type: 'rangeStart', lane: Number(near.id.replace('lane-', '')) });
+        } else if (near.kind === 'move') {
+          conn.send({ type: near.id === 'take' ? 'moveTake' : 'movePut' });
         } else if (near.kind === 'mail') {
           conn.send({ type: 'deliverMail', houseId: near.id });
         } else {

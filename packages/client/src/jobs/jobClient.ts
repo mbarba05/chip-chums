@@ -4,8 +4,10 @@
  * next, and how the tip's holding up; a bouncing arrow over the car (or the
  * guest) you need, and, once you're driving it, the spot to take it to lit
  * up on the ground. A mail carrier gets the round's addresses on the card, the
- * arrow over the nearest mailbox, and a pin on the map. The server hands out
- * the work and pays for it; this only shows it.
+ * arrow over the nearest mailbox, and a pin on the map. A mover gets the family's
+ * addresses, what's left to carry, and the arrow over the pile, the truck's back doors or the
+ * new front door, whichever's next. The server hands out the work and pays for it; this
+ * only shows it.
  */
 import {
   CAR_MODELS,
@@ -15,6 +17,14 @@ import {
   MAIL_TRUCK_SPOT,
   canTossMail,
   MAIL_FEE,
+  MOVE_ITEM_FEE,
+  MOVE_ITEM_INFO,
+  MOVE_REACH,
+  MOVING_TRUCK_SPOT,
+  HOUSES,
+  moveBonus,
+  moveSpot,
+  truckDoors,
   mailBonus,
   mailboxFor,
   type Mailbox,
@@ -39,7 +49,7 @@ export interface JobClientHost {
   /** The car we're driving, if any. */
   drivingId(): string | null;
   /** Where a car is drawn now. */
-  carAt(carId: string): { x: number; z: number } | undefined;
+  carAt(carId: string): { x: number; z: number; rotY: number } | undefined;
   toast(text: string): void;
   /** Where you are (for the nearest mailbox). */
   where(): { x: number; z: number };
@@ -115,6 +125,7 @@ export class JobClient {
   onJob(job: JobView | null): void {
     this.job = job;
     if (job?.mail) this.roundSince = performance.now() - job.mail.elapsedMs;
+    if (job?.moving) this.roundSince = performance.now() - job.moving.elapsedMs;
     if (!job) {
       this.tasks = [];
       this.since.clear();
@@ -145,6 +156,16 @@ export class JobClient {
 
   onPaid(fee: number, tip: number, roundDone = false, shiftDone = false): void {
     sound.play('register');
+    if (this.job?.job === 'moving') {
+      this.host.toast(
+        shiftDone
+          ? `🏁 All moved in! +${fee} cash${tip > 0 ? `, and a ${tip} bonus` : ''}. Drive the truck back to the post office to clock off.`
+          : tip > 0
+            ? `🏠 All moved in! +${fee} cash, and a ${tip} bonus. Here’s the next family…`
+            : `🏠 All moved in: +${fee} cash (no bonus). Here’s the next family…`,
+      );
+      return;
+    }
     if (this.job?.job === 'mail') {
       this.host.toast(
         shiftDone
@@ -243,10 +264,106 @@ export class JobClient {
       : undefined;
   }
 
+  // ---------------------------------------------------------------- moving
+
+  /** The mover's truck, where it is. */
+  private truck(): { x: number; z: number; rotY: number } | undefined {
+    const id = this.job?.truckId;
+    return id ? this.host.carAt(id) : undefined;
+  }
+
+  /**
+   * What to do next on a move, and where: pick up from the pile, load at the truck's back
+   * doors, take from the truck, or carry in at the new front door.
+   */
+  private moveStep(): {
+    kind: 'take' | 'put';
+    at: { x: number; z: number };
+    label: string;
+    detail: string;
+  } | null {
+    const m = this.job?.moving;
+    if (!m) return null;
+    const from = HOUSES.find((h) => h.id === m.from);
+    const to = HOUSES.find((h) => h.id === m.to);
+    const truck = this.truck();
+    if (!from || !to) return null;
+    if (m.carrying) {
+      const what = MOVE_ITEM_INFO[m.carrying].name;
+      if (m.carriedFrom === 'pile')
+        return truck
+          ? {
+              kind: 'put',
+              at: truckDoors(truck),
+              label: `load ${what} into the truck`,
+              detail: `${m.pile.length} more to load`,
+            }
+          : null;
+      return {
+        kind: 'put',
+        at: moveSpot(to),
+        label: `carry ${what} inside`,
+        detail: `+${MOVE_ITEM_FEE} cash`,
+      };
+    }
+    if (m.pile.length)
+      return {
+        kind: 'take',
+        at: moveSpot(from),
+        label: `pick up ${MOVE_ITEM_INFO[m.pile[0]!].name}`,
+        detail: `The ${m.family}s’ things · ${m.pile.length} left`,
+      };
+    if (m.truck.length && truck)
+      return {
+        kind: 'take',
+        at: truckDoors(truck),
+        label: `take ${MOVE_ITEM_INFO[m.truck[0]!].name} out of the truck`,
+        detail: `${m.truck.length} left in the truck`,
+      };
+    return null;
+  }
+
+  /** "Press E" at the next step of a move. */
+  movePoints(): InteractionPoint[] {
+    const step = this.moveStep();
+    if (!step) return [];
+    return [
+      {
+        id: step.kind,
+        x: step.at.x,
+        z: step.at.z,
+        radius: MOVE_REACH,
+        label: step.label,
+        detail: step.detail,
+        kind: 'move',
+        level: 0,
+      },
+    ];
+  }
+
+  private address(houseId: string): string {
+    return mailboxFor(houseId)?.address ?? houseId;
+  }
+
   /** Where the town map should pin: the nearest mailbox on your round. */
   mapPin(): MapPin | null {
-    if (this.job?.returning)
-      return { x: MAIL_TRUCK_SPOT.x, z: MAIL_TRUCK_SPOT.z, label: '🏤 Post office', by: 'job' };
+    if (this.job?.returning) {
+      const home = this.job.job === 'moving' ? MOVING_TRUCK_SPOT : MAIL_TRUCK_SPOT;
+      return { x: home.x, z: home.z, label: '🏤 Post office', by: 'job' };
+    }
+    const m = this.job?.moving;
+    if (m) {
+      // Loading: the old house; unloading: the new one.
+      const loading = m.pile.length > 0 || m.carriedFrom === 'pile';
+      const id = loading ? m.from : m.to;
+      const at = moveSpot(HOUSES.find((h) => h.id === id)!);
+      return {
+        x: at.x,
+        z: at.z,
+        label: `${loading ? '📦' : '🏠'} ${this.address(id)}`,
+        by: 'job',
+      };
+    }
     const next = this.mailStops()[0];
     return next ? { x: next.x, z: next.z, label: `📬 ${next.address}`, by: 'job' } : null;
   }
@@ -256,6 +373,7 @@ export class JobClient {
     const job = this.job;
     if (!job) return;
     if (job.mail) return this.frameMail(time, job);
+    if (job.job === 'moving') return this.frameMove(time, job);
     const me = this.host.me();
     const info = JOBS[job.job];
     // Yours first, then whatever's up for grabs (oldest first).
@@ -346,6 +464,73 @@ export class JobClient {
   private showSpot(time: number): void {
     this.spot.visible = true;
     (this.spot.material as THREE.MeshBasicMaterial).opacity = 0.3 + 0.15 * Math.sin(time * 5);
+  }
+
+  /** A mover's card, and the arrow over the next step. */
+  private frameMove(time: number, job: JobView): void {
+    const m = job.moving;
+    const info = JOBS[job.job];
+    const truckHome = job.job === 'moving' ? MOVING_TRUCK_SPOT : MAIL_TRUCK_SPOT;
+    let line: string;
+    let tipLine = '';
+    let list: string[] = [];
+    if (job.returning || !m) {
+      line =
+        '🏁 Shift’s done: drive the truck back to the post office to clock off (pinned on your map)';
+    } else {
+      const took = performance.now() - this.roundSince;
+      const bonus = moveBonus(took, m.parMs, m.breaks);
+      const leftS = Math.max(0, Math.ceil((m.parMs - took) / 1000));
+      const clock = `${Math.floor(leftS / 60)}:${String(leftS % 60).padStart(2, '0')}`;
+      const driving = !!this.host.drivingId();
+      const loading = m.pile.length > 0 || m.carriedFrom === 'pile';
+      const total = m.pile.length + m.truck.length + m.delivered.length + (m.carrying ? 1 : 0);
+      line = loading
+        ? `Load the ${m.family}s’ things at ${this.address(m.from)} (${m.truck.length} of ${total} in the truck)${driving ? '' : m.truck.length || m.carrying ? '' : ' · 🚚 drive the truck there first'}`
+        : `Drive to ${this.address(m.to)} and carry it all in (${m.delivered.length} of ${total} inside)`;
+      tipLine =
+        (leftS > 0 ? `Move bonus ${bonus} · ${clock} left` : `Move bonus ${bonus} (over par)`) +
+        (m.breaks ? ` · 💥 ${m.breaks} broken` : '');
+      list = [
+        m.carrying ? `🫴 Carrying ${MOVE_ITEM_INFO[m.carrying].emoji}` : '',
+        m.pile.length
+          ? `At the old house: ${m.pile.map((i) => MOVE_ITEM_INFO[i].emoji).join(' ')}`
+          : '',
+        m.truck.length
+          ? `In the truck: ${m.truck.map((i) => MOVE_ITEM_INFO[i].emoji).join(' ')}`
+          : '',
+      ].filter(Boolean);
+    }
+    const html = `move|${this.collapsed}|${line}|${tipLine}|${list.join(';')}|${job.done}|${job.earned}`;
+    if (html !== this.lastHtml) {
+      this.lastHtml = html;
+      if (this.collapsed)
+        this.card.replaceChildren(this.head(info), h('span', { className: 'job-line' }, line));
+      else
+        this.card.replaceChildren(
+          this.head(info),
+          h('span', { className: 'job-line' }, line),
+          ...(tipLine ? [h('span', { className: 'job-tip' }, tipLine)] : []),
+          h('ul', { className: 'job-desk' }, ...list.map((l) => h('li', {}, l))),
+          h('small', {}, `${job.done} of ${job.goal} moves this shift · 💵 ${job.earned}`),
+        );
+    }
+    this.card.hidden = false;
+    // The arrow: back to the depot, or over the next step (the house, before the truck's there).
+    const at: { x: number; z: number } | null =
+      job.returning || !m
+        ? truckHome
+        : this.host.drivingId()
+          ? this.mapPin()
+          : (this.moveStep()?.at ?? null);
+    this.arrow.visible = !!at;
+    this.spot.visible = !!at;
+    if (!at) return;
+    this.arrow.position.set(at.x, 3 + Math.sin(time * 4) * 0.25, at.z);
+    this.arrow.rotation.y = time * 2;
+    this.showSpot(time);
+    this.spot.position.set(at.x, 0.03, at.z);
+    this.spot.scale.set(2.2, 2.2, 1);
   }
 
   /** A mail carrier's card, and the arrow over the nearest mailbox on the round. */

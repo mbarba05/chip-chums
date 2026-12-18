@@ -42,6 +42,7 @@ export interface InteractionPoint {
     | 'seat'
     | 'tv'
     | 'mail'
+    | 'move'
     | 'range'
     | 'paint'
     | 'gym'

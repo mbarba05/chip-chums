@@ -18,6 +18,15 @@ import {
   VALET_MAX_TIP,
   VALET_PAR_MS,
   bayAt,
+  MOVE_ITEM_FEE,
+  MOVE_MAX_BONUS,
+  MOVE_MAX_ITEMS,
+  MOVE_MIN_ITEMS,
+  MOVE_TRUCK_NEAR,
+  MOVING_TRUCK_SPOT,
+  moveSpot,
+  truckDoors,
+  type MoveView,
   type JobView,
   type ValetTask,
 } from '@chip-chums/shared';
@@ -569,5 +578,120 @@ describe('the mail carrier job', () => {
     Object.assign(c.session, { x: board.x, z: board.z, level: 0 });
     c.send({ type: 'startJob', job: 'valet' });
     expect(myJob(c).mail).toBeUndefined();
+  });
+});
+
+describe('the moving job', () => {
+  const postBoard = CASINO_FLOOR.stations.find((s) => s.id === 'post-board')!;
+  function mover(name = 'Mo'): FakeClient {
+    const c = joined(name);
+    Object.assign(c.session, { x: postBoard.x, z: postBoard.z, level: 0 });
+    c.send({ type: 'startJob', job: 'moving' });
+    return c;
+  }
+  const move = (c: FakeClient): MoveView => job(c)!.moving!;
+  const truck = (c: FakeClient) => lot().get(job(c)!.truckId!)!;
+  const house = (id: string) => HOUSES.find((h) => h.id === id)!;
+  /** Park the truck at the curb by a house. */
+  const park = (c: FakeClient, houseId: string) => Object.assign(truck(c), inLane(houseId, 1.5));
+  /** Walk somewhere (it takes a moment: the server limits how fast messages come). */
+  const stand = (c: FakeClient, p: { x: number; z: number }) => {
+    time += 400;
+    Object.assign(c.session, { x: p.x, z: p.z, level: 0 });
+  };
+  /** Carry everything from the pile into the truck. */
+  function load(c: FakeClient): void {
+    park(c, move(c).from);
+    for (let guard = 0; move(c).pile.length; guard++) {
+      if (guard > 10) throw new Error(`stuck loading: ${c.last('error')?.message}`);
+      stand(c, moveSpot(house(move(c).from)));
+      c.send({ type: 'moveTake' });
+      stand(c, truckDoors(truck(c)));
+      c.send({ type: 'movePut' });
+    }
+  }
+  /** Drive over and carry it all in. */
+  function unload(c: FakeClient): void {
+    const to = move(c).to;
+    park(c, to);
+    for (let guard = 0; job(c)?.moving?.to === to && move(c).truck.length; guard++) {
+      if (guard > 10) throw new Error(`stuck unloading: ${c.last('error')?.message}`);
+      stand(c, truckDoors(truck(c)));
+      c.send({ type: 'moveTake' });
+      stand(c, moveSpot(house(to)));
+      c.send({ type: 'movePut' });
+    }
+  }
+
+  it('gives you the box truck out front and a family to move', () => {
+    const c = mover();
+    const j = job(c)!;
+    expect(j.job).toBe('moving');
+    expect(truck(c)).toMatchObject({ model: 'movingtruck', ownerId: c.session.id });
+    expect(Math.hypot(truck(c).x - MOVING_TRUCK_SPOT.x, truck(c).z - MOVING_TRUCK_SPOT.z)).toBe(0);
+    expect(move(c).pile.length).toBeGreaterThanOrEqual(MOVE_MIN_ITEMS);
+    expect(move(c).pile.length).toBeLessThanOrEqual(MOVE_MAX_ITEMS);
+    expect(move(c).from).not.toBe(move(c).to);
+  });
+
+  it('moves a family: loaded at the old house, carried into the new one, then paid', () => {
+    const c = mover();
+    const items = move(c).pile.length;
+    // The truck's still at the post office: nothing to load it into.
+    stand(c, moveSpot(house(move(c).from)));
+    c.send({ type: 'moveTake' });
+    expect(c.last('error')?.message).toMatch(/Park the truck/);
+    expect(move(c).carrying).toBeNull();
+    load(c);
+    expect(move(c).truck).toHaveLength(items);
+    const first = move(c);
+    // Unloading anywhere but the new house doesn't work (unless it's next door).
+    const a = house(first.from).door;
+    const b = house(first.to).door;
+    if (Math.hypot(a.x - b.x, a.z - b.z) > 2 * MOVE_TRUCK_NEAR) {
+      stand(c, truckDoors(truck(c)));
+      c.send({ type: 'moveTake' });
+      expect(c.last('error')?.message).toMatch(/new house/);
+      expect(move(c).carrying).toBeNull();
+    }
+    unload(c);
+    expect(c.last('jobPaid')).toMatchObject({ fee: MOVE_ITEM_FEE * items, tip: MOVE_MAX_BONUS });
+    expect(job(c)!.done).toBe(1);
+    // And the next family.
+    expect(move(c).from).not.toBe(first.to);
+    expect(move(c).delivered).toHaveLength(0);
+  });
+
+  it('keeps you out of the truck with your arms full, and breaks things when you crash', () => {
+    const c = mover();
+    park(c, move(c).from);
+    stand(c, moveSpot(house(move(c).from)));
+    c.send({ type: 'moveTake' });
+    expect(move(c).carrying).not.toBeNull();
+    expect(c.last('carrying')).toMatchObject({ playerId: c.session.id });
+    stand(c, truckDoors(truck(c)));
+    c.send({ type: 'enterCar', carId: truck(c).id });
+    expect(c.last('error')?.message).toMatch(/arms are full/);
+    c.send({ type: 'movePut' });
+    expect(move(c).truck).toHaveLength(1);
+    // With something in the back, a crash breaks it.
+    c.send({ type: 'enterCar', carId: truck(c).id });
+    expect(c.session.carId).toBe(truck(c).id);
+    c.send({ type: 'carCrash' });
+    expect(move(c).breaks).toBe(1);
+  });
+
+  it('ends the shift after three moves, once the truck is back at the post office', () => {
+    const c = mover();
+    for (let i = 0; i < SHIFT_WORK.moving; i++) {
+      load(c);
+      unload(c);
+    }
+    expect(job(c)!.returning).toBe(true);
+    expect(job(c)!.moving).toBeUndefined();
+    Object.assign(truck(c), { x: MOVING_TRUCK_SPOT.x, z: MOVING_TRUCK_SPOT.z });
+    run(200);
+    expect(job(c)).toBeNull();
+    expect(c.last('shiftEnded')).toMatchObject({ job: 'moving', done: SHIFT_WORK.moving });
   });
 });

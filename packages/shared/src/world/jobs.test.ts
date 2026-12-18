@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CAR_MODELS, STREET_CARS, hitsObstacle, onRoad } from './cars';
+import { CAR_MODELS, CAR_MODEL_IDS, STREET_CARS, hitsObstacle, onRoad } from './cars';
 import { CASINO_FLOOR, ROAD, VALET_DRIVE, VALET_LOT } from './layout';
 import { isWalkable } from './movement';
 import {
@@ -23,7 +23,8 @@ import {
 } from './jobs';
 import { avatarSchema, type Avatar } from '../protocol/messages';
 
-const longest = Math.max(...Object.values(CAR_MODELS).map((m) => m.length));
+// The longest car a guest might arrive in (work trucks stay with their jobs, off the valet lot).
+const longest = Math.max(...CAR_MODEL_IDS.map((id) => CAR_MODELS[id].length));
 
 describe('the valet lot', () => {
   it('has room in every bay, and at the curb, for the longest car', () => {
