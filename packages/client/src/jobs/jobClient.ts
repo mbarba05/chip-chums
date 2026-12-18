@@ -220,15 +220,18 @@ export class JobClient {
 
   /** From the mail truck's window: the mailbox on your round it's pulled up beside, if any. */
   truckPoint(x: number, z: number): InteractionPoint | undefined {
-    const m = this.mailStops().find((s) => Math.hypot(s.x - x, s.z - z) <= MAIL_TRUCK_REACH);
+    const near = (s: { x: number; z: number }) => Math.hypot(s.x - x, s.z - z);
+    const m = this.mailStops()
+      .filter((s) => near(s) <= MAIL_TRUCK_REACH)
+      .sort((a, b) => near(a) - near(b))[0];
     return m
       ? {
           id: m.houseId,
           x: m.x,
           z: m.z,
           radius: MAIL_TRUCK_REACH,
-          label: `post the letter for ${m.address}`,
-          detail: `From the window · +${MAIL_FEE} cash`,
+          label: `toss the letter to ${m.address}`,
+          detail: `From the street · +${MAIL_FEE} cash`,
           kind: 'mail',
           level: 0,
           key: 'F',

@@ -29,7 +29,8 @@ body {
   pointer-events: none;
 }
 
-#ui > * {
+/* Zero specificity, so an overlay's own `pointer-events: none` (drag through it) wins. */
+:where(#ui > *) {
   pointer-events: auto;
 }
 

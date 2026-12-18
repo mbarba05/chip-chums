@@ -470,7 +470,7 @@ export class JobCenter {
       return this.host.fail(
         session,
         'too_far',
-        truck ? 'Pull up to the curb by the mailbox' : 'Walk up to the mailbox',
+        truck ? 'Drive up to the house' : 'Walk up to the mailbox',
       );
     round.left = round.left.filter((id) => id !== houseId);
     const now = this.host.now();

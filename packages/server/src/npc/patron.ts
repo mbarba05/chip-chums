@@ -119,6 +119,16 @@ export interface PatronHost {
   now(): number;
 }
 
+/** What a patron says, getting up after being slapped. */
+const SLAPPED_LINES = [
+  'Ow! What was that for?!',
+  'Hey!! Rude!',
+  'I felt that in my whiskers.',
+  'Okay... ow.',
+  'You’ll pay for that! (Not really.)',
+  'Did anyone get the number of that paw?',
+];
+
 export class Patron {
   state: State;
   private plan: Plan | null = null;
@@ -127,6 +137,8 @@ export class Patron {
   private lastRoundKey = '';
   private seq = 0;
   private lastStep = 0;
+  /** Slapped flat (see slap.ts): lying there, then up and off somewhere new. */
+  private knocked = false;
   /** A seat or spot this patron is walking to (so two don't pick the same one). */
   private claim: string | null = null;
 
@@ -176,6 +188,21 @@ export class Patron {
   tick(now: number): void {
     const dt = Math.min(0.25, (now - this.lastStep) / 1000);
     this.lastStep = now;
+    if (now < this.session.knockedUntil) {
+      if (!this.knocked) {
+        this.knocked = true;
+        this.idle();
+      }
+      return;
+    }
+    if (this.knocked) {
+      // Back on its feet: grumble, dust off, and carry on from where it landed.
+      this.knocked = false;
+      this.send({
+        type: 'chat',
+        text: SLAPPED_LINES[Math.floor(this.random() * SLAPPED_LINES.length)]!,
+      });
+    }
     const s = this.state;
     if (s.kind === 'seated') {
       // The server may have stood us up (or never seated us).

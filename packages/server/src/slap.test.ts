@@ -83,6 +83,18 @@ describe('slapping', () => {
   });
 });
 
+describe('slapping patrons', () => {
+  it('works on a patron standing around, but not one sitting down playing', () => {
+    b.session.isNpc = true;
+    b.session.tableId = 'blackjack-1';
+    a.send({ type: 'slap', targetId: b.session.id });
+    expect(a.last('error')?.message).toMatch(/sitting|playing/);
+    b.session.tableId = null;
+    a.send({ type: 'slap', targetId: b.session.id });
+    expect(a.received('slapped')).toHaveLength(1);
+  });
+});
+
 describe('where a slap lands you', () => {
   it('stops short of walls, and stays on the floor', () => {
     // Right by the casino's front wall, pushed into it: hardly moves.
