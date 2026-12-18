@@ -360,9 +360,10 @@ describe('the valet job', () => {
 });
 
 describe('the mail carrier job', () => {
+  const postBoard = CASINO_FLOOR.stations.find((s) => s.id === 'post-board')!;
   function carrier(name = 'Pat'): FakeClient {
     const c = joined(name);
-    Object.assign(c.session, { x: board.x, z: board.z, level: 0 });
+    Object.assign(c.session, { x: postBoard.x, z: postBoard.z, level: 0 });
     c.send({ type: 'startJob', job: 'mail' });
     return c;
   }
@@ -440,9 +441,12 @@ describe('the mail carrier job', () => {
   });
 
   it('brings a mail truck to the post office that only the carrier can drive, and posts from its window', () => {
-    // Signing on at the post office's own board.
-    const postBoard = CASINO_FLOOR.stations.find((s) => s.id === 'post-board')!;
+    // Not at the casino's board (that's for valets): at the post office's.
     const c = joined('Pat');
+    Object.assign(c.session, { x: board.x, z: board.z, level: 0 });
+    c.send({ type: 'startJob', job: 'mail' });
+    expect(c.last('error')?.message).toMatch(/post office/);
+    expect(c.session.job).toBeNull();
     Object.assign(c.session, { x: postBoard.x, z: postBoard.z, level: 0 });
     c.send({ type: 'startJob', job: 'mail' });
     expect(c.session.job).toBe('mail');

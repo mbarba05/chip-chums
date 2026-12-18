@@ -788,7 +788,7 @@ export const STREET_LAMPS: StreetLamp[] = [
   ...(
     [
       [MAPLE_STREET, [40, 54, 68, 82, 96]],
-      [OAK_STREET, [-90, -76, -48, -32, -16, 0, 18, 32]],
+      [OAK_STREET, [-90, -76, -48, -32, -16, 0, 26, 38]],
       [BIRCH_STREET, [124, 140, 156]],
       [ELM_STREET, [-90, -76, -46, -28, -12]],
       [CEDAR_STREET, [128, 152]],
@@ -875,6 +875,21 @@ export const POST_OFFICE_BAY: Rect = {
   maxX: 19.5,
   minZ: 86,
   maxZ: POST_OFFICE_YARD.maxZ,
+};
+/**
+ * Where a car can drive out of the bay: on across the sidewalk into Oak Street's road (a car
+ * must fit wholly in one drivable area, so the bay alone would stop it at the sidewalk).
+ */
+export const POST_OFFICE_DRIVE: Rect = {
+  ...POST_OFFICE_BAY,
+  maxZ: OAK_STREET.at - LANE_ROAD / 2 + 2,
+};
+/** The mouth of the bay, flared so a car can turn out of it either way. */
+export const POST_OFFICE_MOUTH: Rect = {
+  minX: POST_OFFICE_BAY.minX - 2.5,
+  maxX: POST_OFFICE_BAY.maxX + 1.5,
+  minZ: POST_OFFICE_YARD.minZ + 1,
+  maxZ: OAK_STREET.at - LANE_ROAD / 2 + 2,
 };
 /** Where the mail truck waits: in the bay, nose out to Oak Street. */
 export const MAIL_TRUCK_SPOT = { x: 16.75, z: 92, rotY: 0 };

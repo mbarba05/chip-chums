@@ -2171,6 +2171,10 @@ body {
 
 .heist {
   width: min(440px, 92vw);
+  /* In the middle of the screen, where your eyes are while you work the lock. */
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
 }
 
 .heist.shake {
@@ -2663,23 +2667,47 @@ body {
   left: 16px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  max-width: min(340px, 80vw);
-  padding: 10px 16px;
-  border-radius: 18px;
-  background: rgba(26, 16, 38, 0.85);
+  gap: 2px;
+  max-width: min(270px, 70vw);
+  padding: 7px 12px;
+  border-radius: 14px;
+  background: rgba(26, 16, 38, 0.8);
   color: #fff;
-  font-size: 14px;
+  font-size: 12px;
   pointer-events: none;
+}
+
+.job-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .job-hud strong {
   color: var(--gold);
-  font-size: 16px;
+  font-size: 13px;
+}
+
+.job-min {
+  pointer-events: auto;
+  border: none;
+  border-radius: 8px;
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.job-min:hover {
+  background: rgba(255, 255, 255, 0.3);
 }
 
 .job-line {
-  font-size: 15px;
+  font-size: 12.5px;
   font-weight: 700;
 }
 
@@ -2694,12 +2722,12 @@ body {
 
 .job-desk {
   list-style: none;
-  margin: 4px 0 2px;
-  padding: 6px 0 0;
+  margin: 2px 0 1px;
+  padding: 4px 0 0;
   border-top: 1px solid rgba(255, 255, 255, 0.15);
   display: grid;
   gap: 2px;
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .job-desk li.mine {

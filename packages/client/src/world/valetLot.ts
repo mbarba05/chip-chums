@@ -250,7 +250,14 @@ function addStand(g: THREE.Group): void {
 }
 
 /** A job board: a cork board on legs, with notices pinned to it (facing +z). */
-export function addJobBoard(g: THREE.Group, { x, z } = JOB_BOARD): void {
+export function addJobBoard(
+  g: THREE.Group,
+  { x, z } = JOB_BOARD,
+  notes: Array<{ color: string; lines: string[] }> = [
+    { color: '#fff4b8', lines: ['VALET', 'NOW HIRING!', '🅿️ 🚗'] },
+    { color: '#c8f0ff', lines: ['MAIL? SEE', 'THE POST', 'OFFICE 📮'] },
+  ],
+): void {
   const wood = toon(PALETTE.woodDark);
   for (const dx of [-1, 1])
     addMesh(g, new THREE.BoxGeometry(0.12, 2.4, 0.12), wood, { x: x + dx * 1.05, y: 1.2, z });
@@ -278,8 +285,8 @@ export function addJobBoard(g: THREE.Group, { x, z } = JOB_BOARD): void {
       lines.forEach((l, i) => c.fillText(l, 0, -6 + i * 18));
       c.restore();
     };
-    note(70, 100, -0.06, '#fff4b8', ['VALET', 'NOW HIRING!', '🅿️ 🚗']);
-    note(186, 102, 0.05, '#c8f0ff', ['MAIL', 'CARRIERS', 'WANTED 📬']);
+    note(70, 100, -0.06, notes[0]!.color, notes[0]!.lines);
+    note(186, 102, 0.05, notes[1]!.color, notes[1]!.lines);
   });
   addMesh(g, new THREE.PlaneGeometry(2.3, 1.4), noOutline(toon('#ffffff', { map: cork })), {
     x,

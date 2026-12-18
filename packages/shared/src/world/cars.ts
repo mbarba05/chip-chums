@@ -10,7 +10,8 @@
 import {
   BIRCH_STREET,
   LANE_ROAD,
-  POST_OFFICE_BAY,
+  POST_OFFICE_DRIVE,
+  POST_OFFICE_MOUTH,
   POST_OFFICE_YARD,
   MAPLE_LANE,
   OAK_STREET,
@@ -145,7 +146,8 @@ export const DRIVE_AREAS: Rect[] = [
   SPEEDWAY_NORTH_GATE,
   SPEEDWAY,
   POST_OFFICE_YARD,
-  POST_OFFICE_BAY,
+  POST_OFFICE_DRIVE,
+  POST_OFFICE_MOUTH,
 ];
 
 /** Things a car can't drive through: it crashes into them instead. */
@@ -310,8 +312,8 @@ export const STOLEN_CAR_RETURN_MS = 120_000;
  * for this long, so it's still there when they come back out; then it goes home anyway.
  */
 export const STOLEN_CAR_KEEP_MS = 30 * 60_000;
-/** After setting off an alarm, wait this long before trying that car again (ms). */
-export const ALARM_COOLDOWN_MS = 6_000;
+/** How long a set-off alarm blares, and how long before you can try that car again (ms). */
+export const ALARM_COOLDOWN_MS = 12_000;
 
 /**
  * Cars parked along the street that anyone can try to steal. Traffic keeps right, so a car

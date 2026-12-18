@@ -296,20 +296,11 @@ class SoundEngine {
           );
         break;
       }
-      case 'honk': // a friendly two-note "meep-meep"
-        for (const [dt, f] of [
-          [0, 415],
-          [0.22, 415],
-        ] as const) {
-          this.tone(out, t + dt, 0.18, 'square', f, f, 0.08);
-          this.tone(out, t + dt, 0.18, 'square', f * 1.26, f * 1.26, 0.06);
-        }
+      case 'honk':
+        this.horn(out, t, 0.55);
         break;
-      case 'alarm': // a whooping car alarm, about three seconds
-        for (let i = 0; i < 6; i++) {
-          this.tone(out, t + i * 0.5, 0.25, 'sawtooth', 700, 1300, 0.06);
-          this.tone(out, t + i * 0.5 + 0.25, 0.25, 'sawtooth', 1300, 700, 0.06);
-        }
+      case 'alarm':
+        this.carAlarm(out, t, (options.duration ?? 12_000) / 1000);
         break;
       case 'pinSet': // a pin clicks up into place
         this.clack(out, t, 1.4, 2600);
@@ -637,6 +628,81 @@ class SoundEngine {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(peak, t + attack);
     g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
+  }
+
+  /**
+   * A tone held steady (no fade-out) and shaped by a band-pass filter, like a speaker
+   * or a horn's trumpet: for sounds that blare rather than ring.
+   */
+  private held(
+    out: AudioNode,
+    t: number,
+    dur: number,
+    type: OscillatorType,
+    from: number,
+    to: number,
+    peak: number,
+    band = 1500,
+  ): void {
+    const ctx = this.ctx!;
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(from, t);
+    osc.frequency.linearRampToValueAtTime(to, t + dur);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = band;
+    filter.Q.value = 0.7;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(peak, t + 0.012);
+    g.gain.setValueAtTime(peak, t + Math.max(0.012, dur - 0.03));
+    g.gain.linearRampToValueAtTime(0, t + dur);
+    osc.connect(filter).connect(g).connect(out);
+    osc.start(t);
+    osc.stop(t + dur + 0.05);
+  }
+
+  /**
+   * A car horn: two brassy notes a third apart blaring together (the way real horns
+   * pair a high and a low one), with a little sag in pitch as it catches.
+   */
+  private horn(out: AudioNode, t: number, dur: number): void {
+    for (const f of [392, 494]) {
+      this.held(out, t, 0.04, 'sawtooth', f * 0.94, f, 0.07, 1100);
+      this.held(out, t + 0.04, dur - 0.04, 'sawtooth', f, f * 0.995, 0.07, 1100);
+      // A buzzy edge, as the horn's diaphragm rattles.
+      this.held(out, t, dur, 'square', f * 2, f * 2, 0.012, 2400);
+    }
+  }
+
+  /**
+   * A car alarm, cycling through the sounds a real one does, loud and relentless:
+   * rising whoops, a fast chirp with the horn blasting, a hi–lo warble, then a slow
+   * siren, round and round for `seconds`.
+   */
+  private carAlarm(out: AudioNode, t: number, seconds: number): void {
+    const end = t + seconds;
+    let at = t;
+    const peak = 0.06;
+    while (at < end) {
+      // Whoop, whoop, whoop, whoop.
+      for (let i = 0; i < 4 && at < end; i++, at += 0.42)
+        this.held(out, at, 0.38, 'sawtooth', 550, 1650, peak, 1400);
+      // Chirps, with the horn on every other one.
+      for (let i = 0; i < 8 && at < end; i++, at += 0.16) {
+        this.held(out, at, 0.08, 'square', 2300, 2300, peak * 0.8, 2300);
+        if (i % 2 === 0) this.horn(out, at, 0.12);
+      }
+      // Hi–lo warble.
+      for (let i = 0; i < 14 && at < end; i++, at += 0.11)
+        this.held(out, at, 0.1, 'square', i % 2 ? 1050 : 1600, i % 2 ? 1050 : 1600, peak, 1400);
+      // A slow siren, up and down twice.
+      for (let i = 0; i < 2 && at < end; i++, at += 1.1) {
+        this.held(out, at, 0.55, 'sawtooth', 800, 1500, peak, 1300);
+        this.held(out, at + 0.55, 0.55, 'sawtooth', 1500, 800, peak, 1300);
+      }
+    }
   }
 
   private tone(

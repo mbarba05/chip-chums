@@ -31,6 +31,12 @@ export interface JobInfo {
   pay: string;
 }
 
+/** Where you sign on for each job: the board outside the casino, or the post office's. */
+export const JOB_BOARDS: Record<JobId, { station: string; where: string }> = {
+  valet: { station: 'job-board', where: 'the job board outside the casino' },
+  mail: { station: 'post-board', where: 'the post office on Oak St' },
+};
+
 export const JOBS: Record<JobId, JobInfo> = {
   valet: {
     id: 'valet',

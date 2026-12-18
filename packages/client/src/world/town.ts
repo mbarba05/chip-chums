@@ -153,7 +153,10 @@ function addPostOffice(g: THREE.Group): void {
     y: 1.2,
     z: maxZ + 1.4,
   }).rotation.set(Math.PI / 2, 0, Math.PI / 2);
-  addJobBoard(g, POST_BOARD);
+  addJobBoard(g, POST_BOARD, [
+    { color: '#c8f0ff', lines: ['MAIL', 'CARRIERS', 'WANTED 📬'] },
+    { color: '#ffe0e6', lines: ['YOUR TRUCK', 'IS IN', 'THE BAY 🚚'] },
+  ]);
 }
 
 // ------------------------------------------------------------------ Chip Motors
