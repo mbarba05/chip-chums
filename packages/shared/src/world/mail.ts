@@ -18,6 +18,8 @@ import {
   MAPLE_STREET,
   OAK_STREET,
   type House,
+  LANE_ROAD,
+  LANE_SIDEWALK,
 } from './layout';
 
 interface Point {
@@ -62,8 +64,12 @@ export const mailboxFor = (houseId: string) => MAILBOXES.find((m) => m.houseId =
 
 /** How close to a mailbox you have to be to post a letter (meters). */
 export const MAILBOX_REACH = 2.6;
-/** From the mail truck's driver's seat: how near its middle must be to a mailbox (pull up to the curb). */
-export const MAIL_TRUCK_REACH = 5.2;
+/**
+ * From the mail truck: how near its middle must be to a mailbox. Far enough to toss the letter
+ * from either lane of the street out front (the box is half the road, the sidewalk and a bit of
+ * yard from the middle of the street), with some slack along it.
+ */
+export const MAIL_TRUCK_REACH = LANE_ROAD / 2 + LANE_SIDEWALK + 3.5;
 /** Letters in a round. */
 export const MAIL_ROUND = 4;
 /** What each letter pays. */

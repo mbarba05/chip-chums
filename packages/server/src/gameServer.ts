@@ -606,11 +606,11 @@ export class GameServer {
     if (session.asleep(now) || now < session.knockedUntil) return;
     if (now - session.lastSlapAt < SLAP_COOLDOWN_MS) return;
     const target = lobby.members.get(targetId);
-    if (!target || target === session || target.isNpc)
+    if (!target || target === session)
       return this.fail(session, 'illegal_action', 'Nobody there to slap');
     if (target.carId) return this.fail(session, 'illegal_action', 'They’re in a car');
     if (target.tableId || target.perchId)
-      return this.fail(session, 'illegal_action', 'Not while they’re sitting down');
+      return this.fail(session, 'illegal_action', 'Not while they’re sitting down or playing');
     if (now < target.knockedUntil) return; // already down: no kicking them
     if (
       target.level !== session.level ||

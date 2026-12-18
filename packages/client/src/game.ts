@@ -1025,7 +1025,7 @@ export class Game {
     if (this.player.seated || this.knockouts.isDown(this.me, time)) return;
     this.lastSlapAt = time;
     const p = this.player;
-    const who = this.remotes.nearestHuman(p.x, p.z, p.level, SLAP_REACH);
+    const who = this.remotes.nearestStanding(p.x, p.z, p.level, SLAP_REACH);
     if (who) {
       // Face them, then swing (the crack comes when the server says it landed).
       const them = this.remotes.rig(who.id)?.root.position;

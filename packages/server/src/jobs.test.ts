@@ -471,7 +471,7 @@ describe('the mail carrier job', () => {
     const box = mailboxFor(first!)!;
     Object.assign(truck, { x: box.x + MAIL_TRUCK_REACH + 3, z: box.z });
     c.send({ type: 'deliverMail', houseId: first! });
-    expect(c.last('error')?.message).toMatch(/Pull up/);
+    expect(c.last('error')?.message).toMatch(/Drive up/);
     Object.assign(truck, { x: box.x + MAIL_TRUCK_REACH - 0.5, z: box.z });
     c.send({ type: 'deliverMail', houseId: first! });
     expect(c.session.account.cash).toBe(cash + MAIL_FEE);

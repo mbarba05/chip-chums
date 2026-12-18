@@ -109,8 +109,8 @@ export class RemotePlayers {
     return [...this.players.values()].filter((r) => !r.npc).map((r) => r.rig.root.position);
   }
 
-  /** The nearest real player standing within `reach` on this floor (not sitting down). */
-  nearestHuman(
+  /** The nearest critter (player or patron) standing within `reach` on this floor (not sitting down). */
+  nearestStanding(
     x: number,
     z: number,
     level: number,
@@ -119,7 +119,7 @@ export class RemotePlayers {
     let best: { id: string; name: string } | null = null;
     let bestD = reach;
     for (const [id, r] of this.players) {
-      if (r.npc || r.seat || r.level !== level) continue;
+      if (r.seat || r.level !== level) continue;
       const p = r.rig.root.position;
       const d = Math.hypot(p.x - x, p.z - z);
       if (d <= bestD) [best, bestD] = [{ id, name: r.name }, d];
