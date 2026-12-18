@@ -60,27 +60,31 @@ describe('the neighborhoods', () => {
     });
   });
 
-  it('lets you walk (and drive) the whole way round: Maple Lane, Oak Street, Birch Lane', () => {
+  it('lets you walk (and drive) the whole way round: Maple Lane, Oak Street, Birch Lane, Speedway Drive', () => {
     for (const [x, z] of [
       [-60, 100], // the top of Maple Lane
       [-60, 110], // turning onto Oak Street
       [-90, 110], // its west end
       [40, 110], // and its east end
       [8, 140], // up Birch Lane
+      [8, 185], // round onto Speedway Drive
+      [50, 185], // and through the north gate
+      [60, 185], // into the speedway
     ] as const) {
       expect(isWalkable(CASINO_FLOOR, x, z), `${x},${z}`).toBe(true);
       expect(
         DRIVE_AREAS.some((r) => x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ),
       ).toBe(true);
     }
-    // Oak Street's west end and the top of Birch Lane are closed off; its east
+    // Oak Street's west end and the corner of Birch Lane are closed off; its east
     // end runs through the gate into the speedway, which has a fence round it.
     expect(isWalkable(CASINO_FLOOR, -100, 110)).toBe(false);
     expect(isWalkable(CASINO_FLOOR, 50, 110)).toBe(true);
     expect(isWalkable(CASINO_FLOOR, 50, 170)).toBe(false); // outside the fence, past the stands
     expect(isWalkable(CASINO_FLOOR, 50, 140)).toBe(true); // along the front of the stands
     expect(isWalkable(CASINO_FLOOR, 270, 120)).toBe(false); // past the fence out east
-    expect(isWalkable(CASINO_FLOOR, 8, 170)).toBe(false);
+    expect(isWalkable(CASINO_FLOOR, 8, 195)).toBe(false);
+    expect(isWalkable(CASINO_FLOOR, -2, 185)).toBe(false);
   });
 
   it('keeps benches out of the roads', () => {

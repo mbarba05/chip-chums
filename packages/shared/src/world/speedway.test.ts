@@ -18,6 +18,7 @@ import {
   TRACK_IDS,
   locateOnTrack,
   rivalFinish,
+  racePace,
   rivalPose,
   surfaceAt,
   SPEEDWAY_ROADS,
@@ -132,6 +133,46 @@ describe('Chip Speedway', () => {
         ends.some((p) => locateOnTrack(t, p.x, p.z).off <= t.width / 2),
         id,
       ).toBe(true);
+    }
+  });
+
+  it('keeps the roads off the courses: only an entry meets a track, and only its own', () => {
+    for (const { a, b, width, entry } of SPEEDWAY_ROADS) {
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      for (let d = 0; d <= len; d += 0.5)
+        for (const across of [-width / 2, 0, width / 2]) {
+          const x = a.x + ((b.x - a.x) * d) / len - ((b.z - a.z) / len) * across;
+          const z = a.z + ((b.z - a.z) * d) / len + ((b.x - a.x) / len) * across;
+          for (const id of TRACK_IDS) {
+            if (id === entry) continue;
+            const t = TRACKS[id];
+            expect(locateOnTrack(t, x, z).off, `${id} at ${x}, ${z}`).toBeGreaterThan(
+              t.width / 2 + 1,
+            );
+          }
+        }
+    }
+    // Every track has its one way on.
+    for (const id of TRACK_IDS)
+      expect(SPEEDWAY_ROADS.filter((r) => r.entry === id)).toHaveLength(1);
+  });
+
+  it('paces the rivals to the fastest car on the grid, so every race is close', () => {
+    for (const id of TRACK_IDS) {
+      const t = TRACKS[id];
+      const lead = Math.max(...t.rivals.map((r) => r.speed));
+      const slow = Math.min(...t.rivals.map((r) => r.speed));
+      // A tight field: the back marker isn't far off the leader.
+      expect(slow / lead).toBeGreaterThan(0.8);
+      // A faster car brings out faster rivals; the leader runs just under its top speed.
+      const bubble = racePace(t, CAR_MODELS.bubble.maxSpeed);
+      const roadster = racePace(t, CAR_MODELS.roadster.maxSpeed);
+      expect(roadster).toBeGreaterThan(bubble);
+      expect(lead * roadster).toBeLessThan(CAR_MODELS.roadster.maxSpeed);
+      // And they finish sooner for it.
+      expect(rivalFinish(t, t.rivals[0]!, 2, roadster)).toBeLessThan(
+        rivalFinish(t, t.rivals[0]!, 2, bubble),
+      );
     }
   });
 

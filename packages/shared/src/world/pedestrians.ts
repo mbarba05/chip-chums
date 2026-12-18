@@ -98,7 +98,11 @@ function sidewalkLines(): Line[] {
         ? MAIN_NORTH
         : sideOf('oak').at + WALK_OFFSET
       : street.from + 2;
-    const end = street.joins.to ? sideOf('oak').at - WALK_OFFSET : street.to - 2;
+    // The street it runs into at its far end (Maple and Birch: Oak; Birch: Speedway Drive).
+    const into = SIDE_STREETS.find(
+      (o) => o.along !== street.along && Math.abs(o.at - street.to) <= LANE_ROAD,
+    );
+    const end = street.joins.to && into ? into.at - WALK_OFFSET : street.to - 2;
     for (const side of [-1, 1])
       lines.push([
         streetPoint(street, start, side * WALK_OFFSET),
