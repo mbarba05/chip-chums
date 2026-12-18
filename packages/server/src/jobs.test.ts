@@ -3,6 +3,8 @@ import {
   MAIL_FEE,
   MAIL_MAX_BONUS,
   MAIL_ROUND,
+  MAIL_TRUCK_REACH,
+  MAIL_TRUCK_SPOT,
   mailboxFor,
   ROAD,
   VALET_PICKUP,
@@ -57,6 +59,9 @@ interface ServerCar {
   z: number;
   rotY: number;
   kind: string;
+  model?: string;
+  ownerId?: string | null;
+  driver?: string | null;
   guest?: { where: string } | null;
 }
 const lot = () =>
@@ -432,6 +437,49 @@ describe('the mail carrier job', () => {
     const before = c.session.account.cash;
     post(c, slow.left.at(-1)!);
     expect(c.session.account.cash).toBe(before + MAIL_FEE);
+  });
+
+  it('brings a mail truck to the post office that only the carrier can drive, and posts from its window', () => {
+    // Signing on at the post office's own board.
+    const postBoard = CASINO_FLOOR.stations.find((s) => s.id === 'post-board')!;
+    const c = joined('Pat');
+    Object.assign(c.session, { x: postBoard.x, z: postBoard.z, level: 0 });
+    c.send({ type: 'startJob', job: 'mail' });
+    expect(c.session.job).toBe('mail');
+    const trucks = () => [...lot().values()].filter((car) => car.kind === 'work');
+    expect(trucks()).toHaveLength(1);
+    const truck = trucks()[0]!;
+    expect(truck).toMatchObject({ model: 'mailtruck', ownerId: c.session.id, ...MAIL_TRUCK_SPOT });
+    // Someone else can't take it (or steal it).
+    const thief = joined('Tom');
+    Object.assign(thief.session, { x: truck.x + 2, z: truck.z, level: 0 });
+    thief.send({ type: 'enterCar', carId: truck.id });
+    expect(thief.last('error')?.message).toMatch(/Pat’s truck/);
+    thief.send({ type: 'stealCar', carId: truck.id });
+    expect(thief.last('error')).toBeDefined();
+    expect(truck.driver).toBeNull();
+    // The carrier gets in and drives up beside a mailbox: posted from the window.
+    Object.assign(c.session, { x: truck.x + 2, z: truck.z, level: 0 });
+    c.send({ type: 'enterCar', carId: truck.id });
+    expect(c.session.carId).toBe(truck.id);
+    const [first, second] = myJob(c).mail!.left;
+    const cash = c.session.account.cash;
+    const box = mailboxFor(first!)!;
+    Object.assign(truck, { x: box.x + MAIL_TRUCK_REACH + 3, z: box.z });
+    c.send({ type: 'deliverMail', houseId: first! });
+    expect(c.last('error')?.message).toMatch(/Pull up/);
+    Object.assign(truck, { x: box.x + MAIL_TRUCK_REACH - 0.5, z: box.z });
+    c.send({ type: 'deliverMail', houseId: first! });
+    expect(c.session.account.cash).toBe(cash + MAIL_FEE);
+    // In any other car, you have to get out.
+    c.session.carId = 'street-1';
+    c.send({ type: 'deliverMail', houseId: second! });
+    expect(c.last('error')?.message).toMatch(/Get out/);
+    c.session.carId = truck.id;
+    // Off shift: the truck goes back (with you out of it).
+    c.send({ type: 'quitJob' });
+    expect(trucks()).toHaveLength(0);
+    expect(c.session.carId).toBeNull();
   });
 
   it('ends the round when you quit or switch jobs', () => {

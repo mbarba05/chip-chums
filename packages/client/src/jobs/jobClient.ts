@@ -11,6 +11,7 @@ import {
   CAR_MODELS,
   JOBS,
   MAILBOX_REACH,
+  MAIL_TRUCK_REACH,
   MAIL_FEE,
   mailBonus,
   mailboxFor,
@@ -188,6 +189,24 @@ export class JobClient {
     }));
   }
 
+  /** From the mail truck's window: the mailbox on your round it's pulled up beside, if any. */
+  truckPoint(x: number, z: number): InteractionPoint | undefined {
+    const m = this.mailStops().find((s) => Math.hypot(s.x - x, s.z - z) <= MAIL_TRUCK_REACH);
+    return m
+      ? {
+          id: m.houseId,
+          x: m.x,
+          z: m.z,
+          radius: MAIL_TRUCK_REACH,
+          label: `post the letter for ${m.address}`,
+          detail: `From the window · +${MAIL_FEE} cash`,
+          kind: 'mail',
+          level: 0,
+          key: 'F',
+        }
+      : undefined;
+  }
+
   /** Where the town map should pin: the nearest mailbox on your round. */
   mapPin(): MapPin | null {
     const next = this.mailStops()[0];
@@ -298,7 +317,7 @@ export class JobClient {
     const leftS = Math.max(0, Math.ceil((round.parMs - took) / 1000));
     const clock = `${Math.floor(leftS / 60)}:${String(leftS % 60).padStart(2, '0')}`;
     const line = next
-      ? `Post the letter for ${next.address} (${round.total - round.left.length + 1} of ${round.total}) · it’s pinned on your map`
+      ? `Post the letter for ${next.address} (${round.total - round.left.length + 1} of ${round.total}) · pinned on your map${this.host.drivingId() ? '' : ' · 🚚 hop in your mail truck'}`
       : 'Picking up the next bag…';
     const tipLine =
       leftS > 0

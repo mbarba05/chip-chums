@@ -64,8 +64,10 @@ export function buildCarMesh(modelId: CarModelId, color: string): Parts {
   const bodyH = low ? 0.6 : 0.8;
   // The body, and the cabin on top (a pickup's cabin sits forward, leaving a bed).
   addMesh(root, new THREE.BoxGeometry(W, bodyH, L), paint, { y: 0.35 + bodyH / 2 });
-  const cabinL = modelId === 'pickup' ? L * 0.38 : modelId === 'bubble' ? L * 0.62 : L * 0.5;
-  const cabinZ = modelId === 'pickup' ? L * 0.12 : -L * 0.04;
+  // A pickup's or a mail truck's cabin sits forward (a bed, or the mail, behind it).
+  const forward = modelId === 'pickup' || modelId === 'mailtruck';
+  const cabinL = forward ? L * 0.36 : modelId === 'bubble' ? L * 0.62 : L * 0.5;
+  const cabinZ = forward ? L * 0.15 : -L * 0.04;
   const cabinH = model.height - 0.35 - bodyH;
   const cabin: THREE.Object3D[] = [];
   const top = 0.35 + bodyH;
@@ -147,6 +149,46 @@ export function buildCarMesh(modelId: CarModelId, color: string): Parts {
       y: 0.35 + bodyH + 0.01,
       z: -L * 0.27,
     });
+  }
+  if (modelId === 'mailtruck') {
+    // The mail: a tall box behind the cab, striped red and blue, a letter on each side.
+    const back = -L / 2 + 0.05;
+    const front = cabinZ - cabinL / 2 - 0.05;
+    const boxL = front - back;
+    const boxH = model.height - top;
+    const boxZ = (front + back) / 2;
+    addMesh(root, new THREE.BoxGeometry(W * 0.98, boxH, boxL), paint, {
+      y: top + boxH / 2,
+      z: boxZ,
+    });
+    for (const [color, y] of [
+      ['#3a5bd9', 0.55],
+      ['#e8414b', 0.38],
+    ] as const)
+      addMesh(root, new THREE.BoxGeometry(W * 1.0, 0.12, boxL + 0.02), noOutline(toon(color)), {
+        y: top + boxH * y,
+        z: boxZ,
+      });
+    const logo = noOutline(
+      new THREE.MeshBasicMaterial({
+        map: canvasTexture(128, 128, (c) => {
+          c.font = `96px ${FONT}`;
+          c.textAlign = 'center';
+          c.textBaseline = 'middle';
+          c.fillText('📬', 64, 70);
+        }),
+        transparent: true,
+      }),
+    );
+    for (const sx of [-1, 1]) {
+      const plate = addMesh(root, new THREE.PlaneGeometry(0.9, 0.9), logo, {
+        x: sx * (W * 0.49 + 0.02),
+        y: top + boxH * 0.78,
+        z: boxZ,
+      });
+      plate.rotation.y = (sx * Math.PI) / 2;
+      plate.castShadow = false;
+    }
   }
   // Bumpers.
   for (const s of [-1, 1])
@@ -283,8 +325,8 @@ export class CarFleet {
     e.snap = snap;
     // Owned cars wear their owner's name.
     const label =
-      snap.kind === 'owned' && snap.ownerName
-        ? `${snap.ownerName}’s ${CAR_MODELS[snap.model].name}`
+      (snap.kind === 'owned' || snap.kind === 'work') && snap.ownerName
+        ? `${snap.kind === 'work' ? '📬 ' : ''}${snap.ownerName}’s ${CAR_MODELS[snap.model].name}`
         : null;
     if (label && !e.parts.tag) {
       e.parts.tag = ownerTag(label);

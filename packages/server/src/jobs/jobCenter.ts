@@ -37,6 +37,8 @@ import {
   atValetPickup,
   bayAt,
   departureRoute,
+  MAIL_TRUCK_REACH,
+  MAIL_TRUCK_SPOT,
   mailBonus,
   mailPar,
   mailboxFor,
@@ -71,6 +73,8 @@ interface Shift {
   done: number;
   /** A mail carrier's round: the houses left, how many it had, when it started, and par. */
   round?: { left: string[]; total: number; since: number; parMs: number };
+  /** The mail truck that came with it. */
+  truckId?: string | undefined;
 }
 
 interface Pose {
@@ -152,7 +156,11 @@ export class JobCenter {
     }
     const shift: Shift = { job, earned: 0, done: 0 };
     this.shifts.set(session.id, shift);
-    if (job === 'mail') this.newRound(shift, session, now);
+    if (job === 'mail') {
+      this.newRound(shift, session, now);
+      // The truck waits by the post office (if something's parked in its bay, you walk it).
+      shift.truckId = this.lot.spawnWork(session, 'mailtruck', MAIL_TRUCK_SPOT)?.id;
+    }
     this.dress(session, job);
     this.sendJob(session);
     this.sendDesk();
@@ -173,6 +181,9 @@ export class JobCenter {
 
   /** Off shift: hand back the keys to whatever they were doing (the keys stay in the car). */
   private release(session: Session): void {
+    const truck = this.shifts.get(session.id)?.truckId;
+    const car = truck ? this.lot.cars.get(truck) : undefined;
+    if (car) this.lot.remove(car);
     this.shifts.delete(session.id);
     this.dress(session, null);
     for (const g of this.guests.values()) {
@@ -195,13 +206,14 @@ export class JobCenter {
     this.lobby.broadcast({ type: 'onShift', playerId: session.id, job });
   }
 
+  /** At a job board: the one on Main Street, or the post office's. */
   private atBoard(session: Session): boolean {
-    const board = this.lobby.layout.stations.find((s) => s.kind === 'jobs');
-    return (
-      !!board &&
-      session.level === 0 &&
-      Math.hypot(session.x - board.x, session.z - board.z) <=
-        board.interactRadius + SERVER_CONFIG.moveTolerance
+    return this.lobby.layout.stations.some(
+      (board) =>
+        board.kind === 'jobs' &&
+        session.level === 0 &&
+        Math.hypot(session.x - board.x, session.z - board.z) <=
+          board.interactRadius + SERVER_CONFIG.moveTolerance,
     );
   }
 
@@ -447,11 +459,18 @@ export class JobCenter {
     const box = mailboxFor(houseId);
     if (!box || !round.left.includes(houseId))
       return this.host.fail(session, 'illegal_action', 'You’ve no letter for that house');
-    if (
-      session.level !== 0 ||
-      Math.hypot(session.x - box.x, session.z - box.z) > MAILBOX_REACH + SERVER_CONFIG.moveTolerance
-    )
-      return this.host.fail(session, 'too_far', 'Walk up to the mailbox');
+    // On foot at the mailbox, or at the wheel of your truck pulled up beside it.
+    const truck = session.carId ? this.lot.cars.get(session.carId) : undefined;
+    if (session.carId && (!truck || truck.id !== shift.truckId))
+      return this.host.fail(session, 'illegal_action', 'Get out of the car first');
+    const at = truck ?? session;
+    const reach = (truck ? MAIL_TRUCK_REACH : MAILBOX_REACH) + SERVER_CONFIG.moveTolerance;
+    if (session.level !== 0 || Math.hypot(at.x - box.x, at.z - box.z) > reach)
+      return this.host.fail(
+        session,
+        'too_far',
+        truck ? 'Pull up to the curb by the mailbox' : 'Walk up to the mailbox',
+      );
     round.left = round.left.filter((id) => id !== houseId);
     const now = this.host.now();
     const done = round.left.length === 0;

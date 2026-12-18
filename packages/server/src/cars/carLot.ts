@@ -54,7 +54,7 @@ export interface Car extends Pose {
   id: string;
   model: CarModelId;
   color: string;
-  kind: 'street' | 'owned' | 'valet';
+  kind: 'street' | 'owned' | 'valet' | 'work';
   /** Where a street car lives, and goes back to after being stolen. */
   home: Pose;
   ownerAccountId: string | null;
@@ -306,6 +306,32 @@ export class CarLot {
     return car;
   }
 
+  /** A car that comes with a job (the mail truck), only for this player. Null if its spot's taken. */
+  spawnWork(session: Session, model: CarModelId, pose: Pose): Car | null {
+    if (!this.clear(pose, CAR_MODELS[model].length)) return null;
+    const now = this.host.now();
+    const car: Car = {
+      ...pose,
+      id: `work-${randomHex(4)}`,
+      model,
+      color: CAR_MODELS[model].colors[0]!,
+      kind: 'work',
+      home: pose,
+      ownerAccountId: null,
+      ownerName: session.name ?? null,
+      ownerId: session.id,
+      driver: null,
+      hotwiredBy: null,
+      theft: null,
+      idleSince: now,
+      lastDriveAt: now,
+      lastHonkAt: 0,
+    };
+    this.cars.set(car.id, car);
+    this.update(car);
+    return car;
+  }
+
   /** No other car is in the way of a car this long here. */
   clear(pose: Pose, length: number, except?: string): boolean {
     const hull = carHull(pose, length);
@@ -429,13 +455,14 @@ export class CarLot {
       (car.kind === 'owned' &&
         car.ownerAccountId !== null &&
         car.ownerAccountId === session.account.id) ||
-      car.hotwiredBy === session.id;
+      car.hotwiredBy === session.id ||
+      (car.kind === 'work' && car.ownerId === session.id);
     if (!yours) {
       return this.host.fail(
         session,
         'illegal_action',
-        car.kind === 'owned'
-          ? `That’s ${car.ownerName ?? 'someone'}’s car`
+        car.kind === 'owned' || car.kind === 'work'
+          ? `That’s ${car.ownerName ?? 'someone'}’s ${car.kind === 'work' ? 'truck' : 'car'}`
           : car.kind === 'valet'
             ? this.jobs.shiftOf(session)?.job === 'valet'
               ? car.guest?.where === 'car'
@@ -573,6 +600,8 @@ export class CarLot {
       return this.host.fail(session, 'illegal_action', 'That car has a fancy alarm. Better not!');
     if (car.kind === 'valet')
       return this.host.fail(session, 'illegal_action', 'A guest’s car: the valet has the keys');
+    if (car.kind === 'work')
+      return this.host.fail(session, 'illegal_action', 'Stealing a mail truck is a federal matter');
     if (!this.near(session, car)) return this.host.fail(session, 'too_far', 'Walk up to the car');
     if (car.driver) return this.host.fail(session, 'illegal_action', 'Someone’s driving it');
     if (car.hotwiredBy === session.id)

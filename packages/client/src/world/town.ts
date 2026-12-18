@@ -2,7 +2,7 @@
  * The town around the casino, built from the shared layout: the side streets
  * of houses (Maple Lane off the west end of Main Street, Oak Street across the
  * top of town and Birch Lane off that), Chip Park (lawns, a fountain, a pond
- * and benches) off the east end, and the car dealership. Main Street itself,
+ * and benches) off the east end, the car dealership, and the post office. Main Street itself,
  * its shops and the lamps are built with the rest of the street in outside.ts.
  *
  * Everything here is static, so it's merged into a few meshes per color at
@@ -22,6 +22,10 @@ import {
   PARK_GATE,
   PARK_TREES,
   POND,
+  POST_BOARD,
+  POST_OFFICE,
+  POST_OFFICE_BAY,
+  POST_OFFICE_YARD,
   ROAD,
   SIDE_STREETS,
   STREET,
@@ -34,6 +38,7 @@ import * as THREE from 'three';
 import { mergeStatic } from '../style/merge';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { buildCarMesh } from './carFleet';
+import { addJobBoard } from './valetLot';
 
 export interface Town {
   root: THREE.Group;
@@ -48,8 +53,107 @@ export function buildTown(layout: AreaLayout): Town {
   for (const house of HOUSES) addHouse(g, house);
   addPark(g, layout);
   addDealership(g);
+  addPostOffice(g);
   const blockers = mergeStatic(g);
   return { root: g, blockers };
+}
+
+// ------------------------------------------------------------------ the post office
+
+/**
+ * The post office: a brick block with a white cornice, a big sign and a flag, a paved
+ * forecourt with a blue mailbox and its job board, and the truck bay down the east side.
+ */
+function addPostOffice(g: THREE.Group): void {
+  const { minX, maxX, minZ, maxZ } = POST_OFFICE;
+  const width = maxX - minX;
+  const depth = maxZ - minZ;
+  const cx = (minX + maxX) / 2;
+  const cz = (minZ + maxZ) / 2;
+  const height = 6;
+  addMesh(g, new THREE.BoxGeometry(width, height, depth), toon('#b5523b'), {
+    x: cx,
+    y: height / 2,
+    z: cz,
+  }).userData.blocker = true;
+  const white = toon('#f3f0ff');
+  addMesh(g, new THREE.BoxGeometry(width + 0.6, 0.6, depth + 0.6), white, {
+    x: cx,
+    y: height + 0.3,
+    z: cz,
+  });
+  // Paving: the forecourt and the bay, with white lines either side of the bay.
+  const paving = noOutline(toon('#a9a4bd'));
+  for (const r of [POST_OFFICE_YARD, POST_OFFICE_BAY])
+    flat(
+      g,
+      r.maxX - r.minX,
+      r.maxZ - r.minZ,
+      paving,
+      (r.minX + r.maxX) / 2,
+      (r.minZ + r.maxZ) / 2,
+      0.025,
+    );
+  for (const x of [POST_OFFICE_BAY.minX + 0.2, POST_OFFICE_BAY.maxX - 0.2])
+    flat(g, 0.18, 9, noOutline(white), x, POST_OFFICE_BAY.minZ + 5, 0.035);
+  // The front: steps up to double doors, windows either side, and the sign over them.
+  const front = maxZ + 0.02;
+  const dark = toon('#2a1838');
+  addMesh(g, new THREE.BoxGeometry(3, 0.2, 1.2), white, { x: cx, y: 0.1, z: maxZ + 0.6 });
+  addMesh(g, new THREE.BoxGeometry(2.4, 3, 0.1), toon('#3a5bd9'), { x: cx, y: 1.6, z: front });
+  addMesh(g, new THREE.BoxGeometry(0.06, 3, 0.12), dark, { x: cx, y: 1.6, z: front + 0.01 });
+  const glass = noOutline(toon('#bfeeff'));
+  for (const dx of [-4.5, 4.5]) {
+    addMesh(g, new THREE.BoxGeometry(2.6, 2, 0.1), glass, { x: cx + dx, y: 2.4, z: front });
+    addMesh(g, new THREE.BoxGeometry(2.9, 0.2, 0.25), white, {
+      x: cx + dx,
+      y: 1.35,
+      z: front + 0.05,
+    });
+  }
+  const sign = canvasTexture(768, 128, (c, w, h) => {
+    c.fillStyle = '#1e3a8a';
+    c.fillRect(0, 0, w, h);
+    c.strokeStyle = PALETTE.gold;
+    c.lineWidth = 8;
+    c.strokeRect(6, 6, w - 12, h - 12);
+    c.fillStyle = '#ffffff';
+    c.font = `900 64px ${FONT}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText('📮 POST OFFICE', w / 2, h / 2 + 4);
+  });
+  addMesh(g, new THREE.PlaneGeometry(9, 1.5), noOutline(toon('#ffffff', { map: sign })), {
+    x: cx,
+    y: 4.4,
+    z: front + 0.03,
+  }).castShadow = false;
+  // A flagpole at the corner, flying blue and red.
+  const poleX = maxX - 0.8;
+  addMesh(g, new THREE.CylinderGeometry(0.08, 0.08, 9, 8), white, {
+    x: poleX,
+    y: 4.5,
+    z: maxZ + 1.4,
+  });
+  addMesh(g, new THREE.BoxGeometry(0.04, 0.6, 1.6), toon('#3a5bd9'), {
+    x: poleX,
+    y: 8.4,
+    z: maxZ + 2.2,
+  });
+  addMesh(g, new THREE.BoxGeometry(0.04, 0.4, 1.6), toon('#e8414b'), {
+    x: poleX,
+    y: 7.9,
+    z: maxZ + 2.2,
+  });
+  // A blue drop box by the steps.
+  const blue = toon('#3a5bd9');
+  addMesh(g, new THREE.BoxGeometry(0.9, 1.1, 0.8), blue, { x: cx + 2.6, y: 0.65, z: maxZ + 1.4 });
+  addMesh(g, new THREE.CylinderGeometry(0.45, 0.45, 0.8, 12, 1, false, 0, Math.PI), blue, {
+    x: cx + 2.6,
+    y: 1.2,
+    z: maxZ + 1.4,
+  }).rotation.set(Math.PI / 2, 0, Math.PI / 2);
+  addJobBoard(g, POST_BOARD);
 }
 
 // ------------------------------------------------------------------ Chip Motors

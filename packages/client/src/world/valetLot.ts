@@ -249,9 +249,8 @@ function addStand(g: THREE.Group): void {
   );
 }
 
-/** The job board: a cork board on legs, with notices pinned to it. */
-function addJobBoard(g: THREE.Group): void {
-  const { x, z } = JOB_BOARD;
+/** A job board: a cork board on legs, with notices pinned to it (facing +z). */
+export function addJobBoard(g: THREE.Group, { x, z } = JOB_BOARD): void {
   const wood = toon(PALETTE.woodDark);
   for (const dx of [-1, 1])
     addMesh(g, new THREE.BoxGeometry(0.12, 2.4, 0.12), wood, { x: x + dx * 1.05, y: 1.2, z });

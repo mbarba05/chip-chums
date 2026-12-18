@@ -333,10 +333,11 @@ export interface CarSnapshot {
   z: number;
   rotY: number;
   /**
-   * Parked on the street (anyone can steal it), someone's own car, or a guest's car
-   * a valet is looking after (ownerId is the valet: only they can drive it).
+   * Parked on the street (anyone can steal it), someone's own car, a guest's car
+   * a valet is looking after (ownerId is the valet: only they can drive it), or one that
+   * comes with a job (the mail truck: ownerId is the carrier).
    */
-  kind: 'street' | 'owned' | 'valet';
+  kind: 'street' | 'owned' | 'valet' | 'work';
   /** A valet guest's car: the guest beside it, or waiting at the valet stand for it. */
   guest?: ValetGuestView | null;
   /** The owner's name, for owned cars. */

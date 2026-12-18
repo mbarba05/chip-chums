@@ -9,6 +9,8 @@ import { isWalkable, levelOf, type AreaLayout, type StationLayout } from '@chip-
 import { formatStakes } from './casino';
 
 export interface InteractionPoint {
+  /** The key to press, if not E. */
+  key?: string;
   id: string;
   x: number;
   z: number;
