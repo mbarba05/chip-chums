@@ -21,11 +21,11 @@ export type Watched = Grandstand['track'];
 
 /** How many fans fill each track's stands for a race, and how many come anyway. */
 const CROWDS: Record<Watched, { crowd: number; regulars: number }> = {
-  oval: { crowd: 14, regulars: 3 },
-  // Chip Downs, the horse track: races every few minutes, so there's always a crowd.
-  downs: { crowd: 12, regulars: 3 },
-  dirt: { crowd: 6, regulars: 2 },
-  ridge: { crowd: 6, regulars: 2 },
+  oval: { crowd: 28, regulars: 6 },
+  // Chip Downs, the horse track: a handful between races, the stands packed while one runs.
+  downs: { crowd: 22, regulars: 4 },
+  dirt: { crowd: 12, regulars: 3 },
+  ridge: { crowd: 12, regulars: 3 },
 };
 /** Close enough to see them (the fog hides them past this). */
 const SEEN_FROM = 110;

@@ -5,6 +5,8 @@ import {
   SLAP_REACH,
   SLAP_THROW,
   isWalkable,
+  pedestrianPose,
+  pedestrians,
   slapLanding,
 } from '@chip-chums/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -106,5 +108,40 @@ describe('where a slap lands you', () => {
     // On top of each other: thrown backwards from the way they face.
     const back = slapLanding(CASINO_FLOOR, { x: -9, z: 20 }, { x: -9, z: 20, level: 0 }, 0);
     expect(back.z).toBeLessThan(20);
+  });
+});
+
+describe('slapping the townsfolk', () => {
+  /** A townsperson out walking right now, and Ann put beside them. */
+  function besideAWalker() {
+    for (const p of pedestrians()) {
+      const pose = pedestrianPose(p, time / 1000);
+      if (pose.activity !== 'walk') continue;
+      Object.assign(a.session, { x: pose.x + 1, z: pose.z, level: 0 });
+      return { p, pose };
+    }
+    throw new Error('nobody out walking');
+  }
+
+  it('knocks one flying for everyone, once, and only up close', () => {
+    // Find a moment when someone's out walking.
+    while (!pedestrians().some((p) => pedestrianPose(p, time / 1000).activity === 'walk'))
+      time += 10_000;
+    const { p, pose } = besideAWalker();
+    a.send({ type: 'slap', targetId: p.id });
+    const slap = b.last('slapped')!;
+    expect(slap).toMatchObject({ by: a.session.id, target: p.id });
+    expect(Math.hypot(slap.from.x - pose.x, slap.from.z - pose.z)).toBeLessThan(4);
+    // Down already: no second slap.
+    a.clear();
+    time += SLAP_COOLDOWN_MS;
+    Object.assign(a.session, { x: pose.x + 1, z: pose.z });
+    a.send({ type: 'slap', targetId: p.id });
+    expect(a.last('slapped')).toBeUndefined();
+    // Far away: too far.
+    time += SLAP_DOWN_MS;
+    Object.assign(a.session, { x: pose.x + 60, z: pose.z });
+    a.send({ type: 'slap', targetId: p.id });
+    expect(a.last('error')?.code).toBe('too_far');
   });
 });

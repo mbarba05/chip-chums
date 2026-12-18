@@ -1,10 +1,11 @@
 /**
  * Slapped critters, flying and flat on their backs (see the shared slap.ts). Each one is
- * drawn here on top of wherever it would otherwise be: tumbling head over heels along an
- * arc from where it was hit to where it lands, a bounce, lying flat seeing stars, then
- * getting back up.
+ * drawn here on top of wherever it would otherwise be, as a floppy ragdoll: knocked off
+ * their feet backwards along an arc, limbs flailing, a thump and a bounce, arms and legs
+ * flopping out and settling spread-eagled, seeing stars, then getting back up.
  */
 import { SLAP_DOWN_MS, SLAP_FLIGHT_MS } from '@chip-chums/shared';
+import type * as THREE from 'three';
 import type { CharacterRig } from '../characters/character';
 
 interface Knockout {
@@ -15,8 +16,10 @@ interface Knockout {
   y: number;
   /** Which way they face while flying: back toward whoever slapped them. */
   facing: number;
-  /** A little sideways spin, different each time. */
+  /** A little sideways roll, different each time (−1..1). */
   twist: number;
+  /** Per-limb randomness so no two falls flop the same. */
+  seed: number[];
 }
 
 const FLIGHT = SLAP_FLIGHT_MS / 1000;
@@ -37,7 +40,15 @@ export class Knockouts {
     y: number,
   ): void {
     const facing = Math.atan2(from.x - to.x, from.z - to.z);
-    this.active.set(id, { from, to, start: time, y, facing, twist: Math.random() * 2 - 1 });
+    this.active.set(id, {
+      from,
+      to,
+      start: time,
+      y,
+      facing,
+      twist: Math.random() * 2 - 1,
+      seed: Array.from({ length: 6 }, () => Math.random()),
+    });
   }
 
   /** Down right now (in the air or on the floor). */
@@ -68,27 +79,56 @@ export class Knockouts {
       this.active.delete(id);
       root.rotation.order = 'XYZ';
       root.rotation.x = root.rotation.z = 0;
+      for (const leg of rig.legs) leg.rotation.z = 0;
+      rig.head.rotation.set(0, 0, 0);
       return false;
     }
     root.rotation.order = 'YXZ';
     root.rotation.y = k.facing;
     const at = this.spot(id, time)!;
+    const [a, b, c, d, e, f] = k.seed as [number, number, number, number, number, number];
+    // How spread-eagled the limbs are: flung out in the air, a flop on landing, settling.
+    let fling: number;
+    let wobble: number;
     if (since < FLIGHT) {
-      // Up and over: a full backflip and a bit, with a twist.
+      // Knocked clean off the feet: tipping over backwards (a little past flat, then back),
+      // rolling a bit to one side, limbs whipping about.
       const t = since / FLIGHT;
-      root.position.set(at.x, k.y + 4 * ARC * t * (1 - t) + 0.3 * t, at.z);
-      root.rotation.x = -t * Math.PI * 2.5;
-      root.rotation.z = k.twist * Math.sin(t * Math.PI) * 0.8;
-      return true;
+      root.position.set(at.x, k.y + 4 * ARC * t * (1 - t) + 0.25 * t, at.z);
+      root.rotation.x = (-Math.PI / 2) * Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.5) * 1.1;
+      root.rotation.z = k.twist * Math.sin(t * Math.PI) * 0.6;
+      fling = Math.min(1, t * 4);
+      wobble = 1;
+      // The head snaps forward from the hit, then lolls back.
+      rig.head.rotation.x = 0.7 * Math.sin(Math.min(1, t * 2.5) * Math.PI) - 0.3 * t;
+    } else {
+      // Thump: a bounce, a small rock side to side, then still. Then back up at the end.
+      const down = since - FLIGHT;
+      const bounce = Math.max(0, Math.sin(Math.min(down / 0.35, 1) * Math.PI)) * 0.3;
+      const left = DOWN - since;
+      const up = left < GET_UP ? 1 - left / GET_UP : 0;
+      const settle = Math.exp(-down * 4);
+      root.position.set(at.x, k.y + 0.25 * (1 - up) + bounce, at.z);
+      root.rotation.x = (-Math.PI / 2) * (1 - up * up) * (1 - 0.1 * settle);
+      root.rotation.z = k.twist * 0.25 * Math.sin(down * 9) * settle * (1 - up);
+      fling = (0.75 + 0.25 * settle) * (1 - up);
+      wobble = settle;
+      // Head flops to one side while lying there.
+      rig.head.rotation.x = (-0.25 + 0.3 * Math.sin(down * 11) * settle) * (1 - up);
+      rig.head.rotation.z = (k.twist >= 0 ? 0.45 : -0.45) * (1 - settle) * (1 - up);
     }
-    // Landed: a bounce, then flat on the back, then up again.
-    const down = since - FLIGHT;
-    const bounce = Math.max(0, Math.sin(Math.min(down / 0.35, 1) * Math.PI)) * 0.35;
-    const left = DOWN - since;
-    const up = left < GET_UP ? 1 - left / GET_UP : 0;
-    root.position.set(at.x, k.y + 0.25 * (1 - up) + bounce, at.z);
-    root.rotation.x = (-Math.PI / 2) * (1 - up * up);
-    root.rotation.z = 0;
+    // Limbs: thrown out wide plus a wild, damped flail, each its own way.
+    const flail = (speed: number, phase: number) => Math.sin(since * speed + phase * 6.28) * wobble;
+    const [left, right] = rig.arms as [THREE.Group, THREE.Group];
+    left.rotation.z = -(0.35 + (1.6 + 0.4 * a) * fling) + 0.5 * flail(17, a);
+    right.rotation.z = 0.35 + (1.6 + 0.4 * b) * fling + 0.5 * flail(15, b);
+    left.rotation.x = -0.6 * fling * c + 0.7 * flail(13, c);
+    right.rotation.x = -0.6 * fling * d + 0.7 * flail(19, d);
+    const [hipL, hipR] = rig.legs as [THREE.Group, THREE.Group];
+    hipL.rotation.z = -(0.45 + 0.2 * e) * fling + 0.2 * flail(14, e);
+    hipR.rotation.z = (0.45 + 0.2 * f) * fling + 0.2 * flail(16, f);
+    hipL.rotation.x = -0.5 * fling + 0.5 * flail(12, f);
+    hipR.rotation.x = -0.3 * fling + 0.5 * flail(18, e);
     return true;
   }
 }

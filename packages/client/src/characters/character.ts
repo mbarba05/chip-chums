@@ -28,6 +28,9 @@ export interface CharacterLook extends Avatar {
 export interface CharacterRig {
   root: THREE.Group;
   head: THREE.Group;
+  /** Shoulder and hip pivots (left, right), for a ragdoll to throw about. */
+  arms: THREE.Group[];
+  legs: THREE.Group[];
   /** Advance the walk/idle animation. `speed` is in world units per second. */
   animate(time: number, speed: number): void;
   /** Switch between the standing and seated pose. */
@@ -326,6 +329,8 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
   return {
     root,
     head,
+    arms,
+    legs,
     setSitting(value, lift = SIT_LIFT) {
       pose.position.y = value ? lift : 0;
       if (value === sitting) return;

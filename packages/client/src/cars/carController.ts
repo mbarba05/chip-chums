@@ -60,6 +60,9 @@ const PERSONAL_SPACE = 0.35;
 
 export const DRIVE_HELP = 'W/S drive · A/D steer · Shift boost · H honk · E get out';
 
+/** Seconds after letting go of a look before the camera heads back behind the car. */
+const RECENTRE_DELAY = 1;
+
 export class CarController {
   /** Horns blaring now, by car: each one's stop. */
   private readonly horns = new Map<string, () => void>();
@@ -262,6 +265,9 @@ export class CarController {
     return this.driving ? { carId: this.driving.carId, ...this.driving.pose } : null;
   }
 
+  /** Seconds since the mouse was last held to look round from the driver's seat. */
+  private lookIdle = 99;
+
   driveFrame(dt: number, looking: boolean): boolean {
     const d = this.driving;
     if (!d) return false;
@@ -292,15 +298,17 @@ export class CarController {
     }
     player.teleport(d.pose.x, d.pose.z, d.pose.rotY, 0);
     sound.setEngine(d.pose.speed, model.maxSpeed);
-    // The camera swings round behind the car as it moves, unless you're holding the mouse
-    // down to look round: then it stays where you point it.
-    if (!looking && Math.abs(d.pose.speed) > 1.5) {
+    // GTA-style: look round freely while the mouse is held; about a second after letting go
+    // the camera eases back behind the car (gently at first), then trails it through turns.
+    this.lookIdle = looking ? 0 : this.lookIdle + dt;
+    if (this.lookIdle > RECENTRE_DELAY && Math.abs(d.pose.speed) > 1.5) {
       const behind = d.pose.rotY + Math.PI;
       const diff = Math.atan2(
         Math.sin(behind - orbit.state.yaw),
         Math.cos(behind - orbit.state.yaw),
       );
-      orbit.state.yaw += diff * Math.min(1, dt * 2.2);
+      const ease = Math.min(1, (this.lookIdle - RECENTRE_DELAY) / 0.6);
+      orbit.state.yaw += diff * Math.min(1, dt * 3 * ease);
     }
     // The horn blares for as long as H is held.
     const honking = input.isDown('KeyH');
