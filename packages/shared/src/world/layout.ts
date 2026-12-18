@@ -671,10 +671,37 @@ export const SIDE_STREETS: SideStreet[] = [
 ];
 
 /**
- * A fenced lot off the west end of Oak Street, kept clear for what's coming: a shooting
- * range and a paintball course. For now: a fence, a gate and a sign.
+ * A fenced lot off the west end of Oak Street, kept clear for what's coming: the paintball
+ * course. For now: a fence, a gate and a sign.
  */
-export const FUTURE_LOT: Rect = { minX: WEST_END + 8, maxX: -100, minZ: 48, maxZ: 96 };
+export const FUTURE_LOT: Rect = { minX: WEST_END + 8, maxX: -170, minZ: 48, maxZ: 96 };
+
+/**
+ * Chip Range, beside it off Oak Street (see range.ts): a firing line of lanes facing south,
+ * targets popping up downrange, and the berm behind them.
+ */
+export const RANGE_LOT: Rect = { minX: -164, maxX: -100, minZ: 48, maxZ: 96 };
+/** The firing line (its counter), the lanes along it, and where a shooter stands. */
+export const RANGE_LINE_Z = 82;
+export const RANGE_LANE_WIDTH = 8;
+export const RANGE_LANES = Array.from({ length: 6 }, (_, i) => ({
+  lane: i,
+  x: RANGE_LOT.minX + 12 + i * RANGE_LANE_WIDTH,
+  z: RANGE_LINE_Z + 1.6,
+}));
+/** Where you walk: behind the firing line, and the way in from Oak Street's sidewalk. */
+export const RANGE_FLOOR: Rect = {
+  minX: RANGE_LOT.minX + 2,
+  maxX: RANGE_LOT.maxX - 2,
+  minZ: RANGE_LINE_Z + 0.7,
+  maxZ: RANGE_LOT.maxZ - 1,
+};
+export const RANGE_GATE: Rect = {
+  minX: -134,
+  maxX: -126,
+  minZ: RANGE_FLOOR.maxZ - 1,
+  maxZ: OAK_STREET.at - LANE_HALF + 1,
+};
 
 /** Maple Lane in the shape the rest of the town uses: its road runs along z. */
 export const MAPLE_LANE = {
@@ -1385,6 +1412,8 @@ export const CASINO_FLOOR: AreaLayout = {
         ...STAND_WALKS,
         POST_OFFICE_YARD,
         POST_OFFICE_BAY,
+        RANGE_FLOOR,
+        RANGE_GATE,
         PARK,
         PARK_GATE,
         CHIP_DOWNS,

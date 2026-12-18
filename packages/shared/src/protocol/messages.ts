@@ -208,6 +208,22 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('emote'), emote: z.enum(EMOTES) }),
   /** Slap the player beside you (see slap.ts). */
   z.object({ type: z.literal('slap'), targetId: z.string().max(64) }),
+  /** Pay for a round at a Chip Range lane (see range.ts). */
+  z.object({ type: z.literal('rangeStart'), lane: z.number().int().min(0).max(9) }),
+  /** A shot, `t` ms into the round: at a target (where on it, m from its middle) or at nothing. */
+  z.object({
+    type: z.literal('rangeShot'),
+    t: z.number().min(0).max(120_000),
+    hit: z
+      .object({
+        id: z.number().int().min(0).max(999),
+        u: z.number().min(-5).max(5),
+        v: z.number().min(-5).max(5),
+      })
+      .nullable(),
+  }),
+  /** Done (out of shots or time), or walking away: settle up. */
+  z.object({ type: z.literal('rangeDone') }),
   z.object({ type: z.literal('sit'), tableId: z.string().max(32) }),
   z.object({ type: z.literal('stand') }),
   /** Hop! Only for show: it doesn't change where you can go. */
@@ -496,6 +512,12 @@ export type ServerMessage =
   | { type: 'perched'; playerId: string; seatId: string | null }
   /** Someone jumped (everyone but the jumper sees this; they already did). */
   | { type: 'jumped'; playerId: string }
+  /** Your round at the range: its targets come from `seed` (rangeTargets). */
+  | { type: 'rangeRound'; lane: number; seed: number }
+  /** Your round's over: what it scored and paid, and your best this visit. */
+  | { type: 'rangeResult'; score: number; hits: number; shots: number; prize: number; best: number }
+  /** Someone fired at the range (for the bang). */
+  | { type: 'rangeFired'; playerId: string; lane: number }
   /** Someone got slapped: flying from `from` to `to` (where they now are). */
   | {
       type: 'slapped';

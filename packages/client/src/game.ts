@@ -31,6 +31,10 @@ import {
   type ShopKind,
   type TableView,
   type TableViews,
+  RANGE_AMMO,
+  RANGE_FEE,
+  RANGE_LANES,
+  RANGE_ROUND_MS,
   SLAP_COOLDOWN_MS,
   SLAP_FLIGHT_MS,
   SLAP_REACH,
@@ -57,6 +61,7 @@ import { loadToken, saveToken } from './net/account';
 import { ServerClock } from './net/clock';
 import { Connection } from './net/connection';
 import { Knockouts } from './player/knockouts';
+import { RangeClient } from './world/rangeClient';
 import { RemotePlayers } from './net/remotePlayers';
 import { PlayerController } from './player/playerController';
 import { createOutlineEffect } from './style/toon';
@@ -97,7 +102,7 @@ import { sound } from './audio/sound';
 import { nearestTv } from './audio/soundLogic';
 import { tableCues } from './audio/tableCues';
 import { buildCasino, type CasinoScene } from './world/casino';
-import { areaInteractions, findNearest } from './world/interactions';
+import { areaInteractions, findNearest, type InteractionPoint } from './world/interactions';
 import { createVisual, type TableVisual } from './world/tableVisuals';
 
 /** Movement updates sent per second (matches the server tick). */
@@ -214,6 +219,19 @@ export class Game {
   /** Who's sitting on which bar stool or couch seat (player id → seat id). */
   private readonly perches = new Map<string, string>();
   private readonly fans = new SpeedwayFans();
+  /** A round at Chip Range, when you're shooting one. */
+  private range!: RangeClient;
+  /** Each lane at Chip Range: step up and press E. */
+  private readonly rangeLanes: InteractionPoint[] = RANGE_LANES.map((l) => ({
+    id: `lane-${l.lane}`,
+    x: l.x,
+    z: l.z,
+    radius: 1.6,
+    label: `shoot a round in lane ${l.lane + 1}`,
+    detail: `${RANGE_FEE} cash · ${RANGE_AMMO} shots · ${RANGE_ROUND_MS / 1000} s`,
+    kind: 'range',
+    level: 0,
+  }));
   /** When we last asked to stand up from a perch (performance.now), so held keys don't spam. */
   private lastStandAt = 0;
   /** Chips in our wallet, as last reported by the server. */
@@ -330,6 +348,10 @@ export class Game {
     this.cars.extraHulls = () => this.races.hulls();
     // Fans in the grandstands (out of doors only: the speedway's in the town).
     if (this.casino.outside?.speedway) this.scene.add(this.fans.group);
+    this.range = new RangeClient(this.camera, this.renderer.domElement, uiEl, (t, hit) =>
+      this.conn?.send({ type: 'rangeShot', t, hit }),
+    );
+    this.scene.add(this.range.group);
     this.jobsPanel = new JobsPanel(
       uiEl,
       (job) => this.conn?.send({ type: 'startJob', job }),
@@ -860,6 +882,16 @@ export class Game {
       const rig = this.rigOf(m.from);
       if (rig) showBubble(rig.root, { text: m.text });
     });
+    conn.on('rangeRound', (m) => {
+      this.range.start(m.lane, m.seed);
+      this.player.rotY = Math.PI; // facing downrange
+    });
+    conn.on('rangeResult', (m) => {
+      this.range.result(m);
+      this.orbit.setShot(null);
+      this.player.rig.root.visible = true;
+    });
+    conn.on('rangeFired', (m) => this.range.heard(m.lane));
     conn.on('slapped', (m) => {
       const time = this.timer.getElapsed();
       const rig = this.rigOf(m.target);
@@ -1346,7 +1378,12 @@ export class Game {
     if (inLobby) this.jobs.frame(time);
     const knocked = this.knockouts.isDown(this.me, time);
     this.player.frozen =
-      !inLobby || driving || this.cars.heist.open || this.fitting.active || knocked;
+      !inLobby ||
+      driving ||
+      this.cars.heist.open ||
+      this.fitting.active ||
+      knocked ||
+      this.range.busy;
     // Looking round while walking (mouse held) only looks: you keep walking the way you were
     // headed when you pressed.
     // Let go while still walking and the camera swings back round behind you; you keep on
@@ -1539,12 +1576,21 @@ export class Game {
       }
       return;
     }
+    // At the range: shooting, nothing else (Esc to stop early).
+    if (this.range.frame(dt)) conn.send({ type: 'rangeDone' });
+    if (this.range.busy) {
+      this.prompt.show(undefined);
+      this.player.rig.root.visible = false;
+      this.orbit.setShot(this.range.shot());
+      if (this.input.wasPressed('Escape')) conn.send({ type: 'rangeDone' });
+      return;
+    }
     const free = this.interactions.filter(
       (p) => p.kind !== 'seat' || ![...this.perches.values()].includes(p.id),
     );
     const near =
       findNearest(
-        [...free, ...this.jobs.mailPoints()],
+        [...free, ...this.jobs.mailPoints(), ...this.rangeLanes],
         this.player.x,
         this.player.z,
         this.player.level,
@@ -1647,6 +1693,8 @@ export class Game {
           sound.play('tv');
         } else if (near.kind === 'seat') {
           conn.send({ type: 'perch', seatId: near.id });
+        } else if (near.kind === 'range') {
+          conn.send({ type: 'rangeStart', lane: Number(near.id.replace('lane-', '')) });
         } else if (near.kind === 'mail') {
           conn.send({ type: 'deliverMail', houseId: near.id });
         } else {

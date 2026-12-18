@@ -47,6 +47,7 @@ import { MemoryAccountStore } from './accounts/memoryStore';
 import type { AccountStore } from './accounts/types';
 import { SERVER_CONFIG } from './config';
 import { CarLot } from './cars/carLot';
+import { RangeKeeper } from './range';
 import { Lobby } from './lobby';
 import { LobbyManager } from './lobbyManager';
 import { NpcDirector } from './npc/director';
@@ -233,6 +234,7 @@ export class GameServer {
   tick(): void {
     this.tickCount++;
     const now = this.now();
+    this.range.tick(now);
     for (const lobby of [...this.lobbies.lobbies.values()]) {
       for (const table of lobby.tables.values()) table.update(now);
       if (this.npcsEnabled) this.directorFor(lobby).tick(now);
@@ -242,6 +244,20 @@ export class GameServer {
     if (now - this.lastSaveAt >= SERVER_CONFIG.saveIntervalMs) this.saveAccounts();
     void this.sports.update(now);
   }
+
+  /** Rounds at Chip Range. */
+  private readonly range = new RangeKeeper({
+    now: () => this.now(),
+    fail: (session, code, message) => this.fail(session, code, message),
+    others: (session, message) => {
+      for (const m of this.lobbyOf(session)?.members.values() ?? [])
+        if (m !== session) m.send(message);
+    },
+    log: (session, cashDelta) => {
+      const id = session.account.id;
+      if (id) this.accounts.store.log(id, 'range', 0, cashDelta, this.now());
+    },
+  });
 
   // ---------------------------------------------------------------- cars
 
@@ -388,6 +404,8 @@ export class GameServer {
     session.rotY = message.rotY;
     session.lastMoveAt = now;
     lobby.moved.add(session.id);
+    // Walked off the firing line: that's the round over.
+    if (this.range.awayFromLane(session)) this.range.done(session);
   }
 
   /** Route a validated message from a ready player. */
@@ -516,6 +534,13 @@ export class GameServer {
       }
       case 'jump':
         return this.onJump(session);
+      case 'rangeStart':
+        if (!this.lobbyOf(session)) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
+        return this.range.start(session, message.lane);
+      case 'rangeShot':
+        return this.range.shot(session, message.t, message.hit);
+      case 'rangeDone':
+        return this.range.done(session);
       case 'slap':
         return this.onSlap(session, message.targetId);
       case 'emote': {
@@ -1005,6 +1030,7 @@ export class GameServer {
     if (session.perchId) this.unperch(session);
     const lobby = this.lobbyOf(session);
     session.lobbyId = null;
+    this.range.leave(session);
     if (!lobby) return;
     this.carsFor(lobby).leave(session);
     lobby.members.delete(session.id);

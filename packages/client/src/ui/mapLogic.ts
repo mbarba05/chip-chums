@@ -20,6 +20,7 @@ import {
   VALET_LOT,
   WEST_END,
   FUTURE_LOT,
+  RANGE_LOT,
 } from '@chip-chums/shared';
 
 /** The world area the map covers (x and z, in meters): the whole town, with a margin. */
@@ -114,8 +115,14 @@ export const LANDMARKS: Landmark[] = [
   },
   { icon: '🌳', name: 'Chip Park', x: FOUNTAIN.x, z: FOUNTAIN.z },
   {
+    icon: '🎯',
+    name: 'Chip Range',
+    x: (RANGE_LOT.minX + RANGE_LOT.maxX) / 2,
+    z: (RANGE_LOT.minZ + RANGE_LOT.maxZ) / 2,
+  },
+  {
     icon: '🚧',
-    name: 'Coming soon: Range & Paintball',
+    name: 'Coming soon: Paintball',
     x: (FUTURE_LOT.minX + FUTURE_LOT.maxX) / 2,
     z: (FUTURE_LOT.minZ + FUTURE_LOT.maxZ) / 2,
   },

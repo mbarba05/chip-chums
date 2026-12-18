@@ -67,7 +67,8 @@ export type SoundName =
   | 'heart'
   | 'slap'
   | 'thud'
-  | 'whoosh';
+  | 'whoosh'
+  | 'shot';
 
 export interface PlayOptions {
   /** Where it happens (quieter with distance); omit for your own sounds. */
@@ -307,6 +308,11 @@ class SoundEngine {
         this.hiss(out, t, 0.12, 'bandpass', 1200, 1.2, 0.6);
         this.tone(out, t, 0.08, 'triangle', 900, 300, 0.25);
         this.hiss(out, t + 0.08, 0.5, 'bandpass', 700, 2, 0.18);
+        break;
+      case 'shot': // a toy blaster: a sharp crack, a low thump and a little ricochet whine
+        this.hiss(out, t, 0.06, 'highpass', 1800, 0.6, 0.8);
+        this.tone(out, t, 0.12, 'square', 220, 60, 0.18);
+        this.tone(out, t + 0.02, 0.18, 'sine', 1900, 900, 0.04);
         break;
       case 'whoosh': // a swipe at thin air
         this.hiss(out, t, 0.25, 'bandpass', 900, 1.5, 0.3);

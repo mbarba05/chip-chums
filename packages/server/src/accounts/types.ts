@@ -30,7 +30,8 @@ export type LedgerKind =
   | 'lottery'
   | 'race'
   | 'job'
-  | 'sports';
+  | 'sports'
+  | 'range';
 
 export interface LedgerEntry {
   kind: LedgerKind;
