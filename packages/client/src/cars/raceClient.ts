@@ -229,8 +229,9 @@ export class RaceClient {
         if (!mesh) continue;
         const rival = t.rivals[r.index]!;
         // Off the track a couple of seconds after they finish, out of everyone's way.
-        mesh.visible = seconds < rivalFinish(t, rival, r.slot) + 2;
-        const p = rivalPose(t, rival, r.slot, seconds);
+        const pace = race.view.pace ?? 1;
+        mesh.visible = seconds < rivalFinish(t, rival, r.slot, pace) + 2;
+        const p = rivalPose(t, rival, r.slot, seconds, pace);
         setOnGround(mesh, p.x, p.z, p.rotY);
       }
     }
@@ -329,8 +330,9 @@ export class RaceClient {
         .map((r) => score(r.finishMs, r.lap * L + (r.checkpoint * L) / 4)),
       ...race.view.rivals.map((r) => {
         const rival = t.rivals[r.index]!;
-        const end = rivalFinish(t, rival, r.slot);
-        return seconds >= end ? 1e9 - end * 1000 : rivalProgress(t, rival, r.slot, seconds);
+        const pace = race.view.pace ?? 1;
+        const end = rivalFinish(t, rival, r.slot, pace);
+        return seconds >= end ? 1e9 - end * 1000 : rivalProgress(t, rival, r.slot, seconds, pace);
       }),
     ];
     const place = 1 + others.filter((o) => o > mine).length;
@@ -348,7 +350,7 @@ export class RaceClient {
       })),
       ...view.rivals.map((r) => ({
         name: `${t.rivals[r.index]!.name} 🤖`,
-        ms: rivalFinish(t, t.rivals[r.index]!, r.slot) * 1000,
+        ms: rivalFinish(t, t.rivals[r.index]!, r.slot, view.pace ?? 1) * 1000,
         you: false,
         prize: 0,
       })),

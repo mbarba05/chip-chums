@@ -28,7 +28,10 @@ import {
   TRACK_IDS,
   locateOnTrack,
   racePrize,
+  CAR_MODELS,
+  racePace,
   rivalFinish,
+  type CarModelId,
   type ErrorCode,
   type RaceView,
   type ServerMessage,
@@ -47,6 +50,8 @@ interface Racer {
   id: string;
   name: string;
   carId: string;
+  /** Their car's top speed (the rivals are paced to the fastest). */
+  top: number;
   slot: number;
   lap: number;
   checkpoint: number;
@@ -68,6 +73,7 @@ interface Race {
   clearAt: number;
   racers: Racer[];
   rivals: Array<{ index: number; slot: number }>;
+  pace: number;
 }
 
 export interface RaceHost {
@@ -105,7 +111,7 @@ export class Raceway {
     return null;
   }
 
-  join(session: Session, car: Pose & { id: string }, track: TrackId): void {
+  join(session: Session, car: Pose & { id: string; model: CarModelId }, track: TrackId): void {
     const t = TRACKS[track];
     if (this.raceOf(session))
       return this.host.fail(session, 'illegal_action', 'You’re already racing');
@@ -126,6 +132,7 @@ export class Raceway {
         clearAt: 0,
         racers: [],
         rivals: [],
+        pace: 1,
       };
       this.races.set(track, race);
     }
@@ -147,6 +154,7 @@ export class Raceway {
       id: session.id,
       name: session.name ?? 'Racer',
       carId: car.id,
+      top: CAR_MODELS[car.model].maxSpeed,
       slot,
       lap: 0,
       checkpoint: 0,
@@ -225,7 +233,7 @@ export class Raceway {
     // Your place: behind everyone (players and rivals) already home.
     const ahead =
       race.racers.filter((r) => r !== racer && r.finishMs !== null && r.finishMs <= ms).length +
-      race.rivals.filter((r) => rivalTime(race.track, r) < ms).length;
+      race.rivals.filter((r) => rivalTime(race.track, r, race.pace) < ms).length;
     racer.place = ahead + 1;
     racer.prize = racePrize(TRACKS[race.track], racer.place);
     if (racer.prize > 0) {
@@ -250,7 +258,9 @@ export class Raceway {
     race.callAt = Infinity;
     // Rivals take the slots behind the players.
     const t = TRACKS[race.track];
-    const used = Math.max(...race.racers.filter((r) => !r.out).map((r) => r.slot)) + 1;
+    const live = race.racers.filter((r) => !r.out);
+    const used = Math.max(...live.map((r) => r.slot)) + 1;
+    race.pace = racePace(t, Math.max(...live.map((r) => r.top)));
     race.rivals = t.rivals
       .map((_, index) => ({ index, slot: used + index }))
       .filter((r) => r.slot < t.grid.length);
@@ -316,6 +326,7 @@ export class Raceway {
         prize: r.prize,
       })),
       rivals: race.rivals,
+      pace: race.pace,
       records: this.records(race.track),
     };
   }
@@ -329,7 +340,11 @@ export class Raceway {
 }
 
 /** When a rival in this race crosses the line (ms after the green light). */
-export function rivalTime(track: TrackId, rival: { index: number; slot: number }): number {
+export function rivalTime(
+  track: TrackId,
+  rival: { index: number; slot: number },
+  pace = 1,
+): number {
   const t = TRACKS[track];
-  return rivalFinish(t, t.rivals[rival.index]!, rival.slot) * 1000;
+  return rivalFinish(t, t.rivals[rival.index]!, rival.slot, pace) * 1000;
 }

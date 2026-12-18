@@ -151,7 +151,7 @@ describe('the speedway', () => {
     // Placed among the rivals already home, and paid for it on the spot.
     const t = TRACKS.oval;
     const rivalsAhead = race(a)!.rivals.filter(
-      (r) => rivalFinish(t, t.rivals[r.index]!, r.slot) * 1000 < me.finishMs!,
+      (r) => rivalFinish(t, t.rivals[r.index]!, r.slot, race(a)!.pace) * 1000 < me.finishMs!,
     ).length;
     expect(me.place).toBe(rivalsAhead + 1);
     expect(me.prize).toBe(racePrize(t, me.place!));

@@ -558,6 +558,8 @@ export interface RaceView {
   }>;
   /** The computer's racers: which of the track's rivals, from which grid slot. */
   rivals: Array<{ index: number; slot: number }>;
+  /** How hard they push (see racePace): set from the fastest car on the grid at the countdown. */
+  pace: number;
   /** The best race times on this track since the server started. */
   records: Array<{ name: string; ms: number }>;
 }

@@ -14,7 +14,7 @@ import {
   DOWNS_WINDOW,
   DOWNS_WINDOW_OBSTACLES,
 } from './downs';
-import { SPEEDWAY, SPEEDWAY_GATE, STAND_SEATS, STAND_WALKS } from './speedway';
+import { SPEEDWAY, SPEEDWAY_GATE, SPEEDWAY_NORTH_GATE, STAND_SEATS, STAND_WALKS } from './speedway';
 import { FOOD_STALLS } from '../core/food';
 
 /** Which floor something is on: 0 is the ground floor. Leaving it out means 0. */
@@ -579,16 +579,31 @@ export const MAPLE_STREET: SideStreet = {
   to: OAK_STREET.at - LANE_ROAD / 2,
   joins: { from: true, to: true },
 };
+/**
+ * Speedway Drive: off the top of Birch Lane, east to the speedway's north gate. The way in
+ * to Mud Run and Ridge Run (the Oval has its own gate, at the end of Oak Street).
+ */
+export const SPEEDWAY_DRIVE_Z = 185;
 export const BIRCH_STREET: SideStreet = {
   id: 'birch',
   name: 'BIRCH LN',
   along: 'z',
   at: 8,
   from: OAK_STREET.at + LANE_ROAD / 2,
-  to: 166,
-  joins: { from: true, to: false },
+  to: SPEEDWAY_DRIVE_Z + LANE_ROAD / 2,
+  joins: { from: true, to: true },
 };
-export const SIDE_STREETS: SideStreet[] = [MAPLE_STREET, OAK_STREET, BIRCH_STREET];
+export const SPEEDWAY_DRIVE: SideStreet = {
+  id: 'speedway',
+  name: 'SPEEDWAY DR',
+  along: 'x',
+  at: SPEEDWAY_DRIVE_Z,
+  from: BIRCH_STREET.at - LANE_ROAD / 2,
+  to: SPEEDWAY.minX,
+  joins: { from: false, to: false },
+  openEnd: true,
+};
+export const SIDE_STREETS: SideStreet[] = [MAPLE_STREET, OAK_STREET, BIRCH_STREET, SPEEDWAY_DRIVE];
 
 /** Maple Lane in the shape the rest of the town uses: its road runs along z. */
 export const MAPLE_LANE = {
@@ -1221,6 +1236,7 @@ export const CASINO_FLOOR: AreaLayout = {
         VALET_LOT,
         ...SIDE_STREET_AREAS,
         SPEEDWAY_GATE,
+        SPEEDWAY_NORTH_GATE,
         SPEEDWAY,
         ...STAND_WALKS,
         PARK,

@@ -28,6 +28,8 @@ interface Point {
 export const SPEEDWAY: Rect = { minX: 52, maxX: 262, minZ: 82, maxZ: 230 };
 /** The gate from the end of Oak Street into the pit lane. */
 export const SPEEDWAY_GATE: Rect = { minX: 44, maxX: 54, minZ: 104, maxZ: 116 };
+/** The north gate, at the end of Speedway Drive (z 185): the way in to Mud Run and Ridge Run. */
+export const SPEEDWAY_NORTH_GATE: Rect = { minX: 46, maxX: 54, minZ: 179, maxZ: 191 };
 
 export type TrackId = 'oval' | 'dirt' | 'ridge';
 export const TRACK_IDS: readonly TrackId[] = ['oval', 'dirt', 'ridge'];
@@ -305,16 +307,16 @@ function build(
 export const TRACKS: Record<TrackId, RaceTrack> = {
   oval: build('oval', 'The Oval', 'asphalt', 13, 4, 20, ovalPath(), [
     { name: 'Turbo Tabby', model: 'roadster', color: '#e8414b', speed: 21, lane: 4 },
-    { name: 'Mama Moose', model: 'pickup', color: '#2fae64', speed: 17, lane: -4 },
-    { name: 'Zippy Zed', model: 'sedan', color: '#7b4bd1', speed: 18.5, lane: 0 },
-    { name: 'Hot Rod Hank', model: 'roadster', color: '#ff9f1a', speed: 19.5, lane: 2 },
-    { name: 'Penny Pedal', model: 'bubble', color: '#ff6fb5', speed: 16, lane: -2 },
+    { name: 'Mama Moose', model: 'pickup', color: '#2fae64', speed: 19, lane: -4 },
+    { name: 'Zippy Zed', model: 'sedan', color: '#7b4bd1', speed: 20, lane: 0 },
+    { name: 'Hot Rod Hank', model: 'roadster', color: '#ff9f1a', speed: 20.5, lane: 2 },
+    { name: 'Penny Pedal', model: 'bubble', color: '#ff6fb5', speed: 19.5, lane: -2 },
   ]),
   dirt: build('dirt', 'Mud Run', 'dirt', 10, 3, 30, smooth(DIRT_POINTS), [
-    { name: 'Dusty', model: 'pickup', color: '#9a5530', speed: 15, lane: 3 },
-    { name: 'Gravel Gus', model: 'bubble', color: '#ffc83d', speed: 13.5, lane: -3 },
+    { name: 'Dusty', model: 'pickup', color: '#9a5530', speed: 16, lane: 3 },
+    { name: 'Gravel Gus', model: 'bubble', color: '#ffc83d', speed: 15.5, lane: -3 },
     { name: 'Rally Roo', model: 'roadster', color: '#3cc6c0', speed: 17, lane: 1 },
-    { name: 'Mudflap Molly', model: 'sedan', color: '#5b8c3a', speed: 14.5, lane: -1 },
+    { name: 'Mudflap Molly', model: 'sedan', color: '#5b8c3a', speed: 16.5, lane: -1 },
   ]),
   ridge: build(
     'ridge',
@@ -326,10 +328,10 @@ export const TRACKS: Record<TrackId, RaceTrack> = {
     smooth(RIDGE_POINTS),
     [
       { name: 'Peak Pete', model: 'roadster', color: '#e8414b', speed: 20.5, lane: 4 },
-      { name: 'Switchback Sal', model: 'sedan', color: '#4b8bff', speed: 18, lane: -4 },
-      { name: 'Summit Sue', model: 'roadster', color: '#ffc83d', speed: 19.5, lane: 0 },
-      { name: 'Boulder Bo', model: 'pickup', color: '#9a5530', speed: 16.5, lane: 2 },
-      { name: 'Cliffside Kit', model: 'bubble', color: '#2ec4b6', speed: 17, lane: -2 },
+      { name: 'Switchback Sal', model: 'sedan', color: '#4b8bff', speed: 19.5, lane: -4 },
+      { name: 'Summit Sue', model: 'roadster', color: '#ffc83d', speed: 20, lane: 0 },
+      { name: 'Boulder Bo', model: 'pickup', color: '#9a5530', speed: 19, lane: 2 },
+      { name: 'Cliffside Kit', model: 'bubble', color: '#2ec4b6', speed: 19.5, lane: -2 },
     ],
     RIDGE_HILLS,
   ),
@@ -465,19 +467,25 @@ export function locateOnTrack(
 }
 
 /**
- * Paved roads across the lot's grass, so a car can get from the gate to every track at
- * full speed: from the gate onto the Oval, from the Oval across to Mud Run, and from Mud
- * Run across to Ridge Run, each where the tracks come closest. Each runs from one track's
- * center line to the other's (the tracks are drawn over their ends).
+ * The speedway's paved roads, kept off the tracks so nobody mid-race mistakes one for the
+ * course: from the west gate straight onto the Oval's home straight; and from the north
+ * gate (Speedway Drive) along the top of the grounds, round the Mud Run's board, and down
+ * the gap between Mud Run and Ridge Run, with a short entry onto each by its start line.
+ * `entry`: a way onto a track (painted as one), where the rest have a curb along them.
  */
 export const SPEEDWAY_ROADS: ReadonlyArray<{
   a: { x: number; z: number };
   b: { x: number; z: number };
   width: number;
+  entry?: TrackId;
 }> = [
-  { a: { x: SPEEDWAY_GATE.maxX, z: 110 }, b: { x: 61, z: 110 }, width: 10 },
-  { a: { x: 83, z: 149 }, b: { x: 99.5, z: 151 }, width: 8 },
-  { a: { x: 128, z: 123 }, b: { x: 149.8, z: 122.8 }, width: 8 },
+  { a: { x: SPEEDWAY_GATE.maxX, z: 110 }, b: { x: 61, z: 110 }, width: 10, entry: 'oval' },
+  { a: { x: SPEEDWAY.minX - 2, z: 185 }, b: { x: 126, z: 185 }, width: 8 },
+  { a: { x: 126, z: 185 }, b: { x: 126, z: 170 }, width: 8 },
+  { a: { x: 126, z: 170 }, b: { x: 137.2, z: 170 }, width: 7 },
+  { a: { x: 137.2, z: 170 }, b: { x: 137.2, z: 117 }, width: 5.6 },
+  { a: { x: 137.2, z: 121 }, b: { x: 128, z: 121 }, width: 6, entry: 'dirt' },
+  { a: { x: 137.2, z: 126 }, b: { x: 150, z: 126 }, width: 6, entry: 'ridge' },
 ];
 
 /** Whether a point is on one of the speedway's roads. */
@@ -512,9 +520,20 @@ export const SURFACE_PACE: Record<Surface, number> = {
 /** How fast rivals get going off the line (m/s²). */
 const RIVAL_ACCEL = 7;
 
+/**
+ * How hard the rivals push in a race, as a multiple of their speeds: set so the fastest of
+ * them can run with the fastest car on the grid (a touch slower, since rivals don't brake
+ * for the bends and you have a boost). A race in a Bubble is as close as one in a Roadster.
+ */
+export const PACE_MATCH = 0.95;
+export function racePace(track: RaceTrack, topSpeed: number): number {
+  const lead = Math.max(...track.rivals.map((r) => r.speed));
+  return Math.min(1.35, Math.max(0.6, (topSpeed * PACE_MATCH) / lead));
+}
+
 /** How far a rival has driven since the green light, `seconds` after it. */
-export function rivalDistance(track: RaceTrack, rival: Rival, seconds: number): number {
-  const v = rival.speed * SURFACE_PACE[track.surface];
+export function rivalDistance(track: RaceTrack, rival: Rival, seconds: number, pace = 1): number {
+  const v = rival.speed * pace * SURFACE_PACE[track.surface];
   if (seconds <= 0) return 0;
   const tAccel = v / RIVAL_ACCEL;
   return seconds < tAccel
@@ -528,8 +547,9 @@ export function rivalProgress(
   rival: Rival,
   slot: number,
   seconds: number,
+  pace = 1,
 ): number {
-  return gridAlong(slot) + rivalDistance(track, rival, seconds);
+  return gridAlong(slot) + rivalDistance(track, rival, seconds, pace);
 }
 
 /** Where a rival starting from grid slot `slot` is, `seconds` after the green light. */
@@ -538,26 +558,27 @@ export function rivalPose(
   rival: Rival,
   slot: number,
   seconds: number,
+  pace = 1,
 ): { x: number; z: number; rotY: number; speed: number } {
   const start = gridAlong(slot);
   const lane = slot % 2 ? track.gridLane : -track.gridLane;
-  const d = rivalDistance(track, rival, seconds);
+  const d = rivalDistance(track, rival, seconds, pace);
   // Ease from the grid slot's lane into its racing lane over the first 30 m.
   const k = Math.min(1, d / 30);
   const p = trackPoint(track, start + d, lane + (rival.lane - lane) * k);
-  const v = rival.speed * SURFACE_PACE[track.surface];
+  const v = rival.speed * pace * SURFACE_PACE[track.surface];
   return { ...p, speed: seconds <= 0 ? 0 : Math.min(v, RIVAL_ACCEL * seconds) };
 }
 
 /** When a rival from grid slot `slot` crosses the line for the last time (seconds after the start). */
-export function rivalFinish(track: RaceTrack, rival: Rival, slot: number): number {
+export function rivalFinish(track: RaceTrack, rival: Rival, slot: number, pace = 1): number {
   const start = gridAlong(slot);
   const target = track.laps * track.length - start;
   let lo = 0;
   let hi = 3600;
   for (let i = 0; i < 50; i++) {
     const mid = (lo + hi) / 2;
-    if (rivalDistance(track, rival, mid) < target) lo = mid;
+    if (rivalDistance(track, rival, mid, pace) < target) lo = mid;
     else hi = mid;
   }
   return hi;
