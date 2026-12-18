@@ -44,7 +44,7 @@ export const JOBS: Record<JobId, JobInfo> = {
     emoji: '🅿️',
     blurb:
       'Take guests’ keys at the front doors and park their cars in the valet lot; bring them back when they leave.',
-    pay: '12–15 cash a car, plus tips for speed (dents cost you)',
+    pay: '12–15 cash a car, plus tips for speed (dents cost you) · 8 cars a shift',
   },
   mail: {
     id: 'mail',
@@ -52,7 +52,7 @@ export const JOBS: Record<JobId, JobInfo> = {
     emoji: '📬',
     blurb:
       'Take the mail truck from the post office on Oak St and post a round of letters round town; your map pins the next one.',
-    pay: '8 cash a letter, plus up to 30 for a round done fast',
+    pay: '8 cash a letter, plus up to 30 for a round done fast · 8 letters a shift',
   },
 };
 
@@ -62,6 +62,15 @@ export const JOBS: Record<JobId, JobInfo> = {
  * glasses) stays yours, so you still look like you in uniform.
  */
 export type Uniform = Pick<Avatar, 'outfit' | 'top' | 'fit' | 'hat' | 'hatColor'>;
+
+/**
+ * A shift is this much work: so many cars parked or fetched, so many letters posted (two
+ * rounds). Then it's over (a mail carrier brings the truck back first), and you rest a while
+ * before you can sign on for that job again.
+ */
+export const SHIFT_WORK: Record<JobId, number> = { valet: 8, mail: 8 };
+/** The break between shifts of the same job. */
+export const SHIFT_REST_MS = 5 * 60_000;
 
 export const JOB_UNIFORMS: Record<JobId, Uniform> = {
   // A red valet vest and a black cap.
@@ -293,9 +302,13 @@ export const VALET_GUEST_CARS: Array<{ model: CarModelId; color: string }> = [
 /** The job you're doing, as the server tells you. */
 export interface JobView {
   job: JobId;
-  /** Cash earned, and cars handled, this shift. */
+  /** Cash earned, and cars handled (or letters posted), this shift. */
   earned: number;
   done: number;
+  /** How many make a shift (see SHIFT_WORK). */
+  goal: number;
+  /** A mail carrier whose bag is empty: bring the truck back to the post office. */
+  returning?: boolean;
   /** A mail carrier's round. */
   mail?: MailRoundView;
 }

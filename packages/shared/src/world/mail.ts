@@ -20,6 +20,7 @@ import {
   type House,
   LANE_ROAD,
   LANE_SIDEWALK,
+  SIDE_STREETS,
 } from './layout';
 
 interface Point {
@@ -68,11 +69,36 @@ export const mailboxFor = (houseId: string) => MAILBOXES.find((m) => m.houseId =
 /** How close to a mailbox you have to be to post a letter (meters). */
 export const MAILBOX_REACH = 2.6;
 /**
- * From the mail truck: how near its middle must be to a mailbox. Far enough to toss the letter
- * from either lane of the street out front (the box is half the road, the sidewalk and a bit of
- * yard from the middle of the street), with some slack along it.
+ * From the mail truck: the furthest its middle can be from a mailbox and still toss the letter
+ * (an upper bound; see canTossMail for the real rule).
  */
 export const MAIL_TRUCK_REACH = LANE_ROAD / 2 + LANE_SIDEWALK + 3.5;
+/** From the curb: how far out into the road the truck's middle may be to toss a letter. */
+export const MAIL_CURB_LANE = 3.4;
+/** Along the street: how far past the house's mailbox the truck may be. */
+export const MAIL_TOSS_ALONG = 5;
+
+/**
+ * Can you toss the letter for this house from a truck here? Only pulled up to the curb on
+ * the house's side, next to it: not from the middle of the street or the far lane. (Up on
+ * the sidewalk counts too, but you needn't be.)
+ */
+export function canTossMail(houseId: string, truck: { x: number; z: number }): boolean {
+  const house = HOUSES.find((h) => h.id === houseId);
+  const box = mailboxFor(houseId);
+  const street = house && SIDE_STREETS.find((s) => s.id === house.street);
+  if (!house || !box || !street) return false;
+  const ax = street.along === 'z' ? 'x' : 'z';
+  const al = street.along === 'z' ? 'z' : 'x';
+  const side = Math.sign(house[ax] - street.at);
+  // How far from the middle of the road toward the house's curb.
+  const toward = (truck[ax] - street.at) * side;
+  return (
+    toward >= LANE_ROAD / 2 - MAIL_CURB_LANE &&
+    toward <= LANE_ROAD / 2 + LANE_SIDEWALK &&
+    Math.abs(truck[al] - box[al]) <= MAIL_TOSS_ALONG
+  );
+}
 /** Letters in a round. */
 export const MAIL_ROUND = 4;
 /** What each letter pays. */

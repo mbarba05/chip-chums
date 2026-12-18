@@ -12,6 +12,8 @@ import {
   JOBS,
   MAILBOX_REACH,
   MAIL_TRUCK_REACH,
+  MAIL_TRUCK_SPOT,
+  canTossMail,
   MAIL_FEE,
   mailBonus,
   mailboxFor,
@@ -141,15 +143,17 @@ export class JobClient {
     this.tasks = tasks;
   }
 
-  onPaid(fee: number, tip: number, roundDone = false): void {
+  onPaid(fee: number, tip: number, roundDone = false, shiftDone = false): void {
     sound.play('register');
     if (this.job?.job === 'mail') {
       this.host.toast(
-        roundDone
-          ? tip > 0
-            ? `🎉 Round done! +${fee} cash, and a ${tip} bonus. Here’s the next bag…`
-            : `📬 Round done: +${fee} cash (too slow for a bonus). Here’s the next bag…`
-          : `📬 Delivered! +${fee} cash`,
+        shiftDone
+          ? `📭 Bag’s empty! +${fee + tip} cash. Drive the truck back to the post office to clock off.`
+          : roundDone
+            ? tip > 0
+              ? `🎉 Round done! +${fee} cash, and a ${tip} bonus. Here’s the next bag…`
+              : `📬 Round done: +${fee} cash (too slow for a bonus). Here’s the next bag…`
+            : `📬 Delivered! +${fee} cash`,
       );
       return;
     }
@@ -222,7 +226,7 @@ export class JobClient {
   truckPoint(x: number, z: number): InteractionPoint | undefined {
     const near = (s: { x: number; z: number }) => Math.hypot(s.x - x, s.z - z);
     const m = this.mailStops()
-      .filter((s) => near(s) <= MAIL_TRUCK_REACH)
+      .filter((s) => near(s) <= MAIL_TRUCK_REACH && canTossMail(s.houseId, { x, z }))
       .sort((a, b) => near(a) - near(b))[0];
     return m
       ? {
@@ -231,7 +235,7 @@ export class JobClient {
           z: m.z,
           radius: MAIL_TRUCK_REACH,
           label: `toss the letter to ${m.address}`,
-          detail: `From the street · +${MAIL_FEE} cash`,
+          detail: `From the curb · +${MAIL_FEE} cash`,
           kind: 'mail',
           level: 0,
           key: 'F',
@@ -241,6 +245,8 @@ export class JobClient {
 
   /** Where the town map should pin: the nearest mailbox on your round. */
   mapPin(): MapPin | null {
+    if (this.job?.returning)
+      return { x: MAIL_TRUCK_SPOT.x, z: MAIL_TRUCK_SPOT.z, label: '🏤 Post office', by: 'job' };
     const next = this.mailStops()[0];
     return next ? { x: next.x, z: next.z, label: `📬 ${next.address}`, by: 'job' } : null;
   }
@@ -306,7 +312,7 @@ export class JobClient {
                 ),
               ]
             : []),
-          h('small', {}, `${job.done} done · 💵 ${job.earned} this shift`),
+          h('small', {}, `${job.done} of ${job.goal} cars this shift · 💵 ${job.earned}`),
         );
     }
     this.card.hidden = false;
@@ -351,9 +357,11 @@ export class JobClient {
     const bonus = mailBonus(took, round.parMs);
     const leftS = Math.max(0, Math.ceil((round.parMs - took) / 1000));
     const clock = `${Math.floor(leftS / 60)}:${String(leftS % 60).padStart(2, '0')}`;
-    const line = next
-      ? `Post the letter for ${next.address} (${round.total - round.left.length + 1} of ${round.total}) · pinned on your map${this.host.drivingId() ? '' : ' · 🚚 hop in your mail truck'}`
-      : 'Picking up the next bag…';
+    const line = job.returning
+      ? '📭 Bag’s empty: drive the truck back to the post office to end your shift (pinned on your map)'
+      : next
+        ? `Post the letter for ${next.address} (${round.total - round.left.length + 1} of ${round.total}) · pinned on your map${this.host.drivingId() ? '' : ' · 🚚 hop in your mail truck'}`
+        : 'Picking up the next bag…';
     const tipLine =
       leftS > 0
         ? `Round bonus ${bonus} · ${clock} left for all of it`
@@ -376,14 +384,20 @@ export class JobClient {
               h('li', { className: i === 0 ? 'mine' : '' }, `✉️ ${m.address}`),
             ),
           ),
-          h(
-            'small',
-            {},
-            `${job.done} letter${job.done === 1 ? '' : 's'} · 💵 ${job.earned} this shift`,
-          ),
+          h('small', {}, `${job.done} of ${job.goal} letters this shift · 💵 ${job.earned}`),
         );
     }
     this.card.hidden = false;
+    if (job.returning) {
+      // Back to the post office: the arrow over the truck's spot.
+      this.arrow.visible = true;
+      this.arrow.position.set(MAIL_TRUCK_SPOT.x, 3 + Math.sin(time * 4) * 0.25, MAIL_TRUCK_SPOT.z);
+      this.arrow.rotation.y = time * 2;
+      this.showSpot(time);
+      this.spot.position.set(MAIL_TRUCK_SPOT.x, 0.03, MAIL_TRUCK_SPOT.z);
+      this.spot.scale.set(4, 7, 1);
+      return;
+    }
     this.arrow.visible = !!next;
     this.spot.visible = !!next;
     if (!next) return;

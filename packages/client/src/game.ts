@@ -37,6 +37,7 @@ import {
   RANGE_ROUND_MS,
   SLAP_COOLDOWN_MS,
   SLAP_DOWN_MS,
+  JOBS,
   SLAP_FLIGHT_MS,
   SLAP_REACH,
 } from '@chip-chums/shared';
@@ -684,7 +685,15 @@ export class Game {
       this.jobs.onJob(m.job);
       if (this.jobsPanel.open) this.jobsPanel.update(m.job);
     });
-    conn.on('jobPaid', (m) => this.jobs.onPaid(m.fee, m.tip, m.roundDone));
+    conn.on('jobPaid', (m) => this.jobs.onPaid(m.fee, m.tip, m.roundDone, m.shiftDone));
+    conn.on('shiftEnded', (m) => {
+      const what = m.job === 'mail' ? 'letters' : 'cars';
+      const mins = Math.round(m.restMs / 60_000);
+      toast(
+        this.ui,
+        `🕔 Shift over! ${m.done} ${what}, 💵 ${m.earned} cash. Your next ${JOBS[m.job].name} shift opens in ${mins} minutes.`,
+      );
+    });
     conn.on('valetDesk', (m) => this.jobs.onDesk(m.tasks));
     conn.onClose = (reason) => {
       if (this.conn !== conn) return;

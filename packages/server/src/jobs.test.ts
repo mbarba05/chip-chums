@@ -3,8 +3,12 @@ import {
   MAIL_FEE,
   MAIL_MAX_BONUS,
   MAIL_ROUND,
-  MAIL_TRUCK_REACH,
+  HOUSES,
+  LANE_ROAD,
   MAIL_TRUCK_SPOT,
+  SHIFT_REST_MS,
+  SHIFT_WORK,
+  SIDE_STREETS,
   mailboxFor,
   ROAD,
   VALET_PICKUP,
@@ -71,6 +75,17 @@ const lot = () =>
     ).carLots.values(),
   ][0]!.cars;
 const guestCars = () => [...lot().values()].filter((car) => car.kind === 'valet');
+
+/** In the road beside a house: `fromCurb` meters out from the curb on its side. */
+function inLane(houseId: string, fromCurb: number): { x: number; z: number } {
+  const house = HOUSES.find((h) => h.id === houseId)!;
+  const street = SIDE_STREETS.find((s) => s.id === house.street)!;
+  const box = mailboxFor(houseId)!;
+  const across = street.along === 'z' ? 'x' : 'z';
+  const side = Math.sign(house[across] - street.at);
+  const at = street.at + side * (LANE_ROAD / 2 - fromCurb);
+  return street.along === 'z' ? { x: at, z: box.z } : { x: box.x, z: at };
+}
 
 const job = (c: FakeClient): JobView | null => c.last('job')?.job ?? null;
 const desk = (c: FakeClient): ValetTask[] => c.last('valetDesk')?.tasks ?? [];
@@ -324,6 +339,23 @@ describe('the valet job', () => {
     expect(new Set(gaps).size).toBeGreaterThan(1);
   });
 
+  it('ends a valet’s shift after so many cars, with a break before the next', () => {
+    const c = onShift();
+    for (let n = 0; n < SHIFT_WORK.valet; n++) {
+      expect(c.received('shiftEnded')).toHaveLength(0);
+      parkNext(c);
+    }
+    expect(c.last('shiftEnded')).toMatchObject({ job: 'valet', done: SHIFT_WORK.valet });
+    expect(c.session.job).toBeNull();
+    expect(c.session.carId).toBeNull();
+    Object.assign(c.session, { x: board.x, z: board.z, level: 0 });
+    c.send({ type: 'startJob', job: 'valet' });
+    expect(c.last('error')?.message).toMatch(/just finished a shift/);
+    time += SHIFT_REST_MS;
+    c.send({ type: 'startJob', job: 'valet' });
+    expect(c.session.job).toBe('valet');
+  });
+
   it('keeps four valets busy at once: nobody shares a car or a bay, and everyone gets paid', () => {
     const valets = ['Ann', 'Bo', 'Cy', 'Di'].map((n) => onShift(n));
     for (let round = 0; round < 400; round++) {
@@ -348,10 +380,12 @@ describe('the valet job', () => {
       }
       run(1000);
     }
-    // Everyone worked: cars parked and fetched, and paid for every one.
+    // Everyone worked: cars parked and fetched, paid for every one, and no more than a shift.
     for (const c of valets) {
-      expect(job(c)!.done).toBeGreaterThanOrEqual(3);
-      expect(c.received('jobPaid')).toHaveLength(job(c)!.done);
+      const paid = c.received('jobPaid').length;
+      expect(paid).toBeGreaterThanOrEqual(3);
+      expect(paid).toBeLessThanOrEqual(SHIFT_WORK.valet);
+      expect(job(c)?.done ?? c.last('shiftEnded')!.done).toBe(paid);
     }
     expect(valets.some((c) => c.received('jobPaid').some((m) => m.fee === VALET_FEE.fetch))).toBe(
       true,
@@ -469,10 +503,15 @@ describe('the mail carrier job', () => {
     const [first, second] = myJob(c).mail!.left;
     const cash = c.session.account.cash;
     const box = mailboxFor(first!)!;
-    Object.assign(truck, { x: box.x + MAIL_TRUCK_REACH + 3, z: box.z });
-    c.send({ type: 'deliverMail', houseId: first! });
-    expect(c.last('error')?.message).toMatch(/Drive up/);
-    Object.assign(truck, { x: box.x + MAIL_TRUCK_REACH - 0.5, z: box.z });
+    void box;
+    // From the middle of the street, or the far lane: no.
+    for (const fromCurb of [LANE_ROAD / 2, LANE_ROAD - 1.5]) {
+      Object.assign(truck, inLane(first!, fromCurb));
+      c.send({ type: 'deliverMail', houseId: first! });
+      expect(c.last('error')?.message).toMatch(/Pull up to the curb/);
+    }
+    // Pulled up to the curb beside it: tossed from the window.
+    Object.assign(truck, inLane(first!, 1.6));
     c.send({ type: 'deliverMail', houseId: first! });
     expect(c.session.account.cash).toBe(cash + MAIL_FEE);
     // In any other car, you have to get out.
@@ -484,6 +523,37 @@ describe('the mail carrier job', () => {
     c.send({ type: 'quitJob' });
     expect(trucks()).toHaveLength(0);
     expect(c.session.carId).toBeNull();
+  });
+
+  it('ends the shift after two rounds, once the truck’s back at the post office; then a break', () => {
+    const c = carrier();
+    for (let n = 0; n < SHIFT_WORK.mail; n++) post(c, myJob(c).mail!.left[0]!);
+    expect(c.received('jobPaid').at(-1)).toMatchObject({ shiftDone: true });
+    // Bag empty: still on shift, heading back.
+    expect(myJob(c)).toMatchObject({
+      returning: true,
+      done: SHIFT_WORK.mail,
+      goal: SHIFT_WORK.mail,
+    });
+    expect(myJob(c).mail!.left).toEqual([]);
+    const truck = [...lot().values()].find((car) => car.model === 'mailtruck')!;
+    Object.assign(truck, { x: 60, z: 110 });
+    run(500);
+    expect(c.received('shiftEnded')).toHaveLength(0);
+    // The truck back by the post office: shift over.
+    Object.assign(truck, { x: MAIL_TRUCK_SPOT.x, z: MAIL_TRUCK_SPOT.z + 3 });
+    run(200);
+    expect(c.last('shiftEnded')).toMatchObject({ job: 'mail', done: SHIFT_WORK.mail });
+    expect(c.received('job').at(-1)!.job).toBeNull();
+    expect(c.session.job).toBeNull();
+    expect([...lot().values()].some((car) => car.model === 'mailtruck')).toBe(false);
+    // A break before the next one.
+    Object.assign(c.session, { x: postBoard.x, z: postBoard.z, level: 0 });
+    c.send({ type: 'startJob', job: 'mail' });
+    expect(c.last('error')?.message).toMatch(/Come back in 5 minutes/);
+    time += SHIFT_REST_MS;
+    c.send({ type: 'startJob', job: 'mail' });
+    expect(c.session.job).toBe('mail');
   });
 
   it('ends the round when you quit or switch jobs', () => {

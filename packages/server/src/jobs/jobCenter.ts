@@ -38,8 +38,10 @@ import {
   atValetPickup,
   bayAt,
   departureRoute,
-  MAIL_TRUCK_REACH,
   MAIL_TRUCK_SPOT,
+  SHIFT_REST_MS,
+  SHIFT_WORK,
+  canTossMail,
   mailBonus,
   mailPar,
   mailboxFor,
@@ -76,7 +78,12 @@ interface Shift {
   round?: { left: string[]; total: number; since: number; parMs: number };
   /** The mail truck that came with it. */
   truckId?: string | undefined;
+  /** The bag's empty: bring the truck back to the post office to end the shift. */
+  returning?: boolean;
 }
+
+/** Back at the post office: the truck this close to its spot ends the shift. */
+const TRUCK_HOME_REACH = 9;
 
 interface Pose {
   x: number;
@@ -109,6 +116,8 @@ const random = () => randomInt(1_000_000) / 1_000_000;
 export class JobCenter {
   private readonly shifts = new Map<string, Shift>();
   private readonly guests = new Map<string, Guest>();
+  /** When each player can work each job again (by account, so rejoining doesn't skip it). */
+  private readonly restUntil = new Map<string, number>();
   private lastTick = 0;
   private nextArrivalAt = 0;
   private nextCallAt = 0;
@@ -148,8 +157,17 @@ export class JobCenter {
         'illegal_action',
         `You’re already working as a ${JOBS[job].name}`,
       );
-    if (current) this.release(session);
     const now = this.host.now();
+    const rested = this.restUntil.get(restKey(session, job)) ?? 0;
+    if (now < rested) {
+      const mins = Math.ceil((rested - now) / 60_000);
+      return this.host.fail(
+        session,
+        'illegal_action',
+        `You just finished a shift. Come back in ${mins} minute${mins === 1 ? '' : 's'}`,
+      );
+    }
+    if (current) this.release(session);
     if (job === 'valet' && this.valets().length === 0) {
       // The first valet on: a guest turns up soon, but not this very second.
       this.nextArrivalAt = now + 4000;
@@ -173,6 +191,25 @@ export class JobCenter {
     this.lot.eject(session);
     this.release(session);
     session.send({ type: 'job', job: null });
+  }
+
+  /**
+   * The shift's done: out of the car, out of uniform, and a break before the next one. What it
+   * came to goes to the player.
+   */
+  private endShift(session: Session, shift: Shift): void {
+    const now = this.host.now();
+    this.restUntil.set(restKey(session, shift.job), now + SHIFT_REST_MS);
+    this.lot.eject(session);
+    this.release(session);
+    session.send({ type: 'job', job: null });
+    session.send({
+      type: 'shiftEnded',
+      job: shift.job,
+      earned: shift.earned,
+      done: shift.done,
+      restMs: SHIFT_REST_MS,
+    });
   }
 
   /** Left the lobby: the shift ends, and any car they had goes back to the desk. */
@@ -224,6 +261,17 @@ export class JobCenter {
     const dt = this.lastTick ? (now - this.lastTick) / 1000 : 0;
     this.lastTick = now;
     this.drive(dt, now);
+    // Mail carriers on their way back: the shift ends at the post office.
+    for (const [id, shift] of this.shifts) {
+      if (!shift.returning) continue;
+      const s = this.lobby.members.get(id);
+      if (!s) continue;
+      const truck = shift.truckId ? this.lot.cars.get(shift.truckId) : undefined;
+      const home = (p: { x: number; z: number }) =>
+        Math.hypot(p.x - MAIL_TRUCK_SPOT.x, p.z - MAIL_TRUCK_SPOT.z) <= TRUCK_HOME_REACH;
+      // The truck parked back by the post office, or (truck gone) you on foot at the board.
+      if (truck ? home(truck) : !s.carId && this.atBoard(s, 'mail')) this.endShift(s, shift);
+    }
     const valets = this.valets().length;
     if (valets === 0) {
       // Nobody minding the desk: after a while, the guests take their cars home.
@@ -421,8 +469,11 @@ export class JobCenter {
   private pay(session: Session, kind: ValetTaskKind, g: Guest): void {
     const fee = VALET_FEE[kind];
     const tip = valetTip(kind, this.host.now() - g.since, g.dents);
-    this.payOut(session, this.shifts.get(session.id), fee, tip);
-    this.sendJob(session);
+    const shift = this.shifts.get(session.id);
+    const last = !!shift && shift.done + 1 >= SHIFT_WORK[shift.job];
+    this.payOut(session, shift, fee, tip, undefined, last);
+    if (shift && last) this.endShift(session, shift);
+    else this.sendJob(session);
   }
 
   /** Cash for a piece of work: into your pocket, the ledger and the shift's tally. */
@@ -432,6 +483,7 @@ export class JobCenter {
     fee: number,
     tip: number,
     roundDone?: boolean,
+    shiftDone?: boolean,
   ): void {
     session.account.cash += fee + tip;
     this.host.log(session, 'job', fee + tip);
@@ -439,7 +491,13 @@ export class JobCenter {
       shift.earned += fee + tip;
       shift.done++;
     }
-    session.send({ type: 'jobPaid', fee, tip, ...(roundDone ? { roundDone } : {}) });
+    session.send({
+      type: 'jobPaid',
+      fee,
+      tip,
+      ...(roundDone ? { roundDone } : {}),
+      ...(shiftDone ? { shiftDone } : {}),
+    });
   }
 
   // ---------------------------------------------------------------- the mail
@@ -464,20 +522,27 @@ export class JobCenter {
     const truck = session.carId ? this.lot.cars.get(session.carId) : undefined;
     if (session.carId && (!truck || truck.id !== shift.truckId))
       return this.host.fail(session, 'illegal_action', 'Get out of the car first');
-    const at = truck ?? session;
-    const reach = (truck ? MAIL_TRUCK_REACH : MAILBOX_REACH) + SERVER_CONFIG.moveTolerance;
-    if (session.level !== 0 || Math.hypot(at.x - box.x, at.z - box.z) > reach)
+    const close = truck
+      ? canTossMail(houseId, truck)
+      : Math.hypot(session.x - box.x, session.z - box.z) <=
+        MAILBOX_REACH + SERVER_CONFIG.moveTolerance;
+    if (session.level !== 0 || !close)
       return this.host.fail(
         session,
         'too_far',
-        truck ? 'Drive up to the house' : 'Walk up to the mailbox',
+        truck ? 'Pull up to the curb by the house' : 'Walk up to the mailbox',
       );
     round.left = round.left.filter((id) => id !== houseId);
     const now = this.host.now();
     const done = round.left.length === 0;
     const bonus = done ? mailBonus(now - round.since, round.parMs) : 0;
-    this.payOut(session, shift, MAIL_FEE, bonus, done);
-    if (done) this.newRound(shift, box, now, houseId);
+    const last = shift.done + 1 >= SHIFT_WORK.mail;
+    this.payOut(session, shift, MAIL_FEE, bonus, done, last);
+    if (last) {
+      // Bag empty: drive the truck back to the post office (on foot, just go back there).
+      shift.returning = true;
+      round.left = [];
+    } else if (done) this.newRound(shift, box, now, houseId);
     this.sendJob(session);
   }
 
@@ -491,6 +556,8 @@ export class JobCenter {
           job: shift.job,
           earned: shift.earned,
           done: shift.done,
+          goal: SHIFT_WORK[shift.job],
+          ...(shift.returning && { returning: true }),
           ...(round && {
             mail: {
               left: [...round.left],
@@ -537,4 +604,9 @@ export class JobCenter {
     const tasks = this.desk();
     for (const v of this.valets()) v.send({ type: 'valetDesk', tasks });
   }
+}
+
+/** Rests are per player (their account, if they have one) and per job. */
+function restKey(session: Session, job: JobId): string {
+  return `${session.account.id ?? session.id}:${job}`;
 }
