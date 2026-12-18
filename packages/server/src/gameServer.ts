@@ -83,7 +83,6 @@ export const JUMP_COOLDOWN_MS = 600;
 /** What you can't do from behind the wheel. */
 const IN_CAR_BLOCKED = new Set<ClientMessage['type']>([
   'takeKeys',
-  'deliverMail',
   'move',
   'jump',
   'sit',

@@ -18,7 +18,7 @@ export class InteractPrompt {
     if (!point) return;
     this.el.replaceChildren();
     const key = document.createElement('kbd');
-    key.textContent = 'E';
+    key.textContent = point.key ?? 'E';
     const label = document.createElement('span');
     label.textContent = point.label;
     this.el.append(key, label);

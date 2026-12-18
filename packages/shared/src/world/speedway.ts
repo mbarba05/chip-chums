@@ -29,7 +29,7 @@ export const SPEEDWAY: Rect = { minX: 52, maxX: 262, minZ: 82, maxZ: 230 };
 /** The gate from the end of Oak Street into the pit lane. */
 export const SPEEDWAY_GATE: Rect = { minX: 44, maxX: 54, minZ: 104, maxZ: 116 };
 /** The north gate, at the end of Speedway Drive (z 185): the way in to Mud Run and Ridge Run. */
-export const SPEEDWAY_NORTH_GATE: Rect = { minX: 46, maxX: 54, minZ: 179, maxZ: 191 };
+export const SPEEDWAY_NORTH_GATE: Rect = { minX: 46, maxX: 54, minZ: 177, maxZ: 193 };
 
 export type TrackId = 'oval' | 'dirt' | 'ridge';
 export const TRACK_IDS: readonly TrackId[] = ['oval', 'dirt', 'ridge'];

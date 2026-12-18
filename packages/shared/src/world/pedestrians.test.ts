@@ -7,6 +7,10 @@ import {
   PARK,
   SIDE_STREET_AREAS,
   LANE_ROAD,
+  MAIL_TRUCK_SPOT,
+  POST_OFFICE,
+  POST_OFFICE_BAY,
+  POST_OFFICE_YARD,
   SIDE_STREETS,
   TOWN_BENCHES,
   streetPoint,
@@ -39,13 +43,15 @@ const overlap = (a: Rect, b: Rect) =>
   a.minX < b.maxX && b.minX < a.maxX && a.minZ < b.maxZ && b.minZ < a.maxZ;
 
 describe('the neighborhoods', () => {
-  it('has houses on all three side streets, none on top of another or in the road', () => {
-    for (const street of ['maple', 'oak', 'birch'])
+  it('has houses on every side street, none on top of another, the post office or the road', () => {
+    for (const street of ['maple', 'oak', 'birch', 'elm'])
       expect(HOUSES.filter((h) => h.street === street).length).toBeGreaterThanOrEqual(5);
     HOUSES.forEach((a, i) => {
       expect(isWalkable(CASINO_FLOOR, a.x, a.z)).toBe(false);
       expect(isWalkable(CASINO_FLOOR, a.gate.x, a.gate.z), a.id).toBe(true);
       expect(overlap(plot(a), PARK)).toBe(false);
+      for (const r of [POST_OFFICE, POST_OFFICE_YARD, POST_OFFICE_BAY])
+        expect(overlap(plot(a), r), `${a.id} at the post office`).toBe(false);
       for (const b of HOUSES.slice(i + 1))
         expect(overlap(plot(a), plot(b)), `${a.id} ${b.id}`).toBe(false);
       // The house itself stays off the streets (only its yard reaches the sidewalk).
@@ -70,6 +76,11 @@ describe('the neighborhoods', () => {
       [8, 185], // round onto Speedway Drive
       [50, 185], // and through the north gate
       [60, 185], // into the speedway
+      [-54, 140], // up Cedar Lane
+      [-90, 170], // Elm Street's west end
+      [0, 170], // and where it meets Birch Lane
+      [6, 100], // the post office's forecourt
+      [MAIL_TRUCK_SPOT.x, MAIL_TRUCK_SPOT.z], // and its truck bay
     ] as const) {
       expect(isWalkable(CASINO_FLOOR, x, z), `${x},${z}`).toBe(true);
       expect(
@@ -85,6 +96,8 @@ describe('the neighborhoods', () => {
     expect(isWalkable(CASINO_FLOOR, 270, 120)).toBe(false); // past the fence out east
     expect(isWalkable(CASINO_FLOOR, 8, 195)).toBe(false);
     expect(isWalkable(CASINO_FLOOR, -2, 185)).toBe(false);
+    expect(isWalkable(CASINO_FLOOR, -100, 170)).toBe(false); // Elm's west end is fenced
+    expect(isWalkable(CASINO_FLOOR, 6, 92)).toBe(false); // inside the post office
   });
 
   it('keeps benches out of the roads', () => {

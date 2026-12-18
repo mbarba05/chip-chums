@@ -45,7 +45,7 @@ export const JOBS: Record<JobId, JobInfo> = {
     name: 'Mail Carrier',
     emoji: '📬',
     blurb:
-      'Post a round of letters in the mailboxes of houses round town; your map pins the next one.',
+      'Take the mail truck from the post office on Oak St and post a round of letters round town; your map pins the next one.',
     pay: '8 cash a letter, plus up to 30 for a round done fast',
   },
 };

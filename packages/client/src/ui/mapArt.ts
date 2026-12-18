@@ -8,6 +8,9 @@ import {
   CASINO_FLOOR,
   CHIP_DOWNS,
   DEALERSHIP,
+  POST_OFFICE,
+  POST_OFFICE_BAY,
+  POST_OFFICE_YARD,
   DOWNS_BARN,
   DOWNS_LAP,
   DOWNS_TRACK,
@@ -203,6 +206,9 @@ export function drawTownPicture(): HTMLCanvasElement {
     '#9fd8ff',
     EDGE,
   );
+  rect(c, POST_OFFICE_YARD, MAP_COLORS.sidewalk);
+  rect(c, POST_OFFICE_BAY, MAP_COLORS.sidewalk);
+  rect(c, POST_OFFICE, '#b5523b', EDGE);
   for (const house of HOUSES) {
     // Wide along its street, deep away from it.
     const along = Math.abs(Math.sin(house.rotY)) > 0.5 ? 'z' : 'x';

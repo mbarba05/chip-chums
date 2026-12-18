@@ -9,6 +9,9 @@
  */
 import {
   BIRCH_STREET,
+  LANE_ROAD,
+  POST_OFFICE_BAY,
+  POST_OFFICE_YARD,
   MAPLE_LANE,
   OAK_STREET,
   SIDE_STREET_AREAS,
@@ -33,8 +36,11 @@ import {
   surfaceAt,
 } from './speedway';
 
+/** The cars the dealership sells. */
 export const CAR_MODEL_IDS = ['bubble', 'sedan', 'pickup', 'roadster'] as const;
-export type CarModelId = (typeof CAR_MODEL_IDS)[number];
+/** Every kind of car, including ones that come with a job (not for sale). */
+export type SaleModelId = (typeof CAR_MODEL_IDS)[number];
+export type CarModelId = SaleModelId | 'mailtruck';
 
 export interface CarModel {
   id: CarModelId;
@@ -104,6 +110,18 @@ export const CAR_MODELS: Record<CarModelId, CarModel> = {
     colors: ['#e8414b', '#ffb000', '#1d1d2b', '#b58cff'],
     blurb: 'Low, loud and very fast',
   },
+  mailtruck: {
+    id: 'mailtruck',
+    name: 'Mail Truck',
+    price: 0,
+    maxSpeed: 15,
+    accel: 8,
+    turn: 2.1,
+    length: 4.6,
+    height: 2.7,
+    colors: ['#f4f1fa'],
+    blurb: 'Comes with the mail carrier job',
+  },
 };
 
 /** Half a car's width: how close its middle may come to a curb. */
@@ -126,6 +144,8 @@ export const DRIVE_AREAS: Rect[] = [
   SPEEDWAY_GATE,
   SPEEDWAY_NORTH_GATE,
   SPEEDWAY,
+  POST_OFFICE_YARD,
+  POST_OFFICE_BAY,
 ];
 
 /** Things a car can't drive through: it crashes into them instead. */
@@ -363,14 +383,14 @@ export const STREET_CARS: Array<{
     model: 'pickup',
     color: '#ff8a3d',
     x: -12,
-    z: OAK_STREET.at - 1.6,
+    z: OAK_STREET.at - (LANE_ROAD / 2 - 1.4),
     rotY: -Math.PI / 2,
   },
   {
     id: 'street-8',
     model: 'sedan',
     color: '#7b4bd1',
-    x: BIRCH_STREET.at - 1.6,
+    x: BIRCH_STREET.at - (LANE_ROAD / 2 - 1.4),
     z: 150,
     rotY: 0,
   },

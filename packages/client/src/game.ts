@@ -1456,7 +1456,11 @@ export class Game {
     if (!conn) return;
     this.drinkControls(conn);
     if (this.cars.isDriving || this.cars.heist.open) {
-      this.prompt.show(undefined);
+      const pose = this.cars.inWorkCar ? this.cars.drivingPose() : null;
+      const stop = pose ? this.jobs.truckPoint(pose.x, pose.z) : undefined;
+      this.prompt.show(stop);
+      if (stop && this.input.wasPressed('KeyF'))
+        conn.send({ type: 'deliverMail', houseId: stop.id });
       return;
     }
     const perch = this.myPerch;

@@ -7,7 +7,7 @@ import {
   CAR_MODELS,
   CAR_MODEL_IDS,
   MAX_GARAGE,
-  type CarModelId,
+  type SaleModelId,
   type Garage,
 } from '@chip-chums/shared';
 import { h } from './dom';
@@ -20,7 +20,7 @@ export class DealershipPanel {
   private readonly list = h('div', { className: 'carshop-list' });
   private readonly garageEl = h('div', { className: 'carshop-garage' });
   /** The paint picked for each model. */
-  private readonly paint = new Map<CarModelId, string>(
+  private readonly paint = new Map<SaleModelId, string>(
     CAR_MODEL_IDS.map((id) => [id, CAR_MODELS[id].colors[0]!]),
   );
   private cash = 0;
@@ -28,7 +28,7 @@ export class DealershipPanel {
 
   constructor(
     parent: HTMLElement,
-    private readonly buy: (model: CarModelId, color: string) => void,
+    private readonly buy: (model: SaleModelId, color: string) => void,
     private readonly use: (carId: string) => void,
     private readonly onClose: () => void,
   ) {

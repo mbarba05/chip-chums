@@ -10,6 +10,8 @@
  */
 import {
   BIRCH_STREET,
+  CEDAR_STREET,
+  ELM_STREET,
   HOUSE_DEPTH,
   HOUSE_YARD,
   HOUSES,
@@ -34,6 +36,8 @@ const STREET_NAMES: Record<string, string> = {
   [MAPLE_STREET.id]: 'Maple Ln',
   [OAK_STREET.id]: 'Oak St',
   [BIRCH_STREET.id]: 'Birch Ln',
+  [ELM_STREET.id]: 'Elm St',
+  [CEDAR_STREET.id]: 'Cedar Ln',
 };
 
 /**
@@ -58,16 +62,18 @@ export const mailboxFor = (houseId: string) => MAILBOXES.find((m) => m.houseId =
 
 /** How close to a mailbox you have to be to post a letter (meters). */
 export const MAILBOX_REACH = 2.6;
+/** From the mail truck's driver's seat: how near its middle must be to a mailbox (pull up to the curb). */
+export const MAIL_TRUCK_REACH = 5.2;
 /** Letters in a round. */
 export const MAIL_ROUND = 4;
 /** What each letter pays. */
 export const MAIL_FEE = 8;
 /** The most a round's bonus can be. */
 export const MAIL_MAX_BONUS = 30;
-/** Par's pace (m/s): a jog, a bit under a walk, since the way isn't a straight line. */
-const PAR_SPEED = 4.5;
-/** Par's head start (ms): getting going, and the odd wrong turn. */
-const PAR_SLACK_MS = 15_000;
+/** Par's pace (m/s): the mail truck's, with stops and corners (on foot you'll be late). */
+const PAR_SPEED = 6;
+/** Par's head start (ms): walking out to the truck, and the odd wrong turn. */
+const PAR_SLACK_MS = 25_000;
 /** Each this long over par knocks a coin off the bonus (ms). */
 const BONUS_STEP_MS = 2000;
 

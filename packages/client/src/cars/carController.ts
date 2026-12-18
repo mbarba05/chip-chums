@@ -240,6 +240,12 @@ export class CarController {
    * and camera with it, and send the pose. Returns true while driving.
    */
   /** The car we're driving and where it is, or null on foot. */
+  /** Driving a car that came with your job (the mail truck). */
+  get inWorkCar(): boolean {
+    const d = this.driving;
+    return !!d && this.fleet.get(d.carId)?.kind === 'work';
+  }
+
   drivingPose(): { carId: string; x: number; z: number; rotY: number } | null {
     return this.driving ? { carId: this.driving.carId, ...this.driving.pose } : null;
   }
@@ -338,6 +344,18 @@ export class CarController {
             detail: 'Not yours',
           };
     }
+    if (car.kind === 'work')
+      return car.ownerId === me
+        ? {
+            ...point,
+            label: `get in your ${model}`,
+            detail: '📬 Pull up by each mailbox and post from the window',
+          }
+        : {
+            ...point,
+            label: `wave at ${car.ownerName ?? 'the'}’s ${model}`,
+            detail: 'On its round',
+          };
     if (car.kind === 'valet') {
       if (!this.host.valet())
         return { ...point, label: `admire a guest’s ${model}`, detail: 'The valet has the keys' };

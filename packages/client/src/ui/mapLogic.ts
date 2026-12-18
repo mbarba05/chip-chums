@@ -10,6 +10,7 @@
  */
 import {
   DEALERSHIP,
+  POST_OFFICE,
   DOWNS_TRACK,
   DOWNS_WINDOW,
   FOUNTAIN,
@@ -110,6 +111,12 @@ export const LANDMARKS: Landmark[] = [
     z: (SPEEDWAY.minZ + SPEEDWAY.maxZ) / 2,
   },
   { icon: '🌳', name: 'Chip Park', x: FOUNTAIN.x, z: FOUNTAIN.z },
+  {
+    icon: '📮',
+    name: 'Post Office',
+    x: (POST_OFFICE.minX + POST_OFFICE.maxX) / 2,
+    z: (POST_OFFICE.minZ + POST_OFFICE.maxZ) / 2,
+  },
   {
     icon: '🚗',
     name: 'Chip Motors',

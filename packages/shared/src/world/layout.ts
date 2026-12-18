@@ -538,7 +538,8 @@ const MAIN_STREET_EAST: Rect = { ...STREET, minX: STREET.maxX - 1, maxX: TOWN_ED
 /**
  * A side street: a road with a sidewalk either side. Maple Lane runs north off
  * Main Street's west end to Oak Street, which runs east–west across the top of
- * town; Birch Lane runs north off Oak Street.
+ * town; Birch Lane runs north off Oak Street, past Elm Street (which Cedar Lane
+ * joins up to Oak) to Speedway Drive.
  */
 export interface SideStreet {
   id: string;
@@ -556,7 +557,7 @@ export interface SideStreet {
   openEnd?: boolean;
 }
 /** Every side street has the same road and sidewalks. */
-export const LANE_ROAD = 8;
+export const LANE_ROAD = 10;
 export const LANE_SIDEWALK = 3;
 const LANE_HALF = LANE_ROAD / 2 + LANE_SIDEWALK;
 
@@ -593,6 +594,26 @@ export const BIRCH_STREET: SideStreet = {
   to: SPEEDWAY_DRIVE_Z + LANE_ROAD / 2,
   joins: { from: true, to: true },
 };
+/** Elm Street: across the north of the new block, from its fenced west end into Birch Lane. */
+export const ELM_STREET: SideStreet = {
+  id: 'elm',
+  name: 'ELM ST',
+  along: 'x',
+  at: 170,
+  from: -96,
+  to: BIRCH_STREET.at - LANE_ROAD / 2,
+  joins: { from: false, to: true },
+};
+/** Cedar Lane: Maple Lane carried on across Oak Street, up to Elm Street. */
+export const CEDAR_STREET: SideStreet = {
+  id: 'cedar',
+  name: 'CEDAR LN',
+  along: 'z',
+  at: MAPLE_STREET.at,
+  from: OAK_STREET.at + LANE_ROAD / 2,
+  to: ELM_STREET.at - LANE_ROAD / 2,
+  joins: { from: true, to: true },
+};
 export const SPEEDWAY_DRIVE: SideStreet = {
   id: 'speedway',
   name: 'SPEEDWAY DR',
@@ -603,7 +624,14 @@ export const SPEEDWAY_DRIVE: SideStreet = {
   joins: { from: false, to: false },
   openEnd: true,
 };
-export const SIDE_STREETS: SideStreet[] = [MAPLE_STREET, OAK_STREET, BIRCH_STREET, SPEEDWAY_DRIVE];
+export const SIDE_STREETS: SideStreet[] = [
+  MAPLE_STREET,
+  OAK_STREET,
+  BIRCH_STREET,
+  SPEEDWAY_DRIVE,
+  ELM_STREET,
+  CEDAR_STREET,
+];
 
 /** Maple Lane in the shape the rest of the town uses: its road runs along z. */
 export const MAPLE_LANE = {
@@ -673,9 +701,13 @@ const HOUSE_PLOTS: Array<[SideStreet, side: 1 | -1, along: number[]]> = [
   [MAPLE_STREET, -1, [44, 58, 72, 86]],
   [MAPLE_STREET, 1, [58, 72, 86]],
   [OAK_STREET, -1, [-88, -40, -24, -8, 24, 38]],
-  [OAK_STREET, 1, [-86, -70, -54, -38, -22, 26, 40]],
-  [BIRCH_STREET, -1, [134, 148, 160]],
-  [BIRCH_STREET, 1, [134, 148, 160]],
+  [OAK_STREET, 1, [-86, -75.5, -38, -22, 26, 40]],
+  [BIRCH_STREET, -1, [134, 148]],
+  [BIRCH_STREET, 1, [134, 148, 162]],
+  [CEDAR_STREET, -1, [140]],
+  [CEDAR_STREET, 1, [140]],
+  [ELM_STREET, -1, [-86, -76.5, -36, -20]],
+  [ELM_STREET, 1, [-86, -70, -54, -38, -22]],
 ];
 export const HOUSES: House[] = HOUSE_PLOTS.flatMap(([street, side, spots]) =>
   spots.map((along) => {
@@ -758,6 +790,8 @@ export const STREET_LAMPS: StreetLamp[] = [
       [MAPLE_STREET, [40, 54, 68, 82, 96]],
       [OAK_STREET, [-90, -76, -48, -32, -16, 0, 18, 32]],
       [BIRCH_STREET, [124, 140, 156]],
+      [ELM_STREET, [-90, -76, -46, -28, -12]],
+      [CEDAR_STREET, [128, 152]],
     ] as const
   ).flatMap(([street, spots]) =>
     spots.flatMap((along) =>
@@ -788,6 +822,8 @@ const SIDEWALK_BENCHES = (
     [OAK_STREET, 1, 34],
     [BIRCH_STREET, -1, 141],
     [BIRCH_STREET, 1, 154],
+    [ELM_STREET, -1, -80],
+    [ELM_STREET, 1, -30],
   ] as const
 ).map(([street, side, along], i) => {
   const at = streetPoint(street, along, side * (LANE_HALF - 0.7));
@@ -821,6 +857,29 @@ export const VALET_DRIVE = { x: 0, z: ROAD.minZ, rx: 16, rz: 4.8 };
 export const VALET_STAND = { x: -7.5, z: STREET.minZ + 1.0 };
 /** The job board, on the other side of the front doors. */
 export const JOB_BOARD = { x: 7.5, z: STREET.minZ + 0.7 };
+
+/**
+ * The post office, on Oak Street's south side, looking up Birch Lane: the building, its
+ * forecourt out to the sidewalk (with a job board by the door, for signing on as a mail
+ * carrier), and a bay down its east side where a mail carrier's truck waits.
+ */
+export const POST_OFFICE: Rect = { minX: -1, maxX: 13, minZ: 87, maxZ: 98 };
+export const POST_OFFICE_YARD: Rect = {
+  minX: POST_OFFICE.minX,
+  maxX: 19.5,
+  minZ: POST_OFFICE.maxZ,
+  maxZ: OAK_STREET.at - LANE_HALF + 0.5,
+};
+export const POST_OFFICE_BAY: Rect = {
+  minX: 14,
+  maxX: 19.5,
+  minZ: 86,
+  maxZ: POST_OFFICE_YARD.maxZ,
+};
+/** Where the mail truck waits: in the bay, nose out to Oak Street. */
+export const MAIL_TRUCK_SPOT = { x: 16.75, z: 92, rotY: 0 };
+/** The post office's job board, by its door. */
+export const POST_BOARD = { x: POST_OFFICE.minX + 2.5, z: POST_OFFICE.maxZ + 0.6 };
 
 /** The jackpot slot machines line the High Roller Room's far wall. */
 const JACKPOT_SLOT_Z = [-1.5, 0.5, 2.5, 4.5];
@@ -1078,6 +1137,15 @@ export const CASINO_FLOOR: AreaLayout = {
       rotY: 0,
       interactRadius: 2.6,
     },
+    {
+      id: 'post-board',
+      kind: 'jobs',
+      name: 'Post Office',
+      x: POST_BOARD.x,
+      z: POST_BOARD.z + 1.1,
+      rotY: 0,
+      interactRadius: 2.6,
+    },
     // Upstairs on the Games Floor, in the back corner across from the race book: bets on
     // real NFL games, under a big board of the odds.
     {
@@ -1188,6 +1256,7 @@ export const CASINO_FLOOR: AreaLayout = {
     // The valet stand's podium, and the job board
     { x: VALET_STAND.x, z: VALET_STAND.z, r: 0.55 },
     { x: JOB_BOARD.x, z: JOB_BOARD.z, r: 0.6 },
+    { x: POST_BOARD.x, z: POST_BOARD.z, r: 0.6 },
   ],
   seats: [
     ...barStools(BAR),
@@ -1239,6 +1308,8 @@ export const CASINO_FLOOR: AreaLayout = {
         SPEEDWAY_NORTH_GATE,
         SPEEDWAY,
         ...STAND_WALKS,
+        POST_OFFICE_YARD,
+        POST_OFFICE_BAY,
         PARK,
         PARK_GATE,
         CHIP_DOWNS,
