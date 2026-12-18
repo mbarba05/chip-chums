@@ -67,6 +67,8 @@ export interface Car extends Pose {
   idleSince: number;
   lastDriveAt: number;
   lastHonkAt: number;
+  /** The horn's held down right now. */
+  honking?: boolean;
   lastCrashAt?: number;
   /** A valet guest's car: the guest beside it, or waiting at the stand for it. */
   guest?: ValetGuestView | null;
@@ -219,6 +221,7 @@ export class CarLot {
     this.jobs.leave(session);
     const driving = this.drivenBy(session);
     if (driving) {
+      this.hornOff(driving);
       driving.driver = null;
       driving.idleSince = this.host.now();
       this.update(driving);
@@ -396,7 +399,7 @@ export class CarLot {
       case 'drive':
         return this.onDrive(session, message);
       case 'honk':
-        return this.onHonk(session);
+        return this.onHonk(session, message.on);
       case 'carCrash':
         return this.onCrash(session);
       case 'stealCar':
@@ -504,6 +507,7 @@ export class CarLot {
     if (!spot) return 'No room to open the door here';
     if (car.theft?.sessionId === session.id) car.theft = null;
     this.raceway.leave(session);
+    this.hornOff(car);
     car.driver = null;
     car.idleSince = this.host.now();
     session.carId = null;
@@ -579,12 +583,23 @@ export class CarLot {
     this.lobby.broadcast({ type: 'carCrashed', carId: car.id });
   }
 
-  private onHonk(session: Session): void {
+  private onHonk(session: Session, on: boolean): void {
     const car = this.drivenBy(session);
+    if (!car || car.theft) return;
+    if (!on) return this.hornOff(car);
     const now = this.host.now();
-    if (!car || car.theft || now - car.lastHonkAt < 800) return;
+    // Tap away, but not faster than this.
+    if (car.honking || now - car.lastHonkAt < 120) return;
     car.lastHonkAt = now;
-    this.lobby.broadcast({ type: 'honk', carId: car.id });
+    car.honking = true;
+    this.lobby.broadcast({ type: 'honk', carId: car.id, on: true });
+  }
+
+  /** Let go of the horn (or the driver's gone). */
+  private hornOff(car: Car): void {
+    if (!car.honking) return;
+    car.honking = false;
+    this.lobby.broadcast({ type: 'honk', carId: car.id, on: false });
   }
 
   // ---------------------------------------------------------------- stealing

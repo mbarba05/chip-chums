@@ -683,6 +683,56 @@ class SoundEngine {
    * A car horn: two brassy notes a third apart blaring together (the way real horns
    * pair a high and a low one), with a little sag in pitch as it catches.
    */
+  /**
+   * Lean on the horn: it blares until the returned function is called (a quick tap, a
+   * quick toot). Stops by itself after `limit` seconds, in case the let-go never comes.
+   */
+  hornHeld(options: PlayOptions = {}, limit = 20): () => void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || this.settings.muted) return () => {};
+    const loud = distanceGain(options.at, this.ear);
+    if (loud < 0.02) return () => {};
+    const out = ctx.createGain();
+    out.gain.value = loud;
+    out.connect(this.effects);
+    const t = ctx.currentTime + 0.005;
+    const oscs: OscillatorNode[] = [];
+    const voice = (type: OscillatorType, f: number, peak: number, band: number, rise: number) => {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.setValueAtTime(f * rise, t);
+      osc.frequency.linearRampToValueAtTime(f, t + 0.04);
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = band;
+      filter.Q.value = 0.7;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(peak, t + 0.012);
+      osc.connect(filter).connect(g).connect(out);
+      osc.start(t);
+      oscs.push(osc);
+    };
+    for (const f of [392, 494]) {
+      voice('sawtooth', f, 0.07, 1100, 0.94);
+      // A buzzy edge, as the horn's diaphragm rattles.
+      voice('square', f * 2, 0.012, 2400, 1);
+    }
+    let done = false;
+    const stop = () => {
+      if (done) return;
+      done = true;
+      // At least a short toot, then a quick fall away.
+      const at = Math.max(ctx.currentTime, t + 0.08);
+      out.gain.setValueAtTime(loud, at);
+      out.gain.linearRampToValueAtTime(0, at + 0.04);
+      for (const o of oscs) o.stop(at + 0.06);
+      window.clearTimeout(timer);
+    };
+    const timer = window.setTimeout(stop, limit * 1000);
+    return stop;
+  }
+
   private horn(out: AudioNode, t: number, dur: number): void {
     for (const f of [392, 494]) {
       this.held(out, t, 0.04, 'sawtooth', f * 0.94, f, 0.07, 1100);

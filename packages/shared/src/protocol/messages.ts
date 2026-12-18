@@ -250,7 +250,8 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
     rotY: finite,
     speed: finite,
   }),
-  z.object({ type: z.literal('honk') }),
+  /** Press (on) and let go of (off) the horn: it blares for as long as it's held. */
+  z.object({ type: z.literal('honk'), on: z.boolean().default(true) }),
   /** Your car just hit something: everyone hears the bang and sees the smoke. */
   z.object({ type: z.literal('carCrash') }),
   /** Line up on a speedway track's grid (driving, near its start line). */
@@ -521,7 +522,7 @@ export type ServerMessage =
   | { type: 'carCorrection'; seq: number; carId: string; x: number; z: number; rotY: number }
   | { type: 'theftStage'; carId: string; stage: TheftStage; timeLimitMs: number }
   | { type: 'carAlarm'; carId: string }
-  | { type: 'honk'; carId: string }
+  | { type: 'honk'; carId: string; on: boolean }
   | { type: 'carCrashed'; carId: string }
   /** A race at the speedway started, moved on or ended (null: no race there now). */
   | { type: 'race'; track: TrackId; race: RaceView | null }
