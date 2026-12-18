@@ -34,6 +34,12 @@ import {
   type House,
   type SideStreet,
   FUTURE_LOT,
+  RANGE_DISTANCES,
+  RANGE_GATE,
+  RANGE_LANES,
+  RANGE_LANE_WIDTH,
+  RANGE_LINE_Z,
+  RANGE_LOT,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { mergeStatic } from '../style/merge';
@@ -56,6 +62,7 @@ export function buildTown(layout: AreaLayout): Town {
   addDealership(g);
   addPostOffice(g);
   addFutureLot(g);
+  addRange(g);
   const blockers = mergeStatic(g);
   return { root: g, blockers };
 }
@@ -143,7 +150,7 @@ function addFutureLot(g: THREE.Group): void {
     c.fillText('COMING SOON', cw / 2, ch * 0.3);
     c.fillStyle = '#ffffff';
     c.font = `900 64px ${FONT}`;
-    c.fillText('🎯 RANGE  ·  🎨 PAINTBALL', cw / 2, ch * 0.68);
+    c.fillText('🎨 PAINTBALL', cw / 2, ch * 0.68);
   });
   const signZ = maxZ - 4;
   addMesh(g, new THREE.PlaneGeometry(10, 3.75), noOutline(toon('#ffffff', { map: sign })), {
@@ -154,6 +161,179 @@ function addFutureLot(g: THREE.Group): void {
   addMesh(g, new THREE.BoxGeometry(10.4, 4.1, 0.12), toon('#3a2c55'), { x: cx, y: 4.4, z: signZ });
   for (const k of [-1, 1])
     addMesh(g, new THREE.BoxGeometry(0.25, 2.5, 0.25), post, { x: cx + k * 4, y: 1.25, z: signZ });
+}
+
+// ------------------------------------------------------------------ Chip Range
+
+/**
+ * Chip Range: a gravel yard behind a long wooden counter (the firing line), split into
+ * lanes by low partitions with a number over each; a grassy range out front with distance
+ * boards, and a high earth berm at the back to stop the shots. A fence round it, open to
+ * Oak Street at the gate under the big sign.
+ */
+function addRange(g: THREE.Group): void {
+  const { minX, maxX, minZ, maxZ } = RANGE_LOT;
+  const cx = (minX + maxX) / 2;
+  const w = maxX - minX;
+  const ground = (color: string, z0: number, z1: number, y: number) => {
+    const m = addMesh(g, new THREE.PlaneGeometry(w, z1 - z0), noOutline(toon(color)), {
+      x: cx,
+      y,
+      z: (z0 + z1) / 2,
+    });
+    m.rotation.x = -Math.PI / 2;
+    m.castShadow = false;
+  };
+  ground('#3f7a46', minZ, RANGE_LINE_Z, 0.004); // the range: mown grass
+  ground('#a89a86', RANGE_LINE_Z, maxZ, 0.004); // the yard: gravel
+  // Lane stripes down the range.
+  for (const lane of RANGE_LANES)
+    for (const side of [-1, 1]) {
+      const m = addMesh(
+        g,
+        new THREE.PlaneGeometry(0.12, RANGE_LINE_Z - minZ - 6),
+        noOutline(toon('#e9e2cf')),
+        {
+          x: lane.x + (side * RANGE_LANE_WIDTH) / 2,
+          y: 0.008,
+          z: (RANGE_LINE_Z + minZ + 6) / 2,
+        },
+      );
+      m.rotation.x = -Math.PI / 2;
+    }
+  // The berm: a long bank of earth across the back (a log of earth, half sunk in the ground).
+  const berm = addMesh(g, new THREE.CylinderGeometry(4, 4, w - 1, 8), toon('#7a5a3a'), {
+    x: cx,
+    y: -0.6,
+    z: minZ + 3.5,
+  });
+  berm.rotation.z = Math.PI / 2;
+  // The counter: one long bench along the firing line.
+  const wood = toon('#9a6a3a');
+  addMesh(g, new THREE.BoxGeometry(w - 4, 1.05, 0.7), wood, { x: cx, y: 0.525, z: RANGE_LINE_Z });
+  addMesh(g, new THREE.BoxGeometry(w - 3.6, 0.1, 0.9), toon('#c48a4a'), {
+    x: cx,
+    y: 1.1,
+    z: RANGE_LINE_Z,
+  });
+  // Partitions between lanes, and a number board over each.
+  const panel = toon('#3a5bd9');
+  for (let i = 0; i <= RANGE_LANES.length; i++) {
+    const x = RANGE_LANES[0]!.x - RANGE_LANE_WIDTH / 2 + i * RANGE_LANE_WIDTH;
+    addMesh(g, new THREE.BoxGeometry(0.15, 2.4, 2.4), panel, { x, y: 1.2, z: RANGE_LINE_Z + 1 });
+  }
+  for (const lane of RANGE_LANES) {
+    const tag = canvasTexture(128, 128, (c, cw, ch) => {
+      c.fillStyle = '#ffd84d';
+      c.fillRect(0, 0, cw, ch);
+      c.fillStyle = '#2a1f3d';
+      c.font = `900 96px ${FONT}`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(String(lane.lane + 1), cw / 2, ch / 2 + 6);
+    });
+    // High over the counter, facing the yard: out of the way of the shooter's view downrange.
+    addMesh(g, new THREE.PlaneGeometry(0.9, 0.9), noOutline(toon('#ffffff', { map: tag })), {
+      x: lane.x,
+      y: 3.5,
+      z: RANGE_LINE_Z + 0.4,
+    }).castShadow = false;
+    addMesh(g, new THREE.BoxGeometry(1.05, 1.05, 0.1), toon('#2a1f3d'), {
+      x: lane.x,
+      y: 3.5,
+      z: RANGE_LINE_Z + 0.33,
+    });
+  }
+  // The beam the lane numbers hang from, on a post at each end of the line.
+  const beam = toon('#2a1f3d');
+  addMesh(g, new THREE.BoxGeometry(w - 3, 0.2, 0.2), beam, {
+    x: cx,
+    y: 4.15,
+    z: RANGE_LINE_Z + 0.33,
+  });
+  for (const x of [minX + 1.6, maxX - 1.6])
+    addMesh(g, new THREE.BoxGeometry(0.25, 4.25, 0.25), beam, {
+      x,
+      y: 2.12,
+      z: RANGE_LINE_Z + 0.33,
+    });
+  // Distance boards down the left side of the range.
+  for (const d of RANGE_DISTANCES) {
+    const tex = canvasTexture(128, 64, (c, cw, ch) => {
+      c.fillStyle = '#ffffff';
+      c.fillRect(0, 0, cw, ch);
+      c.fillStyle = '#e8414b';
+      c.font = `900 40px ${FONT}`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(`${d} m`, cw / 2, ch / 2 + 2);
+    });
+    addMesh(g, new THREE.PlaneGeometry(1.6, 0.8), noOutline(toon('#ffffff', { map: tex })), {
+      x: minX + 3.2,
+      y: 1.4,
+      z: RANGE_LINE_Z - d,
+    }).castShadow = false;
+    addMesh(g, new THREE.BoxGeometry(0.1, 1.1, 0.1), toon('#2a1f3d'), {
+      x: minX + 3.2,
+      y: 0.55,
+      z: RANGE_LINE_Z - d - 0.05,
+    });
+  }
+  // The fence: chain-link round three sides, and the front either side of the gate.
+  const post = toon('#8c93a3');
+  const net = noOutline(
+    toon('#aab2c2', { transparent: true, opacity: 0.35, side: THREE.DoubleSide }),
+  );
+  const H = 2.6;
+  const run = (ax: number, az: number, bx: number, bz: number) => {
+    const len = Math.hypot(bx - ax, bz - az);
+    const rotY = Math.atan2(bx - ax, bz - az) - Math.PI / 2;
+    const n = Math.max(1, Math.round(len / 4));
+    for (let i = 0; i <= n; i++)
+      addMesh(g, new THREE.CylinderGeometry(0.07, 0.07, H, 6), post, {
+        x: ax + ((bx - ax) * i) / n,
+        y: H / 2,
+        z: az + ((bz - az) * i) / n,
+      });
+    const mesh = addMesh(g, new THREE.PlaneGeometry(len, H - 0.1), net, {
+      x: (ax + bx) / 2,
+      y: H / 2,
+      z: (az + bz) / 2,
+    });
+    mesh.rotation.y = rotY;
+    mesh.castShadow = false;
+  };
+  run(minX, minZ, maxX, minZ);
+  run(minX, minZ, minX, maxZ);
+  run(maxX, minZ, maxX, maxZ);
+  run(minX, maxZ, RANGE_GATE.minX, maxZ);
+  run(RANGE_GATE.maxX, maxZ, maxX, maxZ);
+  // The sign, on an arch over the gate.
+  const gx = (RANGE_GATE.minX + RANGE_GATE.maxX) / 2;
+  for (const x of [RANGE_GATE.minX, RANGE_GATE.maxX])
+    addMesh(g, new THREE.BoxGeometry(0.35, 4.6, 0.35), toon('#2a1f3d'), { x, y: 2.3, z: maxZ });
+  const sign = canvasTexture(768, 160, (c, cw, ch) => {
+    c.fillStyle = '#e8414b';
+    c.fillRect(0, 0, cw, ch);
+    c.strokeStyle = '#ffd84d';
+    c.lineWidth = 12;
+    c.strokeRect(6, 6, cw - 12, ch - 12);
+    c.fillStyle = '#ffffff';
+    c.font = `900 84px ${FONT}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText('🎯 CHIP RANGE', cw / 2, ch / 2 + 4);
+  });
+  const mat = noOutline(toon('#ffffff', { map: sign }));
+  addMesh(g, new THREE.PlaneGeometry(8.6, 1.8), mat, { x: gx, y: 5.2, z: maxZ + 0.05 }).castShadow =
+    false;
+  const back = addMesh(g, new THREE.PlaneGeometry(8.6, 1.8), mat, {
+    x: gx,
+    y: 5.2,
+    z: maxZ - 0.05,
+  });
+  back.rotation.y = Math.PI;
+  back.castShadow = false;
 }
 
 // ------------------------------------------------------------------ the post office

@@ -41,6 +41,10 @@ import {
   type Rect,
   type SideStreet,
   FUTURE_LOT,
+  RANGE_FLOOR,
+  RANGE_GATE,
+  RANGE_LINE_Z,
+  RANGE_LOT,
 } from '@chip-chums/shared';
 import { MAP_SCALE, PICTURE, toPicture, type Point } from './mapLogic';
 
@@ -155,6 +159,9 @@ export function drawTownPicture(): HTMLCanvasElement {
 
   // The lot out west, fenced off for now.
   rect(c, FUTURE_LOT, MAP_COLORS.dirt, EDGE);
+  rect(c, RANGE_LOT, MAP_COLORS.lawn, EDGE);
+  rect(c, { ...RANGE_FLOOR, minZ: RANGE_LINE_Z - 0.4 }, MAP_COLORS.sidewalk);
+  rect(c, RANGE_GATE, MAP_COLORS.sidewalk);
 
   // The park: lawn, the pond and the fountain.
   rect(c, PARK, MAP_COLORS.lawn);
