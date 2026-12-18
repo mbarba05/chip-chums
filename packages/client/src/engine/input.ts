@@ -83,7 +83,8 @@ export class Input {
     this.target.setPointerCapture(e.pointerId);
   };
   private readonly onPointerMove = (e: PointerEvent) => {
-    if (!this.dragging) return;
+    // Dragging, or the mouse is grabbed (paintball's first person): it looks round.
+    if (!this.dragging && document.pointerLockElement !== this.target) return;
     this.dragX += e.movementX;
     this.dragY += e.movementY;
   };

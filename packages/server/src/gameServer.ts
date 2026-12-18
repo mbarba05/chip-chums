@@ -597,6 +597,10 @@ export class GameServer {
         const lobby = this.lobbyOf(session);
         return lobby && this.paintballs.get(lobby.id)?.leave(session);
       }
+      case 'paintCrouch': {
+        const lobby = this.lobbyOf(session);
+        return lobby && this.paintballs.get(lobby.id)?.crouch(session, message.on);
+      }
       case 'paintShot': {
         const lobby = this.lobbyOf(session);
         return lobby && this.paintballs.get(lobby.id)?.shoot(session, message.yaw);

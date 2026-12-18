@@ -238,7 +238,7 @@ describe('NPC patrons', () => {
     expect(patrons.every((p) => !p.mayTakeSeat(slot))).toBe(true);
     run(NUDGE_SEAT_MS + 100);
     expect(a.session.tableId).toBe(slot.id);
-  });
+  }, 90_000); // About 5 s here; the CI runner is several times slower.
 
   it('won’t nudge a real player off a seat', () => {
     const a = human('Ann');

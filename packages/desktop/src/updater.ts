@@ -1,45 +1,48 @@
 /**
  * Keeps the installed app up to date.
  *
- * Every merge to main publishes a new GitHub Release (see release.yml). The
- * app checks for one when it starts and every hour after that, downloads it
- * in the background, and offers to restart; if you say "Later", it installs
- * when you quit. Nothing happens when running from the repo (`npm start`).
+ * The game itself updates without this (see gameUpdater.ts). This is only for a
+ * new version of the app around it, released when packages/desktop changes (see
+ * release.yml), which is rare.
  *
- * The installer isn't code-signed yet, so updates are checked by their
- * SHA-512 (from the release's latest.yml), not by a signature.
+ * The installer isn't code-signed, so Windows' Smart App Control blocks it when
+ * the app runs it to relaunch, and the app never came back. So it no longer
+ * installs anything itself: it tells you there's a new version and opens the
+ * download page, to install it yourself the way you did the first time.
  */
-import { app, dialog, type BrowserWindow } from 'electron';
+import { app, dialog, shell, type BrowserWindow } from 'electron';
 import updater from 'electron-updater';
 
 const { autoUpdater } = updater;
+
+const RELEASES = 'https://github.com/mbarba05/chip-chums/releases/latest';
 
 /** How often a running app looks for a new version. */
 export const CHECK_EVERY_MS = 60 * 60 * 1000;
 
 export function startAutoUpdates(window: () => BrowserWindow | undefined): void {
   if (!app.isPackaged) return;
-  autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = false;
   // One prompt per downloaded version, even if later checks find it again.
   let offered: string | null = null;
 
-  autoUpdater.on('update-downloaded', (info) => {
+  autoUpdater.on('update-available', (info) => {
     if (offered === info.version) return;
     offered = info.version;
     const options = {
       type: 'info' as const,
-      title: 'Update ready',
-      message: `Chip Chums ${info.version} is ready.`,
-      detail: 'Restart now to play the new version, or later: it installs when you quit.',
-      buttons: ['Restart now', 'Later'],
+      title: 'New app version',
+      message: `Chip Chums ${info.version} is out.`,
+      detail: 'Download the new installer from the releases page and run it when you like.',
+      buttons: ['Open download page', 'Later'],
       defaultId: 0,
       cancelId: 1,
     };
     const win = window();
     void (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)).then(
       ({ response }) => {
-        if (response === 0) autoUpdater.quitAndInstall();
+        if (response === 0) void shell.openExternal(RELEASES);
       },
     );
   });

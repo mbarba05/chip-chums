@@ -218,6 +218,8 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('paintLeave') }),
   /** Fire a paint ball the way you face (rotY). */
   z.object({ type: z.literal('paintShot'), yaw: z.number().min(-20).max(20) }),
+  /** Crouching down (behind a bunker), or standing back up. */
+  z.object({ type: z.literal('paintCrouch'), on: z.boolean() }),
   /** Pay for a round at a Chip Range lane (see range.ts). */
   z.object({ type: z.literal('rangeStart'), lane: z.number().int().min(0).max(9) }),
   /** A shot, `t` ms into the round: at a target (where on it, m from its middle) or at nothing. */
@@ -543,7 +545,12 @@ export type ServerMessage =
   /** The paintball match on now (or none): when it ends (server ms), and who's in it. */
   | { type: 'paintMatch'; match: PaintMatchView | null }
   /** Where the computer players are on the field. */
-  | { type: 'paintBots'; bots: Array<{ id: string; x: number; z: number; rotY: number }> }
+  | {
+      type: 'paintBots';
+      bots: Array<{ id: string; x: number; z: number; rotY: number; crouched: boolean }>;
+    }
+  /** A player crouched down or stood up. */
+  | { type: 'paintCrouch'; id: string; on: boolean }
   /** A paint ball: who fired it, from and to, and who it splatted (if anyone). */
   | {
       type: 'paintSplat';

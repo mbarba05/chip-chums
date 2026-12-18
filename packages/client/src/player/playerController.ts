@@ -22,6 +22,9 @@ import { JUMP_SECONDS, jumpOffset } from './jump';
 /** How long the avatar takes to slide into or out of a chair. */
 const GLIDE_SECONDS = 0.35;
 
+/** Creeping, crouched: this share of walking pace. */
+const CROUCH_SPEED = 0.5;
+
 export class PlayerController {
   x: number;
   z: number;
@@ -144,9 +147,12 @@ export class PlayerController {
 
   /** Out of breath (or too hurt) to run: walking only. */
   canSprint = true;
+  /** Crouched (in paintball): creeping along. */
+  crouching = false;
 
   /** How fast we move now: walking, or running with Shift held (drinks slow both). */
   private pace(input: Input): number {
+    if (this.crouching) return WALK_SPEED * CROUCH_SPEED * this.speedScale;
     return (input.sprinting && this.canSprint ? SPRINT_SPEED : WALK_SPEED) * this.speedScale;
   }
 
