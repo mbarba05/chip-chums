@@ -418,14 +418,15 @@ function addCrosswalk(g: THREE.Group, street: SideStreet, along: number): void {
     for (let i = 0; i < 4; i++) c.fillRect(0, i * (h / 4) + 6, w, h / 4 - 12);
   });
   const at = streetPoint(street, along, 0);
+  // A band 3 m wide reaching right across the road, its stripes running with the traffic.
   const m = flat(
     g,
-    LANE_ROAD - 1,
     3,
+    LANE_ROAD - 1,
     noOutline(toon('#ffffff', { map: zebra, transparent: true })),
     at.x,
     at.z,
-    0.008,
+    0.01,
   );
   if (street.along === 'z') m.rotation.z = Math.PI / 2;
 }

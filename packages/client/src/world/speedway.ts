@@ -28,7 +28,9 @@ import {
   locateOnTrack,
   terrainHeight,
   SPEEDWAY_NORTH_GATE,
-  SPEEDWAY_ROADS,
+  SPEEDWAY_ROUTES,
+  roadLine,
+  roadWidth,
   type Rect,
   trackPoint,
   type RaceTrack,
@@ -90,7 +92,7 @@ function ribbon(
 const hilly = (track: RaceTrack) => track.heights.some((h) => h > 0);
 
 /**
- * The roads across the lot (SPEEDWAY_ROADS), following the ground. The service roads are
+ * The roads across the lot (SPEEDWAY_ROUTES), following the ground, round their corners. The service roads are
  * like Main Street's (white edges, a dashed yellow line); a track entry has red-and-white
  * curbs and arrows instead, so it reads as a way on, not part of the course.
  */
@@ -99,13 +101,36 @@ function addRoads(g: THREE.Group): void {
   const white = noOutline(toon('#e9e4f5'));
   const yellow = noOutline(toon('#ffd84d'));
   const red = noOutline(toon('#e8414b'));
-  for (const { a, b, width, entry } of SPEEDWAY_ROADS) {
-    const length = Math.hypot(b.x - a.x, b.z - a.z);
-    const dir = { x: (b.x - a.x) / length, z: (b.z - a.z) / length };
-    const side = { x: -dir.z, z: dir.x };
-    // A strip from `from` to `to` meters across the road, along its length, at `y` above
-    // the ground; `dash`: drawn in dashes this long (with gaps as long), or solid.
+  for (const route of SPEEDWAY_ROUTES) {
+    const line = roadLine(route);
+    // Distance along the line at each point, and the way across it there (the average of
+    // the pieces either side, so the strip bends smoothly round the corners).
+    const at = [0];
+    for (let i = 1; i < line.length; i++)
+      at.push(at[i - 1]! + Math.hypot(line[i]!.x - line[i - 1]!.x, line[i]!.z - line[i - 1]!.z));
+    const length = at.at(-1)!;
+    const across = line.map((p, i) => {
+      const a = line[Math.max(0, i - 1)]!;
+      const b = line[Math.min(line.length - 1, i + 1)]!;
+      const l = Math.hypot(b.x - a.x, b.z - a.z);
+      return { x: -(b.z - a.z) / l, z: (b.x - a.x) / l };
+    });
+    /** The point `d` along the line, and the way across there. */
+    const sample = (d: number) => {
+      let i = 1;
+      while (i < line.length - 1 && at[i]! < d) i++;
+      const t = Math.max(0, Math.min(1, (d - at[i - 1]!) / (at[i]! - at[i - 1]! || 1)));
+      const [p, q, n, m] = [line[i - 1]!, line[i]!, across[i - 1]!, across[i]!];
+      const nx = n.x + (m.x - n.x) * t;
+      const nz = n.z + (m.z - n.z) * t;
+      const nl = Math.hypot(nx, nz) || 1;
+      return { x: p.x + (q.x - p.x) * t, z: p.z + (q.z - p.z) * t, nx: nx / nl, nz: nz / nl };
+    };
+    // A strip along the road between two offsets from its edges or middle (`side` picks
+    // which: −1 the left edge, 0 the middle, +1 the right edge), at `y` above the ground;
+    // `dash`: in dashes this long (gaps as long), or solid; `begin`: from this far along.
     const strip = (
+      side: -1 | 0 | 1,
       from: number,
       to: number,
       y: number,
@@ -115,21 +140,21 @@ function addRoads(g: THREE.Group): void {
     ) => {
       const positions: number[] = [];
       const index: number[] = [];
-      const step = 1;
       for (let d = begin; d < length; d += dash ? dash * 2 : length) {
         const end = dash ? Math.min(d + dash, length) : length;
         const base = positions.length / 3;
-        const n = Math.max(1, Math.ceil((end - d) / step));
-        for (let i = 0; i <= n; i++) {
-          const along = d + ((end - d) * i) / n;
-          for (const across of [from, to]) {
-            const x = a.x + dir.x * along + side.x * across;
-            const z = a.z + dir.z * along + side.z * across;
+        const n = Math.max(1, Math.ceil(end - d));
+        for (let k = 0; k <= n; k++) {
+          const s = sample(d + ((end - d) * k) / n);
+          const edge = (side * roadWidth(route, d + ((end - d) * k) / n)) / 2;
+          for (const off of [edge + from, edge + to]) {
+            const x = s.x + s.nx * off;
+            const z = s.z + s.nz * off;
             positions.push(x, terrainHeight(x, z) + y, z);
           }
-          if (i < n) {
-            const k = base + i * 2;
-            index.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
+          if (k < n) {
+            const v = base + k * 2;
+            index.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
           }
         }
       }
@@ -150,15 +175,44 @@ function addRoads(g: THREE.Group): void {
       mesh.receiveShadow = true;
       g.add(mesh);
     };
-    strip(-width / 2, width / 2, 0.03, tar);
-    if (entry) {
+    // The tarmac: from one edge to the other.
+    const tarmac = () => {
+      const positions: number[] = [];
+      const index: number[] = [];
+      const n = Math.max(1, Math.ceil(length));
+      for (let k = 0; k <= n; k++) {
+        const d = (length * k) / n;
+        const s = sample(d);
+        const half = roadWidth(route, d) / 2;
+        for (const off of [-half, half]) {
+          const x = s.x + s.nx * off;
+          const z = s.z + s.nz * off;
+          positions.push(x, terrainHeight(x, z) + 0.03, z);
+        }
+        if (k < n) index.push(k * 2, k * 2 + 1, k * 2 + 2, k * 2 + 1, k * 2 + 3, k * 2 + 2);
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geometry.setAttribute(
+        'uv',
+        new THREE.Float32BufferAttribute(new Array((positions.length / 3) * 2).fill(0), 2),
+      );
+      geometry.setIndex(index);
+      geometry.computeVertexNormals();
+      tar.side = THREE.DoubleSide;
+      const mesh = new THREE.Mesh(geometry, tar);
+      mesh.receiveShadow = true;
+      g.add(mesh);
+    };
+    tarmac();
+    if (route.entry) {
       // Curbs from the service road's edge (it starts in the middle of one): white the
       // length of it, red blocks over the top.
       const begin = 3;
-      for (const edge of [-1, 1]) {
-        strip(edge * (width / 2 - 0.7), edge * (width / 2), 0.04, white, 0, begin);
-        strip(edge * (width / 2 - 0.7), edge * (width / 2), 0.05, red, 1, begin);
-      }
+      strip(-1, 0, 0.7, 0.04, white, 0, begin);
+      strip(-1, 0, 0.7, 0.05, red, 1, begin);
+      strip(1, -0.7, 0, 0.04, white, 0, begin);
+      strip(1, -0.7, 0, 0.05, red, 1, begin);
       // Chevrons pointing on to the track.
       const chevron = new THREE.ShapeGeometry(
         new THREE.Shape([
@@ -172,17 +226,17 @@ function addRoads(g: THREE.Group): void {
       );
       chevron.rotateX(-Math.PI / 2);
       for (let d = begin + 1.5; d < length - 1.5; d += 3) {
-        const x = a.x + dir.x * d;
-        const z = a.z + dir.z * d;
+        const s = sample(d);
         const mark = new THREE.Mesh(chevron, white);
-        mark.position.set(x, terrainHeight(x, z) + 0.05, z);
-        mark.rotation.y = Math.atan2(-dir.x, -dir.z);
+        mark.position.set(s.x, terrainHeight(s.x, s.z) + 0.05, s.z);
+        // Pointing along the road: its way across, turned a quarter.
+        mark.rotation.y = Math.atan2(-s.nz, s.nx);
         g.add(mark);
       }
     } else {
-      for (const edge of [-1, 1])
-        strip(edge * (width / 2 - 0.45), edge * (width / 2 - 0.3), 0.04, white);
-      strip(-0.08, 0.08, 0.04, yellow, 1.5);
+      strip(-1, 0.3, 0.45, 0.04, white);
+      strip(1, -0.45, -0.3, 0.04, white);
+      strip(0, -0.08, 0.08, 0.04, yellow, 1.5);
     }
   }
 }

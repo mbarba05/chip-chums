@@ -22,6 +22,8 @@ import {
   rivalPose,
   surfaceAt,
   SPEEDWAY_ROADS,
+  SPEEDWAY_ROUTES,
+  roadLine,
   terrainHeight,
   trackHeight,
   trackPoint,
@@ -154,7 +156,20 @@ describe('Chip Speedway', () => {
     }
     // Every track has its one way on.
     for (const id of TRACK_IDS)
-      expect(SPEEDWAY_ROADS.filter((r) => r.entry === id)).toHaveLength(1);
+      expect(SPEEDWAY_ROUTES.filter((r) => r.entry === id)).toHaveLength(1);
+  });
+
+  it("rounds the roads' corners: no sharp turn anywhere along them", () => {
+    for (const route of SPEEDWAY_ROUTES) {
+      const line = roadLine(route);
+      for (let i = 1; i < line.length - 1; i++) {
+        const [a, b, c] = [line[i - 1]!, line[i]!, line[i + 1]!];
+        const h1 = Math.atan2(b.z - a.z, b.x - a.x);
+        const h2 = Math.atan2(c.z - b.z, c.x - b.x);
+        const bend = Math.abs(Math.atan2(Math.sin(h2 - h1), Math.cos(h2 - h1)));
+        expect(bend).toBeLessThan(0.4);
+      }
+    }
   });
 
   it('paces the rivals to the fastest car on the grid, so every race is close', () => {
