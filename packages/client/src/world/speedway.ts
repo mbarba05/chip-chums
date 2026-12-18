@@ -35,6 +35,7 @@ import {
   trackPoint,
   type RaceTrack,
   type TrackId,
+  onSpeedwayRoad,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { mergeStatic } from '../style/merge';
@@ -96,6 +97,18 @@ const hilly = (track: RaceTrack) => track.heights.some((h) => h > 0);
  * like Main Street's (white edges, a dashed yellow line); a track entry has red-and-white
  * curbs and arrows instead, so it reads as a way on, not part of the course.
  */
+/** Whether something this wide, standing here, would poke out over one of the roads. */
+function crownOnRoad(at: { x: number; z: number }, r: number): boolean {
+  return [0, 1, 2, 3, 4, 5, 6, 7, 8].some((i) =>
+    i === 8
+      ? onSpeedwayRoad(at.x, at.z)
+      : onSpeedwayRoad(
+          at.x + r * Math.cos((i * Math.PI) / 4),
+          at.z + r * Math.sin((i * Math.PI) / 4),
+        ),
+  );
+}
+
 function addRoads(g: THREE.Group): void {
   const tar = noOutline(toon('#2e2a3a'));
   const white = noOutline(toon('#e9e4f5'));
@@ -670,6 +683,7 @@ function addBank(g: THREE.Group, stand: Grandstand): void {
   for (const end of [stand.from - 1.2, stand.to + 1.2])
     for (let row = 0; row < stand.rows; row++) {
       const at = standWorld(stand, end, (row + 0.5) * run);
+      if (crownOnRoad(at, 0.9)) continue;
       addMesh(g, new THREE.IcosahedronGeometry(0.8 + 0.15 * (row % 2), 0), row % 2 ? dark : leaf, {
         ...at,
         y: terrainHeight(at.x, at.z) + (row + 1) * rise * 0.6,
@@ -678,6 +692,8 @@ function addBank(g: THREE.Group, stand: Grandstand): void {
   const backAt = stand.rows * run + BANK_SLOPE + 1.2;
   for (let a = stand.from + 1.5; a <= stand.to - 1; a += 5.5) {
     const at = standWorld(stand, a + ((a * 7) % 2), backAt + ((a * 3) % 1.5));
+    // Not where a road runs behind the stand: keep the whole crown off it.
+    if (crownOnRoad(at, 2.6)) continue;
     const y0 = terrainHeight(at.x, at.z);
     addMesh(g, new THREE.CylinderGeometry(0.3, 0.42, 3.4, 8), toon(PALETTE.woodDark), {
       ...at,

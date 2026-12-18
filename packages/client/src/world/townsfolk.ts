@@ -31,7 +31,20 @@ interface Townie {
   activity: PedestrianActivity | null;
   /** Hopping out of a car's way: which way, and when it started. */
   dodge: { x: number; z: number; at: number } | null;
+  /** Slapped: where they landed, when they're back up (game seconds), and the pose then. */
+  knocked: { x: number; z: number; until: number; from?: { x: number; z: number } } | null;
 }
+
+/** After getting up, seconds to walk back to wherever their day has got to. */
+const BACK_SECONDS = 1.6;
+const GRUMBLES = [
+  'Ow! Rude!',
+  'Hey! What was that for?!',
+  'My fur!',
+  'I’m telling!',
+  'Ouch…',
+  'Not cool!',
+];
 
 /** An open newspaper, held up in front: the headline faces out. */
 function buildPaper(): THREE.Group {
@@ -84,7 +97,7 @@ export class Townsfolk {
       paper.visible = false;
       rig.head.add(paper);
       scene.add(rig.root);
-      this.folk.push({ p, rig, paper, activity: null, dodge: null });
+      this.folk.push({ p, rig, paper, activity: null, dodge: null, knocked: null });
     }
   }
 
@@ -108,6 +121,31 @@ export class Townsfolk {
     for (const t of this.folk) {
       const pose = pedestrianPose(t.p, clock);
       const root = t.rig.root;
+      if (t.knocked) {
+        // Down: the knockout animation draws them (see Knockouts). Then they get up, grumble
+        // and walk back to wherever their day has got to.
+        if (time < t.knocked.until) continue;
+        const k = (time - t.knocked.until) / BACK_SECONDS;
+        if (!t.knocked.from) {
+          t.knocked.from = { x: t.knocked.x, z: t.knocked.z };
+          // Back upright (the knockout animation tipped and splayed them).
+          root.rotation.order = 'XYZ';
+          root.rotation.x = root.rotation.z = 0;
+          for (const leg of t.rig.legs) leg.rotation.z = 0;
+          t.rig.head.rotation.set(0, 0, 0);
+          showBubble(root, { text: GRUMBLES[Math.floor(Math.random() * GRUMBLES.length)]! });
+        }
+        if (k < 1) {
+          const f = t.knocked.from;
+          root.visible = true;
+          root.position.set(f.x + (pose.x - f.x) * k, 0, f.z + (pose.z - f.z) * k);
+          const d = Math.hypot(pose.x - f.x, pose.z - f.z);
+          if (d > 0.2) root.rotation.y = Math.atan2(pose.x - f.x, pose.z - f.z);
+          t.rig.animate(time, d / BACK_SECONDS);
+          continue;
+        }
+        t.knocked = null;
+      }
       const near = Math.hypot(pose.x - camera.x, pose.z - camera.z) < SHOW_WITHIN;
       root.visible = near && pose.activity !== 'inside';
       if (!root.visible) {
@@ -144,6 +182,40 @@ export class Townsfolk {
       root.rotation.y = pose.rotY;
       t.rig.animate(time, pose.speed);
     }
+  }
+
+  /** Slapped (the server said so): hand them to the knockout animation until `until`. */
+  knock(id: string, to: { x: number; z: number }, until: number): CharacterRig | undefined {
+    const t = this.folk.find((f) => f.p.id === id);
+    if (!t) return undefined;
+    t.knocked = { ...to, until };
+    t.dodge = null;
+    t.rig.root.visible = true;
+    if (t.activity === 'read') t.rig.setSitting(false);
+    return t.rig;
+  }
+
+  /** The nearest townsperson on their feet and in reach (not sitting, not down). */
+  nearest(x: number, z: number, reach: number): { id: string; name: string; d: number } | null {
+    let best: { id: string; name: string; d: number } | null = null;
+    for (const t of this.folk) {
+      if (!t.rig.root.visible || t.knocked || t.activity === 'read') continue;
+      const p = t.rig.root.position;
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d <= reach && (!best || d < best.d)) best = { id: t.p.id, name: t.p.name, d };
+    }
+    return best;
+  }
+
+  /** The ones lying flat right now (the knockout animation draws them). */
+  downIds(): string[] {
+    return this.folk.filter((f) => f.knocked && !f.knocked.from).map((f) => f.p.id);
+  }
+
+  /** A townsperson's rig and name, by id. */
+  find(id: string): { rig: CharacterRig; name: string } | undefined {
+    const t = this.folk.find((f) => f.p.id === id);
+    return t && { rig: t.rig, name: t.p.name };
   }
 
   /** Where the townsfolk are drawn now (for the doors that open as people come near). */

@@ -36,6 +36,7 @@ import {
   RANGE_LANES,
   RANGE_ROUND_MS,
   SLAP_COOLDOWN_MS,
+  SLAP_DOWN_MS,
   SLAP_FLIGHT_MS,
   SLAP_REACH,
 } from '@chip-chums/shared';
@@ -203,8 +204,6 @@ export class Game {
   private readonly tableViews = new Map<string, TableView>();
   /** A chip update arrived while a wheel or reels were still turning. */
   private chipsDirty = false;
-  /** While looking round on foot: the camera yaw walking is steered by (frozen at the press). */
-  private moveYaw: number | null = null;
   /** The total last shown in the HUD. */
   private shownChips = 0;
   /**
@@ -894,6 +893,8 @@ export class Game {
     conn.on('rangeFired', (m) => this.range.heard(m.lane));
     conn.on('slapped', (m) => {
       const time = this.timer.getElapsed();
+      if (m.target.startsWith('townie-'))
+        this.townsfolk.knock(m.target, m.to, time + SLAP_DOWN_MS / 1000);
       const rig = this.rigOf(m.target);
       this.rigOf(m.by)?.gesture('slap', time);
       if (!rig) return;
@@ -1057,10 +1058,16 @@ export class Game {
     if (this.player.seated || this.knockouts.isDown(this.me, time)) return;
     this.lastSlapAt = time;
     const p = this.player;
-    const who = this.remotes.nearestStanding(p.x, p.z, p.level, SLAP_REACH);
+    const player = this.remotes.nearestStanding(p.x, p.z, p.level, SLAP_REACH);
+    const townie = p.level === 0 ? this.townsfolk.nearest(p.x, p.z, SLAP_REACH) : null;
+    const playerAt = player && this.remotes.rig(player.id)?.root.position;
+    const who =
+      townie && (!playerAt || townie.d < Math.hypot(playerAt.x - p.x, playerAt.z - p.z))
+        ? townie
+        : player;
     if (who) {
       // Face them, then swing (the crack comes when the server says it landed).
-      const them = this.remotes.rig(who.id)?.root.position;
+      const them = this.rigOf(who.id)?.root.position;
       if (them) p.rotY = Math.atan2(them.x - p.x, them.z - p.z);
       conn.send({ type: 'slap', targetId: who.id });
     } else {
@@ -1072,7 +1079,8 @@ export class Game {
   private readonly knockouts = new Knockouts();
 
   private rigOf(playerId: string): CharacterRig | undefined {
-    return playerId === this.me ? this.player.rig : this.remotes.rig(playerId);
+    if (playerId === this.me) return this.player.rig;
+    return this.remotes.rig(playerId) ?? this.townsfolk.find(playerId)?.rig;
   }
 
   private updatePlayerCount(): void {
@@ -1370,7 +1378,7 @@ export class Game {
           track === 'downs'
             ? this.casino.outside?.downs.racing(this.clock.now())
               ? 'racing'
-              : 'waiting'
+              : null
             : this.races.crowd(track),
         new Set(this.perches.values()),
       );
@@ -1384,21 +1392,9 @@ export class Game {
       this.fitting.active ||
       knocked ||
       this.range.busy;
-    // Looking round while walking (mouse held) only looks: you keep walking the way you were
-    // headed when you pressed.
-    // Let go while still walking and the camera swings back round behind you; you keep on
-    // the way you were going (it's only a look). Stood still, the camera stays put.
-    const walking = this.input.moveAxes();
-    if (this.input.looking) this.moveYaw ??= this.orbit.state.yaw;
-    else if (this.moveYaw !== null) {
-      const diff = Math.atan2(
-        Math.sin(this.moveYaw - this.orbit.state.yaw),
-        Math.cos(this.moveYaw - this.orbit.state.yaw),
-      );
-      if ((!walking.x && !walking.y) || Math.abs(diff) < 0.02) this.moveYaw = null;
-      else this.orbit.state.yaw += diff * Math.min(1, dt * 6);
-    }
-    this.player.update(this.input, this.moveYaw ?? this.orbit.state.yaw, time, dt);
+    // GTA-style: walking always goes the way the camera points, so dragging while walking
+    // steers you (the critter turns smoothly). The camera stays wherever you leave it.
+    this.player.update(this.input, this.orbit.state.yaw, time, dt);
     if (knocked) {
       // Flying: the camera follows you through the air.
       const at = this.knockouts.spot(this.me, time);
@@ -1450,7 +1446,8 @@ export class Game {
     this.cars.update(performance.now(), time, dt);
     const fleet = this.cars.fleet;
     this.townsfolk.update(
-      Date.now() / 1000,
+      // The server's clock, so everyone (and the server, for slaps) sees each one in one spot.
+      this.clock.now() / 1000,
       time,
       dt,
       this.camera.position,
@@ -1459,6 +1456,10 @@ export class Game {
         return pose ? [{ id, x: pose.x, z: pose.z }] : [];
       }),
     );
+    for (const id of this.townsfolk.downIds()) {
+      const rig = this.townsfolk.find(id)?.rig;
+      if (rig) this.knockouts.apply(id, rig, time);
+    }
     this.casino.followShadow(focus);
     this.casino.update(time, dt);
     this.drinks.update(time);

@@ -38,6 +38,8 @@ import {
   parseClientMessage,
   type ClientMessage,
   type ErrorCode,
+  pedestrians,
+  pedestrianPose,
 } from '@chip-chums/shared';
 import type { PlayerAccount } from './accounts/account';
 import { AccountService } from './accounts/service';
@@ -630,6 +632,7 @@ export class GameServer {
       return this.fail(session, 'illegal_action', 'Stand up first');
     if (session.asleep(now) || now < session.knockedUntil) return;
     if (now - session.lastSlapAt < SLAP_COOLDOWN_MS) return;
+    if (targetId.startsWith('townie-')) return this.slapTownie(session, lobby, targetId, now);
     const target = lobby.members.get(targetId);
     if (!target || target === session)
       return this.fail(session, 'illegal_action', 'Nobody there to slap');
@@ -657,6 +660,43 @@ export class GameServer {
       by: session.id,
       target: target.id,
       from,
+      to: { x: to.x, z: to.z },
+    });
+  }
+
+  /** When each slapped townsperson is back on their feet (so they can't be slapped again). */
+  private readonly townieDownUntil = new Map<string, number>();
+
+  /**
+   * Slap one of the townsfolk outside. They follow the shared schedule (pedestrianPose), so
+   * the server knows where they are; clocks drift a little, so being beside them any time in
+   * the last or next couple of seconds counts. Like players: not while sitting or indoors.
+   */
+  private slapTownie(session: Session, lobby: Lobby, id: string, now: number): void {
+    const p = pedestrians().find((t) => t.id === id);
+    if (!p || session.level !== 0)
+      return this.fail(session, 'illegal_action', 'Nobody there to slap');
+    if (now < (this.townieDownUntil.get(id) ?? 0)) return;
+    let at: { x: number; z: number } | null = null;
+    for (let dt = -2000; dt <= 2000; dt += 250) {
+      const pose = pedestrianPose(p, (now + dt) / 1000);
+      if (pose.activity !== 'walk' && pose.activity !== 'browse') continue;
+      const d = Math.hypot(pose.x - session.x, pose.z - session.z);
+      if (
+        d <= SLAP_REACH + SERVER_CONFIG.moveTolerance &&
+        (!at || d < Math.hypot(at.x - session.x, at.z - session.z))
+      )
+        at = { x: pose.x, z: pose.z };
+    }
+    if (!at) return this.fail(session, 'too_far', 'Get closer');
+    session.lastSlapAt = now;
+    this.townieDownUntil.set(id, now + SLAP_DOWN_MS);
+    const to = slapLanding(lobby.layout, session, { ...at, level: 0 }, session.rotY);
+    lobby.broadcast({
+      type: 'slapped',
+      by: session.id,
+      target: id,
+      from: at,
       to: { x: to.x, z: to.z },
     });
   }
