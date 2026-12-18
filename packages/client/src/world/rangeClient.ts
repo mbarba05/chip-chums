@@ -282,7 +282,7 @@ export class RangeClient {
 }
 
 /** A chunky toy blaster: orange body, teal barrel, a little sight on top. */
-function buildBlaster(): THREE.Group {
+export function buildBlaster(): THREE.Group {
   const g = new THREE.Group();
   const body = toon('#ff8a3d');
   const trim = toon('#3cc6c0');

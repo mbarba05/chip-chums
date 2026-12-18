@@ -68,7 +68,9 @@ export type SoundName =
   | 'slap'
   | 'thud'
   | 'whoosh'
-  | 'shot';
+  | 'shot'
+  | 'pop'
+  | 'splat';
 
 export interface PlayOptions {
   /** Where it happens (quieter with distance); omit for your own sounds. */
@@ -313,6 +315,14 @@ class SoundEngine {
         this.hiss(out, t, 0.06, 'highpass', 1800, 0.6, 0.8);
         this.tone(out, t, 0.12, 'square', 220, 60, 0.18);
         this.tone(out, t + 0.02, 0.18, 'sine', 1900, 900, 0.04);
+        break;
+      case 'pop': // a paintball marker: a puff of air and a soft thwip
+        this.hiss(out, t, 0.07, 'bandpass', 2400, 1.2, 0.45);
+        this.tone(out, t, 0.06, 'triangle', 520, 260, 0.14);
+        break;
+      case 'splat': // a paintball bursting: a wet slap
+        this.hiss(out, t, 0.09, 'lowpass', 1400, 0.8, 0.55);
+        this.tone(out, t, 0.07, 'sine', 300, 120, 0.2);
         break;
       case 'whoosh': // a swipe at thin air
         this.hiss(out, t, 0.25, 'bandpass', 900, 1.5, 0.3);
