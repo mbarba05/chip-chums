@@ -5,6 +5,7 @@ import {
   GYM_EQUIPMENT,
   GYM_SET_FEE,
   GYM_SET_MS,
+  LIFT_MIN_MS,
   MAX_HEALTH,
   SHAKE_HEALTH,
   SHAKE_PRICE,
@@ -132,12 +133,13 @@ describe('the gym', () => {
   it('gives nothing for a set stopped early, and no more than a set could have', () => {
     const a = joined('Ann', bench.spot);
     a.send({ type: 'gymStart', spot: bench.id });
-    time += 5000;
+    time += 3000;
     a.send({ type: 'gymDone', reps: 10 });
     expect(a.last('gymResult')).toBeUndefined();
     expect(a.last('gymUse')!.spot).toBeNull();
+    // Ten tries can be done before the time's up: that counts.
     a.send({ type: 'gymStart', spot: bench.id });
-    time += GYM_SET_MS;
+    time += LIFT_MIN_MS;
     a.send({ type: 'gymDone', reps: 999 });
     expect(a.last('gymResult')).toMatchObject({ station: 'bench', reps: 10, xp: 10 });
     expect(a.session.account.stats.body!.strengthXp).toBe(10);

@@ -375,11 +375,13 @@ export class Game {
     this.bodyHud = new BodyHud(uiEl);
     this.gym = new GymClient(uiEl, {
       rig: () => this.player.rig,
+      rigOf: (id) => this.rigOf(id),
       place: (x, z, rotY) => this.player.teleport(x, z, rotY, 0),
       strength: () => this.bodyHud.body.strength,
       send: (message) => this.conn?.send(message),
       toast: (text) => toast(this.ui, text),
     });
+    this.scene.add(this.gym.group);
     this.jobsPanel = new JobsPanel(
       uiEl,
       (job) => this.conn?.send({ type: 'startJob', job }),
@@ -1517,6 +1519,8 @@ export class Game {
       const rig = this.remotes.rig(id);
       if (rig) this.knockouts.apply(id, rig, time);
     }
+    // Whoever's on a gym machine, posed on it (after everyone's moved).
+    if (inLobby) this.gym.pose(time, dt, this.me);
     const fleet = this.cars.fleet;
     fleet.viewer = this.camera.position;
     this.cars.update(performance.now(), time, dt);
