@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { FOOD_STALLS } from '../core/food';
-import { CAFE_TABLES, CASINO_FLOOR, FOOD_COURT, SHOP_INTERIORS, STOREFRONT_Z } from './layout';
+import {
+  CAFE_TABLES,
+  CASINO_FLOOR,
+  FOOD_COURT,
+  GYM_EQUIPMENT,
+  SHOP_INTERIORS,
+  STOREFRONT_Z,
+} from './layout';
 import { isWalkable, tryMove, type Placement } from './movement';
 
 /** Walk in small steps through the points; returns where you got to. */
@@ -25,8 +32,13 @@ function walk(points: [number, number][]): Placement {
 }
 
 describe('the shops you can go into', () => {
-  it('are the salon, the clothing store and the corner mart', () => {
-    expect(SHOP_INTERIORS.map((s) => s.kind).sort()).toEqual(['mart', 'salon', 'tailor']);
+  it('are the salon, the clothing store, the corner mart and the gym', () => {
+    expect(SHOP_INTERIORS.map((s) => s.kind).sort()).toEqual(['gym', 'mart', 'salon', 'tailor']);
+  });
+
+  it('has room to stand at every gym machine', () => {
+    for (const e of GYM_EQUIPMENT)
+      expect(isWalkable(CASINO_FLOOR, e.spot.x, e.spot.z), e.id).toBe(true);
   });
 
   for (const shop of SHOP_INTERIORS) {

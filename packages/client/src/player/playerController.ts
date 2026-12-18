@@ -142,9 +142,12 @@ export class PlayerController {
     this.rig.animate(time, this.speed);
   }
 
+  /** Out of breath (or too hurt) to run: walking only. */
+  canSprint = true;
+
   /** How fast we move now: walking, or running with Shift held (drinks slow both). */
   private pace(input: Input): number {
-    return (input.sprinting ? SPRINT_SPEED : WALK_SPEED) * this.speedScale;
+    return (input.sprinting && this.canSprint ? SPRINT_SPEED : WALK_SPEED) * this.speedScale;
   }
 
   private sync(): void {

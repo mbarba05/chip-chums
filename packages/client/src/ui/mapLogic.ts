@@ -99,6 +99,7 @@ const SHOP_PINS: Record<string, { icon: string; name: string }> = {
   salon: { icon: '✂️', name: 'Critter Cuts' },
   mart: { icon: '🛒', name: 'Corner Mart' },
   tailor: { icon: '👕', name: 'Threads' },
+  gym: { icon: '💪', name: 'Paw Power Gym' },
 };
 
 /** The places with a pin on the map. */

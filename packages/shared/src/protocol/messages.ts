@@ -6,6 +6,7 @@
  * (never just casts) incoming data with `parseClientMessage`. Server
  * messages are plain TypeScript types: the client trusts its own server.
  */
+import type { BodyStats, BodyView, GymStation } from '../world/body';
 import { z } from 'zod';
 import { SCRATCH_TICKET_IDS, type ScratchTicketId } from '../core/lottery';
 import { DRINK_IDS, type DrinkId, type DrinkStatus } from '../core/bar';
@@ -208,6 +209,10 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('emote'), emote: z.enum(EMOTES) }),
   /** Slap the player beside you (see slap.ts). */
   z.object({ type: z.literal('slap'), targetId: z.string().max(64) }),
+  /** At the gym (see body.ts): start a set on a machine, finish it, or buy a protein shake. */
+  z.object({ type: z.literal('gymStart'), spot: z.string().max(32) }),
+  z.object({ type: z.literal('gymDone'), reps: z.number().int().min(0).max(1000) }),
+  z.object({ type: z.literal('buyShake') }),
   /** Sign up at Splat Park's desk for a paintball match (see paintball.ts), or quit it. */
   z.object({ type: z.literal('paintJoin') }),
   z.object({ type: z.literal('paintLeave') }),
@@ -455,6 +460,8 @@ export interface PlayerStats {
   biggestWin: number;
   /** Total chips won minus lost at the tables. */
   netWinnings: number;
+  /** Health and fitness (see body.ts); missing on accounts from before the gym. */
+  body?: BodyStats;
 }
 
 export interface LeaderboardEntry {
@@ -525,6 +532,14 @@ export type ServerMessage =
   | { type: 'jumped'; playerId: string }
   /** Your round at the range: its targets come from `seed` (rangeTargets). */
   | { type: 'rangeRound'; lane: number; seed: number }
+  /** Your health and fitness (see body.ts). */
+  | { type: 'body'; body: BodyView }
+  /** Someone ran out of health and keeled over where they stood. */
+  | { type: 'fainted'; playerId: string; x: number; z: number }
+  /** Someone's on a gym machine (or got off it: null). */
+  | { type: 'gymUse'; playerId: string; spot: string | null }
+  /** Your set's done: how it went and what it earned. */
+  | { type: 'gymResult'; station: GymStation; reps: number; xp: number; leveled: boolean }
   /** The paintball match on now (or none): when it ends (server ms), and who's in it. */
   | { type: 'paintMatch'; match: PaintMatchView | null }
   /** Where the computer players are on the field. */

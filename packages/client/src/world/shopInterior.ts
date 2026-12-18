@@ -9,10 +9,16 @@
  * rack of scratch-off tickets by the till. The front wall fades while it's between the camera and
  * you (like the casino's), and the other walls and ceiling keep the camera in.
  */
-import { SHOP_DEPTH, STOREFRONT_WIDTH, STOREFRONT_Z, type ShopInterior } from '@chip-chums/shared';
+import {
+  SHOP_DEPTH,
+  STOREFRONT_WIDTH,
+  STOREFRONT_Z,
+  type ShopInterior,
+  GYM_EQUIPMENT,
+} from '@chip-chums/shared';
 import * as THREE from 'three';
 import { buildCharacter, type CharacterLook, type CharacterRig } from '../characters/character';
-import { PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
+import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 
 export interface ShopModel {
   kind: ShopInterior['kind'];
@@ -53,6 +59,14 @@ const WORKERS: Record<ShopInterior['kind'], CharacterLook> = {
     facial: 'handlebar',
     hairColor: '#6b3f22',
   },
+  // A beefy bear trainer in a red vest.
+  gym: {
+    species: 'bear',
+    fur: '#a0703a',
+    outfit: '#e8414b',
+    top: 'vest',
+    fit: 'baggy',
+  },
   // A raccoon clerk in a green polo and a cap.
   mart: {
     species: 'raccoon',
@@ -70,6 +84,7 @@ const THEMES: Record<
 > = {
   salon: { wall: '#dff6f2', floor: ['#ffffff', '#2b2440'], trim: '#3cc6c0' },
   tailor: { wall: '#fff1d6', floor: ['#c98b52', '#b57a45'], trim: '#7b4bd1' },
+  gym: { wall: '#e9e6f5', floor: ['#3a3a48', '#33333f'], trim: '#e8414b' },
   mart: { wall: '#f4fff0', floor: ['#ffffff', '#d7e6d2'], trim: '#2fae64' },
 };
 
@@ -188,7 +203,7 @@ export function buildShopInterior(
   addMesh(
     g,
     new THREE.BoxGeometry(3.4, 1.05, 0.9),
-    toon(shop.kind === 'salon' ? '#ffffff' : shop.kind === 'mart' ? '#2fae64' : '#8a5a3c'),
+    toon({ salon: '#ffffff', mart: '#2fae64', tailor: '#8a5a3c', gym: '#2a1f3d' }[shop.kind]),
     {
       x: counter.x,
       y: 0.525,
@@ -219,6 +234,7 @@ export function buildShopInterior(
 
   if (shop.kind === 'salon') furnishSalon(g, shop, left, right, front, back);
   else if (shop.kind === 'mart') furnishMart(g, shop, left, front);
+  else if (shop.kind === 'gym') furnishGym(g, right, front);
   else furnishTailor(g, shop, left, right, front, back);
 
   return {
@@ -575,6 +591,109 @@ function furnishTailor(
       );
   }
   addPlant(g, left + 0.7, front + 0.9);
+}
+
+/**
+ * The gym: two treadmills along the left wall, a punching bag hanging in the middle, a
+ * bench press on the right, mirrors on the right wall and a motivational poster.
+ */
+function furnishGym(g: THREE.Object3D, right: number, front: number): void {
+  const dark = toon('#2a2a36');
+  const metal = toon('#b9bfcc');
+  const red = toon('#e8414b');
+  for (const e of GYM_EQUIPMENT) {
+    if (e.station === 'treadmill') {
+      // A base, a dark belt on top, and the console on two posts at the front.
+      addMesh(g, new THREE.BoxGeometry(0.9, 0.25, 2), toon('#4a4a5a'), {
+        x: e.x,
+        y: 0.125,
+        z: e.z,
+      });
+      addMesh(g, new THREE.BoxGeometry(0.7, 0.04, 1.8), dark, { x: e.x, y: 0.27, z: e.z });
+      for (const s of [-1, 1])
+        addMesh(g, new THREE.BoxGeometry(0.06, 1.2, 0.06), metal, {
+          x: e.x + s * 0.4,
+          y: 0.85,
+          z: e.z - 0.9,
+        });
+      addMesh(g, new THREE.BoxGeometry(0.9, 0.3, 0.2), red, { x: e.x, y: 1.45, z: e.z - 0.9 });
+      addMesh(
+        g,
+        new THREE.PlaneGeometry(0.5, 0.16),
+        noOutline(new THREE.MeshBasicMaterial({ color: '#7be08a' })),
+        { x: e.x, y: 1.47, z: e.z - 0.79 },
+      );
+    } else if (e.station === 'bag') {
+      // Hanging from the ceiling on a chain.
+      addMesh(g, new THREE.CylinderGeometry(0.02, 0.02, 1.6, 6), metal, {
+        x: e.x,
+        y: SHOP_CEILING - 0.8,
+        z: e.z,
+      });
+      addMesh(g, new THREE.CapsuleGeometry(0.38, 1.1, 6, 14), red, { x: e.x, y: 2.05, z: e.z });
+      addMesh(g, new THREE.CylinderGeometry(0.4, 0.4, 0.12, 14), dark, {
+        x: e.x,
+        y: 2.3,
+        z: e.z,
+      });
+    } else {
+      // A padded bench along z, the rack at its head, and the bar across with its plates.
+      addMesh(g, new THREE.BoxGeometry(0.5, 0.18, 1.6), red, { x: e.x, y: 0.5, z: e.z + 0.3 });
+      for (const dz of [-0.3, 0.9])
+        addMesh(g, new THREE.BoxGeometry(0.1, 0.42, 0.1), metal, { x: e.x, y: 0.21, z: e.z + dz });
+      for (const s of [-1, 1])
+        addMesh(g, new THREE.BoxGeometry(0.08, 1.3, 0.08), metal, {
+          x: e.x + s * 0.55,
+          y: 0.65,
+          z: e.z - 0.45,
+        });
+      const bar = addMesh(g, new THREE.CylinderGeometry(0.03, 0.03, 1.8, 8), metal, {
+        x: e.x,
+        y: 1.25,
+        z: e.z - 0.45,
+      });
+      bar.rotation.z = Math.PI / 2;
+      for (const s of [-1, 1]) {
+        const plate = addMesh(g, new THREE.CylinderGeometry(0.25, 0.25, 0.08, 16), dark, {
+          x: e.x + s * 0.75,
+          y: 1.25,
+          z: e.z - 0.45,
+        });
+        plate.rotation.z = Math.PI / 2;
+      }
+    }
+  }
+  // Mirrors along the right wall.
+  const mirror = addMesh(
+    g,
+    new THREE.PlaneGeometry(6, 1.8),
+    noOutline(toon('#cfe8ff', { emissive: '#3a4a66' })),
+    { x: right - 0.33, y: 1.9, z: front + 6 },
+  );
+  mirror.rotation.y = -Math.PI / 2;
+  // A poster.
+  const poster = canvasTexture(256, 320, (c, w, h) => {
+    c.fillStyle = '#ffd84d';
+    c.fillRect(0, 0, w, h);
+    c.fillStyle = '#2a1f3d';
+    c.textAlign = 'center';
+    c.font = `900 46px ${FONT}`;
+    c.fillText('NO PAWS', w / 2, 90);
+    c.fillText('NO GAINS', w / 2, 150);
+    c.font = '110px sans-serif';
+    c.fillText('💪', w / 2, 280);
+  });
+  const p = addMesh(
+    g,
+    new THREE.PlaneGeometry(1.1, 1.4),
+    noOutline(toon('#ffffff', { map: poster })),
+    {
+      x: GYM_EQUIPMENT[0]!.x - 1.05,
+      y: 2.2,
+      z: front + 8.5,
+    },
+  );
+  p.rotation.y = Math.PI / 2;
 }
 
 function addPlant(g: THREE.Object3D, x: number, z: number): void {

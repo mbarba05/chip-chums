@@ -126,7 +126,16 @@ export interface TableLayout extends OnLevel {
 export interface StationLayout extends OnLevel {
   id: string;
   kind:
-    'cashier' | 'bar' | 'salon' | 'tailor' | 'mart' | 'dealership' | 'food' | 'jobs' | 'sportsbook';
+    | 'cashier'
+    | 'bar'
+    | 'salon'
+    | 'tailor'
+    | 'mart'
+    | 'gym'
+    | 'dealership'
+    | 'food'
+    | 'jobs'
+    | 'sportsbook';
   name: string;
   x: number;
   z: number;
@@ -443,7 +452,7 @@ export const STOREFRONTS = [
   { name: 'CRITTER CUTS', color: '#3cc6c0', awning: '#ffffff', station: 'salon' },
   { name: 'MOON DINER', color: '#4b8bff', awning: '#ffd84d' },
   { name: 'ACORN BANK', color: '#d9a33a', awning: '#2fae64' },
-  { name: 'BOOK NOOK', color: '#e8414b', awning: '#ffffff' },
+  { name: 'PAW POWER GYM', color: '#e8414b', awning: '#2a1f3d', station: 'gym' },
   { name: 'CORNER MART', color: '#2fae64', awning: '#ffd84d', station: 'mart' },
   { name: 'THREADS', color: '#ffc83d', awning: '#4b8bff', station: 'tailor' },
   { name: 'NOODLE HUT', color: '#9a5530', awning: '#ffd84d' },
@@ -465,7 +474,7 @@ export const SHOP_DEPTH = 13;
  * the counter (with a worker behind it), and the furniture in the way.
  */
 export interface ShopInterior {
-  kind: 'salon' | 'tailor' | 'mart';
+  kind: 'salon' | 'tailor' | 'mart' | 'gym';
   /** The storefront's center along the street, and its door. */
   x: number;
   doorX: number;
@@ -482,29 +491,32 @@ function shopInterior(kind: ShopInterior['kind'], i: number): ShopInterior {
   const back = STOREFRONT_Z + SHOP_DEPTH;
   const counter = { x: x - 1.5, z: back - 2.6 };
   const furniture =
-    kind === 'salon'
-      ? // Two barber chairs facing mirrors on the left wall, and the waiting bench.
-        [
-          { x: x - 4, z: front + 2.6, r: 0.7 },
-          { x: x - 4, z: front + 4.9, r: 0.7 },
-          { x: x + 4.2, z: back - 2.2, r: 0.6 },
-          { x: x + 4.2, z: back - 3.4, r: 0.6 },
-        ]
-      : kind === 'mart'
-        ? // Two aisles of shelves down the middle, and the drinks fridge on the left wall.
+    kind === 'gym'
+      ? // The bench press and the punching bag (you step onto the treadmills).
+        gymEquipment(x, front).flatMap((e) => (e.block ? [{ x: e.x, z: e.z, r: e.block }] : []))
+      : kind === 'salon'
+        ? // Two barber chairs facing mirrors on the left wall, and the waiting bench.
           [
-            ...[-2.6, -0.2].flatMap((dx) =>
-              [front + 1.8, front + 3].map((z) => ({ x: x + dx, z, r: 0.6 })),
-            ),
-            ...[front + 1.6, front + 3.2, front + 4.8].map((z) => ({ x: x - 4.8, z, r: 0.55 })),
+            { x: x - 4, z: front + 2.6, r: 0.7 },
+            { x: x - 4, z: front + 4.9, r: 0.7 },
+            { x: x + 4.2, z: back - 2.2, r: 0.6 },
+            { x: x + 4.2, z: back - 3.4, r: 0.6 },
           ]
-        : // Two round clothes racks, a mannequin, and the hat stand.
-          [
-            { x: x - 3.4, z: front + 2.8, r: 0.95 },
-            { x: x - 0.6, z: front + 2.8, r: 0.95 },
-            { x: x + 4.1, z: back - 1.4, r: 0.5 },
-            { x: x + 4.1, z: back - 3.2, r: 0.5 },
-          ];
+        : kind === 'mart'
+          ? // Two aisles of shelves down the middle, and the drinks fridge on the left wall.
+            [
+              ...[-2.6, -0.2].flatMap((dx) =>
+                [front + 1.8, front + 3].map((z) => ({ x: x + dx, z, r: 0.6 })),
+              ),
+              ...[front + 1.6, front + 3.2, front + 4.8].map((z) => ({ x: x - 4.8, z, r: 0.55 })),
+            ]
+          : // Two round clothes racks, a mannequin, and the hat stand.
+            [
+              { x: x - 3.4, z: front + 2.8, r: 0.95 },
+              { x: x - 0.6, z: front + 2.8, r: 0.95 },
+              { x: x + 4.1, z: back - 1.4, r: 0.5 },
+              { x: x + 4.1, z: back - 3.2, r: 0.5 },
+            ];
   return {
     kind,
     x,
@@ -526,10 +538,44 @@ function shopInterior(kind: ShopInterior['kind'], i: number): ShopInterior {
   };
 }
 
+/**
+ * The gym's machines (see body.ts): where each stands, which way you face on it, where you
+ * stand to use it, and how much room it takes up (none for a treadmill: you're on it).
+ */
+function gymEquipment(x: number, front: number) {
+  return [
+    {
+      id: 'treadmill-0',
+      station: 'treadmill' as const,
+      x: x - 3.6,
+      z: front + 2.9,
+      rotY: Math.PI,
+      block: 0,
+    },
+    {
+      id: 'treadmill-1',
+      station: 'treadmill' as const,
+      x: x - 3.6,
+      z: front + 5.7,
+      rotY: Math.PI,
+      block: 0,
+    },
+    { id: 'bag', station: 'bag' as const, x: x + 0.3, z: front + 8.2, rotY: 0, block: 0.55 },
+    { id: 'bench', station: 'bench' as const, x: x + 3.4, z: front + 8, rotY: 0, block: 0.7 },
+  ].map((e) => ({
+    ...e,
+    // Where you stand: on the treadmill, or just in front of the bag or the bar.
+    spot: e.block ? { x: e.x, z: e.z - 1.2 } : { x: e.x, z: e.z },
+  }));
+}
+
 /** The shops you can go into (the others are still "coming soon"). */
 export const SHOP_INTERIORS: ShopInterior[] = STOREFRONTS.flatMap((shop, i) =>
   'station' in shop ? [shopInterior(shop.station, i)] : [],
 );
+/** The gym, and its machines. */
+export const GYM = SHOP_INTERIORS.find((s) => s.kind === 'gym')!;
+export const GYM_EQUIPMENT = gymEquipment(GYM.x, STOREFRONT_Z);
 
 /** The rest of Main Street, either side of the casino's stretch. */
 const MAIN_STREET_WEST: Rect = { ...STREET, minX: -TOWN_EDGE, maxX: STREET.minX + 1 };
@@ -1324,7 +1370,7 @@ export const CASINO_FLOOR: AreaLayout = {
     ...SHOP_INTERIORS.map((shop): StationLayout => ({
       id: shop.kind,
       kind: shop.kind,
-      name: shop.kind === 'salon' ? 'stylist' : shop.kind === 'mart' ? 'clerk' : 'tailor',
+      name: { salon: 'stylist', mart: 'clerk', tailor: 'tailor', gym: 'trainer' }[shop.kind],
       x: shop.counter.x,
       z: shop.counter.z - 1.2,
       rotY: Math.PI,

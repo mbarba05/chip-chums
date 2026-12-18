@@ -36,6 +36,8 @@ export function slapLanding(
   by: { x: number; z: number },
   at: Spot,
   facing = 0,
+  /** How far they go (further from someone strong). */
+  reach = SLAP_THROW,
 ): Spot {
   let dx = at.x - by.x;
   let dz = at.z - by.z;
@@ -49,7 +51,7 @@ export function slapLanding(
   }
   const STEP = 0.25;
   let spot = at;
-  for (let d = STEP; d <= SLAP_THROW + 1e-9; d += STEP) {
+  for (let d = STEP; d <= reach + 1e-9; d += STEP) {
     const next = tryMove(area, spot, at.x + dx * d, at.z + dz * d);
     if (!next || next.level !== at.level) break;
     spot = next;
