@@ -16,6 +16,9 @@ import {
   PAINT_FIGHTERS,
   PAINT_FIRE_MS,
   PAINT_HIT_RADIUS,
+  PAINT_EYE,
+  PAINT_EYE_CROUCHED,
+  pitchAt,
   PAINT_LATE_MS,
   PAINT_MATCH_MS,
   PAINT_OUT_MS,
@@ -178,13 +181,13 @@ export class PaintballArena {
   }
 
   /** A player fires. */
-  shoot(session: Session, yaw: number): void {
+  shoot(session: Session, yaw: number, pitch = 0): void {
     const m = this.match;
     const f = m?.fighters.get(session.id);
     const now = this.host.now();
     if (!m || !f || now < f.outUntil || now - f.lastShotAt < PAINT_FIRE_MS) return;
     f.lastShotAt = now;
-    this.fire(f, { x: session.x, z: session.z }, yaw, now);
+    this.fire(f, { x: session.x, z: session.z }, yaw, now, pitch);
   }
 
   tick(now: number): void {
@@ -296,13 +299,28 @@ export class PaintballArena {
   }
 
   /** A ball from `from` heading `yaw`: who (if anyone) it tags. */
-  private fire(f: Fighter, from: { x: number; z: number }, yaw: number, now: number): void {
+  private fire(
+    f: Fighter,
+    from: { x: number; z: number },
+    yaw: number,
+    now: number,
+    pitch: number,
+  ): void {
     const m = this.match!;
     const targets = [...m.fighters.values()]
       .filter((o) => o !== f && !o.waiting && now >= o.safeUntil)
       .map((o) => ({ id: o.id, crouched: o.crouched, ...this.where(o) }));
-    const { hit, end } = paintRay(from, yaw, targets);
-    this.lobby.broadcast({ type: 'paintSplat', by: f.id, from, to: end, hit });
+    const eye = f.crouched ? PAINT_EYE_CROUCHED : PAINT_EYE;
+    const { hit, end, endY } = paintRay(from, yaw, targets, undefined, pitch, eye);
+    this.lobby.broadcast({
+      type: 'paintSplat',
+      by: f.id,
+      from,
+      to: end,
+      fromY: eye,
+      toY: endY,
+      hit,
+    });
     const victim = hit ? m.fighters.get(hit) : undefined;
     if (!victim) return;
     f.score++;
@@ -390,7 +408,9 @@ export class PaintballArena {
         const wobble = onTarget ? 0 : wide * (random() < 0.5 ? -1 : 1);
         f.rotY = exact + wobble;
         f.lastShotAt = now;
-        this.fire(f, { x: f.x, z: f.z }, f.rotY, now);
+        // Aimed at their middle (standing up to fire, from a bot's own eyes).
+        const pitch = pitchAt(d, PAINT_EYE, !!seen.o.crouched);
+        this.fire(f, { x: f.x, z: f.z }, f.rotY, now, pitch);
         f.nextShotAt = now + BOT_FIRE_MS + random() * BOT_FIRE_SPREAD_MS;
         f.pauseUntil = Math.max(f.pauseUntil, now + 250);
         return;

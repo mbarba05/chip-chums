@@ -7,6 +7,7 @@ import {
   GYM_SET_MS,
   LIFT_MIN_MS,
   MAX_HEALTH,
+  MAX_LEVEL,
   SHAKE_HEALTH,
   SHAKE_PRICE,
   SLAP_COOLDOWN_MS,
@@ -62,7 +63,7 @@ describe('health', () => {
     const weakLanding = b.received('slapped').at(-1)!.to.x;
     a.session.account.stats.body!.strengthXp = 400;
     slap(a, b);
-    expect(health(b)).toBe(MAX_HEALTH - slapDamage(0) - slapDamage(10));
+    expect(health(b)).toBe(MAX_HEALTH - slapDamage(0) - slapDamage(MAX_LEVEL));
     expect(b.received('slapped').at(-1)!.to.x).toBeGreaterThan(weakLanding + 1);
     // Back up slowly by itself.
     const before = health(b);

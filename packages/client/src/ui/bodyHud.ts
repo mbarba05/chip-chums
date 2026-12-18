@@ -2,7 +2,14 @@
  * Your health and stamina bars, under the lobby card, with your fitness levels beside them
  * (see the shared body.ts). The stamina runs on this screen; health comes from the server.
  */
-import { LOW_HEALTH, MAX_HEALTH, staminaMax, stepStamina, type BodyView } from '@chip-chums/shared';
+import {
+  LOW_HEALTH,
+  MAX_HEALTH,
+  shownLevel,
+  staminaMax,
+  stepStamina,
+  type BodyView,
+} from '@chip-chums/shared';
 import { h } from './dom';
 
 export class BodyHud {
@@ -49,8 +56,10 @@ export class BodyHud {
     this.body = body;
     this.healthFill.style.width = `${(body.health / MAX_HEALTH) * 100}%`;
     this.healthFill.classList.toggle('low', body.health < LOW_HEALTH);
-    this.levels.textContent = `🏃 ${body.endurance}  💪 ${body.strength}`;
-    this.levels.title = `Endurance ${body.endurance} · Strength ${body.strength} (train at Paw Power Gym)`;
+    const e = shownLevel(body.endurance);
+    const s = shownLevel(body.strength);
+    this.levels.textContent = `🏃 ${e}  💪 ${s}`;
+    this.levels.title = `Endurance level ${e} · Strength level ${s} (train at Paw Power Gym)`;
   }
 
   /** One frame: drain while running, refill after. Returns whether you can run now. */

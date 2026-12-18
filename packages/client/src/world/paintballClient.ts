@@ -49,8 +49,6 @@ const EYE_CROUCHED = 0.95;
 
 /** The most splats left lying about (the oldest go first). */
 const MAX_SPLATS = 80;
-/** Where a ball flies, above the ground. */
-const BALL_Y = 1.25;
 
 interface Ball {
   mesh: THREE.Mesh;
@@ -61,6 +59,8 @@ interface Ball {
   hit: string | null;
   color: string;
   ground: boolean;
+  /** Ran out of range in the air: it falls to the ground on the way. */
+  drops: boolean;
 }
 
 interface Bot {
@@ -89,7 +89,7 @@ export interface PaintHost {
     message:
       | { type: 'paintJoin' }
       | { type: 'paintLeave' }
-      | { type: 'paintShot'; yaw: number }
+      | { type: 'paintShot'; yaw: number; pitch: number }
       | { type: 'paintCrouch'; on: boolean },
   ): void;
 }
@@ -130,6 +130,8 @@ export class PaintballClient {
   private sprinting = false;
   private ammo = MAG;
   private reloadUntil = 0;
+  /** When the reload started (for the blaster's dip-and-tilt). */
+  private reloadStart = 0;
   /** A hit marker on the crosshair until then. */
   private hitUntil = 0;
   /** Other players' crouches, and whose critters we've put in the paintball stance. */
@@ -171,7 +173,9 @@ export class PaintballClient {
     this.viewGun.visible = false;
     this.group.add(this.viewGun);
     // Click to grab the mouse for looking round; once it's grabbed, left fires and right aims.
-    canvas.addEventListener('pointerdown', (e) => {
+    // (Mouse events, not pointer events: pressing a second button while one's held down gives
+    // no new pointerdown, so firing while aiming down the sights would do nothing.)
+    canvas.addEventListener('mousedown', (e) => {
       if (!this.playing) return;
       if (document.pointerLockElement !== canvas) {
         if (e.button === 0) void canvas.requestPointerLock?.();
@@ -183,7 +187,7 @@ export class PaintballClient {
       }
       if (e.button === 2) this.aimHeld = true;
     });
-    window.addEventListener('pointerup', (e) => {
+    window.addEventListener('mouseup', (e) => {
       if (e.button === 0) this.triggerHeld = false;
       if (e.button === 2) this.aimHeld = false;
     });
@@ -278,6 +282,7 @@ export class PaintballClient {
     const now = performance.now();
     if (this.ammo >= MAG || now < this.reloadUntil) return;
     this.reloadUntil = now + RELOAD_MS;
+    this.reloadStart = now;
     sound.play('click');
   }
 
@@ -327,9 +332,15 @@ export class PaintballClient {
       .addScaledVector(forward, 0.75 - this.kick * 0.08 - this.ads * 0.15)
       .addScaledVector(right, 0.3 * (1 - this.ads))
       .addScaledVector(down, 0.26 - this.ads * 0.09 + (this.sprinting ? 0.12 : 0));
+    // Reloading: the blaster dips and tips over, a new hopper goes on, and it comes back up.
+    const r = this.reloadUntil
+      ? Math.sin(Math.min(1, (performance.now() - this.reloadStart) / RELOAD_MS) * Math.PI)
+      : 0;
+    at.addScaledVector(down, 0.14 * r).addScaledVector(right, -0.05 * r);
     this.viewGun.position.copy(at);
     this.viewGun.lookAt(at.clone().addScaledVector(forward, 10));
-    this.viewGun.rotateX(this.kick * 0.25);
+    this.viewGun.rotateX(this.kick * 0.25 - 0.35 * r);
+    this.viewGun.rotateZ(0.9 * r);
   }
 
   onBots(
@@ -391,11 +402,14 @@ export class PaintballClient {
     by: string;
     from: { x: number; z: number };
     to: { x: number; z: number };
+    fromY: number;
+    toY: number;
     hit: string | null;
   }): void {
     const color = this.colorOf(m.by);
-    const from = new THREE.Vector3(m.from.x, BALL_Y, m.from.z);
-    const to = new THREE.Vector3(m.to.x, BALL_Y, m.to.z);
+    // From just under the shooter's eyes (out of the muzzle), to where it stopped.
+    const from = new THREE.Vector3(m.from.x, m.fromY - 0.2, m.from.z);
+    const to = new THREE.Vector3(m.to.x, m.toY, m.to.z);
     const length = from.distanceTo(to);
     const mesh = new THREE.Mesh(this.ballGeo, this.material(color));
     mesh.position.copy(from);
@@ -408,8 +422,9 @@ export class PaintballClient {
       seconds: Math.max(0.05, length / PAINT_SPEED),
       hit: m.hit,
       color,
-      // Flew its full range without hitting anything: it lands on the ground.
-      ground: !m.hit && length >= PAINT_RANGE - 0.05,
+      // Aimed into the ground, or flew its full range and dropped there.
+      ground: !m.hit && (m.toY < 0.1 || length >= PAINT_RANGE - 0.05),
+      drops: !m.hit && m.toY >= 0.1 && length >= PAINT_RANGE - 0.05,
     });
     const at = { x: m.from.x, z: m.from.z, level: 0 };
     if (m.by !== this.host.me()) sound.play('pop', { at });
@@ -432,6 +447,10 @@ export class PaintballClient {
   onRespawn(m: { id: string; x: number; z: number }): void {
     if (m.id === this.host.me()) {
       this.outUntil = 0;
+      // Back in with a full hopper.
+      this.ammo = MAG;
+      this.reloadUntil = 0;
+      this.reloadStart = 0;
       this.host.teleport(m.x, m.z);
       return;
     }
@@ -489,11 +508,13 @@ export class PaintballClient {
     if (this.ammo === 0) this.reload();
     // From the hip it sprays a little (less crouched); aimed, it goes where you point.
     const spread = HIP_SPREAD * (1 - this.ads) * (this.crouched ? 0.6 : 1);
-    const yaw = this.host.look().yaw + (Math.random() * 2 - 1) * spread;
+    const look = this.host.look();
+    const yaw = look.yaw + (Math.random() * 2 - 1) * spread;
+    const pitch = look.pitch + (Math.random() * 2 - 1) * spread * 0.6;
     const me = this.host.rigOf(this.host.me() ?? '');
     if (me) me.root.rotation.y = yaw;
     this.kick = 1;
-    this.host.send({ type: 'paintShot', yaw });
+    this.host.send({ type: 'paintShot', yaw, pitch });
     sound.play('pop');
   }
 
@@ -521,7 +542,7 @@ export class PaintballClient {
       b.t += dt / b.seconds;
       if (b.t < 1) {
         b.mesh.position.lerpVectors(b.from, b.to, b.t);
-        if (b.ground) b.mesh.position.y = BALL_Y * (1 - b.t * b.t) + 0.05;
+        if (b.drops) b.mesh.position.y = b.mesh.position.y * (1 - b.t * b.t) + 0.05;
         continue;
       }
       this.group.remove(b.mesh);
@@ -590,6 +611,9 @@ export class PaintballClient {
     if (b.ground) {
       splat.position.set(b.to.x, 0.03, b.to.z);
       splat.rotation.x = -Math.PI / 2;
+    } else if (b.to.y > 3) {
+      // Up over the netting: nothing to stick to.
+      return;
     } else {
       // On whatever stopped it, facing back the way it came.
       const back = b.from.clone().sub(b.to).setY(0).normalize();

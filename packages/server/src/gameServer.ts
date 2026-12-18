@@ -605,7 +605,7 @@ export class GameServer {
       }
       case 'paintShot': {
         const lobby = this.lobbyOf(session);
-        return lobby && this.paintballs.get(lobby.id)?.shoot(session, message.yaw);
+        return lobby && this.paintballs.get(lobby.id)?.shoot(session, message.yaw, message.pitch);
       }
       case 'rangeShot':
         return this.range.shot(session, message.t, message.hit);

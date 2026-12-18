@@ -921,7 +921,13 @@ function addShops(g: THREE.Group, frontZ: number): ShopModel[] {
       c.lineWidth = 6;
       c.strokeStyle = PALETTE.gold;
       c.stroke();
-      c.font = `900 60px ${FONT}`;
+      // As big as fits: long names (PAW POWER GYM) shrink to stay on the board.
+      let size = 60;
+      c.font = `900 ${size}px ${FONT}`;
+      while (size > 30 && c.measureText(shop.name).width > w - 56) {
+        size -= 2;
+        c.font = `900 ${size}px ${FONT}`;
+      }
       c.textAlign = 'center';
       c.textBaseline = 'middle';
       c.fillStyle = PALETTE.cream;

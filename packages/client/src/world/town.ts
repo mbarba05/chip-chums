@@ -238,16 +238,23 @@ function addPaintball(g: THREE.Group): void {
     c.fillText(`${PAINT_FEE} cash · ${PAINT_MATCH_MS / 60_000} min match`, cw / 2, 140);
     c.fillText(`${PAINT_TAG_CASH} cash a tag · win +${PAINT_WIN_CASH}`, cw / 2, 200);
   });
+  // The price board behind the counter, facing the gate and Oak Street (where you walk in);
+  // from the field side it's a plain painted back.
+  addMesh(g, new THREE.BoxGeometry(2.8, 1.5, 0.1), toon('#3a2c55'), {
+    x: PAINT_DESK.x + 0.8,
+    y: 2.6,
+    z: PAINT_DESK.z - 0.85,
+  });
   addMesh(g, new THREE.PlaneGeometry(2.6, 1.3), noOutline(toon('#ffffff', { map: board })), {
     x: PAINT_DESK.x + 0.8,
     y: 2.6,
-    z: PAINT_DESK.z - 0.75,
-  }).rotation.y = Math.PI;
+    z: PAINT_DESK.z - 0.79,
+  });
   for (const k of [-1, 1])
     addMesh(g, new THREE.BoxGeometry(0.12, 2.6, 0.12), post, {
       x: PAINT_DESK.x + 0.8 + k * 1.2,
       y: 1.3,
-      z: PAINT_DESK.z - 0.8,
+      z: PAINT_DESK.z - 0.92,
     });
   // The bunkers, each with a few old splats on it.
   const splats = ['#e8414b', '#4b8bff', '#ffc83d', '#7be08a', '#ff7aa8', '#b07be0'].map((c) =>
