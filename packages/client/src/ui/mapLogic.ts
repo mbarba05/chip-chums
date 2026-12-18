@@ -18,10 +18,12 @@ import {
   SHOP_INTERIORS,
   SPEEDWAY,
   VALET_LOT,
+  WEST_END,
+  FUTURE_LOT,
 } from '@chip-chums/shared';
 
 /** The world area the map covers (x and z, in meters): the whole town, with a margin. */
-export const MAP_BOUNDS = { minX: -110, maxX: 270, minZ: -78, maxZ: 236 };
+export const MAP_BOUNDS = { minX: WEST_END - 14, maxX: 270, minZ: -78, maxZ: 268 };
 /** Picture pixels per meter. */
 export const MAP_SCALE = 3;
 
@@ -111,6 +113,12 @@ export const LANDMARKS: Landmark[] = [
     z: (SPEEDWAY.minZ + SPEEDWAY.maxZ) / 2,
   },
   { icon: '🌳', name: 'Chip Park', x: FOUNTAIN.x, z: FOUNTAIN.z },
+  {
+    icon: '🚧',
+    name: 'Coming soon: Range & Paintball',
+    x: (FUTURE_LOT.minX + FUTURE_LOT.maxX) / 2,
+    z: (FUTURE_LOT.minZ + FUTURE_LOT.maxZ) / 2,
+  },
   {
     icon: '📮',
     name: 'Post Office',

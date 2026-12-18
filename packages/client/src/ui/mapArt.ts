@@ -40,6 +40,7 @@ import {
   streetArea,
   type Rect,
   type SideStreet,
+  FUTURE_LOT,
 } from '@chip-chums/shared';
 import { MAP_SCALE, PICTURE, toPicture, type Point } from './mapLogic';
 
@@ -151,6 +152,9 @@ export function drawTownPicture(): HTMLCanvasElement {
   const oval = Array.from({ length: 120 }, (_, i) => downsPoint((i / 120) * DOWNS_LAP));
   path(c, oval, DOWNS_TRACK.width, MAP_COLORS.dirt, true);
   rect(c, DOWNS_BARN, '#b8323a', EDGE);
+
+  // The lot out west, fenced off for now.
+  rect(c, FUTURE_LOT, MAP_COLORS.dirt, EDGE);
 
   // The park: lawn, the pond and the fountain.
   rect(c, PARK, MAP_COLORS.lawn);

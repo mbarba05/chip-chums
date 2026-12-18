@@ -121,7 +121,7 @@ describe('parked cars', () => {
     const streets = [
       { along: 'x', at: (ROAD.minZ + ROAD.maxZ) / 2 },
       { along: 'x', at: OAK_STREET.at },
-      { along: 'z', at: BIRCH_STREET.at },
+      { along: 'z', at: BIRCH_STREET.at, minZ: OAK_STREET.at },
       { along: 'z', at: MAPLE_LANE.x },
     ] as const;
     for (const car of [
@@ -129,7 +129,8 @@ describe('parked cars', () => {
       ...PARKING_SPOTS.map((p, i) => ({ id: `spot-${i}`, ...p })),
     ]) {
       const off = (s: (typeof streets)[number]) => (s.along === 'x' ? car.z : car.x) - s.at;
-      const street = streets.reduce((a, b) => (Math.abs(off(b)) < Math.abs(off(a)) ? b : a));
+      const here = streets.filter((s) => !('minZ' in s) || car.z >= s.minZ);
+      const street = here.reduce((a, b) => (Math.abs(off(b)) < Math.abs(off(a)) ? b : a));
       // The car's right-hand side points to its curb.
       const right = { x: -Math.cos(car.rotY), z: Math.sin(car.rotY) };
       const toCurb = Math.sign(off(street));

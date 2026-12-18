@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ASH_STREET,
+  FUTURE_LOT,
+  WEST_END,
   CASINO_FLOOR,
   HOUSES,
   HOUSE_DEPTH,
@@ -50,6 +53,7 @@ describe('the neighborhoods', () => {
       expect(isWalkable(CASINO_FLOOR, a.x, a.z)).toBe(false);
       expect(isWalkable(CASINO_FLOOR, a.gate.x, a.gate.z), a.id).toBe(true);
       expect(overlap(plot(a), PARK)).toBe(false);
+      expect(overlap(plot(a), FUTURE_LOT), a.id).toBe(false);
       for (const r of [POST_OFFICE, POST_OFFICE_YARD, POST_OFFICE_BAY])
         expect(overlap(plot(a), r), `${a.id} at the post office`).toBe(false);
       for (const b of HOUSES.slice(i + 1))
@@ -77,7 +81,13 @@ describe('the neighborhoods', () => {
       [50, 185], // and through the north gate
       [60, 185], // into the speedway
       [-54, 140], // up Cedar Lane
-      [-90, 170], // Elm Street's west end
+      [-90, 170], // Elm Street
+      [-150, 140], // up Willow Lane
+      [-150, 200], // and on up Pine Lane
+      [-230, 240], // Ash Street's west end
+      [8, 230], // the top of Birch Lane
+      [-230, 110], // and the west ends of Oak
+      [-230, 170], // and Elm
       [0, 170], // and where it meets Birch Lane
       [6, 100], // the post office's forecourt
       [MAIL_TRUCK_SPOT.x, MAIL_TRUCK_SPOT.z], // and its truck bay
@@ -89,14 +99,15 @@ describe('the neighborhoods', () => {
     }
     // Oak Street's west end and the corner of Birch Lane are closed off; its east
     // end runs through the gate into the speedway, which has a fence round it.
-    expect(isWalkable(CASINO_FLOOR, -100, 110)).toBe(false);
+    expect(isWalkable(CASINO_FLOOR, WEST_END - 3, 110)).toBe(false);
     expect(isWalkable(CASINO_FLOOR, 50, 110)).toBe(true);
     expect(isWalkable(CASINO_FLOOR, 50, 170)).toBe(false); // outside the fence, past the stands
     expect(isWalkable(CASINO_FLOOR, 50, 140)).toBe(true); // along the front of the stands
     expect(isWalkable(CASINO_FLOOR, 270, 120)).toBe(false); // past the fence out east
-    expect(isWalkable(CASINO_FLOOR, 8, 195)).toBe(false);
-    expect(isWalkable(CASINO_FLOOR, -2, 185)).toBe(false);
-    expect(isWalkable(CASINO_FLOOR, -100, 170)).toBe(false); // Elm's west end is fenced
+    expect(isWalkable(CASINO_FLOOR, -6, 196)).toBe(false); // between the yards off Birch
+    expect(isWalkable(CASINO_FLOOR, ASH_STREET.to + 4, ASH_STREET.at)).toBe(false); // Ash's east end
+    expect(isWalkable(CASINO_FLOOR, WEST_END - 3, 170)).toBe(false); // Elm's west end is fenced
+    expect(isWalkable(CASINO_FLOOR, (FUTURE_LOT.minX + FUTURE_LOT.maxX) / 2, 70)).toBe(false); // the lot's fenced
     expect(isWalkable(CASINO_FLOOR, 6, 92)).toBe(false); // inside the post office
   });
 

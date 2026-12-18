@@ -40,6 +40,9 @@ const STREET_NAMES: Record<string, string> = {
   [BIRCH_STREET.id]: 'Birch Ln',
   [ELM_STREET.id]: 'Elm St',
   [CEDAR_STREET.id]: 'Cedar Ln',
+  willow: 'Willow Ln',
+  pine: 'Pine Ln',
+  ash: 'Ash St',
 };
 
 /**
