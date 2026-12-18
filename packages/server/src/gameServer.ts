@@ -474,7 +474,9 @@ export class GameServer {
       case 'startJob':
       case 'quitJob':
       case 'takeKeys':
-      case 'deliverMail': {
+      case 'deliverMail':
+      case 'moveTake':
+      case 'movePut': {
         const lobby = this.lobbyOf(session);
         if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
         // A crash knocks the driver about a bit.

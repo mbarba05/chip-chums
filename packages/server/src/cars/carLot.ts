@@ -103,7 +103,9 @@ type CarMessage = Extract<
       | 'startJob'
       | 'quitJob'
       | 'takeKeys'
-      | 'deliverMail';
+      | 'deliverMail'
+      | 'moveTake'
+      | 'movePut';
   }
 >;
 
@@ -427,6 +429,10 @@ export class CarLot {
         return this.jobs.takeKeys(session, message.carId);
       case 'deliverMail':
         return this.jobs.deliverMail(session, message.houseId);
+      case 'moveTake':
+        return this.jobs.moveTake(session);
+      case 'movePut':
+        return this.jobs.movePut(session);
     }
   }
 
@@ -442,6 +448,7 @@ export class CarLot {
   /** Busy with something that keeps you out of a car. */
   private busy(session: Session): string | null {
     if (session.carId) return 'You’re already in a car';
+    if (this.jobs.carrying(session)) return 'Your arms are full: put it down first';
     if (session.tableId || session.perchId) return 'Stand up first';
     if (session.asleep(this.host.now())) return 'You’re napping';
     return null;

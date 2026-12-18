@@ -23,6 +23,7 @@
  */
 import {
   CAR_MODELS,
+  CAR_MODEL_IDS,
   CAR_REACH,
   JOBS,
   JOB_BOARDS,
@@ -39,6 +40,17 @@ import {
   bayAt,
   departureRoute,
   MAIL_TRUCK_SPOT,
+  MOVE_ITEM_FEE,
+  MOVE_REACH,
+  MOVE_TRUCK_NEAR,
+  MOVING_TRUCK_SPOT,
+  HOUSES,
+  moveBonus,
+  movePar,
+  moveSpot,
+  pickMove,
+  truckDoors,
+  type MoveItem,
   SHIFT_REST_MS,
   SHIFT_WORK,
   canTossMail,
@@ -80,7 +92,28 @@ interface Shift {
   truckId?: string | undefined;
   /** The bag's empty: bring the truck back to the post office to end the shift. */
   returning?: boolean;
+  /** A mover's move: whose, from and to where, where each thing is, and how it's going. */
+  move?: {
+    family: string;
+    from: string;
+    to: string;
+    pile: MoveItem[];
+    truck: MoveItem[];
+    delivered: MoveItem[];
+    carrying: MoveItem | null;
+    /** Where what you're carrying came from: the pile (so it goes in the truck) or the truck. */
+    carriedFrom: 'pile' | 'truck' | null;
+    breaks: number;
+    since: number;
+    parMs: number;
+  };
 }
+
+/** Where each job's truck goes home to, at the end of a shift. */
+const TRUCK_HOMES: Partial<Record<JobId, { x: number; z: number; rotY: number }>> = {
+  mail: MAIL_TRUCK_SPOT,
+  moving: MOVING_TRUCK_SPOT,
+};
 
 /** Back at the post office: the truck this close to its spot ends the shift. */
 const TRUCK_HOME_REACH = 9;
@@ -180,6 +213,20 @@ export class JobCenter {
       // The truck waits by the post office (if something's parked in its bay, you walk it).
       shift.truckId = this.lot.spawnWork(session, 'mailtruck', MAIL_TRUCK_SPOT)?.id;
     }
+    if (job === 'moving') {
+      // The box truck waits at the curb out front (no truck, no job: something's parked there).
+      const truck = this.lot.spawnWork(session, 'movingtruck', MOVING_TRUCK_SPOT);
+      if (!truck) {
+        this.shifts.delete(session.id);
+        return this.host.fail(
+          session,
+          'illegal_action',
+          'The movers’ spot out front is blocked: try again in a moment',
+        );
+      }
+      shift.truckId = truck.id;
+      this.newMove(shift, MOVING_TRUCK_SPOT, now);
+    }
     this.dress(session, job);
     this.sendJob(session);
     this.sendDesk();
@@ -219,6 +266,8 @@ export class JobCenter {
 
   /** Off shift: hand back the keys to whatever they were doing (the keys stay in the car). */
   private release(session: Session): void {
+    if (this.shifts.get(session.id)?.move?.carrying)
+      this.lobby.broadcast({ type: 'carrying', playerId: session.id, item: null });
     const truck = this.shifts.get(session.id)?.truckId;
     const car = truck ? this.lot.cars.get(truck) : undefined;
     if (car) this.lot.remove(car);
@@ -261,16 +310,17 @@ export class JobCenter {
     const dt = this.lastTick ? (now - this.lastTick) / 1000 : 0;
     this.lastTick = now;
     this.drive(dt, now);
-    // Mail carriers on their way back: the shift ends at the post office.
+    // Mail carriers and movers on their way back: the shift ends at the post office.
     for (const [id, shift] of this.shifts) {
-      if (!shift.returning) continue;
+      const spot = TRUCK_HOMES[shift.job];
+      if (!shift.returning || !spot) continue;
       const s = this.lobby.members.get(id);
       if (!s) continue;
       const truck = shift.truckId ? this.lot.cars.get(shift.truckId) : undefined;
       const home = (p: { x: number; z: number }) =>
-        Math.hypot(p.x - MAIL_TRUCK_SPOT.x, p.z - MAIL_TRUCK_SPOT.z) <= TRUCK_HOME_REACH;
+        Math.hypot(p.x - spot.x, p.z - spot.z) <= TRUCK_HOME_REACH;
       // The truck parked back by the post office, or (truck gone) you on foot at the board.
-      if (truck ? home(truck) : !s.carId && this.atBoard(s, 'mail')) this.endShift(s, shift);
+      if (truck ? home(truck) : !s.carId && this.atBoard(s, shift.job)) this.endShift(s, shift);
     }
     const valets = this.valets().length;
     if (valets === 0) {
@@ -372,7 +422,8 @@ export class JobCenter {
 
   /** Bays with nothing parked in them. */
   private freeBays(): ValetBay[] {
-    const longest = Math.max(...Object.values(CAR_MODELS).map((m) => m.length));
+    // Sized for the longest car a guest drives (work trucks never come to the valet).
+    const longest = Math.max(...CAR_MODEL_IDS.map((id) => CAR_MODELS[id].length));
     return VALET_BAYS.filter((b) => this.lot.clear(b, longest));
   }
 
@@ -458,8 +509,14 @@ export class JobCenter {
     this.sendDesk();
   }
 
-  /** A crash in a guest's car: a dent they'll notice. */
+  /** A crash in a guest's car: a dent they'll notice. In the moving truck, with things in the back: something breaks. */
   crashed(session: Session, car: Car): void {
+    const shift = this.shifts.get(session.id);
+    if (shift?.move && car.id === shift.truckId && shift.move.truck.length) {
+      shift.move.breaks++;
+      this.sendJob(session);
+      return;
+    }
     const g = this.guests.get(car.id);
     if (!g || g.valet !== session.id) return;
     g.dents++;
@@ -546,6 +603,125 @@ export class JobCenter {
     this.sendJob(session);
   }
 
+  // ---------------------------------------------------------------- moving
+
+  /** A new family to move, its par timed from where the truck is. */
+  private newMove(shift: Shift, from: { x: number; z: number }, now: number, not?: string): void {
+    const m = pickMove(randomInt, not);
+    const a = HOUSES.find((h) => h.id === m.from)!;
+    const b = HOUSES.find((h) => h.id === m.to)!;
+    shift.move = {
+      family: m.family,
+      from: m.from,
+      to: m.to,
+      pile: m.items,
+      truck: [],
+      delivered: [],
+      carrying: null,
+      carriedFrom: null,
+      breaks: 0,
+      since: now,
+      parMs: movePar(from, a, b, m.items.length),
+    };
+  }
+
+  /** Carrying something for a move (arms full: no getting in a car). */
+  carrying(session: Session): boolean {
+    return !!this.shifts.get(session.id)?.move?.carrying;
+  }
+
+  /** The mover's truck, parked (nobody at the wheel) within reach of a house. */
+  private truckBy(shift: Shift, houseId: string): Car | undefined {
+    const truck = shift.truckId ? this.lot.cars.get(shift.truckId) : undefined;
+    const house = HOUSES.find((h) => h.id === houseId);
+    if (!truck || !house || truck.driver) return undefined;
+    return Math.hypot(truck.x - house.door.x, truck.z - house.door.z) <= MOVE_TRUCK_NEAR
+      ? truck
+      : undefined;
+  }
+
+  private near(session: Session, p: { x: number; z: number }): boolean {
+    return (
+      session.level === 0 &&
+      !session.carId &&
+      Math.hypot(session.x - p.x, session.z - p.z) <= MOVE_REACH + SERVER_CONFIG.moveTolerance
+    );
+  }
+
+  /** Pick up the next thing: from the pile at the old house, or from the truck at the new one. */
+  moveTake(session: Session): void {
+    const shift = this.shifts.get(session.id);
+    const m = shift?.move;
+    if (!shift || !m) return this.host.fail(session, 'illegal_action', 'Only a mover can do that');
+    if (m.carrying) return this.host.fail(session, 'illegal_action', 'Your arms are full');
+    const from = HOUSES.find((h) => h.id === m.from)!;
+    let item: MoveItem | undefined;
+    if (m.pile.length && this.near(session, moveSpot(from))) {
+      if (!this.truckBy(shift, m.from))
+        return this.host.fail(session, 'illegal_action', 'Park the truck by the house first');
+      item = m.pile.shift();
+      m.carriedFrom = 'pile';
+    } else if (!m.pile.length && m.truck.length) {
+      const truck = this.truckBy(shift, m.to);
+      if (!truck)
+        return this.host.fail(
+          session,
+          'illegal_action',
+          'Unload at their new house: park the truck there',
+        );
+      if (!this.near(session, truckDoors(truck)))
+        return this.host.fail(session, 'too_far', 'Go round to the truck’s back doors');
+      item = m.truck.shift();
+      m.carriedFrom = 'truck';
+    } else return this.host.fail(session, 'too_far', 'Nothing to pick up here');
+    m.carrying = item ?? null;
+    this.lobby.broadcast({ type: 'carrying', playerId: session.id, item: m.carrying });
+    this.sendJob(session);
+  }
+
+  /** Put down what you're carrying: in the truck (loading), or at the new front door. */
+  movePut(session: Session): void {
+    const shift = this.shifts.get(session.id);
+    const m = shift?.move;
+    if (!shift || !m?.carrying)
+      return this.host.fail(session, 'illegal_action', 'You’re not carrying anything');
+    if (m.carriedFrom === 'pile') {
+      // Loading: into the back of the truck, parked by the old house.
+      const truck = this.truckBy(shift, m.from);
+      if (!truck || !this.near(session, truckDoors(truck)))
+        return this.host.fail(session, 'too_far', 'Take it to the truck’s back doors');
+      m.truck.push(m.carrying);
+    } else {
+      // Unloading: in at the new front door.
+      if (!this.near(session, moveSpot(HOUSES.find((h) => h.id === m.to)!)))
+        return this.host.fail(session, 'too_far', 'Carry it to their new front door');
+      m.delivered.push(m.carrying);
+    }
+    m.carriedFrom = null;
+    m.carrying = null;
+    this.lobby.broadcast({ type: 'carrying', playerId: session.id, item: null });
+    if (!m.pile.length && !m.truck.length) return this.finishMove(session, shift);
+    this.sendJob(session);
+  }
+
+  /** Everything's in the new house: paid, and on to the next family (or back to the depot). */
+  private finishMove(session: Session, shift: Shift): void {
+    const m = shift.move!;
+    const now = this.host.now();
+    const fee = MOVE_ITEM_FEE * m.delivered.length;
+    const bonus = moveBonus(now - m.since, m.parMs, m.breaks);
+    const last = shift.done + 1 >= SHIFT_WORK.moving;
+    this.payOut(session, shift, fee, bonus, true, last);
+    if (last) {
+      shift.returning = true;
+      delete shift.move;
+    } else {
+      const to = HOUSES.find((h) => h.id === m.to)!;
+      this.newMove(shift, to, now, m.to);
+    }
+    this.sendJob(session);
+  }
+
   // ---------------------------------------------------------------- telling the valets
 
   private sendJob(session: Session): void {
@@ -558,6 +734,22 @@ export class JobCenter {
           done: shift.done,
           goal: SHIFT_WORK[shift.job],
           ...(shift.returning && { returning: true }),
+          ...(shift.truckId && { truckId: shift.truckId }),
+          ...(shift.move && {
+            moving: {
+              family: shift.move.family,
+              from: shift.move.from,
+              to: shift.move.to,
+              pile: [...shift.move.pile],
+              truck: [...shift.move.truck],
+              delivered: [...shift.move.delivered],
+              carrying: shift.move.carrying,
+              carriedFrom: shift.move.carriedFrom,
+              breaks: shift.move.breaks,
+              parMs: shift.move.parMs,
+              elapsedMs: this.host.now() - shift.move.since,
+            },
+          }),
           ...(round && {
             mail: {
               left: [...round.left],

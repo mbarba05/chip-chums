@@ -64,10 +64,16 @@ export function buildCarMesh(modelId: CarModelId, color: string): Parts {
   const bodyH = low ? 0.6 : 0.8;
   // The body, and the cabin on top (a pickup's cabin sits forward, leaving a bed).
   addMesh(root, new THREE.BoxGeometry(W, bodyH, L), paint, { y: 0.35 + bodyH / 2 });
-  // A pickup's or a mail truck's cabin sits forward (a bed, or the mail, behind it).
-  const forward = modelId === 'pickup' || modelId === 'mailtruck';
-  const cabinL = forward ? L * 0.36 : modelId === 'bubble' ? L * 0.62 : L * 0.5;
-  const cabinZ = forward ? L * 0.15 : -L * 0.04;
+  // A pickup's or a truck's cabin sits forward (a bed, the mail, or the moving box behind it).
+  const truck = modelId === 'mailtruck' || modelId === 'movingtruck';
+  const forward = modelId === 'pickup' || truck;
+  const cabinL = forward
+    ? L * (modelId === 'movingtruck' ? 0.28 : 0.36)
+    : modelId === 'bubble'
+      ? L * 0.62
+      : L * 0.5;
+  const cabinZ =
+    modelId === 'movingtruck' ? L / 2 - cabinL / 2 - L * 0.03 : forward ? L * 0.15 : -L * 0.04;
   const cabinH = model.height - 0.35 - bodyH;
   const cabin: THREE.Object3D[] = [];
   const top = 0.35 + bodyH;
@@ -150,42 +156,65 @@ export function buildCarMesh(modelId: CarModelId, color: string): Parts {
       z: -L * 0.27,
     });
   }
-  if (modelId === 'mailtruck') {
-    // The mail: a tall box behind the cab, striped red and blue, a letter on each side.
+  if (truck) {
+    // The cargo: a tall box behind the cab. The mail's is striped red and blue with a letter on
+    // each side; the movers' is cream with an orange stripe and their name.
+    const mail = modelId === 'mailtruck';
     const back = -L / 2 + 0.05;
     const front = cabinZ - cabinL / 2 - 0.05;
     const boxL = front - back;
     const boxH = model.height - top;
     const boxZ = (front + back) / 2;
-    addMesh(root, new THREE.BoxGeometry(W * 0.98, boxH, boxL), paint, {
+    addMesh(root, new THREE.BoxGeometry(W * 0.98, boxH, boxL), mail ? paint : toon('#fff3d6'), {
       y: top + boxH / 2,
       z: boxZ,
     });
-    for (const [color, y] of [
-      ['#3a5bd9', 0.55],
-      ['#e8414b', 0.38],
-    ] as const)
+    for (const [color, y] of mail
+      ? ([
+          ['#3a5bd9', 0.55],
+          ['#e8414b', 0.38],
+        ] as const)
+      : ([
+          ['#ff9f3a', 0.2],
+          ['#6b4a2f', 0.08],
+        ] as const))
       addMesh(root, new THREE.BoxGeometry(W * 1.0, 0.12, boxL + 0.02), noOutline(toon(color)), {
         y: top + boxH * y,
         z: boxZ,
       });
     const logo = noOutline(
       new THREE.MeshBasicMaterial({
-        map: canvasTexture(128, 128, (c) => {
-          c.font = `96px ${FONT}`;
-          c.textAlign = 'center';
-          c.textBaseline = 'middle';
-          c.fillText('📬', 64, 70);
-        }),
+        map: mail
+          ? canvasTexture(128, 128, (c) => {
+              c.font = `96px ${FONT}`;
+              c.textAlign = 'center';
+              c.textBaseline = 'middle';
+              c.fillText('📬', 64, 70);
+            })
+          : canvasTexture(512, 192, (c, w, h) => {
+              c.textAlign = 'center';
+              c.textBaseline = 'middle';
+              c.fillStyle = '#6b4a2f';
+              c.font = `900 92px ${FONT}`;
+              c.fillText('📦 PAWS', w / 2, h * 0.34);
+              c.fillStyle = '#ff7a1a';
+              c.font = `900 78px ${FONT}`;
+              c.fillText('MOVERS', w / 2, h * 0.76);
+            }),
         transparent: true,
       }),
     );
     for (const sx of [-1, 1]) {
-      const plate = addMesh(root, new THREE.PlaneGeometry(0.9, 0.9), logo, {
-        x: sx * (W * 0.49 + 0.02),
-        y: top + boxH * 0.78,
-        z: boxZ,
-      });
+      const plate = addMesh(
+        root,
+        mail ? new THREE.PlaneGeometry(0.9, 0.9) : new THREE.PlaneGeometry(boxL * 0.8, boxL * 0.3),
+        logo,
+        {
+          x: sx * (W * 0.49 + 0.02),
+          y: top + boxH * (mail ? 0.78 : 0.58),
+          z: boxZ,
+        },
+      );
       plate.rotation.y = (sx * Math.PI) / 2;
       plate.castShadow = false;
     }

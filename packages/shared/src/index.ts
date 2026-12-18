@@ -50,6 +50,7 @@ export * from './world/slap';
 export * from './world/range';
 export * from './world/paintball';
 export * from './world/body';
+export * from './world/moving';
 export * from './world/seats';
 export * from './world/pedestrians';
 export * from './world/speedway';

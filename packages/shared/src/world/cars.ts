@@ -43,7 +43,7 @@ import {
 export const CAR_MODEL_IDS = ['bubble', 'sedan', 'pickup', 'roadster'] as const;
 /** Every kind of car, including ones that come with a job (not for sale). */
 export type SaleModelId = (typeof CAR_MODEL_IDS)[number];
-export type CarModelId = SaleModelId | 'mailtruck';
+export type CarModelId = SaleModelId | 'mailtruck' | 'movingtruck';
 
 export interface CarModel {
   id: CarModelId;
@@ -124,6 +124,18 @@ export const CAR_MODELS: Record<CarModelId, CarModel> = {
     height: 2.7,
     colors: ['#f4f1fa'],
     blurb: 'Comes with the mail carrier job',
+  },
+  movingtruck: {
+    id: 'movingtruck',
+    name: 'Moving Truck',
+    price: 0,
+    maxSpeed: 13,
+    accel: 6.5,
+    turn: 1.9,
+    length: 5.6,
+    height: 3,
+    colors: ['#ff9f3a'],
+    blurb: 'Comes with the movers job',
   },
 };
 
