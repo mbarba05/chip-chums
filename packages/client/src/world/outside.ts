@@ -642,7 +642,8 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
   const LONG = TOWN_EDGE * 2 + 20;
 
   // Grass under everything, then sidewalks and the road on top.
-  flat(260, 320, noOutline(toon('#22382c')), 0, 40, -0.12);
+  // (Out west past the end of town, and north past Ash Street, too.)
+  flat(420, 400, noOutline(toon('#22382c')), -70, 80, -0.12);
   const tiles = (repeat: [number, number]) =>
     canvasTexture(
       64,

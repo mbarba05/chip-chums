@@ -300,7 +300,7 @@ const FRONT_DOOR: Doorway = { x: 0, width: 5 };
  * the far sidewalk). The street is one wide region so later areas, like a
  * town, can join it at either end.
  */
-export const STREET: Rect = { minX: -34, maxX: 34, minZ: BUILDING.maxZ + 2, maxZ: 37.7 };
+export const STREET: Rect = { minX: -34, maxX: 34, minZ: BUILDING.maxZ + 2, maxZ: 41.7 };
 const DOORWAY: Rect = {
   minX: FRONT_DOOR.x - FRONT_DOOR.width / 2 + 0.6,
   maxX: FRONT_DOOR.x + FRONT_DOOR.width / 2 - 0.6,
@@ -429,7 +429,7 @@ const CAFE_SEATS: LoungeSeat[] = CAFE_TABLES.flatMap((t, i) =>
 );
 
 /** Where the road runs (between the curbs), and the sidewalks either side of it. */
-export const ROAD = { minZ: 23, maxZ: 32 };
+export const ROAD = { minZ: 23, maxZ: 36 };
 
 // ------------------------------------------------------------------ the town
 
@@ -557,16 +557,18 @@ export interface SideStreet {
   openEnd?: boolean;
 }
 /** Every side street has the same road and sidewalks. */
-export const LANE_ROAD = 10;
+export const LANE_ROAD = 14;
 export const LANE_SIDEWALK = 3;
 const LANE_HALF = LANE_ROAD / 2 + LANE_SIDEWALK;
 
+/** The west end of town: Oak, Elm and Ash Streets run out this far, then they're fenced off. */
+export const WEST_END = -236;
 export const OAK_STREET: SideStreet = {
   id: 'oak',
   name: 'OAK ST',
   along: 'x',
   at: 110,
-  from: -96,
+  from: WEST_END,
   to: 46,
   joins: { from: false, to: false },
   openEnd: true,
@@ -585,14 +587,16 @@ export const MAPLE_STREET: SideStreet = {
  * to Mud Run and Ridge Run (the Oval has its own gate, at the end of Oak Street).
  */
 export const SPEEDWAY_DRIVE_Z = 185;
+/** Ash Street, across the top of town. */
+export const ASH_STREET_Z = 240;
 export const BIRCH_STREET: SideStreet = {
   id: 'birch',
   name: 'BIRCH LN',
   along: 'z',
   at: 8,
   from: OAK_STREET.at + LANE_ROAD / 2,
-  to: SPEEDWAY_DRIVE_Z + LANE_ROAD / 2,
-  joins: { from: true, to: false },
+  to: ASH_STREET_Z - LANE_ROAD / 2,
+  joins: { from: true, to: true },
 };
 /** Elm Street: across the north of the new block, from its fenced west end into Birch Lane. */
 export const ELM_STREET: SideStreet = {
@@ -600,7 +604,7 @@ export const ELM_STREET: SideStreet = {
   name: 'ELM ST',
   along: 'x',
   at: 170,
-  from: -96,
+  from: WEST_END,
   to: BIRCH_STREET.at - LANE_ROAD / 2,
   joins: { from: false, to: true },
 };
@@ -624,6 +628,36 @@ export const SPEEDWAY_DRIVE: SideStreet = {
   joins: { from: true, to: false },
   openEnd: true,
 };
+/** Willow Lane: across the west end, from Oak Street up to Elm Street. */
+export const WILLOW_STREET: SideStreet = {
+  id: 'willow',
+  name: 'WILLOW LN',
+  along: 'z',
+  at: -150,
+  from: OAK_STREET.at + LANE_ROAD / 2,
+  to: ELM_STREET.at - LANE_ROAD / 2,
+  joins: { from: true, to: true },
+};
+/** Ash Street: across the top of town, from its fenced west end past the top of Birch Lane. */
+export const ASH_STREET: SideStreet = {
+  id: 'ash',
+  name: 'ASH ST',
+  along: 'x',
+  at: ASH_STREET_Z,
+  from: WEST_END,
+  to: BIRCH_STREET.at + LANE_ROAD / 2 + 22,
+  joins: { from: false, to: false },
+};
+/** Pine Lane: Willow Lane carried on across Elm Street, up to Ash Street. */
+export const PINE_STREET: SideStreet = {
+  id: 'pine',
+  name: 'PINE LN',
+  along: 'z',
+  at: WILLOW_STREET.at,
+  from: ELM_STREET.at + LANE_ROAD / 2,
+  to: ASH_STREET_Z - LANE_ROAD / 2,
+  joins: { from: true, to: true },
+};
 export const SIDE_STREETS: SideStreet[] = [
   MAPLE_STREET,
   OAK_STREET,
@@ -631,7 +665,16 @@ export const SIDE_STREETS: SideStreet[] = [
   SPEEDWAY_DRIVE,
   ELM_STREET,
   CEDAR_STREET,
+  WILLOW_STREET,
+  ASH_STREET,
+  PINE_STREET,
 ];
+
+/**
+ * A fenced lot off the west end of Oak Street, kept clear for what's coming: a shooting
+ * range and a paintball course. For now: a fence, a gate and a sign.
+ */
+export const FUTURE_LOT: Rect = { minX: WEST_END + 8, maxX: -100, minZ: 48, maxZ: 96 };
 
 /** Maple Lane in the shape the rest of the town uses: its road runs along z. */
 export const MAPLE_LANE = {
@@ -698,16 +741,22 @@ const HOUSE_COLORS = [
 ] as const;
 /** Where houses stand along each street, and on which side (+1: east/north). */
 const HOUSE_PLOTS: Array<[SideStreet, side: 1 | -1, along: number[]]> = [
-  [MAPLE_STREET, -1, [44, 58, 72, 86]],
-  [MAPLE_STREET, 1, [58, 72, 86]],
+  [MAPLE_STREET, -1, [62, 76, 90]],
+  [MAPLE_STREET, 1, [62, 76]],
   [OAK_STREET, -1, [-88, -40, -24, -8, 24, 38]],
-  [OAK_STREET, 1, [-86, -75.5, -38, -22, 26, 40]],
-  [BIRCH_STREET, -1, [134, 148]],
-  [BIRCH_STREET, 1, [134, 148, 162]],
+  [OAK_STREET, 1, [-226, -212, -198, -184, -170, -130, -116, -102, -86, -75.5, -38, -22, 40]],
+  [BIRCH_STREET, -1, [134, 148, 205, 219]],
+  [BIRCH_STREET, 1, [134, 148, 162, 210, 224]],
   [CEDAR_STREET, -1, [140]],
   [CEDAR_STREET, 1, [140]],
-  [ELM_STREET, -1, [-86, -76.5, -36, -20]],
-  [ELM_STREET, 1, [-86, -70, -54, -38, -22]],
+  [ELM_STREET, -1, [-226, -212, -198, -184, -170, -130, -116, -102, -86, -76.5, -36, -20]],
+  [ELM_STREET, 1, [-226, -212, -198, -184, -170, -130, -116, -102, -86, -70, -54, -38, -22]],
+  [WILLOW_STREET, -1, [140]],
+  [WILLOW_STREET, 1, [140]],
+  [PINE_STREET, -1, [196, 212]],
+  [PINE_STREET, 1, [196, 212]],
+  [ASH_STREET, -1, [-226, -212, -198, -184, -170, -130, -116, -102, -86, -72, -46, -32, -18]],
+  [ASH_STREET, 1, [-226, -198, -170, -130, -102, -72, -46, -18]],
 ];
 export const HOUSES: House[] = HOUSE_PLOTS.flatMap(([street, side, spots]) =>
   spots.map((along) => {
@@ -788,10 +837,13 @@ export const STREET_LAMPS: StreetLamp[] = [
   ...(
     [
       [MAPLE_STREET, [40, 54, 68, 82, 96]],
-      [OAK_STREET, [-90, -76, -48, -32, -16, 0, 26, 38]],
-      [BIRCH_STREET, [124, 140, 156]],
-      [ELM_STREET, [-90, -76, -46, -28, -12]],
+      [OAK_STREET, [-228, -205, -177, -120, -90, -76, -48, -32, -16, 0, 26, 38]],
+      [BIRCH_STREET, [124, 140, 156, 200, 216]],
+      [ELM_STREET, [-228, -205, -177, -120, -90, -76, -46, -28, -12]],
       [CEDAR_STREET, [128, 152]],
+      [WILLOW_STREET, [128, 152]],
+      [PINE_STREET, [190, 220]],
+      [ASH_STREET, [-228, -205, -177, -120, -94, -59, -25, 24]],
     ] as const
   ).flatMap(([street, spots]) =>
     spots.flatMap((along) =>
@@ -824,6 +876,14 @@ const SIDEWALK_BENCHES = (
     [BIRCH_STREET, 1, 154],
     [ELM_STREET, -1, -80],
     [ELM_STREET, 1, -30],
+    [OAK_STREET, 1, -191],
+    [ELM_STREET, -1, -205],
+    [ASH_STREET, -1, -123],
+    [ASH_STREET, 1, -59],
+    [WILLOW_STREET, -1, 134],
+    [PINE_STREET, 1, 204],
+    [ELM_STREET, 1, -191],
+    [ASH_STREET, 1, -184],
   ] as const
 ).map(([street, side, along], i) => {
   const at = streetPoint(street, along, side * (LANE_HALF - 0.7));

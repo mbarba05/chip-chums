@@ -33,6 +33,7 @@ import {
   type AreaLayout,
   type House,
   type SideStreet,
+  FUTURE_LOT,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { mergeStatic } from '../style/merge';
@@ -54,8 +55,105 @@ export function buildTown(layout: AreaLayout): Town {
   addPark(g, layout);
   addDealership(g);
   addPostOffice(g);
+  addFutureLot(g);
   const blockers = mergeStatic(g);
   return { root: g, blockers };
+}
+
+// ------------------------------------------------------------------ the lot out west
+
+/**
+ * The fenced lot off the west end of Oak Street, waiting for the range and paintball:
+ * packed dirt, a chain-link fence round it, a locked gate onto Oak Street's sidewalk and
+ * a big "coming soon" sign behind it.
+ */
+function addFutureLot(g: THREE.Group): void {
+  const { minX, maxX, minZ, maxZ } = FUTURE_LOT;
+  const cx = (minX + maxX) / 2;
+  const w = maxX - minX;
+  const d = maxZ - minZ;
+  const dirt = addMesh(g, new THREE.PlaneGeometry(w, d), noOutline(toon('#7a5a3a')), {
+    x: cx,
+    y: 0.004,
+    z: (minZ + maxZ) / 2,
+  });
+  dirt.rotation.x = -Math.PI / 2;
+  dirt.castShadow = false;
+  // Chain-link: posts every few meters, a top rail, and a see-through mesh between.
+  const post = toon('#8c93a3');
+  const mesh = noOutline(
+    toon('#aab2c2', { transparent: true, opacity: 0.35, side: THREE.DoubleSide }),
+  );
+  const H = 2.6;
+  const GATE = 10; // the gate's width, in the middle of the Oak Street side
+  const side = (ax: number, az: number, bx: number, bz: number) => {
+    const len = Math.hypot(bx - ax, bz - az);
+    const rotY = Math.atan2(bx - ax, bz - az) - Math.PI / 2;
+    const n = Math.max(1, Math.round(len / 4));
+    for (let i = 0; i <= n; i++)
+      addMesh(g, new THREE.CylinderGeometry(0.07, 0.07, H, 6), post, {
+        x: ax + ((bx - ax) * i) / n,
+        y: H / 2,
+        z: az + ((bz - az) * i) / n,
+      });
+    const mx = (ax + bx) / 2;
+    const mz = (az + bz) / 2;
+    addMesh(g, new THREE.BoxGeometry(len, 0.06, 0.06), post, { x: mx, y: H, z: mz }).rotation.y =
+      rotY;
+    const net = addMesh(g, new THREE.PlaneGeometry(len, H - 0.1), mesh, { x: mx, y: H / 2, z: mz });
+    net.rotation.y = rotY;
+    net.castShadow = false;
+  };
+  side(minX, minZ, maxX, minZ);
+  side(minX, minZ, minX, maxZ);
+  side(maxX, minZ, maxX, maxZ);
+  side(minX, maxZ, cx - GATE / 2, maxZ);
+  side(cx + GATE / 2, maxZ, maxX, maxZ);
+  // The gate, shut and chained, in yellow.
+  const gate = toon('#ffd84d');
+  for (const k of [-1, 1]) {
+    addMesh(g, new THREE.BoxGeometry(GATE / 2 - 0.2, 0.12, 0.12), gate, {
+      x: cx + (k * GATE) / 4,
+      y: 2.2,
+      z: maxZ,
+    });
+    addMesh(g, new THREE.BoxGeometry(GATE / 2 - 0.2, 0.12, 0.12), gate, {
+      x: cx + (k * GATE) / 4,
+      y: 0.5,
+      z: maxZ,
+    });
+    for (let i = 0; i < 6; i++)
+      addMesh(g, new THREE.BoxGeometry(0.08, 1.7, 0.08), gate, {
+        x: cx + k * (0.4 + i * 0.85),
+        y: 1.35,
+        z: maxZ,
+      });
+  }
+  // The sign: on two legs just inside the gate, facing the street.
+  const sign = canvasTexture(1024, 384, (c, cw, ch) => {
+    c.fillStyle = '#2a1f3d';
+    c.fillRect(0, 0, cw, ch);
+    c.strokeStyle = '#ffd84d';
+    c.lineWidth = 18;
+    c.strokeRect(9, 9, cw - 18, ch - 18);
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = '#ffd84d';
+    c.font = `900 78px ${FONT}`;
+    c.fillText('COMING SOON', cw / 2, ch * 0.3);
+    c.fillStyle = '#ffffff';
+    c.font = `900 64px ${FONT}`;
+    c.fillText('🎯 RANGE  ·  🎨 PAINTBALL', cw / 2, ch * 0.68);
+  });
+  const signZ = maxZ - 4;
+  addMesh(g, new THREE.PlaneGeometry(10, 3.75), noOutline(toon('#ffffff', { map: sign })), {
+    x: cx,
+    y: 4.4,
+    z: signZ + 0.08,
+  }).castShadow = false;
+  addMesh(g, new THREE.BoxGeometry(10.4, 4.1, 0.12), toon('#3a2c55'), { x: cx, y: 4.4, z: signZ });
+  for (const k of [-1, 1])
+    addMesh(g, new THREE.BoxGeometry(0.25, 2.5, 0.25), post, { x: cx + k * 4, y: 1.25, z: signZ });
 }
 
 // ------------------------------------------------------------------ the post office

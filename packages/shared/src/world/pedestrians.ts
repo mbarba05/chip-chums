@@ -31,6 +31,7 @@ import {
   PARK_GATE,
   ROAD,
   SIDE_STREETS,
+  type SideStreet,
   STOREFRONT_Z,
   STOREFRONTS,
   TOWN_BENCHES,
@@ -91,21 +92,26 @@ function sidewalkLines(): Line[] {
   });
   for (let k = 0; k < 8; k++) lines.push([ring(k), ring(k + 1)]);
   const sideOf = (id: string) => SIDE_STREETS.find((s) => s.id === id)!;
+  // A cross street at `at` along this one, that reaches across it.
+  const crossing = (street: SideStreet, at: number) =>
+    SIDE_STREETS.find(
+      (o) =>
+        o.along !== street.along &&
+        Math.abs(o.at - at) <= LANE_ROAD &&
+        Math.min(o.from, o.to) <= street.at + LANE_ROAD &&
+        Math.max(o.from, o.to) >= street.at - LANE_ROAD,
+    );
   for (const street of SIDE_STREETS) {
     // A street that runs into another stops at that one's near sidewalk.
     // The street it comes out of at its start (Main Street, for Maple Lane).
-    const outOf = SIDE_STREETS.find(
-      (o) => o.along !== street.along && Math.abs(o.at - street.from) <= LANE_ROAD,
-    );
+    const outOf = crossing(street, street.from);
     const start = street.joins.from
       ? street.id === 'maple' || !outOf
         ? MAIN_NORTH
         : outOf.at + WALK_OFFSET
       : street.from + 2;
     // The street it runs into at its far end (Maple and Birch: Oak; Birch: Speedway Drive).
-    const into = SIDE_STREETS.find(
-      (o) => o.along !== street.along && Math.abs(o.at - street.to) <= LANE_ROAD,
-    );
+    const into = crossing(street, street.to);
     const end = street.joins.to && into ? into.at - WALK_OFFSET : street.to - 2;
     for (const side of [-1, 1])
       lines.push([
@@ -119,6 +125,13 @@ function sidewalkLines(): Line[] {
     lines.push([
       { x, z: oak.at - WALK_OFFSET },
       { x, z: oak.at + WALK_OFFSET },
+    ]);
+  // And Ash Street, at the tops of Pine and Birch Lanes.
+  const ash = sideOf('ash');
+  for (const x of [sideOf('pine').at, sideOf('birch').at])
+    lines.push([
+      { x, z: ash.at - WALK_OFFSET },
+      { x, z: ash.at + WALK_OFFSET },
     ]);
   return lines;
 }
@@ -420,7 +433,7 @@ const STROLL_SPOTS: Point[] = [
 function planOuting(p: Pedestrian, k: number): Outing {
   const random = seeded((p.seed ^ Math.imul(k + 1, 0x9e3779b1)) >>> 0);
   // Some stretches they just stay in, homebodies more often.
-  if (random() < 0.08 + p.homebody * 0.2) return { leave: OUTING_SECONDS, legs: [] };
+  if (random() < 0.08 + p.homebody * 0.15) return { leave: OUTING_SECONDS, legs: [] };
   const home = p.home;
   // Time to spend out, leaving some at home either side.
   const benchTrip = (2 * pathLength(SIDEWALKS.route(home.door, p.bench.front))) / p.speed;
@@ -461,6 +474,15 @@ function planOuting(p: Pedestrian, k: number): Outing {
     seconds,
   });
   const pick = <T>(xs: readonly T[]) => xs[Math.floor(random() * xs.length)]!;
+  // Neighbors and strolls stay round their own part of town (it's a big town).
+  const nearby = <T extends Point>(xs: readonly T[]) =>
+    [...xs]
+      .sort(
+        (a, b) =>
+          Math.hypot(a.x - home.door.x, a.z - home.door.z) -
+          Math.hypot(b.x - home.door.x, b.z - home.door.z),
+      )
+      .slice(0, 14);
   const errands = 1 + Math.floor(random() * 3);
   for (let n = 0, tries = 0; n < errands && tries < 8; tries++) {
     const roll = random();
@@ -475,13 +497,13 @@ function planOuting(p: Pedestrian, k: number): Outing {
       done = errand(w, stay('browse', w, w.rotY, 5 + random() * 14));
     } else if (roll < 0.75) {
       // Drop in on a neighbor.
-      const friend = pick(HOUSES);
+      const friend = pick(nearby(HOUSES.map((h) => ({ ...h.door, h })))).h;
       done =
         friend !== home &&
         errand(friend.door, stay('inside', friend.door, friend.rotY + Math.PI, 20 + random() * 80));
     } else {
       // A stroll: somewhere along the way, then on with the day.
-      done = errand(pick(STROLL_SPOTS), null);
+      done = errand(pick(nearby(STROLL_SPOTS)), null);
     }
     if (done) n++;
   }
