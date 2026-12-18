@@ -12,6 +12,7 @@ import {
   GYM_SET_FEE,
   GYM_SET_MS,
   HEALTH_REGEN,
+  LIFT_MIN_MS,
   MAX_HEALTH,
   SEATED_REGEN,
   SHAKE_HEALTH,
@@ -183,7 +184,8 @@ export class BodyKeeper {
     this.stopWorkout(session);
     const took = this.host.now() - w.startedAt;
     // Stopped early: no credit.
-    if (took < GYM_SET_MS - SET_SLACK_MS) return;
+    const shortest = w.station === 'treadmill' ? GYM_SET_MS : LIFT_MIN_MS;
+    if (took < shortest - SET_SLACK_MS) return;
     const counted = Math.min(Math.max(0, reps), maxReps(w.station));
     const xp = setXp(w.station, counted);
     const body = this.of(session);

@@ -175,7 +175,21 @@ export function liftMarker(ms: number): number {
   const t = (ms % (2 * LIFT_SWEEP_MS)) / LIFT_SWEEP_MS;
   return t <= 1 ? t : 2 - t;
 }
-export function liftZone(strength: number): { from: number; to: number } {
+export function liftZone(strength: number, center = 0.5): { from: number; to: number } {
   const half = Math.max(0.07, 0.16 - strength * 0.008);
-  return { from: 0.5 - half, to: 0.5 + half };
+  return { from: center - half, to: center + half };
 }
+
+/**
+ * The green zone doesn't sit still: each try it starts somewhere new (`start`, 0–1) and
+ * drifts back and forth along the bar, further the stronger you are. Its middle, `ms` into
+ * the try.
+ */
+export function liftZoneCenter(start: number, ms: number, strength: number): number {
+  const from = 0.25 + start * 0.5;
+  const drift = 0.1 + strength * 0.012;
+  return Math.min(0.85, Math.max(0.15, from + drift * Math.sin(ms / 480 + start * 6)));
+}
+
+/** A lifting set can end early, once all its tries are used: but not quicker than this. */
+export const LIFT_MIN_MS = 6000;

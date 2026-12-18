@@ -3207,7 +3207,7 @@ body {
 /* A set at the gym: what to do, the meter, and the count. */
 .gym-panel {
   position: fixed;
-  bottom: 120px;
+  top: 16px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;

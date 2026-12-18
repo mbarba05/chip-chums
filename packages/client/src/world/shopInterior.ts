@@ -624,20 +624,9 @@ function furnishGym(g: THREE.Object3D, right: number, front: number): void {
         { x: e.x, y: 1.47, z: e.z - 0.79 },
       );
     } else if (e.station === 'bag') {
-      // Hanging from the ceiling on a chain.
-      addMesh(g, new THREE.CylinderGeometry(0.02, 0.02, 1.6, 6), metal, {
-        x: e.x,
-        y: SHOP_CEILING - 0.8,
-        z: e.z,
-      });
-      addMesh(g, new THREE.CapsuleGeometry(0.38, 1.1, 6, 14), red, { x: e.x, y: 2.05, z: e.z });
-      addMesh(g, new THREE.CylinderGeometry(0.4, 0.4, 0.12, 14), dark, {
-        x: e.x,
-        y: 2.3,
-        z: e.z,
-      });
+      // The bag itself swings, so the gym's own code draws it (see gymClient.ts).
     } else {
-      // A padded bench along z, the rack at its head, and the bar across with its plates.
+      // A padded bench along z, and the rack at its head.
       addMesh(g, new THREE.BoxGeometry(0.5, 0.18, 1.6), red, { x: e.x, y: 0.5, z: e.z + 0.3 });
       for (const dz of [-0.3, 0.9])
         addMesh(g, new THREE.BoxGeometry(0.1, 0.42, 0.1), metal, { x: e.x, y: 0.21, z: e.z + dz });
@@ -647,20 +636,7 @@ function furnishGym(g: THREE.Object3D, right: number, front: number): void {
           y: 0.65,
           z: e.z - 0.45,
         });
-      const bar = addMesh(g, new THREE.CylinderGeometry(0.03, 0.03, 1.8, 8), metal, {
-        x: e.x,
-        y: 1.25,
-        z: e.z - 0.45,
-      });
-      bar.rotation.z = Math.PI / 2;
-      for (const s of [-1, 1]) {
-        const plate = addMesh(g, new THREE.CylinderGeometry(0.25, 0.25, 0.08, 16), dark, {
-          x: e.x + s * 0.75,
-          y: 1.25,
-          z: e.z - 0.45,
-        });
-        plate.rotation.z = Math.PI / 2;
-      }
+      // The barbell gets lifted, so the gym's own code draws it (see gymClient.ts).
     }
   }
   // Mirrors along the right wall.
