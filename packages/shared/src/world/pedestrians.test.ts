@@ -21,7 +21,10 @@ import {
 } from './layout';
 import { CAR_OBSTACLES, DRIVE_AREAS } from './cars';
 import { isWalkable } from './movement';
-import { OUTING_SECONDS, PEDESTRIANS, SIDEWALKS, pedestrianPose } from './pedestrians';
+import { OUTING_SECONDS, pedestrianPose, pedestrians, sidewalks } from './pedestrians';
+
+const PEDESTRIANS = pedestrians();
+const SIDEWALKS = sidewalks();
 
 const distanceToSegment = (
   p: { x: number; z: number },

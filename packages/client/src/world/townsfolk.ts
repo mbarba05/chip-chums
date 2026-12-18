@@ -7,7 +7,7 @@
  * screen only, and it's back on its way a moment later.
  */
 import {
-  PEDESTRIANS,
+  pedestrians,
   pedestrianPose,
   type Pedestrian,
   type PedestrianActivity,
@@ -70,7 +70,7 @@ export class Townsfolk {
   private readonly lastCars = new Map<string, { x: number; z: number }>();
 
   constructor(private readonly scene: THREE.Scene) {
-    for (const p of PEDESTRIANS) {
+    for (const p of pedestrians()) {
       const rig = buildCharacter(p.avatar);
       rig.root.name = p.id;
       rig.root.visible = false;
