@@ -65,6 +65,8 @@ import { Connection } from './net/connection';
 import { Knockouts } from './player/knockouts';
 import { RangeClient } from './world/rangeClient';
 import { PaintballClient } from './world/paintballClient';
+import { GymClient } from './world/gymClient';
+import { BodyHud } from './ui/bodyHud';
 import { RemotePlayers } from './net/remotePlayers';
 import { PlayerController } from './player/playerController';
 import { createOutlineEffect } from './style/toon';
@@ -223,6 +225,8 @@ export class Game {
   /** A round at Chip Range, when you're shooting one. */
   private range!: RangeClient;
   private paint!: PaintballClient;
+  private gym!: GymClient;
+  private bodyHud!: BodyHud;
   /** Each lane at Chip Range: step up and press E. */
   private readonly rangeLanes: InteractionPoint[] = RANGE_LANES.map((l) => ({
     id: `lane-${l.lane}`,
@@ -363,6 +367,14 @@ export class Game {
       send: (message) => this.conn?.send(message),
     });
     this.scene.add(this.paint.group);
+    this.bodyHud = new BodyHud(uiEl);
+    this.gym = new GymClient(uiEl, {
+      rig: () => this.player.rig,
+      place: (x, z, rotY) => this.player.teleport(x, z, rotY, 0),
+      strength: () => this.bodyHud.body.strength,
+      send: (message) => this.conn?.send(message),
+      toast: (text) => toast(this.ui, text),
+    });
     this.jobsPanel = new JobsPanel(
       uiEl,
       (job) => this.conn?.send({ type: 'startJob', job }),
@@ -911,6 +923,27 @@ export class Game {
       this.player.rig.root.visible = true;
     });
     conn.on('rangeFired', (m) => this.range.heard(m.lane));
+    conn.on('body', (m) => this.bodyHud.set(m.body));
+    conn.on('gymUse', (m) => this.gym.onUse(m.playerId, m.spot, this.me));
+    conn.on('gymResult', (m) =>
+      this.gym.result(
+        m,
+        m.station === 'treadmill' ? this.bodyHud.body.endurance : this.bodyHud.body.strength,
+      ),
+    );
+    conn.on('fainted', (m) => {
+      const time = this.timer.getElapsed();
+      const rig = this.rigOf(m.playerId);
+      if (!rig) return;
+      const at = { x: m.x, z: m.z };
+      this.knockouts.start(m.playerId, at, at, time, rig.root.position.y);
+      showBubble(rig.root, { text: '😵' });
+      if (m.playerId === this.me)
+        toast(
+          this.ui,
+          '😵 You fainted! Eat something, or rest on a bench, to get your health back.',
+        );
+    });
     conn.on('paintMatch', (m) => this.paint.onMatch(m.match));
     conn.on('paintBots', (m) => this.paint.onBots(m.bots));
     conn.on('paintSplat', (m) => this.paint.onSplat(m));
@@ -1417,9 +1450,16 @@ export class Game {
       this.fitting.active ||
       knocked ||
       this.range.busy ||
-      this.paint.out;
+      this.paint.out ||
+      this.gym.busy;
     // GTA-style: walking always goes the way the camera points, so dragging while walking
     // steers you (the critter turns smoothly). The camera stays wherever you leave it.
+    // Running uses stamina; out of it (or badly hurt), you walk.
+    this.bodyHud.show(inLobby);
+    const walking = this.input.moveAxes();
+    const running =
+      this.input.sprinting && (walking.x !== 0 || walking.y !== 0) && !this.player.frozen;
+    this.player.canSprint = this.bodyHud.frame(running, dt);
     this.player.update(this.input, this.orbit.state.yaw, time, dt);
     if (knocked) {
       // Flying: the camera follows you through the air.
@@ -1606,6 +1646,12 @@ export class Game {
     }
     // At the range: shooting, nothing else (Esc to stop early).
     this.paint.frame(dt, this.timer.getElapsed());
+    // On a gym machine: the workout, nothing else (Esc to stop).
+    if (this.gym.busy) {
+      this.prompt.show(undefined);
+      this.gym.frame(this.input, this.timer.getElapsed(), dt);
+      return;
+    }
     if (this.range.frame(dt)) conn.send({ type: 'rangeDone' });
     if (this.range.busy) {
       this.prompt.show(undefined);
@@ -1624,6 +1670,7 @@ export class Game {
           ...this.jobs.mailPoints(),
           ...this.rangeLanes,
           ...(this.paint.playing ? [] : [this.paint.desk]),
+          ...this.gym.points(this.me),
         ],
         this.player.x,
         this.player.z,
@@ -1729,6 +1776,10 @@ export class Game {
           sound.play('tv');
         } else if (near.kind === 'seat') {
           conn.send({ type: 'perch', seatId: near.id });
+        } else if (near.kind === 'workout') {
+          conn.send({ type: 'gymStart', spot: near.id });
+        } else if (near.kind === 'gym') {
+          conn.send({ type: 'buyShake' });
         } else if (near.kind === 'paint') {
           conn.send({ type: 'paintJoin' });
         } else if (near.kind === 'range') {

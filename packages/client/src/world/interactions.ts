@@ -5,7 +5,14 @@
  * shop counters and doors to other areas later (see docs/FUTURE.md). The
  * system only knows positions, radii and labels, never what the action does.
  */
-import { isWalkable, levelOf, type AreaLayout, type StationLayout } from '@chip-chums/shared';
+import {
+  isWalkable,
+  levelOf,
+  type AreaLayout,
+  type StationLayout,
+  SHAKE_HEALTH,
+  SHAKE_PRICE,
+} from '@chip-chums/shared';
 import { formatStakes } from './casino';
 
 export interface InteractionPoint {
@@ -36,7 +43,9 @@ export interface InteractionPoint {
     | 'tv'
     | 'mail'
     | 'range'
-    | 'paint';
+    | 'paint'
+    | 'gym'
+    | 'workout';
   /** Which floor it's on. */
   level: number;
 }
@@ -98,6 +107,10 @@ const STATION_TEXT: Record<
     detail: 'Threads · tops, hats & glasses · paid in cash',
   },
   dealership: { label: () => 'shop for a car', detail: 'Chip Motors · paid in cash' },
+  gym: {
+    label: () => 'buy a protein shake',
+    detail: `Paw Power Gym · +${SHAKE_HEALTH} health · ${SHAKE_PRICE} cash`,
+  },
   mart: {
     label: () => 'shop at the Corner Mart',
     detail: 'Snacks · caps & shades · scratch-off tickets · paid in cash',

@@ -15,6 +15,9 @@ import {
   MAX_UNSCRATCHED,
   SCRATCH_TICKETS,
   onField,
+  SLAP_THROW,
+  slapDamage,
+  slapThrowScale,
   SPORTS_LIMITS,
   drawPrize,
   scratchGrid,
@@ -52,6 +55,7 @@ import { SERVER_CONFIG } from './config';
 import { CarLot } from './cars/carLot';
 import { RangeKeeper } from './range';
 import { PaintballArena } from './paintball';
+import { BodyKeeper, FOOD_HEALTH_PER_CASH } from './body';
 import { Lobby } from './lobby';
 import { LobbyManager } from './lobbyManager';
 import { NpcDirector } from './npc/director';
@@ -105,6 +109,8 @@ const IN_CAR_BLOCKED = new Set<ClientMessage['type']>([
   'buyTicket',
   'exchange',
   'sportsBet',
+  'gymStart',
+  'buyShake',
 ]);
 
 export class GameServer {
@@ -244,6 +250,7 @@ export class GameServer {
       if (this.npcsEnabled) this.directorFor(lobby).tick(now);
       this.carsFor(lobby).tick(now);
       this.paintballs.get(lobby.id)?.tick(now);
+      if (this.tickCount % SERVER_CONFIG.tickRate === 0) this.body.tick(lobby.members.values());
       this.broadcastPositions(lobby);
     }
     if (now - this.lastSaveAt >= SERVER_CONFIG.saveIntervalMs) this.saveAccounts();
@@ -267,6 +274,16 @@ export class GameServer {
   // ---------------------------------------------------------------- cars
 
   private readonly carLots = new Map<string, CarLot>();
+  /** Health, fainting and workouts (see body.ts). */
+  private readonly body = new BodyKeeper({
+    now: () => this.now(),
+    fail: (session, code, message) => this.fail(session, code, message),
+    broadcast: (session, message) => this.lobbyOf(session)?.broadcast(message),
+    log: (session, kind, cashDelta) => {
+      const id = session.account.id;
+      if (id) this.accounts.store.log(id, kind, 0, cashDelta, this.now());
+    },
+  });
   /** Splat Park's paintball match, per lobby (made when someone first signs up). */
   private readonly paintballs = new Map<string, PaintballArena>();
   private paintballFor(lobby: Lobby): PaintballArena {
@@ -431,6 +448,8 @@ export class GameServer {
     // Walked off the paintball field: out of the match.
     const arena = this.paintballs.get(lobby.id);
     if (arena?.playing(session) && !onField(session)) arena.leave(session);
+    // Off the gym machine: the set's off.
+    this.body.moved(session);
   }
 
   /** Route a validated message from a ready player. */
@@ -458,6 +477,8 @@ export class GameServer {
       case 'deliverMail': {
         const lobby = this.lobbyOf(session);
         if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
+        // A crash knocks the driver about a bit.
+        if (message.type === 'carCrash' && session.carId) this.body.crashed(session);
         return this.carsFor(lobby).handle(session, message);
       }
       case 'joinPublic':
@@ -562,6 +583,12 @@ export class GameServer {
       case 'rangeStart':
         if (!this.lobbyOf(session)) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
         return this.range.start(session, message.lane);
+      case 'gymStart':
+        return this.body.start(session, message.spot);
+      case 'gymDone':
+        return this.body.done(session, message.reps);
+      case 'buyShake':
+        return this.body.shake(session);
       case 'paintJoin': {
         const lobby = this.lobbyOf(session);
         return lobby && this.paintballFor(lobby).join(session);
@@ -683,7 +710,14 @@ export class GameServer {
       return this.fail(session, 'too_far', 'Get closer');
     session.lastSlapAt = now;
     const from = { x: target.x, z: target.z };
-    const to = slapLanding(lobby.layout, session, target, session.rotY);
+    const strength = this.body.strength(session);
+    const to = slapLanding(
+      lobby.layout,
+      session,
+      target,
+      session.rotY,
+      SLAP_THROW * slapThrowScale(strength),
+    );
     target.x = to.x;
     target.z = to.z;
     target.level = to.level;
@@ -697,6 +731,8 @@ export class GameServer {
       from,
       to: { x: to.x, z: to.z },
     });
+    // It hurts (more from someone who's been lifting).
+    this.body.hurt(target, slapDamage(strength));
   }
 
   /** When each slapped townsperson is back on their feet (so they can't be slapped again). */
@@ -726,7 +762,13 @@ export class GameServer {
     if (!at) return this.fail(session, 'too_far', 'Get closer');
     session.lastSlapAt = now;
     this.townieDownUntil.set(id, now + SLAP_DOWN_MS);
-    const to = slapLanding(lobby.layout, session, { ...at, level: 0 }, session.rotY);
+    const to = slapLanding(
+      lobby.layout,
+      session,
+      { ...at, level: 0 },
+      session.rotY,
+      SLAP_THROW * slapThrowScale(this.body.strength(session)),
+    );
     lobby.broadcast({
       type: 'slapped',
       by: session.id,
@@ -987,6 +1029,7 @@ export class GameServer {
       at: now,
     };
     food.bitesLeft -= 1;
+    if (item) this.body.heal(session, (item.price * FOOD_HEALTH_PER_CASH) / food.bites);
     if (food.bitesLeft <= 0) {
       session.food = null;
       this.lobbyOf(session)?.broadcast({
@@ -1099,6 +1142,10 @@ export class GameServer {
     }
     this.carsFor(lobby).join(session);
     this.paintballs.get(lobby.id)?.hello(session);
+    this.body.send(session, true);
+    for (const use of this.body.inUse())
+      if (this.lobbies.lobbies.get(lobby.id)?.members.has(use.playerId))
+        session.send({ type: 'gymUse', ...use });
   }
 
   protected leaveLobby(session: Session): void {
@@ -1110,6 +1157,7 @@ export class GameServer {
     if (!lobby) return;
     this.carsFor(lobby).leave(session);
     this.paintballs.get(lobby.id)?.leave(session);
+    this.body.leave(session);
     lobby.members.delete(session.id);
     lobby.moved.delete(session.id);
     lobby.broadcast({ type: 'playerLeft', playerId: session.id });

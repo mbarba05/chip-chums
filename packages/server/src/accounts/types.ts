@@ -32,7 +32,8 @@ export type LedgerKind =
   | 'job'
   | 'sports'
   | 'range'
-  | 'paintball';
+  | 'paintball'
+  | 'gym';
 
 export interface LedgerEntry {
   kind: LedgerKind;
