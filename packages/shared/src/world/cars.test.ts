@@ -16,6 +16,8 @@ import {
 import {
   BIRCH_STREET,
   CASINO_FLOOR,
+  LANE_ROAD,
+  MAIL_TRUCK_SPOT,
   MAPLE_LANE,
   OAK_STREET,
   ROAD,
@@ -133,6 +135,27 @@ describe('parked cars', () => {
       const toCurb = Math.sign(off(street));
       const dot = street.along === 'x' ? right.z * toCurb : right.x * toCurb;
       expect(dot, car.id).toBeGreaterThan(0.99);
+    }
+  });
+});
+
+describe('the mail truck', () => {
+  it('drives out of the post office bay and turns onto Oak Street, either way', () => {
+    const truck = CAR_MODELS.mailtruck;
+    for (const steer of [-1, 1]) {
+      let pose: CarPose = { ...MAIL_TRUCK_SPOT, speed: 0 };
+      for (let t = 0; t < 3.5; t += 1 / 60) {
+        const turning = pose.z > OAK_STREET.at - 6;
+        pose = stepCar(
+          pose,
+          { throttle: 0.6, steer: turning ? steer : 0, boost: false },
+          truck,
+          1 / 60,
+        );
+      }
+      // Out on Oak Street, heading along it.
+      expect(pose.z, `steer ${steer}`).toBeGreaterThan(OAK_STREET.at - LANE_ROAD / 2);
+      expect(Math.abs(pose.x - MAIL_TRUCK_SPOT.x), `steer ${steer}`).toBeGreaterThan(5);
     }
   });
 });

@@ -166,6 +166,35 @@ export class JobClient {
   }
 
   /** The mailboxes still to post to, nearest first. */
+  /** The card folded down to its title and what to do next (remembered between visits). */
+  private collapsed = localStorage.getItem('chipChums.jobCard') === 'min';
+
+  /** The card's title, with the button that folds it up (or opens it again). */
+  private head(info: { emoji: string; name: string }): HTMLElement {
+    return h(
+      'div',
+      { className: 'job-head' },
+      h('strong', {}, `${info.emoji} ${info.name}`),
+      h(
+        'button',
+        {
+          className: 'job-min',
+          title: this.collapsed ? 'Show more' : 'Minimize',
+          onclick: () => {
+            this.collapsed = !this.collapsed;
+            try {
+              localStorage.setItem('chipChums.jobCard', this.collapsed ? 'min' : 'full');
+            } catch {
+              // Private mode: it just won't be remembered.
+            }
+            this.lastHtml = '';
+          },
+        },
+        this.collapsed ? '▾' : '▴',
+      ),
+    );
+  }
+
   private mailStops(): Mailbox[] {
     const left = this.job?.mail?.left ?? [];
     const at = this.host.where();
@@ -252,27 +281,30 @@ export class JobClient {
       return { text: `${what} · ${who}`, mine: t.valetId === me, taken: t.valetId !== null };
     });
     const more = this.tasks.length - rows.length;
-    const html = `${line}|${tipLine}|${job.done}|${job.earned}|${rows.map((r) => r.text).join(';')}|${more}`;
+    const html = `${this.collapsed}|${line}|${tipLine}|${job.done}|${job.earned}|${rows.map((r) => r.text).join(';')}|${more}`;
     if (html !== this.lastHtml) {
       this.lastHtml = html;
-      this.card.replaceChildren(
-        h('strong', {}, `${info.emoji} ${info.name}`),
-        h('span', { className: 'job-line' }, line),
-        h('span', { className: 'job-tip' }, tipLine),
-        ...(rows.length
-          ? [
-              h(
-                'ul',
-                { className: 'job-desk' },
-                ...rows.map((r) =>
-                  h('li', { className: r.mine ? 'mine' : r.taken ? 'taken' : '' }, r.text),
+      if (this.collapsed)
+        this.card.replaceChildren(this.head(info), h('span', { className: 'job-line' }, line));
+      else
+        this.card.replaceChildren(
+          this.head(info),
+          h('span', { className: 'job-line' }, line),
+          h('span', { className: 'job-tip' }, tipLine),
+          ...(rows.length
+            ? [
+                h(
+                  'ul',
+                  { className: 'job-desk' },
+                  ...rows.map((r) =>
+                    h('li', { className: r.mine ? 'mine' : r.taken ? 'taken' : '' }, r.text),
+                  ),
+                  ...(more > 0 ? [h('li', { className: 'taken' }, `+${more} more`)] : []),
                 ),
-                ...(more > 0 ? [h('li', { className: 'taken' }, `+${more} more`)] : []),
-              ),
-            ]
-          : []),
-        h('small', {}, `${job.done} done · 💵 ${job.earned} this shift · quit at the job board`),
-      );
+              ]
+            : []),
+          h('small', {}, `${job.done} done · 💵 ${job.earned} this shift`),
+        );
     }
     this.card.hidden = false;
 
@@ -324,24 +356,29 @@ export class JobClient {
         ? `Round bonus ${bonus} · ${clock} left for all of it`
         : `Round bonus ${bonus} (over par)`;
     const info = JOBS[job.job];
-    const html = `mail|${line}|${tipLine}|${job.done}|${job.earned}|${stops.map((m) => m.address).join(';')}`;
+    const html = `mail|${this.collapsed}|${line}|${tipLine}|${job.done}|${job.earned}|${stops.map((m) => m.address).join(';')}`;
     if (html !== this.lastHtml) {
       this.lastHtml = html;
-      this.card.replaceChildren(
-        h('strong', {}, `${info.emoji} ${info.name}`),
-        h('span', { className: 'job-line' }, line),
-        h('span', { className: 'job-tip' }, tipLine),
-        h(
-          'ul',
-          { className: 'job-desk' },
-          ...stops.map((m, i) => h('li', { className: i === 0 ? 'mine' : '' }, `✉️ ${m.address}`)),
-        ),
-        h(
-          'small',
-          {},
-          `${job.done} letter${job.done === 1 ? '' : 's'} · 💵 ${job.earned} this shift · quit at the job board`,
-        ),
-      );
+      if (this.collapsed)
+        this.card.replaceChildren(this.head(info), h('span', { className: 'job-line' }, line));
+      else
+        this.card.replaceChildren(
+          this.head(info),
+          h('span', { className: 'job-line' }, line),
+          h('span', { className: 'job-tip' }, tipLine),
+          h(
+            'ul',
+            { className: 'job-desk' },
+            ...stops.map((m, i) =>
+              h('li', { className: i === 0 ? 'mine' : '' }, `✉️ ${m.address}`),
+            ),
+          ),
+          h(
+            'small',
+            {},
+            `${job.done} letter${job.done === 1 ? '' : 's'} · 💵 ${job.earned} this shift`,
+          ),
+        );
     }
     this.card.hidden = false;
     this.arrow.visible = !!next;

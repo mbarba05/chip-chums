@@ -11,6 +11,7 @@
  * everyone hears the bang and sees the smoke.
  */
 import {
+  ALARM_COOLDOWN_MS,
   CAR_MODELS,
   CAR_REACH,
   emptyGarage,
@@ -126,9 +127,13 @@ export class CarController {
     });
     conn.on('theftStage', (m) => this.heist.start(m.carId, m.stage));
     conn.on('carAlarm', (m) => {
-      this.fleet.alarm(m.carId, this.host.time());
+      // A botched break-in: the alarm blares (and the lights flash) a good long while.
+      this.fleet.alarm(m.carId, this.host.time(), ALARM_COOLDOWN_MS / 1000);
       const at = this.fleet.poseOf(m.carId);
-      sound.play('alarm', { at: at && { x: at.x, z: at.z, level: 0 } });
+      sound.play('alarm', {
+        at: at && { x: at.x, z: at.z, level: 0 },
+        duration: ALARM_COOLDOWN_MS,
+      });
       if (this.heist.car === m.carId) {
         this.heist.close();
         this.host.toast('🚨 The alarm went off! Better walk away…');

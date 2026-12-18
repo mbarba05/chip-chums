@@ -1567,7 +1567,7 @@ export class Game {
             if (line) showBubble(cook.root, { text: line });
           }
         } else if (near.kind === 'jobs') {
-          this.jobsPanel.show(this.jobs.current);
+          this.jobsPanel.show(this.jobs.current, near.id);
         } else if (near.kind === 'sportsbook') {
           this.sportsPanel.show(this.wallet);
           conn.send({ type: 'sportsBoard' });

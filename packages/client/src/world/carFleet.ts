@@ -377,9 +377,9 @@ export class CarFleet {
     };
   }
 
-  alarm(id: string, time: number): void {
+  alarm(id: string, time: number, seconds: number): void {
     const e = this.cars.get(id);
-    if (e) e.alarmUntil = time + 3;
+    if (e) e.alarmUntil = time + seconds;
   }
 
   ids(): string[] {

@@ -3,7 +3,7 @@
  * to) it. While you're working, a button to clock off. The server checks
  * you're at the board.
  */
-import { JOBS, JOB_IDS, type JobId, type JobView } from '@chip-chums/shared';
+import { JOBS, JOB_BOARDS, JOB_IDS, type JobId, type JobView } from '@chip-chums/shared';
 import { h } from './dom';
 
 export class JobsPanel {
@@ -45,7 +45,11 @@ export class JobsPanel {
     return !this.el.hidden;
   }
 
-  show(job: JobView | null): void {
+  /** Which board you're at (its station id): it only offers its own jobs. */
+  private board = JOB_BOARDS.valet.station;
+
+  show(job: JobView | null, board: string): void {
+    this.board = board;
     this.el.hidden = false;
     this.update(job);
   }
@@ -64,7 +68,7 @@ export class JobsPanel {
         : [h('span', {}, 'Not working right now.')]),
     );
     this.list.replaceChildren(
-      ...JOB_IDS.map((id) => {
+      ...JOB_IDS.filter((id) => JOB_BOARDS[id].station === this.board).map((id) => {
         const info = JOBS[id];
         const working = job?.job === id;
         return h(

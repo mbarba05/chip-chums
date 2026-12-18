@@ -25,6 +25,7 @@ import {
   CAR_MODELS,
   CAR_REACH,
   JOBS,
+  JOB_BOARDS,
   MAILBOX_REACH,
   MAIL_FEE,
   VALET_BAYS,
@@ -138,8 +139,8 @@ export class JobCenter {
   start(session: Session, job: JobId): void {
     if (session.isNpc) return;
     if (session.carId) return this.host.fail(session, 'illegal_action', 'Park the car first');
-    if (!this.atBoard(session))
-      return this.host.fail(session, 'too_far', 'Walk up to the job board first');
+    if (!this.atBoard(session, job))
+      return this.host.fail(session, 'too_far', `Sign on at ${JOB_BOARDS[job].where}`);
     const current = this.shifts.get(session.id);
     if (current?.job === job)
       return this.host.fail(
@@ -206,11 +207,11 @@ export class JobCenter {
     this.lobby.broadcast({ type: 'onShift', playerId: session.id, job });
   }
 
-  /** At a job board: the one on Main Street, or the post office's. */
-  private atBoard(session: Session): boolean {
+  /** At the job's own board (valets outside the casino, mail carriers at the post office). */
+  private atBoard(session: Session, job: JobId): boolean {
     return this.lobby.layout.stations.some(
       (board) =>
-        board.kind === 'jobs' &&
+        board.id === JOB_BOARDS[job].station &&
         session.level === 0 &&
         Math.hypot(session.x - board.x, session.z - board.z) <=
           board.interactRadius + SERVER_CONFIG.moveTolerance,
