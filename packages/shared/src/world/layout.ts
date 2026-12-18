@@ -591,7 +591,7 @@ export const BIRCH_STREET: SideStreet = {
   along: 'z',
   at: 8,
   from: OAK_STREET.at + LANE_ROAD / 2,
-  to: SPEEDWAY_DRIVE_Z + LANE_ROAD / 2,
+  to: SPEEDWAY_DRIVE_Z - LANE_ROAD / 2,
   joins: { from: true, to: true },
 };
 /** Elm Street: across the north of the new block, from its fenced west end into Birch Lane. */

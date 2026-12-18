@@ -471,22 +471,121 @@ export function locateOnTrack(
  * course: from the west gate straight onto the Oval's home straight; and from the north
  * gate (Speedway Drive) along the top of the grounds, round the Mud Run's board, and down
  * the gap between Mud Run and Ridge Run, with a short entry onto each by its start line.
+ * Each is a line through its corners, rounded off (see roadLine); `flare`: it starts this
+ * wide (Speedway Drive's width, at the gate) and narrows over its first stretch.
  * `entry`: a way onto a track (painted as one), where the rest have a curb along them.
  */
+export interface SpeedwayRoute {
+  points: Array<{ x: number; z: number }>;
+  width: number;
+  flare?: number;
+  entry?: TrackId;
+}
+export const SPEEDWAY_ROUTES: SpeedwayRoute[] = [
+  {
+    points: [
+      { x: SPEEDWAY_GATE.maxX, z: 110 },
+      { x: 61, z: 110 },
+    ],
+    width: 10,
+    entry: 'oval',
+  },
+  {
+    points: [
+      { x: SPEEDWAY.minX - 2, z: 185 },
+      { x: 126, z: 185 },
+      { x: 126, z: 170 },
+      { x: 137.2, z: 170 },
+      { x: 137.2, z: 118 },
+    ],
+    width: 5.6,
+    flare: 10,
+  },
+  {
+    points: [
+      { x: 137.2, z: 121 },
+      { x: 128, z: 121 },
+    ],
+    width: 6,
+    entry: 'dirt',
+  },
+  {
+    points: [
+      { x: 137.2, z: 126 },
+      { x: 150, z: 126 },
+    ],
+    width: 6,
+    entry: 'ridge',
+  },
+];
+/** How round a road's corners are (m), and how long its flare takes to narrow. */
+export const ROAD_CORNER = 5;
+const FLARE_LENGTH = 14;
+
+/** A route's center line with its corners rounded off, in points about a meter apart. */
+export function roadLine(route: SpeedwayRoute): Array<{ x: number; z: number }> {
+  const pts = route.points;
+  const out: Array<{ x: number; z: number }> = [pts[0]!];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [p, c, n] = [pts[i - 1]!, pts[i]!, pts[i + 1]!];
+    const lin = Math.hypot(c.x - p.x, c.z - p.z);
+    const lout = Math.hypot(n.x - c.x, n.z - c.z);
+    const din = { x: (c.x - p.x) / lin, z: (c.z - p.z) / lin };
+    const dout = { x: (n.x - c.x) / lout, z: (n.z - c.z) / lout };
+    const turn = Math.acos(Math.max(-1, Math.min(1, din.x * dout.x + din.z * dout.z)));
+    // Cut the corner back this far either side, and join the two ends with an arc.
+    const cut = Math.min(ROAD_CORNER * Math.tan(turn / 2), lin / 2, lout / 2);
+    const s = { x: c.x - din.x * cut, z: c.z - din.z * cut };
+    const e = { x: c.x + dout.x * cut, z: c.z + dout.z * cut };
+    const steps = Math.max(2, Math.ceil(turn * ROAD_CORNER));
+    // A quadratic curve through the corner: smooth, and as round as an arc for a right angle.
+    for (let k = 0; k <= steps; k++) {
+      const t = k / steps;
+      out.push({
+        x: (1 - t) ** 2 * s.x + 2 * (1 - t) * t * c.x + t * t * e.x,
+        z: (1 - t) ** 2 * s.z + 2 * (1 - t) * t * c.z + t * t * e.z,
+      });
+    }
+  }
+  out.push(pts.at(-1)!);
+  // Fill in the straights, a meter or so apart.
+  const dense: Array<{ x: number; z: number }> = [out[0]!];
+  for (let i = 1; i < out.length; i++) {
+    const [a, b] = [out[i - 1]!, out[i]!];
+    const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z)));
+    for (let k = 1; k <= n; k++)
+      dense.push({ x: a.x + ((b.x - a.x) * k) / n, z: a.z + ((b.z - a.z) * k) / n });
+  }
+  return dense;
+}
+
+/** How wide a route is `d` meters along it. */
+export function roadWidth(route: SpeedwayRoute, d: number): number {
+  if (!route.flare || d >= FLARE_LENGTH) return route.width;
+  const t = d / FLARE_LENGTH;
+  const ease = t * t * (3 - 2 * t);
+  return route.flare + (route.width - route.flare) * ease;
+}
+
+/** The roads as short straight pieces (for what's on them, and drawing the map). */
 export const SPEEDWAY_ROADS: ReadonlyArray<{
   a: { x: number; z: number };
   b: { x: number; z: number };
   width: number;
   entry?: TrackId;
-}> = [
-  { a: { x: SPEEDWAY_GATE.maxX, z: 110 }, b: { x: 61, z: 110 }, width: 10, entry: 'oval' },
-  { a: { x: SPEEDWAY.minX - 2, z: 185 }, b: { x: 126, z: 185 }, width: 8 },
-  { a: { x: 126, z: 185 }, b: { x: 126, z: 170 }, width: 8 },
-  { a: { x: 126, z: 170 }, b: { x: 137.2, z: 170 }, width: 7 },
-  { a: { x: 137.2, z: 170 }, b: { x: 137.2, z: 117 }, width: 5.6 },
-  { a: { x: 137.2, z: 121 }, b: { x: 128, z: 121 }, width: 6, entry: 'dirt' },
-  { a: { x: 137.2, z: 126 }, b: { x: 150, z: 126 }, width: 6, entry: 'ridge' },
-];
+}> = SPEEDWAY_ROUTES.flatMap((route) => {
+  const line = roadLine(route);
+  let d = 0;
+  return line.slice(1).map((b, i) => {
+    const a = line[i]!;
+    const width = Math.max(
+      roadWidth(route, d),
+      roadWidth(route, d + Math.hypot(b.x - a.x, b.z - a.z)),
+    );
+    d += Math.hypot(b.x - a.x, b.z - a.z);
+    return { a, b, width, ...(route.entry && { entry: route.entry }) };
+  });
+});
 
 /** Whether a point is on one of the speedway's roads. */
 export function onSpeedwayRoad(x: number, z: number): boolean {
