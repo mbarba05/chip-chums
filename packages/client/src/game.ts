@@ -1658,10 +1658,12 @@ export class Game {
     }
     // At the range: shooting, nothing else (Esc to stop early).
     this.paint.frame(dt, this.timer.getElapsed());
-    // Paintball: in first person, and hold C to crouch.
+    // Paintball: in first person, with shooter controls (see paintballClient.ts).
     if (this.paint.playing) {
-      this.paint.crouch(this.input.isDown('KeyC') && !this.paint.out);
+      const moving = this.input.moveAxes();
+      this.paint.controls(this.input, this.input.sprinting && (moving.x !== 0 || moving.y !== 0));
       this.player.crouching = this.paint.crouching;
+      this.player.aiming = this.paint.aiming;
       this.player.rig.root.visible = false;
       this.orbit.setShot(this.paint.view());
       this.paintView = true;
@@ -1670,6 +1672,7 @@ export class Game {
       this.paintView = false;
       this.paint.crouch(false);
       this.player.crouching = false;
+      this.player.aiming = false;
       this.player.rig.root.visible = true;
       this.orbit.setShot(null);
     }

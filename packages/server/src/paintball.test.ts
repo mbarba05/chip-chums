@@ -179,10 +179,22 @@ describe('paintball', () => {
     expect(a.last('paintMatch')!.match).toBeNull();
   });
 
+  it('keeps you in the match right up against the netting', () => {
+    const a = player('Ann');
+    // Hugging the side netting: standing on the very edge of the field.
+    Object.assign(a.session, { x: PAINT_FIELD.minX + 0.4, z: FZ, level: 0 });
+    time += 200;
+    a.send({ type: 'move', x: PAINT_FIELD.minX, z: FZ + 0.4, rotY: 0, seq: 1 });
+    time += 200;
+    a.send({ type: 'move', x: PAINT_FIELD.minX, z: PAINT_FIELD.minZ, rotY: 0, seq: 2 });
+    expect(fighters().has(a.session.id)).toBe(true);
+  });
+
   it('has bots that run about and fire at people', () => {
     const a = player('Ann');
     const start = new Map([...fighters()].map(([id, f]) => [id, { x: f.x, z: f.z }]));
-    run(20_000);
+    // Long enough on the big field, with bots taking a moment to aim at whoever they spot.
+    run(30_000);
     const shots = a.received('paintSplat').filter((s) => s.by.startsWith('paintbot-'));
     expect(shots.length).toBeGreaterThan(5);
     const moved = [...fighters().values()].filter(

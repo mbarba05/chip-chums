@@ -721,7 +721,7 @@ export const SIDE_STREETS: SideStreet[] = [
  * from Oak Street's sidewalk through the gate onto the deck, where you sign up at the desk;
  * a netted gap from the deck onto the field, its bunkers to hide behind.
  */
-export const PAINTBALL_LOT: Rect = { minX: WEST_END + 8, maxX: -170, minZ: 48, maxZ: 96 };
+export const PAINTBALL_LOT: Rect = { minX: WEST_END + 8, maxX: -170, minZ: 10, maxZ: 96 };
 /** The field, inside the netting. */
 export const PAINT_FIELD: Rect = {
   minX: PAINTBALL_LOT.minX + 2,
@@ -774,6 +774,14 @@ export const PAINT_BUNKERS: PaintBunker[] = (
     { kind: 'barrel', x: 5, z: 12, r: 0.6 },
     { kind: 'barrel', x: 19, z: 3, r: 0.6 },
     { kind: 'barrel', x: 23, z: 0, r: 0.6 },
+    // The far ends.
+    { kind: 'wedge', x: 0, z: 18, r: 1 },
+    { kind: 'can', x: 0, z: 25, r: 1.4 },
+    { kind: 'wall', x: 9, z: 21, length: 6, along: 'x' },
+    { kind: 'wedge', x: 20, z: 21, r: 1 },
+    { kind: 'barrel', x: 5, z: 30, r: 0.6 },
+    { kind: 'wall', x: 14, z: 28, length: 5, along: 'z' },
+    { kind: 'can', x: 23, z: 29, r: 1.1 },
   ] as PaintBunker[]
 ).flatMap(mirrored);
 /** Each bunker as the circles that stop paint (walls: a row of them). */
@@ -787,12 +795,14 @@ export const PAINT_COVER: Circle[] = PAINT_BUNKERS.flatMap((b) =>
 );
 /** Where players come back in after being tagged: round the edge of the field. */
 export const PAINT_SPAWNS = [
-  [-25, -13],
-  [25, 13],
-  [-25, 13],
-  [25, -13],
-  [0, -14],
-  [0, 14],
+  [-25, -31],
+  [25, 31],
+  [-25, 31],
+  [25, -31],
+  [0, -33],
+  [0, 33],
+  [-25, 0],
+  [25, 0],
 ].map(([x, z]) => ({ x: FIELD_X + x!, z: FIELD_Z + z! }));
 
 /**
