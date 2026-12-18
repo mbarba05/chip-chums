@@ -45,8 +45,8 @@ export interface CharacterRig {
   gesture(kind: Gesture, time: number): void;
 }
 
-export type Gesture = 'deal' | 'spin' | 'collect';
-const GESTURE_SECONDS: Record<Gesture, number> = { deal: 1.1, spin: 0.9, collect: 1.0 };
+export type Gesture = 'deal' | 'spin' | 'collect' | 'slap';
+const GESTURE_SECONDS: Record<Gesture, number> = { deal: 1.1, spin: 0.9, collect: 1.0, slap: 0.45 };
 
 function heartShape(): THREE.Shape {
   const s = new THREE.Shape();
@@ -393,6 +393,12 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
           // Three quick flicks of the right paw toward the players.
           arms[1]!.rotation.x = -1.2 * ease - Math.abs(Math.sin(t * Math.PI * 3)) * 0.5;
           arms[1]!.rotation.z = 0.35 - 0.5 * Math.sin(t * Math.PI * 3) * ease;
+        } else if (g.kind === 'slap') {
+          // Wind up, then a big open-paw swipe across, the whole body turning into it.
+          const swing = t < 0.35 ? -t / 0.35 : (t - 0.35) / 0.65;
+          arms[1]!.rotation.x = -1.5 * ease;
+          arms[1]!.rotation.z = 0.35 + 1.4 * swing * ease;
+          pose.rotation.y = -0.6 * swing * ease;
         } else if (g.kind === 'spin') {
           // One big sweep, as if setting the wheel going.
           arms[1]!.rotation.x = -1.3 * ease;

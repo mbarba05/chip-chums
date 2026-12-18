@@ -64,7 +64,10 @@ export type SoundName =
   | 'laugh'
   | 'cry'
   | 'angry'
-  | 'heart';
+  | 'heart'
+  | 'slap'
+  | 'thud'
+  | 'whoosh';
 
 export interface PlayOptions {
   /** Where it happens (quieter with distance); omit for your own sounds. */
@@ -298,6 +301,19 @@ class SoundEngine {
       }
       case 'honk':
         this.horn(out, t, 0.55);
+        break;
+      case 'slap': // a big wet crack, and a whoosh as they fly
+        this.hiss(out, t, 0.05, 'highpass', 2500, 0.7, 0.9);
+        this.hiss(out, t, 0.12, 'bandpass', 1200, 1.2, 0.6);
+        this.tone(out, t, 0.08, 'triangle', 900, 300, 0.25);
+        this.hiss(out, t + 0.08, 0.5, 'bandpass', 700, 2, 0.18);
+        break;
+      case 'whoosh': // a swipe at thin air
+        this.hiss(out, t, 0.25, 'bandpass', 900, 1.5, 0.3);
+        break;
+      case 'thud': // landing flat on your back
+        this.tone(out, t, 0.25, 'sine', 120, 45, 0.6);
+        this.hiss(out, t, 0.15, 'lowpass', 600, 0.7, 0.5);
         break;
       case 'alarm':
         this.carAlarm(out, t, (options.duration ?? 12_000) / 1000);

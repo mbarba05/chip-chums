@@ -1,4 +1,8 @@
 import {
+  SLAP_COOLDOWN_MS,
+  SLAP_DOWN_MS,
+  SLAP_REACH,
+  slapLanding,
   BAR,
   BITE_COOLDOWN_MS,
   bitesOf,
@@ -83,6 +87,7 @@ export const JUMP_COOLDOWN_MS = 600;
 /** What you can't do from behind the wheel. */
 const IN_CAR_BLOCKED = new Set<ClientMessage['type']>([
   'takeKeys',
+  'slap',
   'move',
   'jump',
   'sit',
@@ -366,6 +371,8 @@ export class GameServer {
         level: session.level,
       });
     if (session.asleep(now)) return correct();
+    // Flying through the air, or flat on your back: the server already put you where you land.
+    if (now < session.knockedUntil) return;
     const elapsed = Math.max(now - session.lastMoveAt, 1000 / SERVER_CONFIG.tickRate) / 1000;
     // Drunk critters walk slower; the client slows down by the same rule.
     const speed = SERVER_CONFIG.maxWalkSpeed * walkSpeedFactor(session.drunkLevel(now));
@@ -509,6 +516,8 @@ export class GameServer {
       }
       case 'jump':
         return this.onJump(session);
+      case 'slap':
+        return this.onSlap(session, message.targetId);
       case 'emote': {
         const lobby = this.lobbyOf(session);
         if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
@@ -580,10 +589,51 @@ export class GameServer {
     if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
     const now = this.now();
     if (session.tableId || session.perchId || session.asleep(now)) return;
+    if (now < session.knockedUntil) return;
     if (now - session.lastJumpAt < JUMP_COOLDOWN_MS) return;
     session.lastJumpAt = now;
     for (const member of lobby.members.values())
       if (member !== session) member.send({ type: 'jumped', playerId: session.id });
+  }
+
+  /** Slap the player beside you: they go flying (see slap.ts). */
+  private onSlap(session: Session, targetId: string): void {
+    const lobby = this.lobbyOf(session);
+    if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
+    const now = this.now();
+    if (session.tableId || session.perchId)
+      return this.fail(session, 'illegal_action', 'Stand up first');
+    if (session.asleep(now) || now < session.knockedUntil) return;
+    if (now - session.lastSlapAt < SLAP_COOLDOWN_MS) return;
+    const target = lobby.members.get(targetId);
+    if (!target || target === session || target.isNpc)
+      return this.fail(session, 'illegal_action', 'Nobody there to slap');
+    if (target.carId) return this.fail(session, 'illegal_action', 'They’re in a car');
+    if (target.tableId || target.perchId)
+      return this.fail(session, 'illegal_action', 'Not while they’re sitting down');
+    if (now < target.knockedUntil) return; // already down: no kicking them
+    if (
+      target.level !== session.level ||
+      Math.hypot(target.x - session.x, target.z - session.z) >
+        SLAP_REACH + SERVER_CONFIG.moveTolerance
+    )
+      return this.fail(session, 'too_far', 'Get closer');
+    session.lastSlapAt = now;
+    const from = { x: target.x, z: target.z };
+    const to = slapLanding(lobby.layout, session, target, session.rotY);
+    target.x = to.x;
+    target.z = to.z;
+    target.level = to.level;
+    target.knockedUntil = now + SLAP_DOWN_MS;
+    target.lastMoveAt = now;
+    lobby.moved.add(target.id);
+    lobby.broadcast({
+      type: 'slapped',
+      by: session.id,
+      target: target.id,
+      from,
+      to: { x: to.x, z: to.z },
+    });
   }
 
   private unperch(session: Session): void {

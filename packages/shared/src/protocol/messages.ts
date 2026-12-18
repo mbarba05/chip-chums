@@ -206,6 +206,8 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('chat'), text: z.string().trim().min(1).max(MAX_CHAT_LENGTH) }),
   z.object({ type: z.literal('emote'), emote: z.enum(EMOTES) }),
+  /** Slap the player beside you (see slap.ts). */
+  z.object({ type: z.literal('slap'), targetId: z.string().max(64) }),
   z.object({ type: z.literal('sit'), tableId: z.string().max(32) }),
   z.object({ type: z.literal('stand') }),
   /** Hop! Only for show: it doesn't change where you can go. */
@@ -493,6 +495,14 @@ export type ServerMessage =
   | { type: 'perched'; playerId: string; seatId: string | null }
   /** Someone jumped (everyone but the jumper sees this; they already did). */
   | { type: 'jumped'; playerId: string }
+  /** Someone got slapped: flying from `from` to `to` (where they now are). */
+  | {
+      type: 'slapped';
+      by: string;
+      target: string;
+      from: { x: number; z: number };
+      to: { x: number; z: number };
+    }
   | { type: 'restyled'; playerId: string; avatar: Avatar }
   /** Someone clocked on (job) or off (null): dress them in the uniform, or back in their own look. */
   | { type: 'onShift'; playerId: string; job: JobId | null }

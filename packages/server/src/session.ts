@@ -35,6 +35,9 @@ export class Session {
   /** Which floor the player is on (0 is the ground floor). */
   level = 0;
   lastJumpAt = 0;
+  /** Slapped flat: until then (server time) they're down, and their moves are ignored. */
+  knockedUntil = 0;
+  lastSlapAt = 0;
   /** Server time (ms) of the last accepted movement update. */
   lastMoveAt = 0;
   /** Messages refused in a row by the rate limiter. */
