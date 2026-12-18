@@ -31,6 +31,9 @@ import {
   type ShopKind,
   type TableView,
   type TableViews,
+  SLAP_COOLDOWN_MS,
+  SLAP_FLIGHT_MS,
+  SLAP_REACH,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { CarController } from './cars/carController';
@@ -53,6 +56,7 @@ import { Drinks } from './drinks/drinks';
 import { loadToken, saveToken } from './net/account';
 import { ServerClock } from './net/clock';
 import { Connection } from './net/connection';
+import { Knockouts } from './player/knockouts';
 import { RemotePlayers } from './net/remotePlayers';
 import { PlayerController } from './player/playerController';
 import { createOutlineEffect } from './style/toon';
@@ -104,7 +108,7 @@ const sitLift = (height: number) => height - 0.53;
 const CASINO_FLOOR_EDGE = 14.2;
 
 const HINT =
-  'WASD walk · Shift sprint · Space jump · drag to look · scroll to zoom · E interact · M map · Enter chat · 1–6 emotes';
+  'WASD walk · Shift sprint · Space jump · drag to look · scroll to zoom · E interact · F slap · M map · Enter chat · 1–6 emotes';
 const PERCHED_HINT = 'Esc or WASD to stand up · drag to look · Enter chat · 1–6 emotes';
 /** How often to re-sync the server clock while in a lobby. */
 const PING_INTERVAL_MS = 10_000;
@@ -856,6 +860,25 @@ export class Game {
       const rig = this.rigOf(m.from);
       if (rig) showBubble(rig.root, { text: m.text });
     });
+    conn.on('slapped', (m) => {
+      const time = this.timer.getElapsed();
+      const rig = this.rigOf(m.target);
+      this.rigOf(m.by)?.gesture('slap', time);
+      if (!rig) return;
+      const mine = m.target === this.me;
+      this.knockouts.start(m.target, m.from, m.to, time, rig.root.position.y);
+      showBubble(rig.root, { text: '💥' });
+      const p = rig.root.position;
+      const at = mine ? undefined : { x: p.x, z: p.z, level: this.remotes.levelOf(m.target) };
+      sound.play('slap', { at });
+      window.setTimeout(() => {
+        sound.play('thud', {
+          at: mine ? undefined : { x: m.to.x, z: m.to.z, level: at?.level ?? 0 },
+        });
+        if (rig) showBubble(rig.root, { text: '💫' });
+      }, SLAP_FLIGHT_MS);
+      if (mine) toast(this.ui, `💥 ${this.remotes.nameOf(m.by) ?? 'Someone'} slapped you!`);
+    });
     conn.on('emote', (m) => {
       const rig = this.rigOf(m.from);
       if (!rig) return;
@@ -994,6 +1017,27 @@ export class Game {
         return this.screens.horses.render(view.state, this.me, this.wallet);
     }
   }
+
+  /** F: slap whoever's beside you (or swipe at thin air). */
+  private trySlap(conn: Connection): void {
+    const time = this.timer.getElapsed();
+    if (time - this.lastSlapAt < SLAP_COOLDOWN_MS / 1000) return;
+    if (this.player.seated || this.knockouts.isDown(this.me, time)) return;
+    this.lastSlapAt = time;
+    const p = this.player;
+    const who = this.remotes.nearestHuman(p.x, p.z, p.level, SLAP_REACH);
+    if (who) {
+      // Face them, then swing (the crack comes when the server says it landed).
+      const them = this.remotes.rig(who.id)?.root.position;
+      if (them) p.rotY = Math.atan2(them.x - p.x, them.z - p.z);
+      conn.send({ type: 'slap', targetId: who.id });
+    } else {
+      this.player.rig.gesture('slap', time);
+      sound.play('whoosh');
+    }
+  }
+  private lastSlapAt = -Infinity;
+  private readonly knockouts = new Knockouts();
 
   private rigOf(playerId: string): CharacterRig | undefined {
     return playerId === this.me ? this.player.rig : this.remotes.rig(playerId);
@@ -1300,12 +1344,20 @@ export class Game {
       );
     }
     if (inLobby) this.jobs.frame(time);
-    this.player.frozen = !inLobby || driving || this.cars.heist.open || this.fitting.active;
+    const knocked = this.knockouts.isDown(this.me, time);
+    this.player.frozen =
+      !inLobby || driving || this.cars.heist.open || this.fitting.active || knocked;
     // Looking round while walking (mouse held) only looks: you keep walking the way you were
     // headed when you pressed. Let go and "forward" is the way the camera faces again.
     if (this.input.looking) this.moveYaw ??= this.orbit.state.yaw;
     else this.moveYaw = null;
     this.player.update(this.input, this.moveYaw ?? this.orbit.state.yaw, time, dt);
+    if (knocked) {
+      // Flying: the camera follows you through the air.
+      const at = this.knockouts.spot(this.me, time);
+      if (at) [this.player.x, this.player.z] = [at.x, at.z];
+    }
+    this.knockouts.apply(this.me, this.player.rig, time);
     if (this.fitting.active) {
       // Trying things on: drag or A/D turn your critter round on its spot.
       const key = (...codes: string[]) => (codes.some((c) => this.input.isDown(c)) ? 1 : 0);
@@ -1344,6 +1396,10 @@ export class Game {
     if (screen?.visible) screen.tick();
     if (this.chipsDirty && !screen?.spinning) this.refreshChips();
     this.remotes.update(performance.now(), time);
+    for (const id of this.remotes.ids()) {
+      const rig = this.remotes.rig(id);
+      if (rig) this.knockouts.apply(id, rig, time);
+    }
     this.cars.update(performance.now(), time, dt);
     const fleet = this.cars.fleet;
     this.townsfolk.update(
@@ -1484,6 +1540,7 @@ export class Game {
         this.player.level,
       ) ?? this.cars.nearbyCar();
     if (this.input.wasPressed('Space') && this.player.jump()) conn.send({ type: 'jump' });
+    if (this.input.wasPressed('KeyF')) this.trySlap(conn);
     const cashier = this.casino.cashier;
     const atCashier = near?.kind === 'cashier';
     if (atCashier && !this.atCashier && cashier) {

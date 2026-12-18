@@ -23,6 +23,7 @@ interface Remote {
   /** Set while seated: the avatar is placed in a chair instead of interpolated. */
   seat: { x: number; z: number; rotY: number; lift?: number } | null;
   npc: boolean;
+  name: string;
   /** Floor they're on, from the latest update. */
   level: number;
   /** When their last jump started (seconds). */
@@ -108,6 +109,29 @@ export class RemotePlayers {
     return [...this.players.values()].filter((r) => !r.npc).map((r) => r.rig.root.position);
   }
 
+  /** The nearest real player standing within `reach` on this floor (not sitting down). */
+  nearestHuman(
+    x: number,
+    z: number,
+    level: number,
+    reach: number,
+  ): { id: string; name: string } | null {
+    let best: { id: string; name: string } | null = null;
+    let bestD = reach;
+    for (const [id, r] of this.players) {
+      if (r.npc || r.seat || r.level !== level) continue;
+      const p = r.rig.root.position;
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d <= bestD) [best, bestD] = [{ id, name: r.name }, d];
+    }
+    return best;
+  }
+
+  /** Their name, if they're here. */
+  nameOf(id: string): string | undefined {
+    return this.players.get(id)?.name;
+  }
+
   ids(): string[] {
     return [...this.players.keys()];
   }
@@ -129,6 +153,7 @@ export class RemotePlayers {
       buffer,
       seat: null,
       npc: p.npc,
+      name: p.name,
       level: p.level,
       jumpedAt: -1e9,
       avatar: p.avatar,
