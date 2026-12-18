@@ -9,7 +9,9 @@
  */
 import {
   BIRCH_STREET,
+  HOUSES,
   LANE_ROAD,
+  SIDE_STREETS,
   POST_OFFICE_DRIVE,
   POST_OFFICE_MOUTH,
   POST_OFFICE_YARD,
@@ -375,7 +377,7 @@ export const STREET_CARS: Array<{
     id: 'street-6',
     model: 'bubble',
     color: '#7be08a',
-    x: MAPLE_LANE.x + 1.6,
+    x: MAPLE_LANE.x + (LANE_ROAD / 2 - 1.4),
     z: 64,
     rotY: Math.PI,
   },
@@ -397,6 +399,58 @@ export const STREET_CARS: Array<{
     rotY: 0,
   },
 ];
+
+/** Colors for the townsfolk's own cars. */
+const HOME_CAR_COLORS = [
+  '#4b8bff',
+  '#ffc83d',
+  '#3cc6c0',
+  '#e8414b',
+  '#7be08a',
+  '#b07be0',
+  '#ff8a3d',
+  '#f3f0ff',
+];
+const HOME_CAR_MODELS: CarModelId[] = ['sedan', 'bubble', 'pickup', 'sedan', 'roadster'];
+
+/**
+ * The townsfolk's cars parked at the curb out front of their houses (see House.parked), up
+ * and down every street. Not near a corner, where they'd be in the way of turning cars.
+ */
+export const HOME_CARS: typeof STREET_CARS = HOUSES.flatMap((house, i) => {
+  if (house.parked !== 'curb') return [];
+  const street = SIDE_STREETS.find((s) => s.id === house.street)!;
+  const side =
+    street.along === 'z' ? Math.sign(house.x - street.at) : Math.sign(house.z - street.at);
+  const along = street.along === 'z' ? house.z : house.x;
+  // Just past the house's middle, on the far side from its garage's driveway.
+  const at = along - house.garage.side * 1.5;
+  const across = side * (LANE_ROAD / 2 - 1.4);
+  const point =
+    street.along === 'z' ? { x: street.at + across, z: at } : { x: at, z: street.at + across };
+  // Keep clear of corners (other streets and Main Street) and other parked cars.
+  const nearCorner = [...SIDE_STREET_AREAS, { minX: -1e9, maxX: 1e9, ...ROAD }].some(
+    (r, k) =>
+      k !== SIDE_STREETS.indexOf(street) &&
+      point.x > r.minX - 6 &&
+      point.x < r.maxX + 6 &&
+      point.z > r.minZ - 6 &&
+      point.z < r.maxZ + 6,
+  );
+  if (nearCorner) return [];
+  if (STREET_CARS.some((c) => Math.hypot(c.x - point.x, c.z - point.z) < 8)) return [];
+  const rotY =
+    street.along === 'x' ? (side > 0 ? Math.PI / 2 : -Math.PI / 2) : side > 0 ? Math.PI : 0;
+  return [
+    {
+      id: `home-${house.id.replace('house-', '')}`,
+      model: HOME_CAR_MODELS[i % HOME_CAR_MODELS.length]!,
+      color: HOME_CAR_COLORS[(i * 3) % HOME_CAR_COLORS.length]!,
+      ...point,
+      rotY,
+    },
+  ];
+});
 
 /** Where your own car is parked when you arrive: along the near curb, outside the dealership. */
 export const PARKING_SPOTS: Array<{ x: number; z: number; rotY: number }> = [

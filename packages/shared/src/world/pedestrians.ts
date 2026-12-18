@@ -355,6 +355,24 @@ const NAMES = [
   'Chester',
   'Nell',
   'Moose',
+  'Clover',
+  'Mr. Biscuit',
+  'Juniper',
+  'Waffles',
+  'Grandma Plum',
+  'Dexter',
+  'Pip',
+  'Marigold',
+  'Bramble',
+  'Cocoa',
+  'Sir Wiggles',
+  'Ivy',
+  'Nutmeg',
+  'Barley',
+  'Rosie',
+  'Duke',
+  'Pickles',
+  'Fern',
 ];
 const FURS = ['#ff9f3a', '#f5f0e6', '#9aa0b5', '#a0703a', '#ff7aa8', '#5b5b6e', '#d9a066'];
 const OUTFITS = ['#3cc6c0', '#d9344a', '#4b8bff', '#ffc83d', '#7b4bd1', '#2fae64', '#ff8a3d'];
@@ -442,14 +460,14 @@ const STROLL_SPOTS: Point[] = [
 function planOuting(p: Pedestrian, k: number): Outing {
   const random = seeded((p.seed ^ Math.imul(k + 1, 0x9e3779b1)) >>> 0);
   // Some stretches they just stay in, homebodies more often.
-  if (random() < 0.08 + p.homebody * 0.15) return { leave: OUTING_SECONDS, legs: [] };
+  if (random() < 0.04 + p.homebody * 0.08) return { leave: OUTING_SECONDS, legs: [] };
   const home = p.home;
   // Time to spend out, leaving some at home either side.
   const benchTrip = (2 * pathLength(sidewalks().route(home.door, p.bench.front))) / p.speed;
   // Always time enough to get to their bench and read a while, however far it is.
   const budget = Math.min(
     OUTING_SECONDS - 40,
-    Math.max(benchTrip + 90, OUTING_SECONDS * (0.45 + random() * 0.45) * (1 - p.homebody * 0.35)),
+    Math.max(benchTrip + 90, OUTING_SECONDS * (0.6 + random() * 0.35) * (1 - p.homebody * 0.25)),
   );
   const legs: Leg[] = [];
   let here: Point = home.door;
@@ -492,8 +510,9 @@ function planOuting(p: Pedestrian, k: number): Outing {
           Math.hypot(b.x - home.door.x, b.z - home.door.z),
       )
       .slice(0, 14);
-  const errands = 1 + Math.floor(random() * 3);
-  for (let n = 0, tries = 0; n < errands && tries < 8; tries++) {
+  // Out for most of the stretch: a good few errands, as many as fit.
+  const errands = 3 + Math.floor(random() * 4);
+  for (let n = 0, tries = 0; n < errands && tries < 14; tries++) {
     const roll = random();
     let done: boolean;
     if (roll < 0.3) {
@@ -509,7 +528,7 @@ function planOuting(p: Pedestrian, k: number): Outing {
       const friend = pick(nearby(HOUSES.map((h) => ({ ...h.door, h })))).h;
       done =
         friend !== home &&
-        errand(friend.door, stay('inside', friend.door, friend.rotY + Math.PI, 20 + random() * 80));
+        errand(friend.door, stay('inside', friend.door, friend.rotY + Math.PI, 15 + random() * 40));
     } else {
       // A stroll: somewhere along the way, then on with the day.
       done = errand(pick(nearby(STROLL_SPOTS)), null);

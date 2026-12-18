@@ -1443,8 +1443,9 @@ export class Game {
       const rig = this.remotes.rig(id);
       if (rig) this.knockouts.apply(id, rig, time);
     }
-    this.cars.update(performance.now(), time, dt);
     const fleet = this.cars.fleet;
+    fleet.viewer = this.camera.position;
+    this.cars.update(performance.now(), time, dt);
     this.townsfolk.update(
       // The server's clock, so everyone (and the server, for slaps) sees each one in one spot.
       this.clock.now() / 1000,

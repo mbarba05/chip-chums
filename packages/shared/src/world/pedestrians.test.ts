@@ -140,7 +140,8 @@ describe('the neighborhoods', () => {
   });
 });
 
-describe('townsfolk', () => {
+// Whole days for 36 townsfolk: seconds on a slow CI runner.
+describe('townsfolk', { timeout: 30_000 }, () => {
   /** Their poses over a few stretches, starting from a real-looking clock. */
   const START = 1_765_000_000;
   const day = (p: (typeof PEDESTRIANS)[number], step = 0.5, stretches = 3) =>
