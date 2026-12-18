@@ -111,7 +111,8 @@ describe('where a slap lands you', () => {
   });
 });
 
-describe('slapping the townsfolk', () => {
+// The first slap works out every townsperson's day: seconds on a slow CI runner.
+describe('slapping the townsfolk', { timeout: 30_000 }, () => {
   /** A townsperson out walking right now, and Ann put beside them. */
   function besideAWalker() {
     for (const p of pedestrians()) {
