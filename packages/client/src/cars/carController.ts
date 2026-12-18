@@ -61,6 +61,10 @@ const PERSONAL_SPACE = 0.35;
 export const DRIVE_HELP = 'W/S drive · A/D steer · Shift boost · H honk · E get out';
 
 export class CarController {
+  /** Horns blaring now, by car: each one's stop. */
+  private readonly horns = new Map<string, () => void>();
+  /** Whether I'm leaning on my own horn. */
+  private honking = false;
   readonly fleet: CarFleet;
   /** Drivers sitting in view in an open car (see seatDrivers). */
   private inSeat = new Set<string>();
@@ -143,8 +147,11 @@ export class CarController {
       if (this.driving?.carId !== m.carId) this.crashed(m.carId, 1);
     });
     conn.on('honk', (m) => {
+      this.horns.get(m.carId)?.();
+      this.horns.delete(m.carId);
+      if (!m.on) return;
       const at = this.fleet.poseOf(m.carId);
-      sound.play('honk', { at: at && { x: at.x, z: at.z, level: 0 } });
+      this.horns.set(m.carId, sound.hornHeld({ at: at && { x: at.x, z: at.z, level: 0 } }));
     });
     conn.on('garage', (m) => {
       this.garage = m.garage;
@@ -295,7 +302,12 @@ export class CarController {
       );
       orbit.state.yaw += diff * Math.min(1, dt * 2.2);
     }
-    if (input.wasPressed('KeyH')) this.host.send({ type: 'honk' });
+    // The horn blares for as long as H is held.
+    const honking = input.isDown('KeyH');
+    if (honking !== this.honking) {
+      this.honking = honking;
+      this.host.send({ type: 'honk', on: honking });
+    }
     if (input.wasPressed('KeyE')) this.host.send({ type: 'exitCar' });
     this.sendTimer += dt;
     if (this.sendTimer >= 1 / SEND_RATE) {

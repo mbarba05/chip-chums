@@ -159,6 +159,24 @@ describe('cars', () => {
     expect(a.session.carId).toBe(street.id);
   });
 
+  it('blares the horn for as long as it is held, and stops it when the driver gets out', () => {
+    const server = newServer();
+    const a = joined(server);
+    const b = joined(server, 'Bo');
+    byCar(a);
+    steal(a);
+    a.send({ type: 'honk', on: true });
+    a.send({ type: 'honk', on: true }); // still held: nothing new
+    expect(b.received('honk')).toEqual([{ type: 'honk', carId: street.id, on: true }]);
+    a.send({ type: 'honk', on: false });
+    expect(b.last('honk')).toMatchObject({ on: false });
+    time += 200;
+    a.send({ type: 'honk', on: true });
+    a.send({ type: 'exitCar' });
+    expect(b.last('honk')).toMatchObject({ on: false });
+    expect(b.received('honk')).toHaveLength(4);
+  });
+
   it('keeps a stolen car where its thief parked it while they’re around, for a while', () => {
     const server = newServer();
     const a = joined(server);

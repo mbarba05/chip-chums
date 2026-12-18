@@ -1348,9 +1348,19 @@ export class Game {
     this.player.frozen =
       !inLobby || driving || this.cars.heist.open || this.fitting.active || knocked;
     // Looking round while walking (mouse held) only looks: you keep walking the way you were
-    // headed when you pressed. Let go and "forward" is the way the camera faces again.
+    // headed when you pressed.
+    // Let go while still walking and the camera swings back round behind you; you keep on
+    // the way you were going (it's only a look). Stood still, the camera stays put.
+    const walking = this.input.moveAxes();
     if (this.input.looking) this.moveYaw ??= this.orbit.state.yaw;
-    else this.moveYaw = null;
+    else if (this.moveYaw !== null) {
+      const diff = Math.atan2(
+        Math.sin(this.moveYaw - this.orbit.state.yaw),
+        Math.cos(this.moveYaw - this.orbit.state.yaw),
+      );
+      if ((!walking.x && !walking.y) || Math.abs(diff) < 0.02) this.moveYaw = null;
+      else this.orbit.state.yaw += diff * Math.min(1, dt * 6);
+    }
     this.player.update(this.input, this.moveYaw ?? this.orbit.state.yaw, time, dt);
     if (knocked) {
       // Flying: the camera follows you through the air.
