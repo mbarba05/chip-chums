@@ -11,6 +11,11 @@ import {
   housePrice,
   tradeIn,
   wayOut,
+  HOME_CARS,
+  MAX_GARAGE,
+  THEFT_MIN_MS,
+  TV_OFF,
+  platesPrice,
   type House,
 } from '@chip-chums/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -155,10 +160,10 @@ describe('inside', () => {
     a.send({ type: 'move', x, z: z - 2, rotY: 0, seq: 1 });
     expect(a.session.z).toBeCloseTo(z - 2);
     // Into the bed, and out through the back wall: put back.
-    stand(a, { x: o.x - 3.8, z: o.z - 3 });
+    stand(a, { x: o.x - 6.1, z: o.z - 5 });
     time += 1000;
-    a.send({ type: 'move', x: o.x - 5, z: o.z - 3, rotY: 0, seq: 2 });
-    expect(a.last('correction')).toMatchObject({ seq: 2, x: o.x - 3.8 });
+    a.send({ type: 'move', x: o.x - 7.3, z: o.z - 5, rotY: 0, seq: 2 });
+    expect(a.last('correction')).toMatchObject({ seq: 2, x: o.x - 6.1 });
     stand(a, { x: o.x + HOME_DOOR.x, z: o.z + HOME_DOOR.z - 0.5 });
     a.send({ type: 'homeExit', by: 'door' });
     expect(a.last('homeLeft')).toMatchObject(wayOut(HOUSE, 'door'));
@@ -249,6 +254,54 @@ describe('inside', () => {
     expect(b.session.z).toBeGreaterThan(o.z + 2);
   });
 
+  it('the TV: anyone there can change it, and everyone sees the same', () => {
+    const a = player('Ann');
+    const b = player('Bea');
+    buy(a);
+    enter(a);
+    stand(b, doorstep(HOUSE, 'door'));
+    enter(b, a);
+    b.send({ type: 'homeTv', channel: 3 });
+    expect(b.last('error')!.message).toMatch(/no TV/);
+    a.send({ type: 'homeItem', op: 'buy', item: 'tv' });
+    a.send({
+      type: 'homeArrange',
+      items: [...home(a).items, { item: 'tv', x: 0, z: -6, turn: 0 }],
+    });
+    b.send({ type: 'homeTv', channel: 3 });
+    for (const c of [a, b]) expect(c.last('homeView')!.view.tv).toBe(3);
+    a.send({ type: 'homeTv', channel: TV_OFF });
+    expect(b.last('homeView')!.view.tv).toBe(TV_OFF);
+    // Not from the street.
+    b.send({ type: 'homeExit', by: 'door' });
+    const c = player('Cat');
+    c.send({ type: 'homeTv', channel: 2 });
+    expect(a.last('homeView')!.view.tv).toBe(TV_OFF);
+  });
+
+  it('a home saved before the rooms got bigger is spread out as you arrive', () => {
+    const store = new MemoryAccountStore();
+    server = new GameServer({ now: () => time, store });
+    const a = player('Ann');
+    buy(a);
+    const { size: _, ...old } = home(a);
+    a.session.account.home = {
+      ...old,
+      items: [{ item: 'bed', x: -5.25, z: -3.25, turn: 0 }],
+    };
+    a.session.account.markDirty();
+    const token = a.last('welcome')!.token;
+    a.disconnect();
+    server.saveAccounts();
+    server = new GameServer({ now: () => time, store });
+    const again = new FakeClient(server).hello('Ann', token);
+    again.send({ type: 'joinPublic' });
+    expect(again.last('myHome')!.home).toMatchObject({
+      size: 2,
+      items: [{ item: 'bed', x: -7.5, z: -5 }],
+    });
+  });
+
   it('a sleep sobers you up and heals you; the wardrobe keeps outfits', () => {
     const a = player('Ann');
     buy(a);
@@ -259,7 +312,7 @@ describe('inside', () => {
     stand(a, { x: o.x + 4, z: o.z + 3 });
     a.send({ type: 'homeSleep' });
     expect(a.last('error')!.code).toBe('too_far');
-    stand(a, { x: o.x - 3.8, z: o.z - 3 });
+    stand(a, { x: o.x - 6.1, z: o.z - 5 });
     a.send({ type: 'homeSleep' });
     expect(a.session.drunkLevel(time)).toBe(0);
     expect(a.session.account.stats.body!.health).toBe(100);
@@ -301,6 +354,67 @@ describe('the garage', () => {
     expect(a.session.carId).toBeNull();
     expect(a.last('carGone')!.carId).toBe('own-two');
     expect(a.last('homeEntered')!.view.cars).toHaveLength(2);
+  });
+
+  describe('a stolen car', () => {
+    const street = HOME_CARS[0]!;
+    /** Someone at the wheel of a car they hot-wired, pulled up at their own garage. */
+    function thief(cash = 20_000): FakeClient {
+      const a = player('Ann');
+      buy(a);
+      stand(a, { x: street.x, z: street.z - 2.4 });
+      a.send({ type: 'stealCar', carId: street.id });
+      time += THEFT_MIN_MS.pick + 500;
+      a.send({ type: 'theftResult', carId: street.id, ok: true });
+      time += THEFT_MIN_MS.wire + 500;
+      a.send({ type: 'theftResult', carId: street.id, ok: true });
+      if (!a.session.carId) a.send({ type: 'enterCar', carId: street.id });
+      expect(a.session.carId).toBe(street.id);
+      stand(a, HOUSE.garage.door);
+      a.session.account.cash = cash;
+      return a;
+    }
+
+    it('is yours once it’s in your garage, for the price of new plates', () => {
+      const a = thief();
+      a.send({ type: 'homePark' });
+      expect(a.session.carId).toBeNull();
+      expect(a.session.cash).toBe(20_000 - platesPrice(street.model));
+      const { view } = a.last('homeEntered')!;
+      expect(view.cars).toMatchObject([{ model: street.model, color: street.color }]);
+      // The street has its own back, locked.
+      const back = a.received('carUpdate').filter((m) => m.car.id === street.id);
+      expect(back.at(-1)!.car).toMatchObject({ x: street.x, driver: null, hotwiredBy: null });
+      // And it drives like any other of yours.
+      const o = homeOrigin(view.slot);
+      stand(a, { x: o.x + HOME_BAYS[0]!.x, z: o.z + 2 });
+      a.send({ type: 'homeDrive', carId: view.cars[0]!.id });
+      expect(a.session.carId).toBe(`own-${view.cars[0]!.id}`);
+      const { cash } = a.session;
+      a.send({ type: 'homePark' });
+      expect(a.last('homeEntered')!.view.cars).toHaveLength(1);
+      expect(a.session.cash).toBe(cash);
+    });
+
+    it('stays stolen if you can’t pay, or the garage is full', () => {
+      const poor = thief(5);
+      poor.send({ type: 'homePark' });
+      expect(poor.last('error')!.message).toMatch(/plates/i);
+      expect(poor.session.carId).toBe(street.id);
+      poor.session.account.cash = 20_000;
+      poor.session.account.garage = {
+        cars: Array.from({ length: MAX_GARAGE }, (_, i) => ({
+          id: `c${i}`,
+          model: 'sedan' as const,
+          color: '#ffffff',
+        })),
+        active: null,
+      };
+      poor.send({ type: 'homePark' });
+      expect(poor.last('error')!.message).toMatch(/full/);
+      expect(poor.session.cash).toBe(20_000);
+      expect(poor.session.carId).toBe(street.id);
+    });
   });
 
   it('only at your own garage, and only your own car', () => {

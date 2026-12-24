@@ -22,6 +22,7 @@ import {
   layoutProblem,
   newHome,
   outfitOf,
+  roomier,
   snapToRoom,
 } from './homes';
 import { CAR_MODEL_IDS } from './cars';
@@ -124,9 +125,35 @@ describe('homes', () => {
     const bed = { item: 'bed', x: 0, z: -2, turn: 0 } as const;
     expect(cantPlace({ item: 'chair', x: 0, z: -2, turn: 0 }, [bed])).toMatch(/in the way/);
     expect(cantPlace({ item: 'rug', x: 0, z: -2, turn: 0 }, [bed])).toBeNull();
-    expect(cantPlace({ item: 'chair', x: 0, z: 3.75, turn: 0 }, [])).toMatch(/doorways/);
+    expect(cantPlace({ item: 'chair', x: 0, z: HOME_DOOR.z - 0.5, turn: 0 }, [])).toMatch(
+      /doorways/,
+    );
     expect(cantPlace({ item: 'chair', x: 40, z: 0, turn: 0 }, [])).toMatch(/wall/);
     expect(layoutProblem([bed, { ...bed, x: 3 }], { bed: 1 })).toMatch(/that many/);
+  });
+
+  it('a home from the smaller rooms is spread out once, and everything still fits', () => {
+    // The old room, packed: things against its walls, by its doorways and side by side.
+    const items = [
+      { item: 'bed', x: -5.25, z: -3.25, turn: 0 },
+      { item: 'lamp', x: -4, z: -4.25, turn: 0 },
+      { item: 'wardrobe', x: -2.75, z: -4, turn: 0 },
+      { item: 'bookshelf', x: -1, z: -4.25, turn: 0 },
+      { item: 'tv', x: 1, z: -4.25, turn: 0 },
+      { item: 'plant', x: 2.5, z: -4.25, turn: 0 },
+      { item: 'couch', x: 1, z: 1.5, turn: 2 },
+      { item: 'plant', x: 0, z: 2.25, turn: 0 },
+      { item: 'chair', x: 4, z: 0, turn: 0 },
+      { item: 'fridge', x: 5.5, z: 1.5, turn: 0 },
+      { item: 'plant', x: 1.5, z: 4.25, turn: 0 },
+      { item: 'arcade', x: -5.5, z: 4, turn: 1 },
+    ] as const;
+    const owned = Object.fromEntries(FURNITURE_IDS.map((id) => [id, 12]));
+    const { size: _, ...old } = { ...newHome('house-1'), items: [...items], owned };
+    const now = roomier(old);
+    expect(layoutProblem(now.items, owned)).toBeNull();
+    expect(now.items[0]).toMatchObject({ x: -7.5, z: -5 });
+    expect(roomier(now)).toBe(now);
   });
 
   it('seats sit on their furniture, facing its way', () => {

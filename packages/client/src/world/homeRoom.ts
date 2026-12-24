@@ -43,6 +43,8 @@ const GARAGE = {
 };
 const PASSAGE_HALF = HOME_PASSAGE.maxZ + G;
 const PASSAGE_HIGH = 3;
+/** The living room's two ceiling lights: this far either side of the middle. */
+const LAMP_X = 4.2;
 /** Where the camera can go, room by room. */
 export const HOME_BOXES = [
   LIVING,
@@ -143,6 +145,12 @@ export class HomeRoom {
       depthWrite: false,
     }),
   );
+  /** The tank that was just fed, and when. */
+  private fed: { at: THREE.Matrix4; since: number | null } | null = null;
+  private readonly flakes = Array.from(
+    { length: 9 },
+    () => new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 4), plain('#c9713a', 0.8)),
+  );
   private shown = { wall: '', floor: '', items: '' };
   private real = false;
 
@@ -150,7 +158,7 @@ export class HomeRoom {
   constructor(private readonly screen: THREE.Material) {
     this.group.name = 'home';
     this.group.visible = false;
-    this.group.add(this.furniture, this.garage);
+    this.group.add(this.furniture, this.garage, ...this.flakes);
     const body = new THREE.SphereGeometry(0.07, 12, 8).scale(1.4, 0.9, 0.45);
     const tail = new THREE.ConeGeometry(0.055, 0.09, 8)
       .rotateZ(-Math.PI / 2)
@@ -162,12 +170,12 @@ export class HomeRoom {
     this.ceiling = this.buildShell();
     // Over the living room, and two along the garage.
     for (const [x, strength] of [
-      [-2.8, 40],
-      [2.8, 40],
-      [14, 44],
-      [24, 44],
+      [-LAMP_X, 62],
+      [LAMP_X, 62],
+      [HOME_GARAGE.minX + 4.6, 48],
+      [HOME_GARAGE.minX + 14.6, 48],
     ] as const) {
-      const lamp = new THREE.PointLight('#ffe6c2', strength, 16, 1.4);
+      const lamp = new THREE.PointLight('#ffe6c2', strength, 20, 1.4);
       lamp.position.set(x, HOME_CEILING - 0.35, 0);
       lamp.layers.set(HIDDEN_LAYER);
       this.lamps.push(lamp);
@@ -360,11 +368,11 @@ export class HomeRoom {
     };
     const facing = (x: number, y: number, z: number, turn: number) =>
       new THREE.Matrix4().makeRotationY(turn).setPosition(x, y, z);
-    for (const x of [-3.6, 3.6]) window_(facing(x, 2.6, L.maxZ, Math.PI));
-    window_(facing(L.minX, 2.6, 0.9, Math.PI / 2));
+    for (const x of [-4.9, 4.9]) window_(facing(x, 2.6, L.maxZ, Math.PI));
+    for (const z of [-2.6, 2.6]) window_(facing(L.minX, 2.6, z, Math.PI / 2));
 
     // Ceiling lights.
-    for (const x of [-2.8, 2.8]) {
+    for (const x of [-LAMP_X, LAMP_X]) {
       kit.post('gloss', '#d9a43b', [0.34, 0.3, 0.06], [x, high - 0.03, 0], 28);
       kit.add(
         'glow',
@@ -488,6 +496,7 @@ export class HomeRoom {
     }
     this.furniture.clear();
     this.fish.length = 0;
+    this.fed = null;
     if (!items.length) return;
     const kit = new Kit();
     for (const p of items) {
@@ -505,6 +514,13 @@ export class HomeRoom {
       }
     }
     kit.build(this.furniture, this.stuffs, true);
+  }
+
+  /** A pinch of flakes in the tank nearest here (in the room): its fish race up for them. */
+  feedFish(x: number, z: number): void {
+    const far = (at: THREE.Matrix4) => Math.hypot(at.elements[12] - x, at.elements[14] - z);
+    const [first] = [...this.fish].sort((a, b) => far(a.at) - far(b.at));
+    this.fed = first ? { at: first.at, since: null } : null;
   }
 
   private fit(g: THREE.BufferGeometry, m: THREE.Material, at: THREE.Matrix4): void {
@@ -541,11 +557,30 @@ export class HomeRoom {
 
   update(time: number): void {
     if (!this.group.visible) return;
+    const { fed } = this;
+    if (fed) fed.since ??= time;
+    const since = fed ? time - fed.since! : FEED_SECONDS;
+    if (since >= FEED_SECONDS) this.fed = null;
+    // Up they come, and back down once it's eaten.
+    const eager = Math.max(0, Math.min(1, since * 1.5, (FEED_SECONDS - since) / 1.5));
+    this.flakes.forEach((flake, i) => {
+      flake.visible = since < 1.2 + i * 0.55 && since < FEED_SECONDS;
+      if (!flake.visible) return;
+      const sway = Math.sin(time * 2 + i) * 0.02;
+      flake.position
+        .set(
+          ((i * 0.37) % 1) * 0.5 - 0.25 + sway,
+          1.46 - since * 0.03,
+          ((i * 0.61) % 1) * 0.3 - 0.15,
+        )
+        .applyMatrix4(fed!.at);
+    });
     for (const { mesh, at, n } of this.fish) {
       const t = time * (0.5 + n * 0.13) + n * 2;
+      const up = fed?.at === at ? eager : 0;
       mesh.position.set(
-        Math.sin(t) * 0.52,
-        1 + n * 0.17 + Math.sin(t * 2.3) * 0.03,
+        Math.sin(t) * 0.52 * (1 - up) + Math.sin(time * 4 + n * 2) * 0.2 * up,
+        (1 + n * 0.17) * (1 - up) + (1.36 + n * 0.02) * up + Math.sin(t * 2.3) * 0.03,
         0.02 + n * 0.05,
       );
       // Nose the way it's swimming.
@@ -555,6 +590,9 @@ export class HomeRoom {
     }
   }
 }
+
+/** How long the fish take over a meal. */
+const FEED_SECONDS = 7;
 
 const papered =
   (color: string): Draw =>

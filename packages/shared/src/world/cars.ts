@@ -487,3 +487,5 @@ export interface Garage {
 export const emptyGarage = (): Garage => ({ cars: [], active: null });
 /** The most cars one account can own. */
 export const MAX_GARAGE = 6;
+/** Keeping a car you stole (parking it in your own garage): new plates, by what it's worth. */
+export const platesPrice = (model: CarModelId): number => Math.round(CAR_MODELS[model].price / 4);

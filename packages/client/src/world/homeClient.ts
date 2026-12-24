@@ -7,6 +7,7 @@ import {
   BAY_REACH,
   CAR_MODELS,
   GARAGE_REACH,
+  GUEST_USES,
   HOMES_FROM,
   HOME_BAYS,
   HOME_DOOR,
@@ -15,6 +16,7 @@ import {
   HOUSES,
   USE_REACH,
   MAX_PLACED,
+  TV_START,
   cantPlace,
   doorstep,
   footprint,
@@ -24,6 +26,7 @@ import {
   homeUses,
   houseById,
   housePrice,
+  platesPrice,
   putAway,
   snapToRoom,
   type AreaLayout,
@@ -31,6 +34,8 @@ import {
   type FurnitureId,
   type Home,
   type HomeDoor,
+  type HomeUse,
+  type CarModelId,
   type HomeListing,
   type HomeView,
   type PlacedItem,
@@ -43,10 +48,12 @@ import type { CameraShot } from '../engine/orbitCamera';
 import type { Connection } from '../net/connection';
 import type { PlayerController } from '../player/playerController';
 import { FONT, PALETTE, canvasTexture, noOutline } from '../style/toon';
+import { ArcadePanel } from '../ui/arcadePanel';
 import { h } from '../ui/dom';
 import {
   DecoratePanel,
   HousePanel,
+  RemotePanel,
   WardrobePanel,
   addressOf,
   type RoomChange,
@@ -63,6 +70,11 @@ export interface HomeHost {
   /** The view: what the mouse is grabbed by, and which way we're looking. */
   canvas: HTMLElement;
   look(): { yaw: number; pitch: number };
+  /** What's on the TV: every channel, and putting it on one. */
+  channels(): ReadonlyArray<{ name: string; now: string }>;
+  tune(channel: number): void;
+  /** Show your stats and trophies. */
+  trophies(): void;
   /** Working a shift: letters and removals happen at these same doors. */
   onShift(): boolean;
   send(message: ClientMessage): void;
@@ -85,8 +97,20 @@ const SIGN_NEAR = 45;
 /** Your eyes, decorating: this high up. */
 const EYES = 2.05;
 /** How far off you can point at things, and put them down. */
-const LOOK_REACH = 9;
-const PUT_REACH = 6.5;
+const LOOK_REACH = 13;
+const PUT_REACH = 9;
+/** From a couch, the remote works a TV this far off. */
+const REMOTE_REACH = 10;
+
+/** What the things in a home offer to do. */
+const USES: Record<HomeUse, { label: string; detail: string }> = {
+  sleep: { label: 'sleep', detail: 'Clears your head and heals you up' },
+  dress: { label: 'open your wardrobe', detail: 'Keep outfits, and change' },
+  tv: { label: 'use the TV remote', detail: 'Change the channel, or turn it off' },
+  arcade: { label: 'play Chip Invaders', detail: 'Beat your best score' },
+  trophies: { label: 'look at your trophies', detail: 'Your stats and the leaderboard' },
+  fish: { label: 'feed the fish', detail: '' },
+};
 
 export class HomeClient {
   readonly group = new THREE.Group();
@@ -123,6 +147,8 @@ export class HomeClient {
   private readonly house: HousePanel;
   private readonly shelf: DecoratePanel;
   private readonly wardrobe: WardrobePanel;
+  private readonly remote: RemotePanel;
+  private readonly arcade: ArcadePanel;
 
   constructor(
     ui: HTMLElement,
@@ -164,6 +190,17 @@ export class HomeClient {
       send({ type: 'homeOutfit', op, slot });
       this.unfocus();
     });
+    this.remote = new RemotePanel(ui, host.channels, (channel) => {
+      send({ type: 'homeTv', channel });
+      sound.play('tv');
+      this.unfocus();
+    });
+    this.arcade = new ArcadePanel(ui);
+  }
+
+  /** Playing the arcade cabinet: the keys are the game's. */
+  get playing(): boolean {
+    return this.arcade.open;
   }
 
   /** Let the keys go back to walking, not to pressing the button again. */
@@ -228,6 +265,11 @@ export class HomeClient {
   private setView(view: HomeView): void {
     this.view = view;
     this.area = homeArea(view);
+    const tv = view.tv ?? TV_START;
+    this.host.tune(tv);
+    this.remote.update(tv);
+    if (!homeUses(view).some((u) => u.use === 'arcade')) this.arcade.close();
+    if (!homeUses(view).some((u) => u.use === 'tv')) this.remote.close();
     this.draw();
   }
 
@@ -240,6 +282,8 @@ export class HomeClient {
   private away(): void {
     this.stopDecorating();
     this.wardrobe.close();
+    this.remote.close();
+    this.arcade.close();
     this.view = null;
     this.area = null;
     this.room.show(null);
@@ -343,8 +387,10 @@ export class HomeClient {
     });
   }
 
-  /** Pulled up in your own car by your garage: put it away. */
-  parkPoint(car: { x: number; z: number } | null): InteractionPoint | undefined {
+  /** Pulled up by your garage in your own car, or one you stole: put it away. */
+  parkPoint(
+    car: { x: number; z: number; stolen?: CarModelId } | null,
+  ): InteractionPoint | undefined {
     const house = car && this.mine && houseById(this.mine.houseId);
     if (!house) return undefined;
     const { x, z } = house.garage.door;
@@ -354,7 +400,10 @@ export class HomeClient {
       x,
       z,
       radius: GARAGE_REACH,
-      label: 'put your car in the garage',
+      label: car.stolen
+        ? `keep this ${CAR_MODELS[car.stolen].name} in your garage`
+        : 'put your car in the garage',
+      detail: car.stolen ? `New plates: ${money(platesPrice(car.stolen))}` : '',
       kind: 'home',
       level: 0,
       key: 'F',
@@ -381,18 +430,18 @@ export class HomeClient {
       { ...at(HOME_GARAGE_DOOR, HOME_REACH - 0.3), id: 'out-garage', label: 'go outside' },
       ...seatInteractions(this.area!),
     ];
-    if (!this.own) return points;
-    for (const u of homeUses(view))
+    for (const u of homeUses(view)) {
+      if (!this.own && !GUEST_USES.includes(u.use)) continue;
       points.push({
         ...u,
         radius: USE_REACH - 0.2,
         kind: 'home',
         level: 0,
         id: u.use,
-        label: u.use === 'sleep' ? 'sleep' : 'open your wardrobe',
-        detail:
-          u.use === 'sleep' ? 'Clears your head and heals you up' : 'Keep outfits, and change',
+        ...USES[u.use],
       });
+    }
+    if (!this.own) return points;
     view.cars.forEach((c, i) => {
       const bay = HOME_BAYS[i];
       if (bay)
@@ -422,12 +471,56 @@ export class HomeClient {
       this.house.show({ houseId, mine: this.mine, others: this.others(houseId) }, host.cash());
     } else if (id === 'sleep') host.send({ type: 'homeSleep' });
     else if (id === 'dress' && this.mine) this.wardrobe.show(this.mine);
-    else if (id.startsWith('car-')) host.send({ type: 'homeDrive', carId: id.slice(4) });
+    else if (id === 'tv') this.openRemote();
+    else if (id === 'arcade') this.arcade.show();
+    else if (id === 'trophies') host.trophies();
+    else if (id === 'fish' && this.view) {
+      const o = homeOrigin(this.view.slot);
+      this.room.feedFish(point.x - o.x, point.z - o.z);
+      sound.play('sip');
+    } else if (id.startsWith('car-')) host.send({ type: 'homeDrive', carId: id.slice(4) });
+  }
+
+  private openRemote(): void {
+    if (this.view) this.remote.show(this.view.tv ?? TV_START);
+  }
+
+  /** The nearest TV here (in the world), if it's this close. */
+  nearestTv(reach = REMOTE_REACH): { x: number; z: number } | null {
+    if (!this.view) return null;
+    const { x, z } = this.host.player;
+    const far = (p: { x: number; z: number }) => Math.hypot(p.x - x, p.z - z);
+    const [tv] = homeUses(this.view)
+      .filter((u) => u.use === 'tv')
+      .sort((a, b) => far(a) - far(b));
+    return tv && far(tv) < reach ? tv : null;
+  }
+
+  /** Sitting down at home: the remote's in reach. Returns whether it's open, and what to prompt. */
+  sittingFrame(input: Input): { busy: boolean; prompt?: InteractionPoint } {
+    if (this.remote.open) {
+      if (input.wasPressed('Escape') || input.wasPressed('KeyE')) this.remote.close();
+      return { busy: true };
+    }
+    const tv = this.nearestTv();
+    if (!tv) return { busy: false };
+    if (input.wasPressed('KeyE')) {
+      this.openRemote();
+      return { busy: true };
+    }
+    return {
+      busy: false,
+      prompt: { ...tv, ...USES.tv, id: 'tv', radius: REMOTE_REACH, kind: 'home', level: 0 },
+    };
   }
 
   /** A panel's open: it closes on Esc, or when you walk off. Returns whether one is. */
   panelFrame(near: InteractionPoint | undefined, input: Input): boolean {
-    const { house, wardrobe } = this;
+    const { house, wardrobe, remote } = this;
+    if (remote.open) {
+      if (input.wasPressed('Escape') || near?.id !== 'tv') remote.close();
+      return true;
+    }
     const escape = input.wasPressed('Escape');
     if (house.open) {
       if (escape || near?.id !== `board-${house.houseId}`) house.close();
@@ -443,7 +536,7 @@ export class HomeClient {
   // ---------------------------------------------------------------- decorating
 
   /** Every frame in a home. Returns the prompt to show while you're decorating. */
-  frame(input: Input): { busy: boolean; prompt?: InteractionPoint | undefined } {
+  frame(input: Input, dt: number): { busy: boolean; prompt?: InteractionPoint | undefined } {
     const { view, host } = this;
     if (!view) return { busy: false };
     // Whisked off to town by something else (a paintball match starting).
@@ -452,6 +545,10 @@ export class HomeClient {
       this.away();
       host.moved({ x, z, rotY }, null);
       return { busy: false };
+    }
+    if (this.arcade.open) {
+      this.arcade.frame(input, dt);
+      return { busy: true };
     }
     if (!this.own || !this.mine) return { busy: false };
     if (input.wasPressed('KeyB')) {
@@ -565,6 +662,7 @@ export class HomeClient {
   private startDecorating(): void {
     this.decorating = true;
     this.wardrobe.close();
+    this.remote.close();
     this.grabMouse();
   }
 

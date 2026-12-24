@@ -9,6 +9,8 @@ import {
   MAX_OF_ONE,
   OUTFIT_SLOTS,
   REDECORATE_PRICE,
+  TV_OFF,
+  TV_START,
   furniture,
   houseById,
   housePrice,
@@ -452,6 +454,73 @@ export class WardrobePanel extends SidePanel {
             h('button', { className: 'btn small', onclick: () => this.outfit('wear', i) }, 'Wear'),
         );
       }),
+    );
+  }
+}
+
+/** The TV's remote: what's on each channel, and the off button. Everyone in the home sees the change. */
+export class RemotePanel extends SidePanel {
+  private channel = TV_OFF;
+
+  constructor(
+    parent: HTMLElement,
+    private readonly channels: () => ReadonlyArray<{ name: string; now: string }>,
+    private readonly tune: (channel: number) => void,
+  ) {
+    super(parent, 'remote-panel');
+    this.title.textContent = '📺 TV remote';
+  }
+
+  show(channel: number): void {
+    this.el.hidden = false;
+    this.channel = channel;
+    this.render();
+  }
+
+  /** Someone changed the channel (you, or a friend here). */
+  update(channel: number): void {
+    if (channel === this.channel) return;
+    this.channel = channel;
+    if (this.open) this.render();
+  }
+
+  protected render(): void {
+    const list = this.channels();
+    const step = (by: number) =>
+      this.tune(
+        this.channel === TV_OFF
+          ? by > 0
+            ? 0
+            : list.length - 1
+          : (this.channel + by + list.length) % list.length,
+      );
+    const button = (label: string, onclick: () => void) =>
+      h('button', { className: 'btn small', onclick }, label);
+    this.body.replaceChildren(
+      h(
+        'div',
+        { className: 'home-row' },
+        button('◀ Channel', () => step(-1)),
+        button('Channel ▶', () => step(1)),
+        this.channel === TV_OFF
+          ? button('⏻ Turn on', () => this.tune(TV_START))
+          : button('⏻ Turn off', () => this.tune(TV_OFF)),
+      ),
+      h(
+        'div',
+        { className: 'home-list' },
+        ...list.map(({ name, now }, i) =>
+          h(
+            'button',
+            {
+              className: `remote-channel${i === this.channel ? ' on' : ''}`,
+              onclick: () => this.tune(i),
+            },
+            h('b', {}, `${i + 1}`),
+            h('span', {}, name, h('small', {}, now)),
+          ),
+        ),
+      ),
     );
   }
 }

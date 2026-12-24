@@ -28,6 +28,7 @@ import {
   hitsObstacle,
   isWalkable,
   onRoad,
+  platesPrice,
   type CarModelId,
   type ValetGuestView,
   type CarSnapshot,
@@ -744,17 +745,52 @@ export class CarLot {
     this.seat(session, this.cars.get(`own-${owned.id}`)!);
   }
 
-  /** Put away the car a player's driving, if it's their own: they're left on foot, it's gone. */
-  stow(session: Session): boolean {
+  /**
+   * Put away the car a player's driving (or say why not): they're left on foot, it's gone. A
+   * street car they hot-wired becomes theirs, for the price of new plates.
+   */
+  stow(session: Session): string | null {
     const car = this.drivenBy(session);
-    if (!car || car.kind !== 'owned' || car.ownerId !== session.id) return false;
+    if (!car) return 'You’re not in a car';
+    if (car.kind === 'street' && car.hotwiredBy === session.id && !car.theft)
+      return this.keepStolen(session, car);
+    if (car.kind !== 'owned' || car.ownerId !== session.id) return 'That’s not one of your cars';
     this.raceway.leave(session);
     this.hornOff(car);
     car.driver = null;
     session.carId = null;
     this.update(car);
     this.remove(car);
-    return true;
+    return null;
+  }
+
+  /** A stolen car's theirs now. The street gets another like it, back where it used to stand. */
+  private keepStolen(session: Session, car: Car): string | null {
+    const { account } = session;
+    if (!account.id) return 'Sign in to keep a car';
+    if (account.garage.cars.length >= MAX_GARAGE) return `Your garage is full (${MAX_GARAGE} cars)`;
+    const price = platesPrice(car.model);
+    if (account.cash < price) return `New plates for it cost ${price} cash`;
+    account.cash -= price;
+    this.host.log(session, 'buyCar', -price);
+    const owned: OwnedCar = { id: randomHex(4), model: car.model, color: car.color };
+    account.garage = {
+      cars: [...account.garage.cars, owned],
+      active: account.garage.active ?? owned.id,
+    };
+    account.markDirty();
+    this.raceway.leave(session);
+    this.hornOff(car);
+    car.driver = null;
+    car.hotwiredBy = null;
+    session.carId = null;
+    if (this.clear(car.home, CAR_MODELS[car.model].length, car.id)) Object.assign(car, car.home);
+    // Something's in its spot: it goes back (see tick) as soon as that's gone.
+    else car.idleSince = -Infinity;
+    this.moved.delete(car.id);
+    this.update(car);
+    session.send({ type: 'garage', garage: account.garage });
+    return null;
   }
 
   /** Swap which of your cars is parked outside. */

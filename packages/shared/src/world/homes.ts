@@ -116,8 +116,11 @@ export interface FurnitureDef {
   /** Where critters sit on it, and how high. */
   seats?: Array<{ x: number; z: number; height: number }>;
   /** What you can do at it. */
-  use?: 'sleep' | 'dress';
+  use?: HomeUse;
 }
+/** What furniture can do. Guests can use some of it too (see GUEST_USES). */
+export type HomeUse = 'sleep' | 'dress' | 'tv' | 'arcade' | 'trophies' | 'fish';
+export const GUEST_USES: readonly HomeUse[] = ['tv', 'arcade', 'fish'];
 
 export const FURNITURE = {
   bed: { name: 'Cozy bed', icon: '🛏️', price: 150, w: 1.6, d: 2.4, use: 'sleep' },
@@ -154,13 +157,13 @@ export const FURNITURE = {
   table: { name: 'Dining table', icon: '🍽️', price: 160, w: 2, d: 1.1 },
   kitchen: { name: 'Kitchen', icon: '🍳', price: 450, w: 2.6, d: 0.8 },
   fridge: { name: 'Fridge', icon: '🧊', price: 300, w: 1, d: 0.85 },
-  tv: { name: 'Big TV', icon: '📺', price: 350, w: 2, d: 0.55 },
+  tv: { name: 'Big TV', icon: '📺', price: 350, w: 2, d: 0.55, use: 'tv' },
   bookshelf: { name: 'Bookshelf', icon: '📚', price: 130, w: 1.5, d: 0.5 },
   lamp: { name: 'Floor lamp', icon: '💡', price: 60, w: 0.6, d: 0.6 },
   plant: { name: 'Potted plant', icon: '🪴', price: 45, w: 0.7, d: 0.7 },
-  aquarium: { name: 'Fish tank', icon: '🐠', price: 500, w: 1.6, d: 0.65 },
-  arcade: { name: 'Arcade cabinet', icon: '🕹️', price: 900, w: 0.95, d: 1 },
-  trophies: { name: 'Trophy case', icon: '🏆', price: 1200, w: 1.3, d: 0.55 },
+  aquarium: { name: 'Fish tank', icon: '🐠', price: 500, w: 1.6, d: 0.65, use: 'fish' },
+  arcade: { name: 'Arcade cabinet', icon: '🕹️', price: 900, w: 0.95, d: 1, use: 'arcade' },
+  trophies: { name: 'Trophy case', icon: '🏆', price: 1200, w: 1.3, d: 0.55, use: 'trophies' },
   rug: { name: 'Round rug', icon: '🟣', price: 60, w: 2.8, d: 2.8, flat: true },
   longrug: { name: 'Long rug', icon: '🟥', price: 90, w: 3.4, d: 2.2, flat: true },
 } as const satisfies Record<string, FurnitureDef>;
@@ -171,7 +174,7 @@ export const furniture = (id: FurnitureId): FurnitureDef => FURNITURE[id];
 export const resale = (id: FurnitureId): number => Math.floor(FURNITURE[id].price / 2);
 /** The most of one thing you can own, and the most things standing in the room. */
 export const MAX_OF_ONE = 12;
-export const MAX_PLACED = 40;
+export const MAX_PLACED = 60;
 
 /** Something standing in the room: where (in the room), and its quarter turns. */
 export interface PlacedItem {
@@ -238,6 +241,8 @@ export interface Home {
   outfits: Array<Outfit | null>;
   /** Friends can't come in. */
   locked: boolean;
+  /** Laid out for the bigger rooms (homes from before them are spread out once: see roomier). */
+  size?: 2;
 }
 
 /** A new home: a bed, a wardrobe and a few things to start with. */
@@ -248,15 +253,27 @@ export function newHome(houseId: string): Home {
     floor: HOME_FLOORS[0],
     owned: { bed: 1, wardrobe: 1, lamp: 1, rug: 1, chair: 1 },
     items: [
-      { item: 'bed', x: -5.25, z: -3.25, turn: 0 },
-      { item: 'wardrobe', x: -2.75, z: -4, turn: 0 },
-      { item: 'lamp', x: -4, z: -4.25, turn: 0 },
+      { item: 'bed', x: -7.5, z: -5.25, turn: 0 },
+      { item: 'wardrobe', x: -5, z: -6, turn: 0 },
+      { item: 'lamp', x: -6.25, z: -6, turn: 0 },
       { item: 'rug', x: 0, z: 0, turn: 0 },
-      { item: 'chair', x: 3.5, z: -3.5, turn: 0 },
+      { item: 'chair', x: 5.5, z: -5.5, turn: 0 },
     ],
     outfits: Array.from({ length: OUTFIT_SLOTS }, () => null),
     locked: false,
+    size: 2,
   };
+}
+
+/**
+ * A home from when the living room was smaller: what stood out toward a wall moves out with it.
+ * Things only ever move apart, so nothing ends up on top of anything else.
+ */
+export function roomier(home: Home): Home {
+  if (home.size === 2) return home;
+  const out = (v: number, by: number) => (Math.abs(v) > 2 ? v + Math.sign(v) * by : v);
+  const items = home.items.map((p) => ({ ...p, x: out(p.x, 2.25), z: out(p.z, 1.75) }));
+  return { ...home, items, size: 2 };
 }
 
 /** What everyone inside a home sees of it. */
@@ -269,9 +286,16 @@ export interface HomeView {
   wall: HomeWall;
   floor: HomeFloor;
   items: PlacedItem[];
+  /** The channel the TV's on (TV_OFF: it's off). */
+  tv: number;
   /** The cars standing in the garage (not the one that's out). */
   cars: Array<{ id: string; model: CarModelId; color: string }>;
 }
+
+/** A TV that's off; the channel one starts on; and a cap on channel numbers. */
+export const TV_OFF = -1;
+export const TV_START = 1;
+export const MAX_CHANNEL = 20;
 
 /** A home in this lobby, as everyone hears of it. */
 export interface HomeListing {
@@ -291,14 +315,14 @@ export const HOMES_FROM = HOMES_X - 30;
 export const homeOrigin = (slot: number) => ({ x: HOMES_X + slot * HOMES_APART, z: 0 });
 
 /** The walkable rooms, round the living room's middle; walls stand HOME_WALL_GAP further out. */
-export const HOME_ROOM: Rect = { minX: -5.6, maxX: 5.6, minZ: -4.1, maxZ: 4.1 };
-export const HOME_GARAGE: Rect = { minX: 9.4, maxX: 28.6, minZ: -4.1, maxZ: 4.1 };
-export const HOME_PASSAGE: Rect = { minX: 5.4, maxX: 9.6, minZ: -0.8, maxZ: 0.8 };
+export const HOME_ROOM: Rect = { minX: -8, maxX: 8, minZ: -6, maxZ: 6 };
+export const HOME_GARAGE: Rect = { minX: 11.8, maxX: 31, minZ: -4.1, maxZ: 4.1 };
+export const HOME_PASSAGE: Rect = { minX: 7.8, maxX: 12, minZ: -0.8, maxZ: 0.8 };
 export const HOME_WALL_GAP = 0.5;
-export const HOME_CEILING = 3.9;
+export const HOME_CEILING = 4.3;
 /** Inside: the front door and the garage door, in the walls toward +z. */
 export const HOME_DOOR = { x: 0, z: HOME_ROOM.maxZ };
-export const HOME_GARAGE_DOOR = { x: 19, z: HOME_GARAGE.maxZ };
+export const HOME_GARAGE_DOOR = { x: HOME_GARAGE.minX + 9.6, z: HOME_GARAGE.maxZ };
 /** Where cars stand in the garage, nose to the door. */
 export const HOME_BAYS = Array.from({ length: 6 }, (_, i) => ({
   x: HOME_GARAGE.minX + 1.6 + i * 3.2,
@@ -309,8 +333,8 @@ export const BAY_REACH = 3.4;
 
 /** Floor that has to stay clear: inside the front door, and the way through to the garage. */
 const KEEP_CLEAR: Rect[] = [
-  { minX: -1, maxX: 1, minZ: 2.8, maxZ: 5 },
-  { minX: 4.5, maxX: 6.5, minZ: -1, maxZ: 1 },
+  { minX: -1, maxX: 1, minZ: HOME_ROOM.maxZ - 1.3, maxZ: HOME_ROOM.maxZ + 0.9 },
+  { minX: HOME_ROOM.maxX - 1.1, maxX: HOME_ROOM.maxX + 0.9, minZ: -1, maxZ: 1 },
 ];
 /** Furniture can stand right up to the walls. */
 const PLACE_ROOM: Rect = {
@@ -452,17 +476,17 @@ export function homeSpawn(slot: number, by: HomeDoor): { x: number; z: number; r
   return { x: o.x + d.x, z: o.z + d.z - 1.2, rotY: Math.PI };
 }
 
-/** Something in the room that does something (a bed, a wardrobe): where, in the world. */
+/** Something in the room that does something (a bed, a TV): where, in the world. */
 export function homeUses(
   view: Pick<HomeView, 'slot' | 'items'>,
-): Array<{ use: 'sleep' | 'dress'; x: number; z: number }> {
+): Array<{ use: HomeUse; x: number; z: number }> {
   const o = homeOrigin(view.slot);
   return view.items.flatMap((p) => {
     const { use } = furniture(p.item);
     return use ? [{ use, x: p.x + o.x, z: p.z + o.z }] : [];
   });
 }
-/** How close to a bed or wardrobe (its middle) you use it from. */
+/** How close to a bed, a TV and so on (its middle) you use it from. */
 export const USE_REACH = 2.5;
 /** How long a sleep takes (ms). */
 export const SLEEP_MS = 3500;

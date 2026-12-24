@@ -429,6 +429,11 @@ export class Game {
       canvas: this.renderer.domElement,
       look: () => ({ yaw: this.orbit.state.yaw + Math.PI, pitch: -this.orbit.state.pitch }),
       onShift: () => !!this.jobs.current,
+      channels: () => this.casino.tvs.guide(),
+      tune: (channel) => this.casino.tvs.tune('home-tv', channel),
+      trophies: () => {
+        if (this.profilePanel.toggle()) this.conn?.send({ type: 'getProfile' });
+      },
       send: (message) => this.conn?.send(message),
       toast: (text) => toast(this.ui, text),
       moved: (at, area) => {
@@ -1572,7 +1577,8 @@ export class Game {
       knocked ||
       this.range.busy ||
       this.paint.out ||
-      this.gym.busy;
+      this.gym.busy ||
+      this.homes.playing;
     // GTA-style: walking always goes the way the camera points, so dragging while walking
     // steers you (the critter turns smoothly). The camera stays wherever you leave it.
     // Running uses stamina; out of it (or badly hurt), you walk.
@@ -1689,9 +1695,14 @@ export class Game {
       const ear = { x: focus.x, z: focus.z, level: this.player.level };
       const indoors = focus.z <= CASINO_FLOOR_EDGE;
       const i = inLobby && indoors ? nearestTv(CASINO_FLOOR.tvs, ear) : -1;
-      const tv = CASINO_FLOOR.tvs[i];
+      const homeTv = this.homes.nearestTv();
+      const tv = homeTv ? { ...homeTv, id: 'home-tv', level: 0 } : CASINO_FLOOR.tvs[i];
       const kind = tv ? this.casino.tvs.audioOf(tv.id) : null;
-      sound.setTv(tv && kind ? { at: { x: tv.x, z: tv.z, level: tv.level ?? 0 }, kind } : null);
+      sound.setTv(
+        tv && kind
+          ? { at: { x: tv.x, z: tv.z, level: tv.level ?? 0 }, kind, home: !!homeTv }
+          : null,
+      );
     }
     // Sounds get quieter with distance from you; the murmur drops outside.
     sound.setListener(
@@ -1745,7 +1756,11 @@ export class Game {
       if (this.input.wasPressed('Escape')) this.barPanel.close();
       return;
     }
-    this.prompt.show(onStool ? order : undefined);
+    if (this.homes.inside) {
+      const { busy, prompt } = this.homes.sittingFrame(this.input);
+      this.prompt.show(prompt);
+      if (busy) return;
+    } else this.prompt.show(onStool ? order : undefined);
     if (onStool && this.input.wasPressed('KeyE')) return this.openBar();
     const move = this.input.moveAxes();
     const now = performance.now();
@@ -1846,7 +1861,8 @@ export class Game {
     const taken = new Set(this.perches.values());
     const free = (points: InteractionPoint[]) =>
       points.filter((p) => p.kind !== 'seat' || !taken.has(p.id));
-    const decorating = this.homes.frame(this.input);
+    const decorating = this.homes.frame(this.input, dt);
+    if (this.homes.playing) return this.prompt.show(undefined);
     // Decorating: through your own eyes, so you can point at things.
     if (this.homes.decorating) {
       this.orbit.minPitch = -1.2;

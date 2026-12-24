@@ -13,7 +13,9 @@ import {
   FURNITURE_IDS,
   HOME_FLOORS,
   HOME_WALLS,
+  MAX_CHANNEL,
   MAX_PLACED,
+  TV_OFF,
   type Home,
   type HomeListing,
   type HomeView,
@@ -364,7 +366,12 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
     slot: z.number().int().min(0).max(20),
   }),
   z.object({ type: z.literal('homeSleep') }),
-  /** Drive a car out of your garage, or put the one you're driving away in it. */
+  /** The TV's remote: anyone in the home can use it, and everyone there sees the same. */
+  z.object({
+    type: z.literal('homeTv'),
+    channel: z.number().int().min(TV_OFF).max(MAX_CHANNEL),
+  }),
+  /** Drive a car out of your garage, or put the one you're driving (bought or stolen) in it. */
   z.object({ type: z.literal('homeDrive'), carId: z.string().max(32) }),
   z.object({ type: z.literal('homePark') }),
   /** The mod menu, for testing (see mod.ts): refused unless the server knows you as a mod. */

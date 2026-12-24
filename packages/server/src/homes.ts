@@ -19,6 +19,7 @@ import {
   REDECORATE_PRICE,
   SLEEP_MS,
   SOBER,
+  TV_START,
   USE_REACH,
   curbSpots,
   doorstep,
@@ -35,6 +36,7 @@ import {
   newHome,
   outfitOf,
   resale,
+  roomier,
   tradeIn,
   wayOut,
   type AreaLayout,
@@ -43,6 +45,7 @@ import {
   type Home,
   type HomeDoor,
   type HomeListing,
+  type HomeUse,
   type HomeView,
 } from '@chip-chums/shared';
 import type { CarLot } from './cars/carLot';
@@ -72,6 +75,8 @@ export class HomeKeeper {
   /** Each home as last shown to whoever's in it, and as somewhere to walk. */
   private readonly shown = new Map<string, { json: string; view: HomeView; area: AreaLayout }>();
 
+  /** What's on each home's TV, if anyone's changed it. */
+  private readonly channels = new Map<string, number>();
   /** Each home as whoever's in it last heard of it. */
   private readonly told = new Map<string, string>();
 
@@ -85,6 +90,11 @@ export class HomeKeeper {
   /** A player arrived in the lobby. */
   join(session: Session): void {
     if (session.isNpc) return;
+    const { account } = session;
+    if (account.home && account.home.size !== 2) {
+      account.home = roomier(account.home);
+      account.markDirty();
+    }
     session.send({ type: 'myHome', home: session.account.home });
     if (session.account.home) this.list();
     else session.send({ type: 'homes', homes: this.listings() });
@@ -98,6 +108,7 @@ export class HomeKeeper {
     this.slots.delete(session.id);
     this.shown.delete(session.id);
     this.told.delete(session.id);
+    this.channels.delete(session.id);
     this.list();
   }
 
@@ -147,6 +158,7 @@ export class HomeKeeper {
       wall: home.wall,
       floor: home.floor,
       items: home.items,
+      tv: this.channels.get(ownerId) ?? TV_START,
       cars: owner.account.garage.cars.filter((c) => !this.host.cars.isOut(c.id)),
     };
     const json = JSON.stringify(view);
@@ -288,6 +300,14 @@ export class HomeKeeper {
       return this.showOut(session, m.by);
     }
 
+    if (m.type === 'homeTv') {
+      const at = session.homeOf;
+      if (!at || !this.look(at)?.view.items.some((p) => furniture(p.item).use === 'tv'))
+        return no('There’s no TV here');
+      this.channels.set(at, m.channel);
+      return this.refresh(at);
+    }
+
     // Everything else is for the owner, at home.
     if (!home || session.homeOf !== session.id) return no('You have to be at home for that');
     switch (m.type) {
@@ -358,7 +378,7 @@ export class HomeKeeper {
   }
 
   /** Beside a bed or a wardrobe in this home. */
-  private at(session: Session, use: 'sleep' | 'dress'): boolean {
+  private at(session: Session, use: HomeUse): boolean {
     const view = this.look(session.id)?.view;
     return !!view && homeUses(view).some((u) => u.use === use && near(session, u, USE_REACH));
   }
@@ -406,14 +426,15 @@ export class HomeKeeper {
     this.refresh(session.id);
   }
 
-  /** Put the car you're driving away in your garage (and go in with it). */
+  /** Put the car you're driving away in your garage, yours or stolen (and go in with it). */
   private park(session: Session, home: Home | null): void {
     const no = (why: string) => this.host.fail(session, 'illegal_action', why);
     const house = home && houseById(home.houseId);
     if (!house) return no('You don’t have a garage');
     if (!near(session, house.garage.door, GARAGE_REACH))
       return this.host.fail(session, 'too_far', 'Drive up to your garage first');
-    if (!this.host.cars.stow(session)) return no('That’s not one of your cars');
+    const problem = this.host.cars.stow(session);
+    if (problem) return no(problem);
     this.showIn(session, session.id, 'garage');
   }
 }

@@ -547,6 +547,7 @@ export class GameServer {
       case 'homeLock':
       case 'homeOutfit':
       case 'homeSleep':
+      case 'homeTv':
       case 'homeDrive':
       case 'homePark': {
         const lobby = this.lobbyOf(session);
