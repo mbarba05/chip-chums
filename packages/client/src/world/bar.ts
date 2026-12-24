@@ -6,6 +6,7 @@
 import { BAR_STOOL_X, BAR_STOOL_Z, type StationLayout } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { markDynamic, mergeStatic } from '../style/merge';
+import { barStool } from './seating';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { buildCharacter, type CharacterRig } from '../characters/character';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
@@ -80,13 +81,9 @@ export function buildBar(station: StationLayout): BarModel {
   // Same spots as the layout's stool seats (shared/world/layout.ts).
   const z = BAR_STOOL_Z;
   for (const x of BAR_STOOL_X) {
-    addMesh(g, new THREE.CylinderGeometry(0.05, 0.05, 0.8, 8), gold, { x, y: 0.4, z });
-    addMesh(g, new THREE.CylinderGeometry(0.22, 0.25, 0.04, 14), gold, { x, y: 0.02, z });
-    addMesh(g, new THREE.CylinderGeometry(0.3, 0.28, 0.14, 16), toon(PALETTE.velvet), {
-      x,
-      y: 0.85,
-      z,
-    });
+    const stool = barStool();
+    stool.position.set(x, 0, z);
+    g.add(stool);
     stools.push(new THREE.Vector3(x, 0, z)); // local for now
   }
 

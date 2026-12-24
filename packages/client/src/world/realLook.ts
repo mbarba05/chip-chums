@@ -19,8 +19,8 @@ import {
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ContactShadows } from '../engine/contactShadows';
 import {
   DETAIL,
   loadGraphics,
@@ -92,7 +92,7 @@ interface Light {
 }
 
 /** Animals come and go, so they're dressed as they turn up (see dressAnimals). */
-const ANIMAL = /^character-/;
+const isAnimal = (o: THREE.Object3D) => o.userData.animal === true;
 interface Animal {
   swaps: Map<THREE.Mesh, THREE.Material>;
   coats: THREE.Mesh[];
@@ -128,23 +128,6 @@ function casinoReflections(renderer: THREE.WebGLRenderer): THREE.Texture {
 const nextFrame = () => new Promise((done) => requestAnimationFrame(done));
 
 const hex = (m: THREE.MeshToonMaterial | THREE.MeshBasicMaterial) => `#${m.color.getHexString()}`;
-
-/** Draws the scene into the glow pipeline. */
-class ScenePass extends Pass {
-  constructor(private readonly draw: () => void) {
-    super();
-    this.needsSwap = false;
-  }
-  override render(
-    renderer: THREE.WebGLRenderer,
-    _write: THREE.WebGLRenderTarget,
-    read: THREE.WebGLRenderTarget,
-  ): void {
-    renderer.setRenderTarget(read);
-    renderer.clear();
-    this.draw();
-  }
-}
 
 export class RealLook {
   /** Is the realistic look showing? */
@@ -187,6 +170,7 @@ export class RealLook {
     ground: HAZE,
   });
   private composer: EffectComposer | null = null;
+  private contact: ContactShadows | null = null;
   private readonly size = new THREE.Vector2();
   private environment: THREE.Texture | null = null;
   private sky: THREE.Texture | null = null;
@@ -280,11 +264,12 @@ export class RealLook {
     this.lampLights.forEach((l, i) => (l.visible = i < detail.streetLamps));
     this.pipeline();
     this.glow!.enabled = detail.glow;
-    for (const target of [this.composer!.renderTarget1, this.composer!.renderTarget2])
-      if (target.samples !== detail.samples) {
-        target.samples = detail.samples;
-        target.dispose();
-      }
+    const contact = this.contact!;
+    contact.strength = detail.contactShadows ? 1 : 0;
+    if (contact.view.samples !== detail.samples) {
+      contact.view.samples = detail.samples;
+      contact.view.dispose();
+    }
     const { shadow } = this.casino.sun;
     if (shadow.mapSize.x !== detail.shadowSize) {
       shadow.mapSize.setScalar(detail.shadowSize);
@@ -422,7 +407,7 @@ export class RealLook {
   private dressAnimals(): void {
     const here = new Set<THREE.Object3D>();
     const look = (o: THREE.Object3D) => {
-      if (ANIMAL.test(o.name)) here.add(o);
+      if (isAnimal(o)) here.add(o);
       else for (const child of o.children) look(child);
     };
     look(this.scene);
@@ -474,10 +459,11 @@ export class RealLook {
 
   private pipeline(): EffectComposer {
     if (!this.composer) {
-      const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+      const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
       this.composer = new EffectComposer(this.renderer, target);
       this.composer.setPixelRatio(1);
-      this.composer.addPass(new ScenePass(() => this.draw()));
+      this.contact = new ContactShadows(this.camera, () => this.draw());
+      this.composer.addPass(this.contact);
       this.glow = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.32, 0.55, 1);
       this.composer.addPass(this.glow);
       this.composer.addPass(new OutputPass());
@@ -578,7 +564,7 @@ export class RealLook {
 
   /** Find stand-ins for everything in a piece of the block. */
   private dress(piece: THREE.Object3D | undefined, indoors = false): void {
-    if (!piece || ANIMAL.test(piece.name)) return;
+    if (!piece || isAnimal(piece)) return;
     if (piece instanceof THREE.Mesh) this.dressMesh(piece as THREE.Mesh, indoors);
     const inside = indoors || piece.name.startsWith('shop-');
     for (const child of piece.children) this.dress(child, inside);
@@ -620,6 +606,9 @@ export class RealLook {
       case PALETTE.gold:
       case PALETTE.goldDeep:
         made = plain('#f0b850', 0.32, 0.85, { envMapIntensity: 1.6 });
+        break;
+      case '#e0a030': // the feet of chairs
+        made = plain('#b8822f', 0.5, 0.8);
         break;
       case '#c9ccd8': // chrome
       case '#c9c9d6':
@@ -1040,7 +1029,8 @@ export class RealLook {
     const { renderer, scene, camera } = this;
     // Made ready for the picture they'll be drawn into.
     const target = renderer.getRenderTarget();
-    renderer.setRenderTarget(this.pipeline().readBuffer);
+    this.pipeline();
+    renderer.setRenderTarget(this.contact!.view);
     renderer.compile(scene, camera);
     // Walls that fade need a see-through version too.
     for (const piece of this.casino.outside?.fadeables ?? []) {

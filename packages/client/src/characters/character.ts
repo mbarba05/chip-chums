@@ -114,7 +114,8 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
   const eyewear = look.eyewear ?? 'none';
 
   const root = new THREE.Group();
-  root.name = `character-${look.species}`;
+  root.name = `character-${look.species}`; // whoever adds it may call it something else
+  root.userData.animal = true;
   // Everything visible hangs off `pose`, so animations can lift or tilt the
   // whole body while the controller owns root's position.
   const pose = new THREE.Group();

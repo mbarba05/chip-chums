@@ -21,6 +21,8 @@ export interface Detail {
   shadowSize: number;
   /** Redraw the shadows every this many frames. */
   shadowEvery: number;
+  /** Soft shade where things meet (engine/contactShadows.ts). */
+  contactShadows: boolean;
   /** Animals near you have coats of fur. */
   fur: boolean;
 }
@@ -32,6 +34,7 @@ export const DETAIL: Record<Exclude<Graphics, 'cartoon'>, Detail> = {
     samples: 4,
     shadowSize: 2048,
     shadowEvery: 1,
+    contactShadows: true,
     fur: true,
   },
   low: {
@@ -41,6 +44,7 @@ export const DETAIL: Record<Exclude<Graphics, 'cartoon'>, Detail> = {
     samples: 2,
     shadowSize: 1024,
     shadowEvery: 2,
+    contactShadows: false,
     fur: false,
   },
 };

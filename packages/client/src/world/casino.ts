@@ -546,6 +546,17 @@ function tableLabel(
   const sprite = new THREE.Sprite(noOutline(new THREE.SpriteMaterial({ map: tex })));
   sprite.scale.set(3.8 * scale, 1.19 * scale, 1);
   sprite.position.set(x, y, z);
+  // Nearer than this it shrinks, to look no bigger than it does from here: it'd fill the view.
+  const nearest = 12;
+  const from = new THREE.Vector3();
+  const at = new THREE.Vector3();
+  sprite.onBeforeRender = (_renderer, _scene, camera) => {
+    from.setFromMatrixPosition(camera.matrixWorld);
+    at.setFromMatrixPosition(sprite.matrixWorld); // upstairs, its floor is raised
+    const k = scale * THREE.MathUtils.clamp(from.distanceTo(at) / nearest, 0.25, 1);
+    sprite.scale.set(3.8 * k, 1.19 * k, 1);
+    sprite.updateMatrixWorld();
+  };
   return sprite;
 }
 

@@ -12,6 +12,7 @@ import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style
 import { CHIP_COLORS, DENOMINATIONS, chipBreakdown, chipColor } from '../ui/chips';
 import { DICE_ROLL_MS, pointBox } from '../ui/crapsLogic';
 import { BOARD, FELT, ROULETTE_SPIN_MS, feltRect, type FeltRect } from '../ui/rouletteLogic';
+import { tableChair } from './seating';
 import { drawWheelFace, easeOutCubic, pocketLocal } from './rouletteWheel';
 import { drawWheel } from '../ui/wheelLogic';
 import { BOARD as PLINKO_BOARD, FALL_MS, chipAt, drawBoard, toFraction } from '../ui/plinkoLogic';
@@ -47,7 +48,6 @@ const mat = {
   wood: toon(PALETTE.wood),
   woodDark: toon(PALETTE.woodDark),
   felt: finish(toon(PALETTE.felt), 'cloth'),
-  velvet: toon(PALETTE.velvet),
   gold: toon(PALETTE.gold),
 };
 const RED_NUMBERS = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
@@ -99,12 +99,9 @@ export function buildTable(layout: TableLayout): TableModel {
 // shared props
 
 function chair(parent: THREE.Object3D, x: number, z: number, facing: number): void {
-  const g = new THREE.Group();
+  const g = tableChair();
   g.position.set(x, 0, z);
   g.rotation.y = facing;
-  addMesh(g, new THREE.CylinderGeometry(0.08, 0.12, 0.6, 8), mat.gold, { y: 0.3 });
-  addMesh(g, rounded(0.75, 0.2, 0.75, 0.08), mat.velvet, { y: 0.65 });
-  addMesh(g, rounded(0.75, 0.8, 0.18, 0.08), mat.velvet, { y: 1.1, z: -0.32 });
   parent.add(g);
 }
 

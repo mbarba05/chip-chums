@@ -20,6 +20,8 @@ describe('graphics settings', () => {
   it('never spends more on low than on high', () => {
     for (const key of ['roomLamps', 'streetLamps', 'samples', 'shadowSize'] as const)
       expect(DETAIL.low[key]).toBeLessThan(DETAIL.high[key]);
+    for (const key of ['glow', 'contactShadows', 'fur'] as const)
+      expect(DETAIL.low[key]).toBe(false);
   });
 });
 

@@ -5,6 +5,12 @@ import { buildCharacter } from './character';
 import { SPECIES_PARTS, bellyColor } from './parts';
 
 describe('character parts', () => {
+  it('marks every critter as an animal, whatever it gets called later', () => {
+    // The realistic look finds them by this; dealers and townsfolk have names of their own.
+    const rig = buildCharacter({ species: 'fox', fur: '#d9652a', outfit: '#3cc6c0' });
+    expect(rig.root.userData.animal).toBe(true);
+  });
+
   it('defines default parts for every species', () => {
     for (const s of SPECIES) expect(SPECIES_PARTS[s]).toBeDefined();
   });
