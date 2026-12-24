@@ -10,4 +10,7 @@ All from [Poly Haven](https://polyhaven.com), released under
 | `brick-*`    | [Brick Wall 13](https://polyhaven.com/a/brick_wall_13)                      |
 | `stucco-*`   | [White Stucco](https://polyhaven.com/a/white_stucco)                        |
 | `grass-*`    | [Leafy Grass](https://polyhaven.com/a/leafy_grass)                          |
+| `siding-*`   | [Brown Planks 05](https://polyhaven.com/a/brown_planks_05)                  |
+| `roof-*`     | [Roof Slates 03](https://polyhaven.com/a/roof_slates_03)                    |
+| `dirt-*`     | [Dirt Floor](https://polyhaven.com/a/dirt_floor)                            |
 | `sky`        | [Belfast Sunset (Pure Sky)](https://polyhaven.com/a/belfast_sunset_puresky) |

@@ -38,7 +38,7 @@ import { buildSpeedway, type SpeedwayScene } from './speedway';
 import { buildTown } from './town';
 import { buildValetLot } from './valetLot';
 import { UPPER_WALL_HEIGHT } from './upstairs';
-import { finish } from '../style/finish';
+import { finish, plant } from '../style/finish';
 import { Searchlight, addBladeSign } from './frontGlow';
 import {
   casinoWallpaper,
@@ -754,7 +754,8 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
   g.userData.shops = addShops(g, STOREFRONT_Z);
   const town = buildTown(layout);
   g.add(town.root);
-  g.userData.houses = town.blockers;
+  // The camera stays out of the shut shops too: they're solid.
+  g.userData.houses = [...town.blockers, ...(g.userData.solidShops as THREE.Object3D[])];
   addRoadblocks(g);
   addHedgesAndTrees(g, front, layout);
   return g;
@@ -816,6 +817,7 @@ function addLampPost(g: THREE.Group, x: number, z: number, ax: number, az: numbe
       }),
     ),
   );
+  halo.name = 'halo';
   halo.scale.set(2.6, 2.6, 1);
   halo.position.set(x + ax * 1.2, 5.1, z + az * 1.2);
   g.add(halo);
@@ -844,6 +846,8 @@ function addShops(g: THREE.Group, frontZ: number): ShopModel[] {
   const width = STOREFRONT_WIDTH;
   const depth = SHOP_DEPTH;
   const open: ShopModel[] = [];
+  const solid: THREE.Object3D[] = [];
+  g.userData.solidShops = solid;
   STOREFRONTS.forEach((shop, i) => {
     const { x, doorX } = storefrontAt(i);
     const height = 7 + ((i * 37) % 5);
@@ -851,15 +855,13 @@ function addShops(g: THREE.Group, frontZ: number): ShopModel[] {
     const inside = SHOP_INTERIORS.find((s) => 'station' in shop && s.kind === shop.station);
     if (inside) open.push(buildShopInterior(g, inside, { color: shop.color, height }));
     else
-      addMesh(
-        g,
-        new THREE.BoxGeometry(width - 0.3, height, depth),
-        finish(toon(shop.color), 'brick'),
-        {
-          x,
-          y: height / 2,
-          z,
-        },
+      solid.push(
+        addMesh(
+          g,
+          new THREE.BoxGeometry(width - 0.3, height, depth),
+          finish(toon(shop.color), 'brick'),
+          { x, y: height / 2, z },
+        ),
       );
     addMesh(g, new THREE.BoxGeometry(width, 0.5, depth + 0.4), toon('#2a1838'), {
       x,
@@ -1028,11 +1030,12 @@ function addHedgesAndTrees(g: THREE.Group, front: number, layout: AreaLayout): v
       if (side === 1 && Math.abs(x - DEALERSHIP.x) < DEALERSHIP.width / 2 + 0.5) continue;
       // And for the valet lot's entrance.
       if (side === -1 && -x > VALET_LOT.minX - 0.5 && -x < VALET_LOT.maxX + 0.5) continue;
-      addMesh(g, new THREE.IcosahedronGeometry(0.7, 0), x % 2.6 < 1.3 ? leaf : dark, {
+      const bush = addMesh(g, new THREE.IcosahedronGeometry(0.7, 0), x % 2.6 < 1.3 ? leaf : dark, {
         x: side * x,
         y: 0.5,
         z: front + 0.1,
-      }).userData.hedge = true;
+      });
+      plant(bush, 'bush', 0.5);
     }
     for (const [tx, tz] of [
       [25, 8],
@@ -1053,16 +1056,13 @@ function addHedgesAndTrees(g: THREE.Group, front: number, layout: AreaLayout): v
         [0, -2.5],
       ] as const;
       if (crown.some(([dx, dz]) => isIndoors(layout, side * tx + dx, tz + dz))) continue;
-      addMesh(
+      const trunk = addMesh(
         g,
         new THREE.CylinderGeometry(0.3, 0.4, 2.6, 8),
         finish(toon(PALETTE.woodDark), 'hidden'),
-        {
-          x: side * tx,
-          y: 1.3,
-          z: tz,
-        },
-      ).userData.tree = true;
+        { x: side * tx, y: 1.3, z: tz },
+      );
+      plant(trunk, 'palm', 1.3);
       addMesh(g, new THREE.IcosahedronGeometry(2, 0), leaf, { x: side * tx, y: 3.6, z: tz });
       addMesh(g, new THREE.IcosahedronGeometry(1.3, 0), dark, {
         x: side * tx + 0.6,

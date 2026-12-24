@@ -54,9 +54,10 @@ import {
   RANGE_LOT,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
+import { finish, plant } from '../style/finish';
 import { mergeStatic } from '../style/merge';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
-import { buildCarMesh } from './carFleet';
+import { buildDisplayCar } from './carFleet';
 import { addJobBoard } from './valetLot';
 
 export interface Town {
@@ -669,7 +670,7 @@ function addDealership(g: THREE.Group): void {
     { model: 'bubble', color: '#6fd3ff', dx: 7, turn: -0.6 },
   ] as const;
   for (const d of display) {
-    const car = buildCarMesh(d.model, d.color).root;
+    const car = buildDisplayCar(d.model, d.color);
     car.position.set(x + d.dx, 0.05, cz + 1);
     car.rotation.y = d.turn;
     g.add(car);
@@ -799,7 +800,7 @@ function addSideStreet(g: THREE.Group, street: SideStreet): void {
     street.to,
     0,
     LANE_ROAD,
-    noOutline(toon('#ffffff', { map: asphalt })),
+    noOutline(finish(toon('#ffffff', { map: asphalt }), 'linedRoad')),
     0.006,
   );
 
@@ -830,7 +831,12 @@ function addSideStreet(g: THREE.Group, street: SideStreet): void {
           a,
           side * (LANE_ROAD / 2 + LANE_SIDEWALK / 2),
           LANE_SIDEWALK,
-          noOutline(toon('#ffffff', { map: sidewalkTexture([LANE_SIDEWALK / 2, (a - from) / 2]) })),
+          noOutline(
+            finish(
+              toon('#ffffff', { map: sidewalkTexture([LANE_SIDEWALK / 2, (a - from) / 2]) }),
+              'sidewalk',
+            ),
+          ),
           0.005,
         );
         const at = streetPoint(street, (from + a) / 2, side * (LANE_ROAD / 2));
@@ -995,10 +1001,10 @@ function addGarage(h: THREE.Group, house: House, front: number, gz: number): voi
     );
     dark.rotation.y = Math.PI / 2;
     const i = Number(house.id.replace('house-', ''));
-    const car = buildCarMesh(
+    const car = buildDisplayCar(
       (['sedan', 'bubble', 'roadster', 'pickup'] as const)[i % 4]!,
       ['#4b8bff', '#e8414b', '#ffc83d', '#7be08a', '#b07be0'][i % 5]!,
-    ).root;
+    );
     car.position.set(front - 1.1, 0, gz);
     car.rotation.y = Math.PI / 2;
     h.add(car);
@@ -1036,6 +1042,10 @@ function addHouse(g: THREE.Group, house: House): void {
   const width = HOUSE_WIDTH; // along the street
   const depth = HOUSE_DEPTH; // away from it
   const height = 4.6;
+  // Most are clapboard, some brick or stucco (the cartoon look paints them all flat).
+  const walls = (['siding', 'brick', 'siding', 'stucco'] as const)[
+    Number(house.id.replace('house-', '')) % 4
+  ]!;
   const h = new THREE.Group();
   h.position.set(house.x, 0, house.z);
   // Built facing +x (rotY π/2), then turned to face the street.
@@ -1048,7 +1058,7 @@ function addHouse(g: THREE.Group, house: House): void {
         (house.garage.door.z - house.z) * Math.cos(turn),
     ) * GARAGE_OFFSET;
   const onGarageSide = (z: number) => Math.sign(z) === Math.sign(gz);
-  addMesh(h, new THREE.BoxGeometry(depth, height, width), toon(house.color), {
+  addMesh(h, new THREE.BoxGeometry(depth, height, width), finish(toon(house.color), walls), {
     y: height / 2,
   }).userData.blocker = true;
   // A gable roof: a triangular prism along z.
@@ -1060,7 +1070,7 @@ function addHouse(g: THREE.Group, house: House): void {
   const roof = addMesh(
     h,
     new THREE.ExtrudeGeometry(roofShape, { depth: width + 0.8, bevelEnabled: false }),
-    toon(house.roof),
+    finish(toon(house.roof), 'roof'),
     { y: height, z: -(width + 0.8) / 2 },
   );
   roof.castShadow = true;
@@ -1087,7 +1097,11 @@ function addHouse(g: THREE.Group, house: House): void {
   const glow = noOutline(new THREE.MeshBasicMaterial({ color: '#ffe7a0' }));
   for (const wz of [-2.8, 2.8]) {
     if (onGarageSide(wz)) continue;
-    const win = addMesh(h, new THREE.PlaneGeometry(1.8, 1.4), glow, { x: front, y: 2.6, z: wz });
+    const win = addMesh(h, new THREE.PlaneGeometry(1.8, 1.4), glow, {
+      x: front + 0.025, // proud of the frame behind it
+      y: 2.6,
+      z: wz,
+    });
     win.rotation.y = Math.PI / 2;
     const frame = addMesh(h, new THREE.BoxGeometry(0.08, 1.6, 2), toon('#ffffff'), {
       x: front - 0.03,
@@ -1128,9 +1142,13 @@ function addHouse(g: THREE.Group, house: House): void {
     addMesh(h, new THREE.BoxGeometry(0.1, 0.8, 0.1), white, { x: fenceX, y: 0.4, z: pz });
   }
   // Bushes either side of the door.
-  const leaf = toon('#3fbf6e');
+  const leaf = finish(toon('#3fbf6e'), 'hidden');
   for (const bz of [-1.6, 1.6].filter((z) => !onGarageSide(z)))
-    addMesh(h, new THREE.IcosahedronGeometry(0.55, 0), leaf, { x: front + 0.5, y: 0.4, z: bz });
+    plant(
+      addMesh(h, new THREE.IcosahedronGeometry(0.55, 0), leaf, { x: front + 0.5, y: 0.4, z: bz }),
+      'bush',
+      0.4,
+    );
   // The house number, above the door.
   const number = canvasTexture(64, 64, (c, w, hh) => {
     c.fillStyle = '#ffffff';
@@ -1172,7 +1190,7 @@ function addPark(g: THREE.Group, layout: AreaLayout): void {
     },
     [w / 4, 1],
   );
-  flat(g, w, d, noOutline(toon('#ffffff', { map: lawn })), cx, cz, 0.003);
+  flat(g, w, d, noOutline(finish(toon('#ffffff', { map: lawn }), 'grass')), cx, cz, 0.003);
   // Paths: from the gate to the fountain, then round it and out to the pond.
   const path = noOutline(toon('#c9b98f'));
   const gateX = (PARK_GATE.minX + PARK_GATE.maxX) / 2;
@@ -1195,14 +1213,16 @@ function addPark(g: THREE.Group, layout: AreaLayout): void {
 
   addFountain(g);
   addPond(g);
-  const leaf = toon('#3fbf6e');
-  const dark = toon('#2f9a57');
+  const leaf = finish(toon('#3fbf6e'), 'hidden');
+  const dark = finish(toon('#2f9a57'), 'hidden');
   for (const t of PARK_TREES) {
-    addMesh(g, new THREE.CylinderGeometry(0.35, 0.45, 2.8, 8), toon(PALETTE.woodDark), {
-      x: t.x,
-      y: 1.4,
-      z: t.z,
-    });
+    const trunk = addMesh(
+      g,
+      new THREE.CylinderGeometry(0.35, 0.45, 2.8, 8),
+      finish(toon(PALETTE.woodDark), 'hidden'),
+      { x: t.x, y: 1.4, z: t.z },
+    );
+    plant(trunk, 'tree', 1.4);
     addMesh(g, new THREE.IcosahedronGeometry(2.3, 0), leaf, { x: t.x, y: 4, z: t.z });
     addMesh(g, new THREE.IcosahedronGeometry(1.5, 0), dark, { x: t.x + 0.7, y: 5.4, z: t.z - 0.3 });
   }
@@ -1274,10 +1294,14 @@ function addBenchSeat(g: THREE.Group, seat: { x: number; z: number; rotY: number
 
 /** Hedges round the park, open at the gate. */
 function addParkHedges(g: THREE.Group): void {
-  const leaf = toon('#3fbf6e');
-  const dark = toon('#2f9a57');
+  const leaf = finish(toon('#3fbf6e'), 'hidden');
+  const dark = finish(toon('#2f9a57'), 'hidden');
   const bush = (x: number, z: number, i: number) =>
-    addMesh(g, new THREE.IcosahedronGeometry(0.7, 0), i % 2 ? leaf : dark, { x, y: 0.5, z });
+    plant(
+      addMesh(g, new THREE.IcosahedronGeometry(0.7, 0), i % 2 ? leaf : dark, { x, y: 0.5, z }),
+      'bush',
+      0.5,
+    );
   let i = 0;
   const frontZ = PARK.minZ - 0.9;
   for (let x = PARK.minX - 0.6; x <= PARK.maxX + 0.6; x += 1.3)

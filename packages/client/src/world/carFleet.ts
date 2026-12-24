@@ -17,6 +17,7 @@ import {
 import * as THREE from 'three';
 import { setOnGround } from '../cars/onGround';
 import { dressCar, type CarDress } from './realCars';
+import { finish, type DisplayCar } from '../style/finish';
 import { SnapshotBuffer } from '../net/interpolation';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 
@@ -290,6 +291,16 @@ export function buildCarMesh(modelId: CarModelId, color: string): CarParts {
     seat,
     seatScale,
   };
+}
+
+/** A car that only stands there (in a showroom or a garage): merged with what's around it. */
+export function buildDisplayCar(model: CarModelId, color: string): THREE.Group {
+  const { root } = buildCarMesh(model, color);
+  root.traverse((o) => {
+    if (o instanceof THREE.Mesh) finish(o.material as THREE.Material, 'hidden');
+  });
+  root.userData.car = { model, color } satisfies DisplayCar;
+  return root;
 }
 
 /** A floating "Ann's Roadster" label over someone's own car. */

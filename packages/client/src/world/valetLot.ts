@@ -17,7 +17,7 @@ import {
   STREET,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
-import { finish, type Finish } from '../style/finish';
+import { finish, plant, type Finish } from '../style/finish';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 
 /** Pixels per meter on the painted lot. */
@@ -154,7 +154,7 @@ function addLot(g: THREE.Group): void {
     g,
     w,
     d,
-    noOutline(toon('#ffffff', { map: paint })),
+    noOutline(finish(toon('#ffffff', { map: paint }), 'linedRoad')),
     (L.minX + L.maxX) / 2,
     (L.minZ + L.maxZ) / 2,
     0.006,
@@ -378,11 +378,12 @@ function addDrive(g: THREE.Group): void {
   for (let i = 0; i < 9; i++) {
     const lx = (i - 4) * 1.15;
     const depth = VALET_ISLAND.rz * Math.sqrt(Math.max(0, 1 - (lx / VALET_ISLAND.rx) ** 2));
-    addMesh(g, new THREE.SphereGeometry(0.34, 10, 8), leaf, {
+    const bush = addMesh(g, new THREE.SphereGeometry(0.34, 10, 8), leaf, {
       x: D.x + lx,
       y: 0.32,
       z: D.z - depth * 0.45,
-    }).userData.hedge = true;
+    });
+    plant(bush, 'bush', 0.32);
     addMesh(g, new THREE.SphereGeometry(0.12, 8, 6), petals[i % petals.length]!, {
       x: D.x + lx + 0.22,
       y: 0.56,

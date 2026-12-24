@@ -118,6 +118,9 @@ const SEND_RATE = 15;
 const sitLift = (height: number) => height - 0.53;
 /** The casino's front wall: past it, you're out on the street. */
 const CASINO_FLOOR_EDGE = 14.2;
+/** Out of doors: in front of the casino, behind it (Chip Downs), or past either wing. */
+const underTheSky = (at: { x: number; z: number }) =>
+  at.z > CASINO_FLOOR_EDGE || at.z < CASINO_BACK || at.x < -47.5 || at.x > 41.5;
 
 const HINT =
   'WASD walk · Shift sprint · Space jump · drag to look · scroll to zoom · E interact · F slap · M map · G old/new look · Enter chat · 1–6 emotes';
@@ -276,7 +279,7 @@ export class Game {
     this.casino = buildCasino(CASINO_FLOOR);
     this.scene.add(this.casino.root);
     // Before the fader, so the new look's walls fade too.
-    this.real = new RealLook(this.renderer, this.scene, this.camera, this.outline, this.casino);
+    this.real = new RealLook(this.renderer, this.scene, this.camera, this.casino);
     for (const piece of this.casino.outside?.fadeables ?? []) this.fader.add(piece);
     this.real.start();
 
@@ -1565,7 +1568,8 @@ export class Game {
       );
     }
     this.cars.fleet.setRealIfChanged(this.real.on);
-    this.real.update(dt, focus.z > CASINO_FLOOR_EDGE, this.camera.position);
+    this.races.setReal(this.real.on);
+    this.real.update(dt, underTheSky(focus), this.camera.position, focus);
     this.casino.followShadow(focus);
     this.casino.update(time, dt);
     this.drinks.update(time);
@@ -1585,7 +1589,11 @@ export class Game {
       inLobby && focus.z > CASINO_FLOOR_EDGE,
     );
     if (this.real.on && !this.drunkPass.active) this.real.render();
-    else this.drunkPass.render(() => this.outline.render(this.scene, this.camera), time);
+    else
+      this.drunkPass.render(
+        () => (this.real.on ? this.real.picture() : this.outline.render(this.scene, this.camera)),
+        time,
+      );
     this.input.endFrame();
   }
 

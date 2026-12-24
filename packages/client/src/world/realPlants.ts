@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { canvasTexture, noOutline } from '../style/toon';
+import type { PlantSpot } from '../style/finish';
 import { plain } from '../style/realMaterials';
 
 /** The same plants every time. */
@@ -69,6 +70,11 @@ function leafTexture(): THREE.CanvasTexture {
   });
 }
 
+const leaves = (() => {
+  let t: THREE.Texture | null = null;
+  return () => (t ??= leafTexture());
+})();
+
 const TRUNK = 6.6;
 
 function palmCrown(): THREE.BufferGeometry {
@@ -108,21 +114,22 @@ function palmTrunk(): THREE.BufferGeometry {
   return g;
 }
 
-export function buildPalms(spots: Array<{ x: number; z: number }>): THREE.Group {
+/** Put copies of a plant (its trunk and its leaves) at each spot, each turned and sized its own way. */
+function grow(
+  spots: PlantSpot[],
+  parts: Array<readonly [THREE.BufferGeometry, THREE.Material]>,
+): THREE.Group {
   const group = new THREE.Group();
   const rand = random(41);
-  const at = spots.map(({ x, z }) => {
+  const at = spots.map(({ x, y, z }) => {
     const size = 0.9 + rand() * 0.35;
     return new THREE.Matrix4().compose(
-      new THREE.Vector3(x, 0, z),
+      new THREE.Vector3(x, y, z),
       new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * 7),
       new THREE.Vector3(size, size, size),
     );
   });
-  for (const [geometry, material] of [
-    [palmTrunk(), plain('#6f5d49', 0.95)],
-    [palmCrown(), leafy(frondTexture())],
-  ] as const) {
+  for (const [geometry, material] of parts) {
     const m = new THREE.InstancedMesh(geometry, material, at.length);
     at.forEach((matrix, i) => m.setMatrixAt(i, matrix));
     m.castShadow = m.receiveShadow = true;
@@ -132,7 +139,7 @@ export function buildPalms(spots: Array<{ x: number; z: number }>): THREE.Group 
 }
 
 /** A clipped hedge: leaf cards packed over each bush of the old one. */
-export function buildHedges(spots: Array<{ x: number; z: number }>): THREE.InstancedMesh {
+export function buildHedges(spots: PlantSpot[]): THREE.InstancedMesh {
   const rand = random(77);
   const cards: THREE.BufferGeometry[] = [];
   for (let i = 0; i < 30; i++) {
@@ -146,8 +153,61 @@ export function buildHedges(spots: Array<{ x: number; z: number }>): THREE.Insta
     for (let v = 0; v < n.count; v++) n.setXYZ(v, out.x, out.y, out.z);
     cards.push(g);
   }
-  const mesh = new THREE.InstancedMesh(mergeGeometries(cards)!, leafy(leafTexture()), spots.length);
-  spots.forEach(({ x, z }, i) => mesh.setMatrixAt(i, new THREE.Matrix4().setPosition(x, 0, z)));
+  const mesh = new THREE.InstancedMesh(mergeGeometries(cards)!, leafy(leaves()), spots.length);
+  spots.forEach(({ x, y, z }, i) => mesh.setMatrixAt(i, new THREE.Matrix4().setPosition(x, y, z)));
   mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
+}
+
+export const buildPalms = (spots: PlantSpot[]) =>
+  grow(spots, [
+    [palmTrunk(), plain('#6f5d49', 0.95)],
+    [palmCrown(), leafy(frondTexture())],
+  ]);
+
+/** A shade tree: a forked trunk under clumps of leaf cards. */
+export function buildTrees(spots: PlantSpot[]): THREE.Group {
+  const rand = random(9);
+  const wood: THREE.BufferGeometry[] = [
+    new THREE.CylinderGeometry(0.2, 0.34, 3, 9).translate(0, 1.5, 0),
+  ];
+  const cards: THREE.BufferGeometry[] = [];
+  const middle = new THREE.Vector3(0, 4.4, 0);
+  for (let c = 0; c < 9; c++) {
+    const a = c * 2.4;
+    const r = c === 8 ? 0 : 1.15 + rand() * 0.45;
+    const clump = new THREE.Vector3(
+      Math.cos(a) * r,
+      c === 8 ? 5.9 : 3.6 + rand() * 1.7,
+      Math.sin(a) * r,
+    );
+    if (c < 5) {
+      const from = new THREE.Vector3(0, 2.5, 0);
+      const limb = new THREE.CylinderGeometry(0.06, 0.13, from.distanceTo(clump), 6);
+      limb.applyQuaternion(
+        new THREE.Quaternion().setFromUnitVectors(
+          new THREE.Vector3(0, 1, 0),
+          clump.clone().sub(from).normalize(),
+        ),
+      );
+      const mid = from.add(clump).multiplyScalar(0.5);
+      wood.push(limb.translate(mid.x, mid.y, mid.z));
+    }
+    for (let i = 0; i < 16; i++) {
+      const out = new THREE.Vector3(rand() * 2 - 1, rand() * 2 - 1, rand() * 2 - 1).normalize();
+      const card = new THREE.PlaneGeometry(1.35, 1.35);
+      card.lookAt(out);
+      const at = clump.clone().addScaledVector(out, 0.75);
+      card.translate(at.x, at.y, at.z);
+      // Lit as one round crown.
+      const lit = at.clone().sub(middle).normalize();
+      const n = card.attributes.normal as THREE.BufferAttribute;
+      for (let v = 0; v < n.count; v++) n.setXYZ(v, lit.x, lit.y, lit.z);
+      cards.push(card);
+    }
+  }
+  return grow(spots, [
+    [mergeGeometries(wood)!, plain('#4f3f33', 0.95)],
+    [mergeGeometries(cards)!, leafy(leaves())],
+  ]);
 }

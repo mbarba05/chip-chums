@@ -1,11 +1,12 @@
 /**
- * A trial of a more realistic look, on the casino's block of Main Street: photo
- * textures, glossy cars, palms, a sunset with long shadows, and glowing neon.
+ * A more realistic look for the town: photo textures, glossy cars, real trees, a
+ * sunset after rain with long shadows, and glowing neon.
  *
- * It's a second set of clothes for the same scene. Each cartoon material on the
- * block gets a stand-in, and the switch swaps them (and the lights, sky and extra
+ * It's a second set of clothes for the same scene. Each cartoon material out
+ * of doors gets a stand-in, and the switch swaps them (and the lights, sky and extra
  * models) over, so both looks can be compared from the same spot. Nothing here
- * changes where you can walk. Characters, and the town past the block, stay cartoon.
+ * changes where you can walk. Characters and the rooms
+ * indoors stay cartoon, with softer shading and thinner outlines.
  */
 import {
   ROAD,
@@ -16,24 +17,63 @@ import {
   storefrontAt,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
-import type { OutlineEffect } from 'three/addons/effects/OutlineEffect.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { finishOf, realOf, setReal } from '../style/finish';
+import {
+  finishOf,
+  realOf,
+  setReal,
+  type DisplayCar,
+  type Finish,
+  type Plant,
+  type PlantSpot,
+} from '../style/finish';
+import { mergeStatic } from '../style/merge';
 import { assetUrl, glowing, loadTextures, plain, surface } from '../style/realMaterials';
-import { PALETTE, canvasTexture, noOutline } from '../style/toon';
+import {
+  PALETTE,
+  canvasTexture,
+  createOutlineEffect,
+  noOutline,
+  setSoftShading,
+} from '../style/toon';
+import { buildCarMesh } from './carFleet';
 import type { CasinoScene } from './casino';
 import { buildCityBand } from './outside';
-import { HIDDEN_LAYER } from './realCars';
-import { buildHedges, buildPalms } from './realPlants';
+import { HIDDEN_LAYER, dressCar } from './realCars';
+import { buildHedges, buildPalms, buildTrees } from './realPlants';
 
 /** Toward the setting sun: down the street from the west, a little on the casino's side. */
 const SUNSET = new THREE.Vector3(-14, 9.5, 8);
 /** How far to turn the sky picture so its sun is there too. */
 const SKY_TURN = (0.6328 - 0.5) * Math.PI * 2 - Math.atan2(SUNSET.z, SUNSET.x);
 const HAZE = '#a08797';
+/** How many street lamps shine for real at once. */
+const LAMPS_LIT = 7;
+
+/** What the cartoon look's plain colors are made of, where nothing says otherwise. */
+const MADE_OF: Record<string, Finish> = {
+  '#2e2a3a': 'road',
+  '#b9b4cc': 'concrete',
+  '#a29eb4': 'concrete', // driveways
+  '#a9a4bd': 'concrete', // the post office's paving
+  '#7d7896': 'sidewalk',
+  '#22382c': 'grass',
+  '#2c6b40': 'grass',
+  '#3f7a46': 'grass',
+  '#5fae4a': 'grass',
+  '#7a5a3a': 'dirt',
+  '#8a5a3a': 'dirt',
+  '#6b4426': 'dirt',
+  '#c9a26b': 'dirt',
+  '#c9b98f': 'dirt', // the park's paths
+  '#a89a86': 'dirt', // gravel
+  '#8a3b2a': 'brick', // chimneys
+  '#b5523b': 'brick', // the post office
+  '#b8323a': 'siding', // the barn
+};
 
 interface Light {
   sun: THREE.Color;
@@ -65,6 +105,9 @@ class ScenePass extends Pass {
 
 export class RealLook {
   on = false;
+  private readonly outline;
+  private readonly lampLights: THREE.SpotLight[] = [];
+  private readonly halos: THREE.Sprite[] = [];
   private readonly canopyLights: Array<{ light: THREE.PointLight; was: number }> = [];
   private readonly dressed = new Set<THREE.Mesh>();
   private readonly swaps: Array<{
@@ -88,7 +131,12 @@ export class RealLook {
   private readonly size = new THREE.Vector2();
   private environment: THREE.Texture | null = null;
   private sky: THREE.Texture | null = null;
-  private readonly before: { background: THREE.Scene['background']; fog: THREE.Fog; light: Light };
+  private readonly before: {
+    background: THREE.Scene['background'];
+    fog: THREE.Fog;
+    shadowBias: number;
+    light: Light;
+  };
   private readonly sunAtFirst: THREE.Vector3;
   /** 0 indoors → 1 out in the sunset. */
   private outdoors = 0;
@@ -98,14 +146,15 @@ export class RealLook {
     private readonly renderer: THREE.WebGLRenderer,
     private readonly scene: THREE.Scene,
     private readonly camera: THREE.PerspectiveCamera,
-    private readonly outline: OutlineEffect,
     private readonly casino: CasinoScene,
   ) {
+    this.outline = createOutlineEffect(renderer, 0.0026);
     const { sun, skyGlow } = casino;
     this.sunAtFirst = sun.position.clone().sub(sun.target.position);
     this.before = {
       background: scene.background,
       fog: scene.fog as THREE.Fog,
+      shadowBias: sun.shadow.bias,
       light: {
         sun: sun.color.clone(),
         sunPower: sun.intensity,
@@ -148,6 +197,13 @@ export class RealLook {
     for (const s of this.swaps) s.mesh.material = on ? s.real : s.old;
     for (const o of this.hidden) o.layers.set(on ? HIDDEN_LAYER : 0);
     for (const o of this.extras) o.visible = on;
+    // The glow pass gives the lamps their halos; the painted ones on top were too much.
+    for (const s of this.halos) s.material.opacity = on ? 0.16 : 1;
+    // The low sun grazes round things, which would speckle themselves with shadow.
+    const { shadow } = this.casino.sun;
+    shadow.bias = on ? 0 : this.before.shadowBias;
+    shadow.normalBias = on ? 0.12 : 0;
+    setSoftShading(on);
     this.renderer.toneMapping = on ? THREE.NeutralToneMapping : THREE.NoToneMapping;
     this.scene.fog = on ? new THREE.Fog(HAZE, 45, 150) : this.before.fog;
     this.showSky();
@@ -196,15 +252,26 @@ export class RealLook {
     skyGlow.intensity = THREE.MathUtils.lerp(was.skyPower, 0.95, k);
   }
 
-  update(dt: number, outside: boolean, camera: THREE.Vector3): void {
+  update(dt: number, outside: boolean, camera: THREE.Vector3, you: { x: number; z: number }): void {
     if (!this.on) return;
     this.city.position.copy(camera);
     this.outdoors += ((outside ? 1 : 0) - this.outdoors) * (1 - Math.exp(-dt * 5));
     this.light(this.outdoors);
     this.aim(outside);
+    this.moveLamps(you);
   }
 
-  render(): void {
+  /** Draw the frame as a picture for another effect to work on, rather than to the screen. */
+  picture(): THREE.Texture {
+    const { renderer } = this;
+    const space = renderer.outputColorSpace;
+    renderer.outputColorSpace = THREE.LinearSRGBColorSpace; // the other effect converts it
+    this.render(false);
+    renderer.outputColorSpace = space;
+    return this.composer!.readBuffer.texture;
+  }
+
+  render(toScreen = true): void {
     const { renderer } = this;
     if (!this.composer) {
       const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
@@ -219,6 +286,7 @@ export class RealLook {
       this.size.copy(size);
       this.composer.setSize(size.x, size.y);
     }
+    this.composer.renderToScreen = toScreen;
     this.composer.render();
   }
 
@@ -228,7 +296,15 @@ export class RealLook {
     const { root } = this.casino;
     root.updateMatrixWorld(true);
     const named = (name: string) => root.getObjectByName(name);
-    for (const name of ['front-wall', 'front-wall-upper', 'canopy', 'valet', 'street'])
+    for (const name of [
+      'front-wall',
+      'front-wall-upper',
+      'canopy',
+      'valet',
+      'street',
+      'speedway',
+      'downs-ground',
+    ])
       this.dress(named(name));
     named('canopy')?.traverse((o) => {
       if (o instanceof THREE.PointLight) this.canopyLights.push({ light: o, was: o.intensity });
@@ -244,17 +320,27 @@ export class RealLook {
     if (lower) this.extra(this.pilasters(8.4, 0), lower);
     if (upper) this.extra(this.pilasters(3.2, 0), upper);
 
-    const palms: Array<{ x: number; z: number }> = [];
-    const hedges: Array<{ x: number; z: number }> = [];
+    this.casino.root.traverse((o) => {
+      if (o instanceof THREE.Sprite && o.name === 'halo') this.halos.push(o);
+    });
+    const plants: PlantSpot[] = [];
+    const cars: Array<DisplayCar & { matrix: THREE.Matrix4 }> = [];
     const street = named('street');
-    for (const piece of [street, named('valet')])
+    for (const piece of [street, named('valet'), named('speedway')])
       piece?.traverse((o) => {
-        const list = o.userData.tree ? palms : o.userData.hedge ? hedges : null;
-        list?.push({ x: o.position.x, z: o.position.z });
+        // One of a merged piece's plants, or one standing on its own.
+        plants.push(...((o.userData.plants as PlantSpot[] | undefined) ?? []));
+        cars.push(...((o.userData.cars as typeof cars | undefined) ?? []));
+        const p = o.userData.plant as Plant | undefined;
+        if (p)
+          plants.push({ kind: p.kind, x: o.position.x, y: o.position.y - p.up, z: o.position.z });
       });
+    const of = (kind: Plant['kind']) => plants.filter((p) => p.kind === kind);
     if (street) {
-      this.extra(buildPalms(palms), street);
-      this.extra(buildHedges(hedges), street);
+      this.extra(buildPalms(of('palm')), street);
+      this.extra(buildTrees(of('tree')), street);
+      this.extra(buildHedges(of('bush')), street);
+      this.extra(this.displayCars(cars), street);
       this.extra(this.streetPaint(), street);
       this.extra(this.shopTrim(), street);
       this.extra(this.lampLight(), street);
@@ -270,7 +356,7 @@ export class RealLook {
 
   /** Find stand-ins for everything in a piece of the block. */
   private dress(piece: THREE.Object3D | undefined, taggedOnly = false): void {
-    if (!piece || piece.name === 'town') return;
+    if (!piece) return;
     if (piece instanceof THREE.Mesh) this.dressMesh(piece as THREE.Mesh, taggedOnly);
     // Inside the shops (and their workers) stays as it is: only the brick outside changes.
     const inShop = taggedOnly || piece.name.startsWith('shop-');
@@ -286,6 +372,7 @@ export class RealLook {
       this.hidden.push(mesh);
       return;
     }
+    if (list.some((m) => m.userData.live)) return;
     const real = list.map((m) => (taggedOnly && !finishOf(m) ? m : (this.standIn(m) ?? m)));
     if (real.every((m, i) => m === list[i])) return;
     this.swaps.push({ mesh, old, real: Array.isArray(old) ? real : real[0]! });
@@ -302,26 +389,50 @@ export class RealLook {
   private makeStandIn(m: THREE.Material): THREE.Material | undefined {
     if (m instanceof THREE.MeshBasicMaterial) {
       // Neon, lamps and lit signs shine. (The marquee's bulbs change color as they chase.)
+      if (m.transparent && !m.map) return undefined;
       if (m.blending !== THREE.NormalBlending || hex(m) === '#fff6c8') return undefined;
       // Lit shop windows glow softly, not like neon.
-      if (finishOf(m) === 'paint') {
+      if (finishOf(m) === 'paint' || hex(m) === '#ffe7a0' || hex(m) === '#2a1610') {
         const soft = m.clone();
         soft.color.multiplyScalar(0.8);
         return soft;
       }
       const lit = m.clone();
-      lit.color.multiplyScalar(m.map ? 1.25 : 2.6);
+      lit.color.multiplyScalar(m.map ? 1.12 : 2.6);
       return lit;
     }
     if (!(m instanceof THREE.MeshToonMaterial)) return undefined;
     const color = m.color.clone();
-    switch (finishOf(m)) {
+    switch (finishOf(m) ?? (m.map ? undefined : MADE_OF[hex(m)])) {
       case 'road':
+      case 'linedRoad':
         return surface('asphalt', {
           tile: 3.2,
           wet: 1,
           blotches: 0.35,
           tint: color.setScalar(1.15),
+          paint: finishOf(m) === 'linedRoad' ? m.map : null,
+        });
+      case 'dirt': {
+        const { l } = color.getHSL({ h: 0, s: 0, l: 0 });
+        return surface('dirt', {
+          tile: 2.6,
+          blotches: 0.4,
+          wet: 0.3,
+          tint: color.setScalar(THREE.MathUtils.clamp(l * 2.4, 0.6, 1.1)),
+        });
+      }
+      case 'siding':
+        return surface('siding', {
+          tile: 1.5,
+          blotches: 0.12,
+          tint: color.lerp(new THREE.Color('#b9b2a8'), 0.35).multiplyScalar(1.9),
+        });
+      case 'roof':
+        return surface('roof', {
+          tile: 3,
+          blotches: 0.25,
+          tint: color.lerp(new THREE.Color('#77757c'), 0.45).multiplyScalar(2.6),
         });
       case 'sidewalk':
         return surface('sidewalk', {
@@ -335,7 +446,11 @@ export class RealLook {
       case 'grass':
         return surface('grass', { tile: 3, blotches: 0.4, tint: color.setRGB(0.5, 0.85, 0.42) });
       case 'stucco':
-        return surface('stucco', { tile: 2.4, blotches: 0.14, tint: color.set('#9a7cb4') });
+        return surface('stucco', {
+          tile: 2.4,
+          blotches: 0.14,
+          tint: m.map ? color.set('#9a7cb4') : color.lerp(new THREE.Color('#d8cfc2'), 0.35),
+        });
       case 'brick':
         // Painted brick: the shop's color, calmed down (the photo is a mid grey, so lifted too).
         return surface('brick', {
@@ -355,6 +470,16 @@ export class RealLook {
     }
     // Printed things (signs, wallpaper) stay as drawn.
     if (m.map) return undefined;
+    const was = hex(m);
+    if (was === '#3a8fd0') return plain('#1f4653', 0.04); // the pond
+    // Fences, netting and water keep how see-through they are; the casino's doors are glass.
+    if (m.transparent && was !== '#9fe3ff')
+      return plain(color, 0.5, 0.2, {
+        transparent: true,
+        opacity: m.opacity,
+        side: m.side,
+        depthWrite: m.depthWrite,
+      });
     if (m.transparent)
       return noOutline(
         new THREE.MeshPhysicalMaterial({
@@ -365,7 +490,6 @@ export class RealLook {
           depthWrite: false,
         }),
       );
-    const was = hex(m);
     if (was === PALETTE.gold || was === PALETTE.goldDeep) return plain('#e2ab4e', 0.28, 1);
     if (was === PALETTE.velvet) return plain('#8e1f35', 0.95);
     if (was === PALETTE.ink) return plain('#1d1b22', 0.45, 0.6);
@@ -528,13 +652,12 @@ export class RealLook {
     return g;
   }
 
-  /** Real light from the block's street lamps and the casino's neon. */
+  /** Real light from the casino's neon, and from the street lamps nearest you (see moveLamps). */
   private lampLight(): THREE.Group {
     const g = new THREE.Group();
-    for (const lamp of STREET_LAMPS.filter((l) => Math.abs(l.x) <= 28 && l.z < STOREFRONT_Z)) {
-      const light = new THREE.SpotLight('#ffcf8a', 70, 13, 1.05, 0.7, 1.8);
-      light.position.set(lamp.x + lamp.ax * 1.2, 5, lamp.z + lamp.az * 1.2);
-      light.target.position.set(lamp.x + lamp.ax * 1.6, 0, lamp.z + lamp.az * 1.6);
+    for (let i = 0; i < LAMPS_LIT; i++) {
+      const light = new THREE.SpotLight('#ffcf8a', 0, 13, 1.05, 0.7, 1.8);
+      this.lampLights.push(light);
       g.add(light, light.target);
     }
     for (const x of [-11.6, 11.6]) {
@@ -543,5 +666,40 @@ export class RealLook {
       g.add(neon);
     }
     return g;
+  }
+
+  /**
+   * There are far too many street lamps to light them all, so a few lights go round with
+   * you. Each fades out as its lamp drops to the back of the queue, so none pops.
+   */
+  private moveLamps(you: { x: number; z: number }): void {
+    const near = STREET_LAMPS.map((l) => ({ l, d: Math.hypot(l.x - you.x, l.z - you.z) })).sort(
+      (a, b) => a.d - b.d,
+    );
+    const cutoff = near[LAMPS_LIT]?.d ?? Infinity;
+    this.lampLights.forEach((light, i) => {
+      const { l, d } = near[i]!;
+      light.position.set(l.x + l.ax * 1.2, 5, l.z + l.az * 1.2);
+      light.target.position.set(l.x + l.ax * 1.6, 0, l.z + l.az * 1.6);
+      light.intensity = 70 * THREE.MathUtils.clamp((cutoff - d) / 5, 0, 1);
+    });
+  }
+
+  /** The cars in the showroom and in people's garages, merged into a few meshes. */
+  private displayCars(cars: Array<DisplayCar & { matrix: THREE.Matrix4 }>): THREE.Group {
+    const all = new THREE.Group();
+    for (const car of cars) {
+      const parts = buildCarMesh(car.model, car.color);
+      dressCar(parts, car.model, car.color).show(true);
+      const unseen: THREE.Object3D[] = [];
+      parts.root.traverse((o) => {
+        if (o instanceof THREE.Mesh && !o.layers.isEnabled(0)) unseen.push(o);
+      });
+      for (const o of unseen) o.removeFromParent();
+      parts.root.applyMatrix4(car.matrix);
+      all.add(parts.root);
+    }
+    mergeStatic(all);
+    return all;
   }
 }

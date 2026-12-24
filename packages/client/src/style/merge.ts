@@ -9,11 +9,14 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { DisplayCar, Plant, PlantSpot } from './finish';
 
 type AnyMaterial = THREE.Material & {
   color?: THREE.Color;
   map?: THREE.Texture | null;
   emissive?: THREE.Color;
+  roughness?: number;
+  metalness?: number;
 };
 
 function lookOf(mesh: THREE.Mesh): string {
@@ -27,6 +30,10 @@ function lookOf(mesh: THREE.Mesh): string {
     m.opacity,
     m.side,
     m.depthWrite,
+    m.roughness ?? '',
+    m.metalness ?? '',
+    m.userData.finish ?? '',
+    m.userData.live ?? '',
     m.userData.outlineParameters?.visible ?? true,
     mesh.castShadow,
     mesh.receiveShadow,
@@ -40,6 +47,23 @@ export function mergeStatic(root: THREE.Object3D): THREE.Mesh[] {
   const toRoot = root.matrixWorld.clone().invert();
   const looks = new Map<string, { sample: THREE.Mesh; parts: THREE.BufferGeometry[] }>();
   const merged: THREE.Mesh[] = [];
+  // What the realistic look puts new models in place of: merged, nobody could tell where they were.
+  const plants: PlantSpot[] = [];
+  const cars: Array<DisplayCar & { matrix: THREE.Matrix4 }> = [];
+  root.traverse((o) => {
+    const p = o.userData.plant as Plant | undefined;
+    if (p) {
+      const at = o.getWorldPosition(new THREE.Vector3()).applyMatrix4(toRoot);
+      plants.push({ kind: p.kind, x: at.x, y: at.y - p.up, z: at.z });
+    }
+    if (o.userData.car)
+      cars.push({
+        ...(o.userData.car as DisplayCar),
+        matrix: new THREE.Matrix4().multiplyMatrices(toRoot, o.matrixWorld),
+      });
+  });
+  root.userData.plants = plants;
+  root.userData.cars = cars;
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh) || Array.isArray(o.material)) return;
     if (o.userData.dynamic || !o.geometry.attributes.uv || !o.geometry.attributes.normal) return;

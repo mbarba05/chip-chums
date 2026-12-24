@@ -112,18 +112,23 @@ export class DrunkPass {
 
   /**
    * Draw a frame. `draw` renders the scene to whatever target is current;
-   * when the effect is on, that's our offscreen target.
+   * when the effect is on, that's our offscreen target. (Or it draws the scene
+   * somewhere of its own, and returns that picture.)
    */
-  render(draw: () => void, time: number): void {
-    if (!this.active) return draw();
+  render(draw: () => THREE.Texture | void, time: number): void {
+    if (!this.active) {
+      draw();
+      return;
+    }
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     if (this.target.width !== size.x || this.target.height !== size.y) {
       this.target.setSize(size.x, size.y);
     }
     this.renderer.setRenderTarget(this.target);
-    draw();
+    const picture = draw();
     this.renderer.setRenderTarget(null);
     const u = this.material.uniforms;
+    u.tScene!.value = picture ?? this.target.texture;
     u.uTime!.value = time;
     u.uAmount!.value = this.amount;
     u.uSleep!.value = this.sleep;

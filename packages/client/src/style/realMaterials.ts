@@ -16,7 +16,7 @@ const files = import.meta.glob<string>('../assets/real/*.webp', {
 });
 export const assetUrl = (name: string): string => files[`../assets/real/${name}.webp`]!;
 
-type Surface = 'asphalt' | 'sidewalk' | 'brick' | 'stucco' | 'grass';
+type Surface = 'asphalt' | 'sidewalk' | 'brick' | 'stucco' | 'grass' | 'siding' | 'roof' | 'dirt';
 
 /** Textures start empty; `loadTextures` fills them in the first time the look is switched on. */
 const pending = new Map<string, THREE.Texture>();
@@ -72,6 +72,8 @@ interface SurfaceOptions {
   wet?: number;
   /** How much the slow noise lightens and darkens it. */
   blotches?: number;
+  /** A cartoon road's own texture: its bright parts are the paint, laid over this surface. */
+  paint?: THREE.Texture | null;
 }
 
 /** A photo-textured surface, laid out in world space. */
@@ -85,27 +87,55 @@ export function surface(name: Surface, o: SurfaceOptions): THREE.MeshStandardMat
     roughnessMap: arm,
     aoMap: arm,
   });
+  const { paint } = o;
   const wet = (o.wet ?? 0).toFixed(2);
   const blotches = (o.blotches ?? 0.3).toFixed(2);
   m.onBeforeCompile = (shader) => {
+    if (paint) {
+      paint.updateMatrix();
+      shader.uniforms.uPaint = { value: paint };
+      shader.uniforms.uPaintMatrix = { value: paint.matrix };
+    }
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRealPos;')
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vRealPos;
+        ${paint ? 'uniform mat3 uPaintMatrix; varying vec2 vPaintUv;' : ''}`,
+      )
       .replace(
         '#include <uv_vertex>',
         `#include <uv_vertex>
         vRealPos = (modelMatrix * vec4(position, 1.0)).xyz;
         vec3 realN = abs(normalize(mat3(modelMatrix) * normal));
-        vec2 realUv = realN.y > 0.5 ? vRealPos.xz : realN.x > realN.z ? vRealPos.zy : vRealPos.xy;
+        vec2 realUv = realN.y > 0.5
+          // On a slope the picture's up runs up the slope (rows of slates run along the eaves).
+          ? (realN.x > 0.1 && realN.x > realN.z ? vRealPos.zx : vRealPos.xz)
+          : realN.x > realN.z ? vRealPos.zy : vRealPos.xy;
         realUv /= ${o.tile.toFixed(3)};
-        vMapUv = vNormalMapUv = vRoughnessMapUv = vAoMapUv = realUv;`,
+        vMapUv = vNormalMapUv = vRoughnessMapUv = vAoMapUv = realUv;
+        ${paint ? 'vPaintUv = (uPaintMatrix * vec3(uv, 1.0)).xy;' : ''}`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${NOISE}`)
+      .replace(
+        '#include <common>',
+        `#include <common>
+        ${NOISE}
+        ${paint ? 'uniform sampler2D uPaint; varying vec2 vPaintUv;' : ''}`,
+      )
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
         vec2 realAt = vRealPos.xz + vRealPos.y * vec2(0.7, 1.0);
         diffuseColor.rgb *= 1.0 + ${blotches} * (realFbm(realAt * 0.35) - 0.5) * 2.0;
+        ${
+          paint
+            ? `vec3 paintColor = texture2D(uPaint, vPaintUv).rgb;
+        float painted = smoothstep(0.1, 0.35, max(paintColor.r, max(paintColor.g, paintColor.b)));
+        painted *= 0.55 + 0.4 * smoothstep(0.3, 0.55, realFbm(vRealPos.xz * 3.0));
+        diffuseColor.rgb = mix(diffuseColor.rgb, paintColor * 0.8, painted);`
+            : ''
+        }
         float realWet = ${wet} * smoothstep(0.55, 0.68, realFbm(vRealPos.xz * 0.22));
         diffuseColor.rgb *= 1.0 - 0.55 * realWet;`,
       )
@@ -121,7 +151,7 @@ export function surface(name: Surface, o: SurfaceOptions): THREE.MeshStandardMat
       );
   };
   // Different settings make different shaders.
-  m.customProgramCacheKey = () => `real|${o.tile}|${wet}|${blotches}`;
+  m.customProgramCacheKey = () => `real|${o.tile}|${wet}|${blotches}|${Boolean(paint)}`;
   return noOutline(m);
 }
 
