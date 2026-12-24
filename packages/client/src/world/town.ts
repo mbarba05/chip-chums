@@ -346,6 +346,68 @@ function addPaintball(g: THREE.Group): void {
 // ------------------------------------------------------------------ Chip Range
 
 /**
+ * The bank behind the targets: a long, uneven grassy hill that runs down to the ground all
+ * round, its face worn to bare earth where the shots land.
+ */
+function addBerm(g: THREE.Group, minX: number, maxX: number, minZ: number, maxZ: number): void {
+  const CELL = 0.4;
+  const nx = Math.round((maxX - minX) / CELL);
+  const nz = Math.round((maxZ - minZ) / CELL);
+  const ease = (t: number) => THREE.MathUtils.smoothstep(t, 0, 1);
+  // Slow waves of different lengths: lumps that don't seem to repeat.
+  const lumps = (x: number, z: number) =>
+    Math.sin(x * 0.31 + 1) * 0.5 +
+    Math.sin(x * 0.83 + z * 0.6) * 0.3 +
+    Math.sin(x * 1.9 - z * 1.3 + 2) * 0.2;
+  const height = (x: number, z: number) => {
+    const ends = ease(Math.min(x - minX, maxX - x) / 8);
+    const front = ease((maxZ - z) / 3.9);
+    const back = ease((z - minZ) / 2.6);
+    return Math.max(0, front * back * ends * (3.3 + lumps(x, z) * 0.45));
+  };
+  const positions: number[] = [];
+  for (let j = 0; j <= nz; j++)
+    for (let i = 0; i <= nx; i++) {
+      const x = minX + ((maxX - minX) * i) / nx;
+      const z = minZ + ((maxZ - minZ) * j) / nz;
+      positions.push(x, height(x, z), z);
+    }
+  // Bare earth in a ragged patch behind each lane, at the height the targets stand.
+  const worn = (x: number, z: number) =>
+    RANGE_LANES.some((lane) => {
+      const across = (x - lane.x) / 3;
+      const up = (height(x, z) - 1.5) / 1.05;
+      return z > (minZ + maxZ) / 2 && Math.hypot(across, up) < 0.85 + lumps(x * 2, z * 2) * 0.3;
+    });
+  const grass: number[] = [];
+  const earth: number[] = [];
+  for (let j = 0; j < nz; j++)
+    for (let i = 0; i < nx; i++) {
+      const a = j * (nx + 1) + i;
+      const c = a + nx + 1;
+      for (const tri of [
+        [a, c, a + 1],
+        [a + 1, c, c + 1],
+      ]) {
+        const mid = (k: number) => tri.reduce((sum, v) => sum + positions[v * 3 + k]!, 0) / 3;
+        (worn(mid(0), mid(2)) ? earth : grass).push(...tri);
+      }
+    }
+  const all = new THREE.BufferGeometry();
+  all.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  all.setIndex([...grass, ...earth]);
+  all.computeVertexNormals();
+  for (const [index, color] of [
+    [grass, '#3f7a46'],
+    [earth, '#7a5a3a'],
+  ] as const) {
+    const piece = all.clone();
+    piece.setIndex(index);
+    addMesh(g, piece, noOutline(toon(color)), { x: 0, y: 0, z: 0 });
+  }
+}
+
+/**
  * Chip Range: a gravel yard behind a long wooden counter (the firing line), split into
  * lanes by low partitions with a number over each; a grassy range out front with distance
  * boards, and a high earth berm at the back to stop the shots. A fence round it, open to
@@ -381,13 +443,7 @@ function addRange(g: THREE.Group): void {
       );
       m.rotation.x = -Math.PI / 2;
     }
-  // The berm: a long bank of earth across the back (a log of earth, half sunk in the ground).
-  const berm = addMesh(g, new THREE.CylinderGeometry(4, 4, w - 1, 8), toon('#7a5a3a'), {
-    x: cx,
-    y: -0.6,
-    z: minZ + 3.5,
-  });
-  berm.rotation.z = Math.PI / 2;
+  addBerm(g, minX + 0.6, maxX - 0.6, minZ + 0.5, minZ + 6.6);
   // The counter: one long bench along the firing line.
   const wood = toon('#9a6a3a');
   addMesh(g, new THREE.BoxGeometry(w - 4, 1.05, 0.7), wood, { x: cx, y: 0.525, z: RANGE_LINE_Z });

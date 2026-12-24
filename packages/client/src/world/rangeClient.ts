@@ -2,7 +2,7 @@
  * Shooting a round at Chip Range (see the shared range.ts). The camera stands behind your
  * lane looking downrange; a crosshair follows the mouse and a click fires. Targets flip up
  * and down on the round's schedule (from its seed, the same one the server checks hits
- * against), some sliding side to side. A toy blaster sits in the corner of the view and
+ * against), some sliding side to side. A pistol sits in the corner of the view and
  * kicks with every shot.
  */
 import * as THREE from 'three';
@@ -23,6 +23,7 @@ import {
 import { canvasTexture, noOutline, toon } from '../style/toon';
 import { sound } from '../audio/sound';
 import { h } from '../ui/dom';
+import { buildPistol } from './guns';
 import type { CameraShot } from '../engine/orbitCamera';
 
 /** How high a target's middle stands. */
@@ -72,7 +73,8 @@ export class RangeClient {
   } | null = null;
   private readonly face = noOutline(toon('#ffffff', { map: bullseye() }));
   private readonly post = toon('#6b4a2f');
-  private readonly blaster = buildBlaster();
+  private readonly pistol = buildPistol();
+  private readonly blaster = this.pistol.group;
   private readonly ray = new THREE.Raycaster();
   private aim = { x: 0, y: 0 };
   private kick = 0;
@@ -223,7 +225,7 @@ export class RangeClient {
     return over;
   }
 
-  /** The toy blaster: low on the right of the view, pointing where you aim. */
+  /** The pistol: low on the right of the view, pointing where you aim. */
   private placeBlaster(): void {
     const cam = this.camera;
     const rect = this.canvas.getBoundingClientRect();
@@ -237,12 +239,14 @@ export class RangeClient {
     const down = new THREE.Vector3().crossVectors(right, forward).normalize().negate();
     const at = cam.position
       .clone()
-      .addScaledVector(forward, 0.75 - this.kick * 0.08)
-      .addScaledVector(right, 0.32)
-      .addScaledVector(down, 0.28);
+      .addScaledVector(forward, 0.5 - this.kick * 0.04)
+      .addScaledVector(right, 0.14)
+      .addScaledVector(down, 0.13);
     this.blaster.position.copy(at);
     this.blaster.lookAt(at.clone().add(this.ray.ray.direction));
-    this.blaster.rotateX(this.kick * 0.25);
+    // The muzzle jumps, and the slide snaps back.
+    this.blaster.rotateX(-this.kick * 0.3);
+    this.pistol.slide.position.z = -0.045 * Math.max(0, this.kick * 2 - 1);
   }
 
   /** The server's settled up: show how it went, and put everything away. */
@@ -279,29 +283,4 @@ export class RangeClient {
     const at = RANGE_LANES[lane];
     if (at) sound.play('shot', { at: { x: at.x, z: at.z, level: 0 } });
   }
-}
-
-/** A chunky toy blaster: orange body, teal barrel, a little sight on top. */
-export function buildBlaster(): THREE.Group {
-  const g = new THREE.Group();
-  const body = toon('#ff8a3d');
-  const trim = toon('#3cc6c0');
-  const dark = toon('#2a1f3d');
-  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(x, y, z);
-    m.castShadow = false;
-    g.add(m);
-    return m;
-  };
-  // lookAt points -z at the target... the group's +z faces where it looks, so build along +z.
-  add(new THREE.BoxGeometry(0.09, 0.1, 0.26), body, 0, 0, 0);
-  const barrel = add(new THREE.CylinderGeometry(0.03, 0.035, 0.22, 12), trim, 0, 0.015, 0.22);
-  barrel.rotation.x = Math.PI / 2;
-  add(new THREE.BoxGeometry(0.06, 0.14, 0.07), dark, 0, -0.1, -0.07).rotation.x = -0.35;
-  add(new THREE.BoxGeometry(0.02, 0.03, 0.05), trim, 0, 0.065, 0.06);
-  g.traverse((o) => {
-    o.renderOrder = 10;
-  });
-  return g;
 }

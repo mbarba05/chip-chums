@@ -391,6 +391,7 @@ export class Game {
       now: () => this.clock.now(),
       // The orbit camera sits behind, looking forward: we look the opposite way it sits.
       look: () => ({ yaw: this.orbit.state.yaw + Math.PI, pitch: -this.orbit.state.pitch }),
+      tellPosition: () => this.sendPosition(),
       feet: () => this.player.rig.root.position,
       send: (message) => this.conn?.send(message),
     });
@@ -1897,13 +1898,17 @@ export class Game {
     this.sendTimer += dt;
     if (this.sendTimer >= 1 / SEND_RATE) {
       this.sendTimer = 0;
-      const { x, z, rotY } = this.player;
-      const last = this.lastSent;
-      if (x !== last.x || z !== last.z || Math.abs(rotY - last.rotY) > 0.01) {
-        conn.send({ type: 'move', x, z, rotY, seq: ++this.seq });
-        this.lastSent = { x, z, rotY };
-      }
+      this.sendPosition();
     }
+  }
+
+  /** Tell the server where we are, if that's changed. */
+  private sendPosition(): void {
+    const { x, z, rotY } = this.player;
+    const last = this.lastSent;
+    if (x === last.x && z === last.z && Math.abs(rotY - last.rotY) <= 0.01) return;
+    this.conn?.send({ type: 'move', x, z, rotY, seq: ++this.seq });
+    this.lastSent = { x, z, rotY };
   }
 }
 

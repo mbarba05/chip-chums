@@ -30,9 +30,26 @@ describe('a paintball in three dimensions', () => {
   });
 
   it('goes over someone crouched when aimed at standing height, not at their middle', () => {
-    expect(paintRay(from, east, [target(6, true)], [], 0.05).hit).toBeNull();
+    expect(paintRay(from, east, [target(6, true)], [], 0.12).hit).toBeNull();
     const low = pitchAt(6, PAINT_EYE, true);
     expect(paintRay(from, east, [target(6, true)], [], low).hit).toBe('them');
+  });
+
+  it('counts a ball to the head, or coming down on top of it', () => {
+    const atHeight = (y: number, d = 6) => Math.atan2(y - PAINT_EYE, d);
+    expect(paintRay(from, east, [target(6)], [], atHeight(2.2)).hit).toBe('them');
+    expect(paintRay(from, east, [target(6, true)], [], atHeight(1.85)).hit).toBe('them');
+    // From up high, over the near edge of them and down onto the top.
+    const steep = paintRay(from, east, [target(3)], [], atHeight(2.3, 3), 4);
+    expect(steep.hit).toBeNull();
+    expect(paintRay(from, east, [target(3)], [], -Math.atan2(4 - 2.3, 3), 4).hit).toBe('them');
+  });
+
+  it('lets a ball past the slope of a wedge, but not through it', () => {
+    const wedge = { x: from.x + 4, z: from.z, r: 1, h: 2, tip: 2 };
+    const beside = { ...wedge, z: from.z + 0.7 };
+    expect(paintRay(from, east, [target(8)], [wedge]).hit).toBeNull();
+    expect(paintRay(from, east, [target(8)], [beside]).hit).toBe('them');
   });
 
   it('clears a low bunker when aimed high enough, but not a tall one', () => {

@@ -787,23 +787,36 @@ export const PAINT_BUNKERS: PaintBunker[] = (
 /** How tall each kind of bunker stands (a ball aimed high enough sails over). */
 const BUNKER_HEIGHT: Record<PaintBunker['kind'], number> = {
   can: 2.6,
-  wedge: 1.6,
+  wedge: 2,
   barrel: 1.1,
   wall: 1.5,
 };
-/** Each bunker as the circles that stop paint (walls: a row of them), and how tall it is. */
-export const PAINT_COVER: (Circle & { h: number })[] = PAINT_BUNKERS.flatMap<
-  Circle & { h: number }
->((b) =>
-  b.kind === 'wall'
-    ? Array.from({ length: Math.round(b.length / 1.2) + 1 }, (_, i) => {
-        const t = (i / Math.round(b.length / 1.2) - 0.5) * (b.length - 0.6);
-        const h: number = BUNKER_HEIGHT.wall;
-        return b.along === 'x'
-          ? { x: b.x + t, z: b.z, r: 0.6, h }
-          : { x: b.x, z: b.z + t, r: 0.6, h };
-      })
-    : [{ x: b.x, z: b.z, r: b.r, h: BUNKER_HEIGHT[b.kind] }],
+/** What stops paint: a round thing this tall; with a `tip`, one narrowing to a point that high. */
+export type PaintCover = Circle & { h: number; tip?: number };
+
+/** A wall as a row of circles about `gap` apart, reaching `past` beyond its ends. */
+function wallCircles(
+  b: Extract<PaintBunker, { kind: 'wall' }>,
+  r: number,
+  gap: number,
+  past: number,
+): PaintCover[] {
+  const n = Math.round(b.length / gap);
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const t = (i / n - 0.5) * (b.length + 2 * (past - r));
+    const at = b.along === 'x' ? { x: b.x + t, z: b.z } : { x: b.x, z: b.z + t };
+    return { ...at, r, h: BUNKER_HEIGHT.wall };
+  });
+}
+/** The bunkers as they stop paint: just where they're drawn, so what looks like a hit is one. */
+export const PAINT_COVER: PaintCover[] = PAINT_BUNKERS.flatMap<PaintCover>((b) => {
+  if (b.kind === 'wall') return wallCircles(b, 0.5, 0.4, 0);
+  const h = BUNKER_HEIGHT[b.kind];
+  return [{ x: b.x, z: b.z, r: b.r, h, ...(b.kind === 'wedge' ? { tip: h } : {}) }];
+});
+/** The bunkers as they stop feet. */
+const PAINT_OBSTACLES: Circle[] = PAINT_BUNKERS.flatMap<Circle>((b) =>
+  b.kind === 'wall' ? wallCircles(b, 0.6, 1.2, 0.3) : [{ x: b.x, z: b.z, r: b.r }],
 );
 /** Where players come back in after being tagged: round the edge of the field. */
 export const PAINT_SPAWNS = [
@@ -1504,7 +1517,7 @@ export const CASINO_FLOOR: AreaLayout = {
     ...SHOP_INTERIORS.flatMap((s) => s.obstacles),
     // The paintball field's bunkers (a critter's half-width more, so you stop at their edge),
     // and the sign-up desk.
-    ...PAINT_COVER.map((c) => ({ ...c, r: c.r + 0.35 })),
+    ...PAINT_OBSTACLES.map((c) => ({ x: c.x, z: c.z, r: c.r + 0.35 })),
     { ...PAINT_DESK, r: 1.2 },
     { x: PAINT_DESK.x + 1.6, z: PAINT_DESK.z, r: 1.2 },
     // The food court: stall counters with the cook's space behind, and the café tables.
