@@ -38,6 +38,7 @@ import { buildSpeedway, type SpeedwayScene } from './speedway';
 import { buildTown } from './town';
 import { buildValetLot } from './valetLot';
 import { UPPER_WALL_HEIGHT } from './upstairs';
+import { finish } from '../style/finish';
 import { Searchlight, addBladeSign } from './frontGlow';
 import {
   casinoWallpaper,
@@ -226,7 +227,10 @@ function buildLowerFacade(
   const inside = noOutline(toon('#ffffff', { map: casinoWallpaper([(right - left) / 2.4, 3]) }));
   const piece = (x0: number, x1: number, y0: number, y1: number) => {
     const outside = noOutline(
-      toon('#ffffff', { map: facadeTexture([(x1 - x0) / 6, (y1 - y0) / STOREY_HEIGHT]) }),
+      finish(
+        toon('#ffffff', { map: facadeTexture([(x1 - x0) / 6, (y1 - y0) / STOREY_HEIGHT]) }),
+        'stucco',
+      ),
     );
     addMesh(
       wall,
@@ -458,7 +462,9 @@ function buildUpperFacade(
   const piece = (x0: number, x1: number, y0: number, y1: number) => {
     const w = x1 - x0;
     const h = y1 - y0;
-    const outside = noOutline(toon('#ffffff', { map: facadeTexture([w / 6, h / STOREY_HEIGHT]) }));
+    const outside = noOutline(
+      finish(toon('#ffffff', { map: facadeTexture([w / 6, h / STOREY_HEIGHT]) }), 'stucco'),
+    );
     const inside = noOutline(toon('#ffffff', { map: loungeWallpaper([w / 2.4, h / 3.9]) }));
     addMesh(
       wall,
@@ -643,7 +649,7 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
 
   // Grass under everything, then sidewalks and the road on top.
   // (Out west past the end of town, and north past Ash Street, too.)
-  flat(420, 400, noOutline(toon('#22382c')), -70, 80, -0.12);
+  flat(420, 400, noOutline(finish(toon('#22382c'), 'grass')), -70, 80, -0.12);
   const tiles = (repeat: [number, number]) =>
     canvasTexture(
       64,
@@ -661,7 +667,7 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
   flat(
     LONG,
     nearDepth,
-    noOutline(toon('#ffffff', { map: tiles([LONG / 2, nearDepth / 2]) })),
+    noOutline(finish(toon('#ffffff', { map: tiles([LONG / 2, nearDepth / 2]) }), 'sidewalk')),
     0,
     front + nearDepth / 2,
     0.004,
@@ -670,7 +676,7 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
   flat(
     LONG,
     farDepth,
-    noOutline(toon('#ffffff', { map: tiles([LONG / 2, farDepth / 2]) })),
+    noOutline(finish(toon('#ffffff', { map: tiles([LONG / 2, farDepth / 2]) }), 'sidewalk')),
     0,
     ROAD.maxZ + farDepth / 2,
     0.004,
@@ -694,7 +700,7 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
   flat(
     LONG,
     roadDepth,
-    noOutline(toon('#ffffff', { map: asphalt })),
+    noOutline(finish(toon('#ffffff', { map: asphalt }), 'road')),
     0,
     (ROAD.minZ + ROAD.maxZ) / 2,
     0.002,
@@ -707,13 +713,13 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
   flat(
     4,
     roadDepth - 1,
-    noOutline(toon('#ffffff', { map: zebra, transparent: true })),
+    noOutline(finish(toon('#ffffff', { map: zebra, transparent: true }), 'paint')),
     doorX,
     (ROAD.minZ + ROAD.maxZ) / 2,
     0.006,
   );
   // Curbs.
-  const curb = toon('#b9b4cc');
+  const curb = finish(toon('#b9b4cc'), 'concrete');
   // The near curb stops where the valet drive turns in and out.
   const driveLeft = VALET_DRIVE.x - VALET_DRIVE.rx - 0.3;
   const driveRight = VALET_DRIVE.x + VALET_DRIVE.rx + 0.3;
@@ -845,11 +851,16 @@ function addShops(g: THREE.Group, frontZ: number): ShopModel[] {
     const inside = SHOP_INTERIORS.find((s) => 'station' in shop && s.kind === shop.station);
     if (inside) open.push(buildShopInterior(g, inside, { color: shop.color, height }));
     else
-      addMesh(g, new THREE.BoxGeometry(width - 0.3, height, depth), toon(shop.color), {
-        x,
-        y: height / 2,
-        z,
-      });
+      addMesh(
+        g,
+        new THREE.BoxGeometry(width - 0.3, height, depth),
+        finish(toon(shop.color), 'brick'),
+        {
+          x,
+          y: height / 2,
+          z,
+        },
+      );
     addMesh(g, new THREE.BoxGeometry(width, 0.5, depth + 0.4), toon('#2a1838'), {
       x,
       y: height + 0.25,
@@ -881,7 +892,7 @@ function addShops(g: THREE.Group, frontZ: number): ShopModel[] {
       addMesh(
         g,
         new THREE.PlaneGeometry(5.4, 3.2),
-        noOutline(new THREE.MeshBasicMaterial({ map: window })),
+        noOutline(finish(new THREE.MeshBasicMaterial({ map: window }), 'paint')),
         {
           x: x - 1.8,
           y: 2.4,
@@ -904,7 +915,7 @@ function addShops(g: THREE.Group, frontZ: number): ShopModel[] {
     const awning = addMesh(
       g,
       new THREE.BoxGeometry(width - 1, 0.15, 2),
-      toon('#ffffff', { map: stripes }),
+      finish(toon('#ffffff', { map: stripes }), 'canvas'),
       {
         x,
         y: 4.6,
@@ -1009,8 +1020,8 @@ function addRoadblocks(g: THREE.Group): void {
 
 /** Hedges along the lawns beside the casino, and round trees behind them (clear of the wings). */
 function addHedgesAndTrees(g: THREE.Group, front: number, layout: AreaLayout): void {
-  const leaf = toon('#3fbf6e');
-  const dark = toon('#2f9a57');
+  const leaf = finish(toon('#3fbf6e'), 'hidden');
+  const dark = finish(toon('#2f9a57'), 'hidden');
   for (const side of [-1, 1]) {
     for (let x = 20.2; x < TOWN_EDGE; x += 1.3) {
       // A gap for the car dealership's showroom.
@@ -1021,7 +1032,7 @@ function addHedgesAndTrees(g: THREE.Group, front: number, layout: AreaLayout): v
         x: side * x,
         y: 0.5,
         z: front + 0.1,
-      });
+      }).userData.hedge = true;
     }
     for (const [tx, tz] of [
       [25, 8],
@@ -1042,11 +1053,16 @@ function addHedgesAndTrees(g: THREE.Group, front: number, layout: AreaLayout): v
         [0, -2.5],
       ] as const;
       if (crown.some(([dx, dz]) => isIndoors(layout, side * tx + dx, tz + dz))) continue;
-      addMesh(g, new THREE.CylinderGeometry(0.3, 0.4, 2.6, 8), toon(PALETTE.woodDark), {
-        x: side * tx,
-        y: 1.3,
-        z: tz,
-      });
+      addMesh(
+        g,
+        new THREE.CylinderGeometry(0.3, 0.4, 2.6, 8),
+        finish(toon(PALETTE.woodDark), 'hidden'),
+        {
+          x: side * tx,
+          y: 1.3,
+          z: tz,
+        },
+      ).userData.tree = true;
       addMesh(g, new THREE.IcosahedronGeometry(2, 0), leaf, { x: side * tx, y: 3.6, z: tz });
       addMesh(g, new THREE.IcosahedronGeometry(1.3, 0), dark, {
         x: side * tx + 0.6,
@@ -1064,13 +1080,31 @@ const CITY_ABOVE = 34;
 /** How many times the band's picture goes round. */
 const CITY_REPEAT = 3;
 
+/** The far-off city's colors: its two rows of towers, the haze (r, g, b), and the ground (the fog's color). */
+export interface CityColors {
+  far: string;
+  farWindows: string[];
+  near: string;
+  haze: string;
+  hazeStrength: number;
+  ground: string;
+}
+const NIGHT_CITY: CityColors = {
+  far: '#3d2659',
+  farWindows: ['#7a5a96', '#8e6aa8'],
+  near: '#23153a',
+  haze: '196, 87, 122',
+  hazeStrength: 0.35,
+  ground: '#1a1026',
+};
+
 /**
  * The city beyond the town: a painted band of towers round the horizon, lit windows and
  * all, nearer ones dark against farther ones in the haze. It moves with the sky (always
  * the same distance away), so it never fades into the fog, sits in the way, or blinks out
  * past the camera's reach the way solid towers out there would. One draw call.
  */
-function buildCityBand(): THREE.Mesh {
+export function buildCityBand(colors: CityColors = NIGHT_CITY): THREE.Mesh {
   const W = 2048;
   const H = 320;
   const tex = canvasTexture(W, H, (c, w, h) => {
@@ -1127,15 +1161,15 @@ function buildCityBand(): THREE.Mesh {
       }
     };
     // The far row, pale in the haze; then the near row, darker, with more windows lit.
-    row('#3d2659', 60, 150, 0.12, ['#7a5a96', '#8e6aa8'], false);
-    row('#23153a', 25, 105, 0.28, ['#ffd98a', '#ffe9b8', '#ff8ac8', '#8fe3ff'], true);
+    row(colors.far, 60, 150, 0.12, colors.farWindows, false);
+    row(colors.near, 25, 105, 0.28, ['#ffd98a', '#ffe9b8', '#ff8ac8', '#8fe3ff'], true);
     // Haze along the horizon, and the ground below it the fog's color.
     const haze = c.createLinearGradient(0, horizon - 40, 0, horizon);
-    haze.addColorStop(0, 'rgba(196, 87, 122, 0)');
-    haze.addColorStop(1, 'rgba(196, 87, 122, 0.35)');
+    haze.addColorStop(0, `rgba(${colors.haze}, 0)`);
+    haze.addColorStop(1, `rgba(${colors.haze}, ${colors.hazeStrength})`);
     c.fillStyle = haze;
     c.fillRect(0, horizon - 40, w, 40);
-    c.fillStyle = '#1a1026';
+    c.fillStyle = colors.ground;
     c.fillRect(0, horizon, w, h - horizon);
   });
   tex.wrapS = THREE.RepeatWrapping;

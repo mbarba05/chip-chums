@@ -17,6 +17,7 @@ import {
   STREET,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
+import { finish, type Finish } from '../style/finish';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 
 /** Pixels per meter on the painted lot. */
@@ -336,14 +337,14 @@ export const VALET_ISLAND = { rx: 6, rz: 1 };
 function addDrive(g: THREE.Group): void {
   const D = VALET_DRIVE;
   const outer = { rx: D.rx, rz: D.rz };
-  const band = (geo: THREE.BufferGeometry, color: string, y: number) => {
-    const m = new THREE.Mesh(geo, noOutline(toon(color)));
+  const band = (geo: THREE.BufferGeometry, color: string, y: number, look: Finish = 'paint') => {
+    const m = new THREE.Mesh(geo, noOutline(finish(toon(color), look)));
     m.position.y = y;
     m.receiveShadow = true;
     g.add(m);
     return m;
   };
-  band(ellipseBand(VALET_ISLAND, outer), '#2e2a3a', 0.007);
+  band(ellipseBand(VALET_ISLAND, outer), '#2e2a3a', 0.007, 'road');
   // A lane line round the middle, dashed.
   for (let i = 0; i < 14; i++) {
     const a = ((i + 0.25) / 14) * Math.PI;
@@ -362,16 +363,17 @@ function addDrive(g: THREE.Group): void {
   // The curb round the outside, red where guests stop at the doors.
   const edge = { rx: D.rx + 0.3, rz: D.rz + 0.3 };
   const doors = Math.acos(8 / D.rx); // the stretch within 8 m of the middle
-  band(ellipseBand(outer, edge), '#b9b4cc', 0.05);
+  band(ellipseBand(outer, edge), '#b9b4cc', 0.05, 'concrete');
   band(ellipseBand(outer, edge, doors, Math.PI - doors, 24), PALETTE.red, 0.055);
   // The island: a raised bed of grass with flowers and a little hedge.
-  band(ellipseBand({ rx: 0, rz: 0 }, VALET_ISLAND), '#b9b4cc', 0.1);
+  band(ellipseBand({ rx: 0, rz: 0 }, VALET_ISLAND), '#b9b4cc', 0.1, 'concrete');
   band(
     ellipseBand({ rx: 0, rz: 0 }, { rx: VALET_ISLAND.rx - 0.25, rz: VALET_ISLAND.rz - 0.2 }),
     '#4fbf5a',
     0.12,
+    'grass',
   );
-  const leaf = toon('#2f9a4a');
+  const leaf = finish(toon('#2f9a4a'), 'hidden');
   const petals = ['#ff7aa8', '#ffd84d', '#f3f0ff', '#b58cff'].map((c) => toon(c));
   for (let i = 0; i < 9; i++) {
     const lx = (i - 4) * 1.15;
@@ -380,7 +382,7 @@ function addDrive(g: THREE.Group): void {
       x: D.x + lx,
       y: 0.32,
       z: D.z - depth * 0.45,
-    });
+    }).userData.hedge = true;
     addMesh(g, new THREE.SphereGeometry(0.12, 8, 6), petals[i % petals.length]!, {
       x: D.x + lx + 0.22,
       y: 0.56,

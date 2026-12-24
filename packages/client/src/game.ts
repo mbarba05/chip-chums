@@ -49,6 +49,7 @@ import { Input } from './engine/input';
 import { OrbitCamera, reachInBox, type CameraShot } from './engine/orbitCamera';
 import { DrunkPass } from './engine/drunkPass';
 import { createRenderer } from './engine/renderer';
+import { RealLook } from './world/realLook';
 import { WallFader } from './engine/wallFader';
 import { DrinkHud } from './drinks/drinkHud';
 import {
@@ -119,7 +120,7 @@ const sitLift = (height: number) => height - 0.53;
 const CASINO_FLOOR_EDGE = 14.2;
 
 const HINT =
-  'WASD walk · Shift sprint · Space jump · drag to look · scroll to zoom · E interact · F slap · M map · Enter chat · 1–6 emotes';
+  'WASD walk · Shift sprint · Space jump · drag to look · scroll to zoom · E interact · F slap · M map · G old/new look · Enter chat · 1–6 emotes';
 const PERCHED_HINT = 'Esc or WASD to stand up · drag to look · Enter chat · 1–6 emotes';
 /** How often to re-sync the server clock while in a lobby. */
 const PING_INTERVAL_MS = 10_000;
@@ -188,6 +189,8 @@ export class Game {
   private readonly drinks: Drinks;
   private readonly drinkHud: DrinkHud;
   private readonly drunkPass: DrunkPass;
+  /** The realistic look being tried out on the casino's block (G switches it). */
+  private readonly real: RealLook;
   private effectSetting: EffectSetting = loadEffectSetting();
   /** Was the player at the cashier last frame (so the attendant waves once per visit)? */
   private atCashier = false;
@@ -272,7 +275,10 @@ export class Game {
     this.scene.fog = new THREE.Fog('#1a1026', 35, 70);
     this.casino = buildCasino(CASINO_FLOOR);
     this.scene.add(this.casino.root);
+    // Before the fader, so the new look's walls fade too.
+    this.real = new RealLook(this.renderer, this.scene, this.camera, this.outline, this.casino);
     for (const piece of this.casino.outside?.fadeables ?? []) this.fader.add(piece);
+    this.real.start();
 
     this.input = new Input(this.renderer.domElement);
     this.orbit = new OrbitCamera(this.camera, this.casino.cameraBlockers);
@@ -1551,6 +1557,15 @@ export class Game {
       const rig = this.townsfolk.find(id)?.rig;
       if (rig) this.knockouts.apply(id, rig, time);
     }
+    if (inLobby && this.input.wasPressed('KeyG')) {
+      this.real.toggle();
+      toast(
+        this.ui,
+        this.real.on ? 'New look on · G for the old one' : 'Old look · G for the new one',
+      );
+    }
+    this.cars.fleet.setRealIfChanged(this.real.on);
+    this.real.update(dt, focus.z > CASINO_FLOOR_EDGE, this.camera.position);
     this.casino.followShadow(focus);
     this.casino.update(time, dt);
     this.drinks.update(time);
@@ -1569,7 +1584,8 @@ export class Game {
       { x: focus.x, z: focus.z, level: this.player.level },
       inLobby && focus.z > CASINO_FLOOR_EDGE,
     );
-    this.drunkPass.render(() => this.outline.render(this.scene, this.camera), time);
+    if (this.real.on && !this.drunkPass.active) this.real.render();
+    else this.drunkPass.render(() => this.outline.render(this.scene, this.camera), time);
     this.input.endFrame();
   }
 

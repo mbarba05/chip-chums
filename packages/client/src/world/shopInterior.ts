@@ -17,6 +17,7 @@ import {
   GYM_EQUIPMENT,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
+import { finish } from '../style/finish';
 import { buildCharacter, type CharacterLook, type CharacterRig } from '../characters/character';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 
@@ -104,7 +105,7 @@ export function buildShopInterior(
   const { x } = shop;
   const left = x - width / 2;
   const right = x + width / 2;
-  const outside = toon(look.color);
+  const outside = finish(toon(look.color), 'brick');
   const inside = toon(theme.wall);
   const blockers: THREE.Object3D[] = [];
 

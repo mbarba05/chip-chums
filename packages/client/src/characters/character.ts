@@ -219,6 +219,8 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
         y: 0.45 + 0.05 * k,
       });
       ear.rotation.z = -side * 0.4;
+      // No ear casts a shadow: with the sun low, they fall on the head and look like eyes.
+      ear.castShadow = false;
       // Pink inside, and dark tips on a fox.
       addMesh(ear, new THREE.ConeGeometry(0.11 * k, 0.26 * k, 10), noOutline(toon(parts.accent)), {
         y: -0.03 * k,
@@ -227,7 +229,7 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
       if (parts.earTips) {
         addMesh(ear, new THREE.ConeGeometry(0.09 * k, 0.16 * k, 10), toon(parts.earTips), {
           y: 0.13 * k,
-        });
+        }).castShadow = false;
       }
     } else if (parts.ears === 'long') {
       const ear = addMesh(head, new THREE.CapsuleGeometry(0.12, 0.55, 4, 10), fur, {
@@ -236,6 +238,7 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
         z: -0.05,
       });
       ear.rotation.z = -side * 0.15;
+      ear.castShadow = false;
       addMesh(ear, new THREE.CapsuleGeometry(0.06, 0.45, 4, 8), noOutline(toon(parts.accent)), {
         z: 0.07,
       }).castShadow = false;
@@ -250,6 +253,7 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
         },
       );
       ear.scale.set(parts.earSize, parts.earSize, 0.55 * parts.earSize);
+      ear.castShadow = false;
     }
   }
 

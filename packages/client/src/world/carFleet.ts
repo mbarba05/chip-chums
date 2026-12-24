@@ -16,10 +16,11 @@ import {
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { setOnGround } from '../cars/onGround';
+import { dressCar, type CarDress } from './realCars';
 import { SnapshotBuffer } from '../net/interpolation';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 
-interface Parts {
+export interface CarParts {
   root: THREE.Group;
   door: THREE.Group;
   wheels: THREE.Object3D[];
@@ -41,7 +42,9 @@ interface Parts {
 
 interface Entry {
   snap: CarSnapshot;
-  parts: Parts;
+  parts: CarParts;
+  /** Its realistic body, once that look has been on. */
+  dress: CarDress | null;
   buffer: SnapshotBuffer;
   /** Seconds (game clock) the alarm flashes until. */
   alarmUntil: number;
@@ -51,7 +54,7 @@ interface Entry {
 }
 
 /** Build one car, pointing along +z (rotY 0), its wheels on the ground. */
-export function buildCarMesh(modelId: CarModelId, color: string): Parts {
+export function buildCarMesh(modelId: CarModelId, color: string): CarParts {
   const model = CAR_MODELS[modelId];
   const L = model.length;
   const W = 2;
@@ -319,6 +322,7 @@ const CAR_DRAWN_WITHIN = 130;
 export class CarFleet {
   private readonly cars = new Map<string, Entry>();
   private readonly group = new THREE.Group();
+  private real = false;
   /** The car you're driving: drawn where your own driving puts it. */
   private mine: { id: string; x: number; z: number; rotY: number } | null = null;
 
@@ -345,9 +349,18 @@ export class CarFleet {
       const parts = buildCarMesh(snap.model, snap.color);
       const buffer = new SnapshotBuffer();
       buffer.reset({ t: now, x: snap.x, z: snap.z, rotY: snap.rotY });
-      e = { snap, parts, buffer, alarmUntil: 0, rolled: 0, last: { x: snap.x, z: snap.z } };
+      e = {
+        snap,
+        parts,
+        dress: null,
+        buffer,
+        alarmUntil: 0,
+        rolled: 0,
+        last: { x: snap.x, z: snap.z },
+      };
       this.cars.set(snap.id, e);
       this.group.add(parts.root);
+      if (this.real) this.dress(e);
       parts.root.position.set(snap.x, 0, snap.z);
       parts.root.rotation.y = snap.rotY;
     } else if (snap.x !== e.snap.x || snap.z !== e.snap.z || snap.rotY !== e.snap.rotY) {
@@ -367,9 +380,22 @@ export class CarFleet {
     }
   }
 
+  /** Switch every car (and any that arrive later) to the realistic look, or back. */
+  setRealIfChanged(on: boolean): void {
+    if (on === this.real) return;
+    this.real = on;
+    for (const e of this.cars.values()) if (on || e.dress) this.dress(e);
+  }
+
+  private dress(e: Entry): void {
+    e.dress ??= dressCar(e.parts, e.snap.model, e.snap.color);
+    e.dress.show(this.real);
+  }
+
   remove(id: string): void {
     const e = this.cars.get(id);
     if (!e) return;
+    e.dress?.dispose();
     this.group.remove(e.parts.root);
     this.cars.delete(id);
     if (this.mine?.id === id) this.mine = null;

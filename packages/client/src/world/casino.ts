@@ -18,6 +18,7 @@ import {
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { backWallOf, buildSportsbook, type SportsbookCounter } from './sportsbookCounter';
+import { finish } from '../style/finish';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { ShadowFollow, trimShadows } from '../style/detail';
 import { buildBar, type BarModel } from './bar';
@@ -62,6 +63,11 @@ export interface CasinoScene {
   setViewLevel(level: number): void;
   /** Keep the sun's shadows round you (the focus), where they can be seen. */
   followShadow(focus: { x: number; y: number; z: number }): void;
+  /** The sun and the sky's glow (their colors and strength can be changed). */
+  sun: THREE.DirectionalLight;
+  skyGlow: THREE.HemisphereLight;
+  /** Move the sun: `toward` points at it. */
+  aimSun(toward: THREE.Vector3): void;
   update(time: number, dt: number): void;
 }
 
@@ -75,7 +81,8 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
   root.name = layout.id;
   const cameraBlockers: THREE.Object3D[] = [];
 
-  const shadow = new ShadowFollow(addLights(root));
+  const { sun, skyGlow } = addLights(root);
+  const shadow = new ShadowFollow(sun);
   // One group per floor, raised to its height. Everything on a floor goes in its group.
   const floors = new Map<number, THREE.Group>();
   for (const floor of layout.floors.length ? layout.floors : [{ level: 0, y: 0 }]) {
@@ -225,6 +232,9 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
     tvs,
     food,
     followShadow: (focus) => shadow.update(focus),
+    sun,
+    skyGlow,
+    aimSun: (toward) => shadow.aim(toward),
     setViewLevel(level) {
       for (const [l, lights] of lamps)
         for (const light of lights)
@@ -243,16 +253,20 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
   };
 }
 
-/** The lights over everything: sky glow, and a sun that casts the shadows. Returns the sun. */
-function addLights(root: THREE.Group): THREE.DirectionalLight {
-  root.add(new THREE.HemisphereLight('#ffe9c7', '#5a2f7a', 1.6));
+/** The lights over everything: sky glow, and a sun that casts the shadows. */
+function addLights(root: THREE.Group): {
+  sun: THREE.DirectionalLight;
+  skyGlow: THREE.HemisphereLight;
+} {
+  const skyGlow = new THREE.HemisphereLight('#ffe9c7', '#5a2f7a', 1.6);
+  root.add(skyGlow);
   const sun = new THREE.DirectionalLight('#fff1d6', 1.6);
   sun.position.set(8, 20, 12);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.bias = -0.0005;
   root.add(sun, sun.target);
-  return sun;
+  return { sun, skyGlow };
 }
 
 function addRoom(root: THREE.Group, layout: AreaLayout, bulbs: MarqueeBulbs): THREE.Object3D[] {
@@ -310,7 +324,7 @@ function addRoom(root: THREE.Group, layout: AreaLayout, bulbs: MarqueeBulbs): TH
   // Wallpaper inside, the building's stucco outside (seen from the street).
   const wallMat = noOutline(toon('#ffffff', { map: casinoWallpaper([W / 2.4, 3]) }));
   const outside = (length: number) =>
-    noOutline(toon('#ffffff', { map: facadeTexture([length / 6, 1]) }));
+    noOutline(finish(toon('#ffffff', { map: facadeTexture([length / 6, 1]) }), 'stucco'));
   const y = WALL_HEIGHT / 2;
   // The back wall: in one piece, or (out of doors, where Chip Downs is behind it) in pieces
   // round the back door, each with its own wallpaper so the pattern keeps its size.

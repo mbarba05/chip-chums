@@ -1,0 +1,143 @@
+/**
+ * Physically based materials for the realistic look, from CC0 photo textures
+ * (Poly Haven, see assets/real/CREDITS.md).
+ *
+ * The textures are laid out by where a surface is in the world rather than by
+ * its UVs, so a brick is the same size on every wall and one material covers
+ * them all. A slow noise breaks up the repeats, and leaves puddles on the road.
+ */
+import * as THREE from 'three';
+import { noOutline } from './toon';
+
+const files = import.meta.glob<string>('../assets/real/*.webp', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+});
+export const assetUrl = (name: string): string => files[`../assets/real/${name}.webp`]!;
+
+type Surface = 'asphalt' | 'sidewalk' | 'brick' | 'stucco' | 'grass';
+
+/** Textures start empty; `loadTextures` fills them in the first time the look is switched on. */
+const pending = new Map<string, THREE.Texture>();
+
+function texture(name: string, color: boolean): THREE.Texture {
+  let t = pending.get(name);
+  if (!t) {
+    t = new THREE.Texture();
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 8;
+    if (color) t.colorSpace = THREE.SRGBColorSpace;
+    pending.set(name, t);
+  }
+  return t;
+}
+
+let loading: Promise<unknown> | null = null;
+export function loadTextures(): Promise<unknown> {
+  const loader = new THREE.ImageLoader();
+  return (loading ??= Promise.all(
+    [...pending].map(async ([name, t]) => {
+      t.image = await loader.loadAsync(assetUrl(name));
+      t.needsUpdate = true;
+    }),
+  ));
+}
+
+const NOISE = /* glsl */ `
+  varying vec3 vRealPos;
+  float realHash(vec2 p) {
+    p = fract(p * vec2(0.1031, 0.1030));
+    p += dot(p, p.yx + 33.33);
+    return fract((p.x + p.y) * p.x);
+  }
+  float realNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(realHash(i), realHash(i + vec2(1, 0)), f.x),
+               mix(realHash(i + vec2(0, 1)), realHash(i + vec2(1, 1)), f.x), f.y);
+  }
+  float realFbm(vec2 p) {
+    return realNoise(p) * 0.55 + realNoise(p * 2.3 + 7.1) * 0.3 + realNoise(p * 5.1 + 3.7) * 0.15;
+  }
+`;
+
+interface SurfaceOptions {
+  /** How many meters one copy of the texture covers. */
+  tile: number;
+  /** Multiplies the photo's color (may go over 1, to lighten a dark photo). */
+  tint?: THREE.Color;
+  bump?: number;
+  /** Puddles, 0 (none) to 1. */
+  wet?: number;
+  /** How much the slow noise lightens and darkens it. */
+  blotches?: number;
+}
+
+/** A photo-textured surface, laid out in world space. */
+export function surface(name: Surface, o: SurfaceOptions): THREE.MeshStandardMaterial {
+  const arm = texture(`${name}-arm`, false);
+  const m = new THREE.MeshStandardMaterial({
+    color: o.tint ?? new THREE.Color(1, 1, 1),
+    map: texture(`${name}-color`, true),
+    normalMap: texture(`${name}-normal`, false),
+    normalScale: new THREE.Vector2(o.bump ?? 1, o.bump ?? 1),
+    roughnessMap: arm,
+    aoMap: arm,
+  });
+  const wet = (o.wet ?? 0).toFixed(2);
+  const blotches = (o.blotches ?? 0.3).toFixed(2);
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRealPos;')
+      .replace(
+        '#include <uv_vertex>',
+        `#include <uv_vertex>
+        vRealPos = (modelMatrix * vec4(position, 1.0)).xyz;
+        vec3 realN = abs(normalize(mat3(modelMatrix) * normal));
+        vec2 realUv = realN.y > 0.5 ? vRealPos.xz : realN.x > realN.z ? vRealPos.zy : vRealPos.xy;
+        realUv /= ${o.tile.toFixed(3)};
+        vMapUv = vNormalMapUv = vRoughnessMapUv = vAoMapUv = realUv;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${NOISE}`)
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        vec2 realAt = vRealPos.xz + vRealPos.y * vec2(0.7, 1.0);
+        diffuseColor.rgb *= 1.0 + ${blotches} * (realFbm(realAt * 0.35) - 0.5) * 2.0;
+        float realWet = ${wet} * smoothstep(0.55, 0.68, realFbm(vRealPos.xz * 0.22));
+        diffuseColor.rgb *= 1.0 - 0.55 * realWet;`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, 0.16, realWet);`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        normal = normalize(mix(normal, nonPerturbedNormal, realWet * 0.95));`,
+      );
+  };
+  // Different settings make different shaders.
+  m.customProgramCacheKey = () => `real|${o.tile}|${wet}|${blotches}`;
+  return noOutline(m);
+}
+
+/** A plain painted, metal or cloth surface. */
+export function plain(
+  color: THREE.ColorRepresentation,
+  roughness = 0.6,
+  metalness = 0,
+  extra: THREE.MeshStandardMaterialParameters = {},
+): THREE.MeshStandardMaterial {
+  return noOutline(new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra }));
+}
+
+/** Something that shines (over 1, so the glow pass picks it up). */
+export function glowing(color: THREE.ColorRepresentation, strength = 3): THREE.MeshBasicMaterial {
+  const m = noOutline(new THREE.MeshBasicMaterial());
+  m.color.set(color).multiplyScalar(strength);
+  return m;
+}

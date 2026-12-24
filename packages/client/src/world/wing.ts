@@ -7,6 +7,7 @@
  */
 import { WALL_GAP, type AreaLayout, type Wing } from '@chip-chums/shared';
 import * as THREE from 'three';
+import { finish } from '../style/finish';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { ceilingMaterial, facadeTexture, highRollerWallpaper, wallMaterials } from './wallpaper';
 
@@ -19,7 +20,7 @@ const DOOR_POST = 0.3;
 const DOOR_HEIGHT = 5.4;
 
 const stucco = (length: number) =>
-  noOutline(toon('#ffffff', { map: facadeTexture([length / 6, 1]) }));
+  noOutline(finish(toon('#ffffff', { map: facadeTexture([length / 6, 1]) }), 'stucco'));
 
 const sideOf = (w: Wing) => w.side ?? 1;
 

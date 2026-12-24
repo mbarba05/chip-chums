@@ -1,0 +1,547 @@
+/**
+ * A trial of a more realistic look, on the casino's block of Main Street: photo
+ * textures, glossy cars, palms, a sunset with long shadows, and glowing neon.
+ *
+ * It's a second set of clothes for the same scene. Each cartoon material on the
+ * block gets a stand-in, and the switch swaps them (and the lights, sky and extra
+ * models) over, so both looks can be compared from the same spot. Nothing here
+ * changes where you can walk. Characters, and the town past the block, stay cartoon.
+ */
+import {
+  ROAD,
+  STOREFRONTS,
+  STOREFRONT_WIDTH,
+  STOREFRONT_Z,
+  STREET_LAMPS,
+  storefrontAt,
+} from '@chip-chums/shared';
+import * as THREE from 'three';
+import type { OutlineEffect } from 'three/addons/effects/OutlineEffect.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { Pass } from 'three/addons/postprocessing/Pass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { finishOf, realOf, setReal } from '../style/finish';
+import { assetUrl, glowing, loadTextures, plain, surface } from '../style/realMaterials';
+import { PALETTE, canvasTexture, noOutline } from '../style/toon';
+import type { CasinoScene } from './casino';
+import { buildCityBand } from './outside';
+import { HIDDEN_LAYER } from './realCars';
+import { buildHedges, buildPalms } from './realPlants';
+
+/** Toward the setting sun: down the street from the west, a little on the casino's side. */
+const SUNSET = new THREE.Vector3(-14, 9.5, 8);
+/** How far to turn the sky picture so its sun is there too. */
+const SKY_TURN = (0.6328 - 0.5) * Math.PI * 2 - Math.atan2(SUNSET.z, SUNSET.x);
+const HAZE = '#a08797';
+
+interface Light {
+  sun: THREE.Color;
+  sunPower: number;
+  sky: THREE.Color;
+  ground: THREE.Color;
+  skyPower: number;
+}
+
+const hex = (m: THREE.MeshToonMaterial | THREE.MeshBasicMaterial) => `#${m.color.getHexString()}`;
+
+/** Draws the scene (with the outlines round characters) into the glow pipeline. */
+class ScenePass extends Pass {
+  constructor(private readonly draw: () => void) {
+    super();
+    this.needsSwap = false;
+  }
+  override render(
+    renderer: THREE.WebGLRenderer,
+    _write: THREE.WebGLRenderTarget,
+    read: THREE.WebGLRenderTarget,
+  ): void {
+    renderer.setRenderTarget(read);
+    // The outline effect doesn't clear a target it's handed: old depth would hide this frame.
+    renderer.clear();
+    this.draw();
+  }
+}
+
+export class RealLook {
+  on = false;
+  private readonly canopyLights: Array<{ light: THREE.PointLight; was: number }> = [];
+  private readonly dressed = new Set<THREE.Mesh>();
+  private readonly swaps: Array<{
+    mesh: THREE.Mesh;
+    old: THREE.Material | THREE.Material[];
+    real: THREE.Material | THREE.Material[];
+  }> = [];
+  /** Cartoon things with a new model in their place. */
+  private readonly hidden: THREE.Object3D[] = [];
+  /** Things only this look has. */
+  private readonly extras: THREE.Object3D[] = [];
+  private readonly city = buildCityBand({
+    far: '#94809a',
+    farWindows: ['#a993a5', '#c9a99a'],
+    near: '#5d5069',
+    haze: '214, 160, 140',
+    hazeStrength: 0.75,
+    ground: HAZE,
+  });
+  private composer: EffectComposer | null = null;
+  private readonly size = new THREE.Vector2();
+  private environment: THREE.Texture | null = null;
+  private sky: THREE.Texture | null = null;
+  private readonly before: { background: THREE.Scene['background']; fog: THREE.Fog; light: Light };
+  private readonly sunAtFirst: THREE.Vector3;
+  /** 0 indoors → 1 out in the sunset. */
+  private outdoors = 0;
+  private aimed = false;
+
+  constructor(
+    private readonly renderer: THREE.WebGLRenderer,
+    private readonly scene: THREE.Scene,
+    private readonly camera: THREE.PerspectiveCamera,
+    private readonly outline: OutlineEffect,
+    private readonly casino: CasinoScene,
+  ) {
+    const { sun, skyGlow } = casino;
+    this.sunAtFirst = sun.position.clone().sub(sun.target.position);
+    this.before = {
+      background: scene.background,
+      fog: scene.fog as THREE.Fog,
+      light: {
+        sun: sun.color.clone(),
+        sunPower: sun.intensity,
+        sky: skyGlow.color.clone(),
+        ground: skyGlow.groundColor.clone(),
+        skyPower: skyGlow.intensity,
+      },
+    };
+    this.prepare();
+  }
+
+  /**
+   * Put on the look you last had. Call once the wall fader knows the walls: it has to
+   * see their cartoon materials, to find both sets.
+   */
+  start(): void {
+    let wanted = true;
+    try {
+      wanted = localStorage.getItem('chipChums.look') !== 'cartoon';
+    } catch {
+      // No storage: start with the new look.
+    }
+    if (wanted) this.set(true);
+  }
+
+  toggle(): void {
+    this.set(!this.on);
+    try {
+      localStorage.setItem('chipChums.look', this.on ? 'real' : 'cartoon');
+    } catch {
+      // It just won't be remembered.
+    }
+  }
+
+  private set(on: boolean): void {
+    this.on = on;
+    if (on) this.load();
+    // The canopy's lamp is tuned for the cartoon look; here it would bleach whoever's under it.
+    for (const l of this.canopyLights) l.light.intensity = on ? l.was * 0.35 : l.was;
+    for (const s of this.swaps) s.mesh.material = on ? s.real : s.old;
+    for (const o of this.hidden) o.layers.set(on ? HIDDEN_LAYER : 0);
+    for (const o of this.extras) o.visible = on;
+    this.renderer.toneMapping = on ? THREE.NeutralToneMapping : THREE.NoToneMapping;
+    this.scene.fog = on ? new THREE.Fog(HAZE, 45, 150) : this.before.fog;
+    this.showSky();
+    if (!on) {
+      this.outdoors = 0;
+      this.light(0);
+      this.aim(false);
+    }
+  }
+
+  private load(): void {
+    void loadTextures().catch((e: unknown) => console.warn('Textures did not load', e));
+    if (this.sky) return;
+    this.sky = new THREE.TextureLoader().load(assetUrl('sky'), (t) => {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      this.environment = pmrem.fromEquirectangular(t).texture;
+      pmrem.dispose();
+      this.showSky();
+    });
+    this.sky.mapping = THREE.EquirectangularReflectionMapping;
+    this.sky.colorSpace = THREE.SRGBColorSpace;
+  }
+
+  private showSky(): void {
+    const ready = this.on && this.environment;
+    this.scene.background = ready ? this.sky : this.before.background;
+    this.scene.environment = ready ? this.environment : null;
+    this.scene.environmentIntensity = 0.75;
+    this.scene.backgroundRotation.y = this.scene.environmentRotation.y = SKY_TURN;
+  }
+
+  private aim(sunset: boolean): void {
+    if (this.aimed === sunset) return;
+    this.aimed = sunset;
+    this.casino.aimSun(sunset ? SUNSET : this.sunAtFirst);
+  }
+
+  /** The light at `k` of the way from indoors (as it always was) to the sunset. */
+  private light(k: number): void {
+    const { sun, skyGlow } = this.casino;
+    const was = this.before.light;
+    sun.color.copy(was.sun).lerp(new THREE.Color('#ffb072'), k);
+    sun.intensity = THREE.MathUtils.lerp(was.sunPower, 4.2, k);
+    skyGlow.color.copy(was.sky).lerp(new THREE.Color('#d9c4e0'), k);
+    skyGlow.groundColor.copy(was.ground).lerp(new THREE.Color('#5c4a5a'), k);
+    skyGlow.intensity = THREE.MathUtils.lerp(was.skyPower, 0.95, k);
+  }
+
+  update(dt: number, outside: boolean, camera: THREE.Vector3): void {
+    if (!this.on) return;
+    this.city.position.copy(camera);
+    this.outdoors += ((outside ? 1 : 0) - this.outdoors) * (1 - Math.exp(-dt * 5));
+    this.light(this.outdoors);
+    this.aim(outside);
+  }
+
+  render(): void {
+    const { renderer } = this;
+    if (!this.composer) {
+      const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+      this.composer = new EffectComposer(renderer, target);
+      this.composer.setPixelRatio(1);
+      this.composer.addPass(new ScenePass(() => this.outline.render(this.scene, this.camera)));
+      this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.32, 0.55, 1));
+      this.composer.addPass(new OutputPass());
+    }
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+    if (!size.equals(this.size)) {
+      this.size.copy(size);
+      this.composer.setSize(size.x, size.y);
+    }
+    this.composer.render();
+  }
+
+  // ---------------------------------------------------------------- getting the block ready
+
+  private prepare(): void {
+    const { root } = this.casino;
+    root.updateMatrixWorld(true);
+    const named = (name: string) => root.getObjectByName(name);
+    for (const name of ['front-wall', 'front-wall-upper', 'canopy', 'valet', 'street'])
+      this.dress(named(name));
+    named('canopy')?.traverse((o) => {
+      if (o instanceof THREE.PointLight) this.canopyLights.push({ light: o, was: o.intensity });
+    });
+    this.dress(named('balcony'));
+    // The building's other outside walls: just the stucco, not the rooms behind it.
+    this.dress(root, true);
+    const dome = named('sky');
+    if (dome) this.hidden.push(dome, ...dome.children);
+
+    const lower = named('front-wall');
+    const upper = named('front-wall-upper');
+    if (lower) this.extra(this.pilasters(8.4, 0), lower);
+    if (upper) this.extra(this.pilasters(3.2, 0), upper);
+
+    const palms: Array<{ x: number; z: number }> = [];
+    const hedges: Array<{ x: number; z: number }> = [];
+    const street = named('street');
+    for (const piece of [street, named('valet')])
+      piece?.traverse((o) => {
+        const list = o.userData.tree ? palms : o.userData.hedge ? hedges : null;
+        list?.push({ x: o.position.x, z: o.position.z });
+      });
+    if (street) {
+      this.extra(buildPalms(palms), street);
+      this.extra(buildHedges(hedges), street);
+      this.extra(this.streetPaint(), street);
+      this.extra(this.shopTrim(), street);
+      this.extra(this.lampLight(), street);
+    }
+    this.extra(this.city, root);
+  }
+
+  private extra(o: THREE.Object3D, parent: THREE.Object3D): void {
+    o.visible = false;
+    parent.add(o);
+    this.extras.push(o);
+  }
+
+  /** Find stand-ins for everything in a piece of the block. */
+  private dress(piece: THREE.Object3D | undefined, taggedOnly = false): void {
+    if (!piece || piece.name === 'town') return;
+    if (piece instanceof THREE.Mesh) this.dressMesh(piece as THREE.Mesh, taggedOnly);
+    // Inside the shops (and their workers) stays as it is: only the brick outside changes.
+    const inShop = taggedOnly || piece.name.startsWith('shop-');
+    for (const child of piece.children) this.dress(child, inShop);
+  }
+
+  private dressMesh(mesh: THREE.Mesh, taggedOnly: boolean): void {
+    if (this.dressed.has(mesh)) return;
+    this.dressed.add(mesh);
+    const old = mesh.material;
+    const list = Array.isArray(old) ? old : [old];
+    if (list.some((m) => finishOf(m) === 'hidden')) {
+      this.hidden.push(mesh);
+      return;
+    }
+    const real = list.map((m) => (taggedOnly && !finishOf(m) ? m : (this.standIn(m) ?? m)));
+    if (real.every((m, i) => m === list[i])) return;
+    this.swaps.push({ mesh, old, real: Array.isArray(old) ? real : real[0]! });
+  }
+
+  private standIn(m: THREE.Material): THREE.Material | undefined {
+    const known = realOf(m);
+    if (known) return known;
+    const made = this.makeStandIn(m);
+    if (made) setReal(m, made);
+    return made;
+  }
+
+  private makeStandIn(m: THREE.Material): THREE.Material | undefined {
+    if (m instanceof THREE.MeshBasicMaterial) {
+      // Neon, lamps and lit signs shine. (The marquee's bulbs change color as they chase.)
+      if (m.blending !== THREE.NormalBlending || hex(m) === '#fff6c8') return undefined;
+      // Lit shop windows glow softly, not like neon.
+      if (finishOf(m) === 'paint') {
+        const soft = m.clone();
+        soft.color.multiplyScalar(0.8);
+        return soft;
+      }
+      const lit = m.clone();
+      lit.color.multiplyScalar(m.map ? 1.25 : 2.6);
+      return lit;
+    }
+    if (!(m instanceof THREE.MeshToonMaterial)) return undefined;
+    const color = m.color.clone();
+    switch (finishOf(m)) {
+      case 'road':
+        return surface('asphalt', {
+          tile: 3.2,
+          wet: 1,
+          blotches: 0.35,
+          tint: color.setScalar(1.15),
+        });
+      case 'sidewalk':
+        return surface('sidewalk', {
+          tile: 3.6,
+          blotches: 0.25,
+          wet: 0.35,
+          tint: color.set('#d9d5da'),
+        });
+      case 'concrete':
+        return plain('#a9a4a6', 0.85);
+      case 'grass':
+        return surface('grass', { tile: 3, blotches: 0.4, tint: color.setRGB(0.5, 0.85, 0.42) });
+      case 'stucco':
+        return surface('stucco', { tile: 2.4, blotches: 0.14, tint: color.set('#9a7cb4') });
+      case 'brick':
+        // Painted brick: the shop's color, calmed down (the photo is a mid grey, so lifted too).
+        return surface('brick', {
+          tile: 2.2,
+          blotches: 0.2,
+          tint: color.lerp(new THREE.Color('#9a7f70'), 0.3).multiplyScalar(2.3),
+        });
+      case 'canvas':
+        return plain('#ffffff', 0.9, 0, { map: m.map });
+      case 'paint':
+        return plain(color, 0.7, 0, {
+          map: m.map,
+          transparent: true,
+          opacity: 0.82,
+          depthWrite: m.depthWrite,
+        });
+    }
+    // Printed things (signs, wallpaper) stay as drawn.
+    if (m.map) return undefined;
+    if (m.transparent)
+      return noOutline(
+        new THREE.MeshPhysicalMaterial({
+          color: '#a9c4cc',
+          roughness: 0.03,
+          transparent: true,
+          opacity: 0.35,
+          depthWrite: false,
+        }),
+      );
+    const was = hex(m);
+    if (was === PALETTE.gold || was === PALETTE.goldDeep) return plain('#e2ab4e', 0.28, 1);
+    if (was === PALETTE.velvet) return plain('#8e1f35', 0.95);
+    if (was === PALETTE.ink) return plain('#1d1b22', 0.45, 0.6);
+    return plain(color, 0.6, 0, { side: m.side });
+  }
+
+  /** Brass pilasters up the casino's front, where the cartoon stucco has painted ones. */
+  private pilasters(height: number, y: number): THREE.Group {
+    const g = new THREE.Group();
+    const wall = this.casino.root.getObjectByName('front-wall')!;
+    const box = new THREE.Box3();
+    // The wall's own front face (its signs stick out further).
+    let front = -Infinity;
+    wall.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || !Array.isArray(o.material)) return;
+      front = Math.max(front, box.setFromObject(o).max.z);
+    });
+    const brass = plain('#d9a24a', 0.3, 1);
+    const stone = plain('#6f5788', 0.8);
+    for (const x of [4.6, 9.2, 14]) {
+      for (const side of [-1, 1]) {
+        const add = (w: number, h: number, d: number, at: number, m: THREE.Material) => {
+          const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+          o.position.set(side * x, at, front + d / 2 - 0.01);
+          o.castShadow = o.receiveShadow = true;
+          g.add(o);
+        };
+        // Either side of the neon strips, so they sit in a channel.
+        add(0.9, height, 0.06, y + height / 2, stone);
+        add(1.05, 0.14, 0.16, y + height, brass);
+        add(1.05, 0.3, 0.14, y + 0.15, brass);
+      }
+    }
+    return g;
+  }
+
+  /** Lane lines worn by tires, and manhole covers. */
+  private streetPaint(): THREE.Group {
+    const g = new THREE.Group();
+    const flat = (w: number, d: number, m: THREE.Material, x: number, z: number, y: number) => {
+      const o = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), m);
+      o.position.set(x, y, z);
+      o.receiveShadow = true;
+      g.add(o);
+    };
+    const depth = ROAD.maxZ - ROAD.minZ;
+    const lines = canvasTexture(
+      1024,
+      512,
+      (c, w, h) => {
+        const line = (y: number, thick: number, color: string) => {
+          c.fillStyle = color;
+          c.fillRect(0, y, w, thick);
+        };
+        const px = h / depth;
+        line(h / 2 - 0.22 * px, 0.12 * px, '#d9a63a');
+        line(h / 2 + 0.1 * px, 0.12 * px, '#d9a63a');
+        for (const y of [0.35, depth - 0.47]) line(y * px, 0.12 * px, '#d4d0cc');
+        // Worn: specks of road showing through.
+        c.globalCompositeOperation = 'destination-out';
+        let seed = 3;
+        const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+        for (let i = 0; i < 9000; i++) {
+          c.globalAlpha = rand() * 0.8;
+          c.fillRect(rand() * w, rand() * h, 1 + rand() * 5, 1 + rand() * 2);
+        }
+      },
+      [220 / 14, 1],
+    );
+    flat(
+      220,
+      depth,
+      plain('#ffffff', 0.7, 0, { map: lines, transparent: true, depthWrite: false }),
+      0,
+      (ROAD.minZ + ROAD.maxZ) / 2,
+      0.004,
+    );
+    const cover = canvasTexture(128, 128, (c, w) => {
+      c.fillStyle = '#4a4848';
+      c.beginPath();
+      c.arc(w / 2, w / 2, w / 2 - 2, 0, 7);
+      c.fill();
+      c.strokeStyle = '#262525';
+      c.lineWidth = 5;
+      for (const r of [24, 40, 56]) {
+        c.beginPath();
+        c.arc(w / 2, w / 2, r, 0, 7);
+        c.stroke();
+      }
+    });
+    const iron = plain('#ffffff', 0.45, 0.7, { map: cover, transparent: true, depthWrite: false });
+    for (const [x, z] of [
+      [-19, 26.4],
+      [9, 32.6],
+      [31, 26.4],
+    ] as const)
+      flat(1.1, 1.1, iron, x, z, 0.0045);
+    return g;
+  }
+
+  /** Roof cornices, party walls, upstairs windows and rooftop air conditioners for the shops. */
+  private shopTrim(): THREE.Group {
+    const g = new THREE.Group();
+    const stone = plain('#b7a998', 0.8);
+    const dark = plain('#2a2830', 0.6, 0.3);
+    const metal = plain('#9a9ca0', 0.45, 0.7);
+    const lit = glowing('#ffc27a', 1.15);
+    const unlit = plain('#1b2430', 0.08, 0.2);
+    const add = (
+      w: number,
+      h: number,
+      d: number,
+      x: number,
+      y: number,
+      z: number,
+      m: THREE.Material,
+    ) => {
+      const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+      o.position.set(x, y, z);
+      o.castShadow = Math.min(w, h) > 0.2;
+      o.receiveShadow = true;
+      g.add(o);
+    };
+    STOREFRONTS.forEach((_, i) => {
+      const { x } = storefrontAt(i);
+      const height = 7 + ((i * 37) % 5);
+      const z = STOREFRONT_Z;
+      const w = STOREFRONT_WIDTH;
+      // The cornice, in three steps, and a string course over the shop sign.
+      add(w - 0.1, 0.16, 0.3, x, height - 0.35, z - 0.12, stone);
+      add(w - 0.1, 0.2, 0.46, x, height - 0.16, z - 0.18, stone);
+      for (let b = 0; b < 12; b++)
+        add(0.22, 0.26, 0.26, x - w / 2 + 0.55 + b * 0.9, height - 0.56, z - 0.1, stone);
+      // Brick piers at each end, down to the sidewalk.
+      for (const side of [-1, 1])
+        add(
+          0.42,
+          height - 0.4,
+          0.16,
+          x + side * (w / 2 - 0.36),
+          (height - 0.4) / 2,
+          z - 0.07,
+          stone,
+        );
+      if (height >= 9)
+        for (let c = -2; c <= 2; c++) {
+          const wx = x + c * 1.9;
+          const top = height - 0.95;
+          const wh = Math.min(1.5, top - 7.1);
+          if (wh < 0.7) continue;
+          add(1.1, wh, 0.06, wx, top - wh / 2, z - 0.01, (i * 5 + c * 3) % 4 === 0 ? lit : unlit);
+          add(1.3, 0.12, 0.2, wx, top - wh - 0.05, z - 0.08, stone);
+          add(1.3, 0.14, 0.14, wx, top + 0.07, z - 0.05, stone);
+          add(0.05, wh, 0.1, wx, top - wh / 2, z - 0.03, dark);
+          add(1.1, 0.05, 0.1, wx, top - wh / 2, z - 0.03, dark);
+        }
+      add(1.7, 0.9, 1.3, x - 2.6 + (i % 3) * 2, height + 0.95, z + 3.2, metal);
+      if (i % 2) add(0.5, 1.5, 0.5, x + 3.6, height + 1.25, z + 5, dark);
+    });
+    return g;
+  }
+
+  /** Real light from the block's street lamps and the casino's neon. */
+  private lampLight(): THREE.Group {
+    const g = new THREE.Group();
+    for (const lamp of STREET_LAMPS.filter((l) => Math.abs(l.x) <= 28 && l.z < STOREFRONT_Z)) {
+      const light = new THREE.SpotLight('#ffcf8a', 70, 13, 1.05, 0.7, 1.8);
+      light.position.set(lamp.x + lamp.ax * 1.2, 5, lamp.z + lamp.az * 1.2);
+      light.target.position.set(lamp.x + lamp.ax * 1.6, 0, lamp.z + lamp.az * 1.6);
+      g.add(light, light.target);
+    }
+    for (const x of [-11.6, 11.6]) {
+      const neon = new THREE.PointLight('#ff5fb0', 26, 12, 1.8);
+      neon.position.set(x, 4.5, ROAD.minZ - 5);
+      g.add(neon);
+    }
+    return g;
+  }
+}

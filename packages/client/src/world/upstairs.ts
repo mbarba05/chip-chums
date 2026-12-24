@@ -15,6 +15,7 @@ import {
   type Stairs,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
+import { finish } from '../style/finish';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { ceilingMaterial, facadeTexture, loungeWallpaper, wallMaterials } from './wallpaper';
 
@@ -134,7 +135,9 @@ export function addUpperFloor(
   const H = UPPER_WALL_HEIGHT;
   // The building's stucco outside, at the same scale as downstairs.
   const outside = (length: number) =>
-    noOutline(toon('#ffffff', { map: facadeTexture([length / 6, H / STOREY_HEIGHT]) }));
+    noOutline(
+      finish(toon('#ffffff', { map: facadeTexture([length / 6, H / STOREY_HEIGHT]) }), 'stucco'),
+    );
   const walls = [
     addMesh(g, new THREE.BoxGeometry(W + 0.5, H, 0.5), wallMaterials(outside(W), wallMat, '+z'), {
       x: cx,
@@ -229,7 +232,10 @@ export function addUpperFloor(
  * gaps in the front wall, out over the sidewalk; a railing round its three open
  * sides, and potted palms at the ends.
  */
-function addBalcony(g: THREE.Group, b: Balcony, slabFront: number): void {
+function addBalcony(floor: THREE.Group, b: Balcony, slabFront: number): void {
+  const g = new THREE.Group();
+  g.name = 'balcony';
+  floor.add(g);
   const x0 = b.minX - 0.6;
   const x1 = b.maxX + 0.6;
   const z0 = slabFront;

@@ -41,17 +41,15 @@ export const SHADOW_REACH = 40;
  * shadow edges don't shimmer as you walk.
  */
 export class ShadowFollow {
-  private readonly toward: THREE.Vector3;
-  private readonly right: THREE.Vector3;
-  private readonly up: THREE.Vector3;
+  private readonly toward = new THREE.Vector3();
+  private readonly right = new THREE.Vector3();
+  private readonly up = new THREE.Vector3();
   private readonly texel: number;
   private readonly last = new THREE.Vector3(NaN, NaN, NaN);
 
   constructor(private readonly sun: THREE.DirectionalLight) {
     // The direction to the sun, as it was set up (position relative to the target).
-    this.toward = sun.position.clone().sub(sun.target.position).normalize();
-    this.right = new THREE.Vector3(0, 1, 0).cross(this.toward).normalize();
-    this.up = this.toward.clone().cross(this.right).normalize();
+    this.aim(sun.position.clone().sub(sun.target.position));
     this.texel = (2 * SHADOW_REACH) / sun.shadow.mapSize.x;
     Object.assign(sun.shadow.camera, {
       left: -SHADOW_REACH,
@@ -62,6 +60,14 @@ export class ShadowFollow {
       far: 140,
     });
     sun.shadow.camera.updateProjectionMatrix();
+  }
+
+  /** Move the sun: `toward` points at it. */
+  aim(toward: THREE.Vector3): void {
+    this.toward.copy(toward).normalize();
+    this.right.set(0, 1, 0).cross(this.toward).normalize();
+    this.up.copy(this.toward).cross(this.right).normalize();
+    this.last.set(NaN, NaN, NaN);
   }
 
   update(focus: { x: number; y: number; z: number }): void {
