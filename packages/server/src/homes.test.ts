@@ -1,11 +1,16 @@
 import {
+  CASINO_FLOOR,
   HOUSES,
   HOME_BAYS,
   HOME_DOOR,
+  HOME_GARAGE_DOOR,
+  HOME_REACH,
+  stepMovement,
   doorstep,
   homeOrigin,
   housePrice,
   tradeIn,
+  wayOut,
   type House,
 } from '@chip-chums/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -41,6 +46,52 @@ function buy(c: FakeClient, house: House = HOUSE): void {
 const enter = (c: FakeClient, owner = c, by = 'door') =>
   c.send({ type: 'homeEnter', ownerId: owner.session.id, by });
 const home = (c: FakeClient) => c.session.account.home!;
+
+describe('coming out of a house', () => {
+  it('leaves you free to walk off, by either door of every house', () => {
+    const a = player('Ann', 1_000_000);
+    for (const house of HOUSES)
+      for (const by of ['door', 'garage'] as const) {
+        buy(a, house);
+        stand(a, doorstep(house, 'door'));
+        enter(a);
+        const o = homeOrigin(a.last('homeEntered')!.view.slot);
+        const d = by === 'door' ? HOME_DOOR : HOME_GARAGE_DOOR;
+        stand(a, { x: o.x + d.x, z: o.z + d.z - 0.5 });
+        a.send({ type: 'homeExit', by });
+        const out = a.last('homeLeft')!;
+        expect(a.session.homeOf, house.id).toBeNull();
+        // Still at the door, so you can go straight back in.
+        const step = doorstep(house, by);
+        expect(Math.hypot(out.x - step.x, out.z - step.z), house.id).toBeLessThan(HOME_REACH - 0.3);
+        // Walk for the street, by the client's rules, telling the server each step.
+        time += 1000;
+        a.clear();
+        let far = 0;
+        for (const turn of [0, 0.5, -0.5, 1, -1]) {
+          let at: { x: number; z: number; level: number } = { x: out.x, z: out.z, level: 0 };
+          for (let i = 0; i < 40; i++)
+            at = stepMovement(
+              CASINO_FLOOR,
+              at.x,
+              at.z,
+              Math.sin(house.rotY + turn) * 0.15,
+              Math.cos(house.rotY + turn) * 0.15,
+            );
+          far = Math.max(far, Math.hypot(at.x - out.x, at.z - out.z));
+        }
+        expect(far, `${house.id} ${by}`).toBeGreaterThan(4);
+        a.send({
+          type: 'move',
+          x: out.x + Math.sin(house.rotY) * 0.2,
+          z: out.z + Math.cos(house.rotY) * 0.2,
+          rotY: 0,
+          seq: 1,
+        });
+        expect(a.received('correction'), `${house.id} ${by}`).toEqual([]);
+      }
+  });
+});
 
 describe('buying a house', () => {
   it('takes the cash, at the door only, and tells the lobby', () => {
@@ -110,7 +161,7 @@ describe('inside', () => {
     expect(a.last('correction')).toMatchObject({ seq: 2, x: o.x - 3.8 });
     stand(a, { x: o.x + HOME_DOOR.x, z: o.z + HOME_DOOR.z - 0.5 });
     a.send({ type: 'homeExit', by: 'door' });
-    expect(a.last('homeLeft')).toMatchObject(doorstep(HOUSE, 'door'));
+    expect(a.last('homeLeft')).toMatchObject(wayOut(HOUSE, 'door'));
     expect(a.session.homeOf).toBeNull();
   });
 
@@ -139,7 +190,7 @@ describe('inside', () => {
     a.send({ type: 'homeStyle', wall: '#6d5a8c' });
     expect(b.last('homeView')!.view.wall).toBe('#6d5a8c');
     a.disconnect();
-    expect(b.last('homeLeft')).toMatchObject(doorstep(HOUSE, 'door'));
+    expect(b.last('homeLeft')).toMatchObject(wayOut(HOUSE, 'door'));
     expect(b.session.homeOf).toBeNull();
 
     const c = player('Cat');

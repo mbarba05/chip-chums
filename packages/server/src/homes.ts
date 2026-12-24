@@ -36,6 +36,7 @@ import {
   outfitOf,
   resale,
   tradeIn,
+  wayOut,
   type AreaLayout,
   type ClientMessage,
   type ErrorCode,
@@ -212,7 +213,9 @@ export class HomeKeeper {
       houseById(this.shown.get(session.homeOf ?? '')?.view.houseId ?? '');
     this.getUp(session);
     session.homeOf = null;
-    const spot = house ? doorstep(house, by) : this.lobby.layout.spawn;
+    const spot = house
+      ? wayOut(house, by, (p) => this.host.cars.roomToStand(p))
+      : this.lobby.layout.spawn;
     const at = { x: spot.x, z: spot.z, rotY: house?.rotY ?? 0 };
     this.put(session, at);
     session.send({ type: 'homeLeft', ...at });

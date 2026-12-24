@@ -109,6 +109,9 @@ type CarMessage = Extract<
   }
 >;
 
+/** Clear space to leave round someone put down near a car (the client keeps walkers this far off). */
+const STANDING_ROOM = 0.4;
+
 export class CarLot {
   readonly cars = new Map<string, Car>();
   private readonly moved = new Set<string>();
@@ -351,6 +354,14 @@ export class CarLot {
       if (hull.some((p) => theirs.some((q) => Math.hypot(p.x - q.x, p.z - q.z) < p.r + q.r)))
         return false;
     }
+    return true;
+  }
+
+  /** No car is in the way of someone standing here. */
+  roomToStand(at: { x: number; z: number }): boolean {
+    for (const car of this.cars.values())
+      for (const c of carHull(car, CAR_MODELS[car.model].length))
+        if (Math.hypot(at.x - c.x, at.z - c.z) < c.r + STANDING_ROOM) return false;
     return true;
   }
 

@@ -10,6 +10,7 @@
 import type { Avatar } from '../protocol/messages';
 import { CAR_MODELS, hitsObstacle, onRoad, type CarModelId } from './cars';
 import {
+  CASINO_FLOOR,
   HOUSES,
   LANE_ROAD,
   SIDE_STREETS,
@@ -19,6 +20,7 @@ import {
   type Rect,
   type Solid,
 } from './layout';
+import { isWalkable } from './movement';
 
 // ------------------------------------------------------------------ buying one
 
@@ -50,6 +52,31 @@ export function doorstep(house: House, by: HomeDoor): { x: number; z: number } {
   return { x: at.x + Math.sin(house.rotY) * out, z: at.z + Math.cos(house.rotY) * out };
 }
 export type HomeDoor = 'door' | 'garage';
+
+/**
+ * Where you come out of a house: the nearest open ground in front of that door. (The doorstep
+ * itself is no good: it's up against the porch, where you couldn't take a step.) `clear` says
+ * whether anything else, like a parked car, is in the way of a spot.
+ */
+export function wayOut(
+  house: House,
+  by: HomeDoor,
+  clear: (at: { x: number; z: number }) => boolean = () => true,
+): { x: number; z: number } {
+  const at = by === 'garage' ? house.garage.door : house.door;
+  const [fx, fz] = [Math.sin(house.rotY), Math.cos(house.rotY)];
+  let open: { x: number; z: number } | null = null;
+  for (let out = 1; out <= 6; out += 0.25)
+    for (const side of [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8]) {
+      const p = { x: at.x + fx * out + fz * side, z: at.z + fz * out - fx * side };
+      // Open here, and on toward the street (not a gap behind a pair of posts).
+      const ahead = [0, 0.5, 1, 1.5, 2];
+      if (!ahead.every((d) => isWalkable(CASINO_FLOOR, p.x + fx * d, p.z + fz * d))) continue;
+      if (clear(p)) return p;
+      open ??= p;
+    }
+  return open ?? house.gate;
+}
 
 /** How close to its garage you can put your car away from (driving). */
 export const GARAGE_REACH = 10;
