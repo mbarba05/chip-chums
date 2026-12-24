@@ -48,6 +48,7 @@ export type SoundName =
   | 'wheel'
   | 'plinko'
   | 'go'
+  | 'hooves'
   | 'yourTurn'
   // Cars
   | 'honk'
@@ -218,6 +219,13 @@ class SoundEngine {
         break;
       case 'go': // Green light: a longer, higher beep
         this.tone(out, t, 0.7, 'square', 1320, 1320, 0.09);
+        break;
+      case 'hooves': // Three quick thuds of a stride, on dirt
+        for (const [i, late] of [0, 0.055, 0.12].entries()) {
+          const at = t + late + Math.random() * 0.015;
+          this.tone(out, at, 0.07, 'sine', 120 - i * 8, 55, 0.3);
+          this.hiss(out, at, 0.05, 'lowpass', 520, 0.7, 0.22);
+        }
         break;
       case 'yourTurn': // A soft two-note chime
         this.chime(out, t, 880, 0.5);

@@ -9,7 +9,10 @@
 import type { GameKind, TableStakes } from '../protocol/messages';
 import {
   CHIP_DOWNS,
+  DOWNS_FINISH,
   DOWNS_OBSTACLES,
+  DOWNS_POLES,
+  DOWNS_POND,
   DOWNS_PATH,
   DOWNS_WINDOW,
   DOWNS_WINDOW_OBSTACLES,
@@ -1116,7 +1119,7 @@ const SIDEWALK_BENCHES = (
     [OAK_STREET, 1, -30],
     [OAK_STREET, -1, 4],
     [OAK_STREET, 1, 34],
-    [BIRCH_STREET, -1, 141],
+    [BIRCH_STREET, -1, 145],
     [BIRCH_STREET, 1, 154],
     [ELM_STREET, -1, -80],
     [ELM_STREET, 1, -30],
@@ -1516,15 +1519,47 @@ const SOLIDS: Solid[] = [
   })(),
 ];
 
+/** How far a body keeps from a thin post: its own half width, and the post's. */
+export const POST_ROOM = 0.64;
+
+/**
+ * Posts: the street signs on their corners, the valet's sign, the start gantries, the
+ * speedway's lamps, and either side of the range's gate.
+ */
+export const SIGN_POSTS: Circle[] = (
+  [
+    [-52.5, 100.5],
+    [17.5, 120.5],
+    [18.5, 194.5],
+    [-52.5, 160.5],
+    [-50.5, 120.5],
+    [-140.5, 120.5],
+    [15.5, 230.5],
+    [-140.5, 180.5],
+    [-50.5, 42.2],
+    [-17.55, 36.75],
+    [53.5, 126],
+    [68.5, 126],
+    [142.5, 134],
+    [157.5, 134],
+    [134, 112.1],
+    [43.3, 102.3],
+    [44.6, 120.1],
+    [44.6, 100.1],
+    [RANGE_GATE.minX, RANGE_LOT.maxZ],
+    [RANGE_GATE.maxX, RANGE_LOT.maxZ],
+  ] as const
+).map(([x, z]) => ({ x, z, r: POST_ROOM }));
+
 /** Smaller solid things out and about: planters, posts, the rims of the fountain and pond. */
 const FIXTURES: Circle[] = [
   { ...FOUNTAIN, r: FOUNTAIN.r + 0.5 },
   { ...POND, r: POND.r + 0.35 },
   // The lamps behind the park's benches.
-  ...BENCHES.map((b) => ({ ...localPoint(b.origin, 0, -0.62), r: 0.45 })),
+  ...BENCHES.map((b) => ({ ...localPoint(b.origin, 0, -0.62), r: 0.5 })),
   // The post office's drop box and flagpole.
   { x: (POST_OFFICE.minX + POST_OFFICE.maxX) / 2 + 2.6, z: POST_OFFICE.maxZ + 1.4, r: 0.75 },
-  { x: POST_OFFICE.maxX - 0.8, z: POST_OFFICE.maxZ + 1.4, r: 0.4 },
+  { x: POST_OFFICE.maxX - 0.8, z: POST_OFFICE.maxZ + 1.4, r: POST_ROOM },
   // The clothes racks, wider than their stands.
   ...SHOP_INTERIORS.filter((s) => s.kind === 'tailor').flatMap((s) =>
     [-3.4, -0.6].map((dx) => ({ x: s.x + dx, z: STOREFRONT_Z + 2.8, r: 1.3 })),
@@ -1532,34 +1567,9 @@ const FIXTURES: Circle[] = [
   // Out at the speedway: the straw bales on Mud Run, the boards of best times, the start
   // gantries, and the boulders below the banks.
   ...TRACKS.dirt.bales.map((b) => ({ ...b, r: 1.1 })),
-  ...BOARD_POSTS.map((p) => ({ ...p, r: 0.45 })),
+  ...BOARD_POSTS.map((p) => ({ ...p, r: POST_ROOM })),
   ...BANK_BOULDERS.map((b) => ({ ...b, r: 0.85 })),
-  // Posts: the street signs on their corners, the valet's sign, the start gantries, the
-  // speedway's lamps, and either side of the range's gate.
-  ...(
-    [
-      [-52.5, 100.5],
-      [17.5, 120.5],
-      [18.5, 194.5],
-      [-52.5, 160.5],
-      [-50.5, 120.5],
-      [-140.5, 120.5],
-      [15.5, 230.5],
-      [-140.5, 180.5],
-      [-50.5, 42.2],
-      [-17.55, 36.75],
-      [53.5, 126],
-      [68.5, 126],
-      [142.5, 134],
-      [157.5, 134],
-      [134, 112.1],
-      [43.3, 102.3],
-      [44.6, 120.1],
-      [44.6, 100.1],
-      [RANGE_GATE.minX, RANGE_LOT.maxZ],
-      [RANGE_GATE.maxX, RANGE_LOT.maxZ],
-    ] as const
-  ).map(([x, z]) => ({ x, z, r: 0.42 })),
+  ...SIGN_POSTS,
 ];
 
 export const CASINO_FLOOR: AreaLayout = {
@@ -1725,7 +1735,11 @@ export const CASINO_FLOOR: AreaLayout = {
     POND,
     ...PARK_TREES,
     // The tote board's posts at Chip Downs.
-    ...DOWNS_OBSTACLES,
+    ...DOWNS_OBSTACLES.map((o) => ({ ...o, r: 0.7 })),
+    // Its infield pond, the poles round the inside rail, and the finish gantry's post.
+    { ...DOWNS_POND, r: DOWNS_POND.r + 0.35 },
+    ...DOWNS_POLES,
+    DOWNS_FINISH,
     // Potted palms at the balcony's ends
     ...[-1, 1].map((side) => ({
       x: side * (BALCONY.maxX - 0.7),
@@ -1734,7 +1748,7 @@ export const CASINO_FLOOR: AreaLayout = {
       ...UP,
     })),
     // Outside: lamp posts, and parked cars (two circles each)
-    ...STREET_LAMPS,
+    ...STREET_LAMPS.map((l) => ({ x: l.x, z: l.z, r: POST_ROOM })),
     // The valet stand's podium, and the job board
     { x: VALET_STAND.x, z: VALET_STAND.z, r: 0.55 },
     { x: JOB_BOARD.x, z: JOB_BOARD.z, r: 0.6 },

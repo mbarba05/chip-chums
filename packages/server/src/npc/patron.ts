@@ -93,6 +93,9 @@ type State =
       stuckSince: number | null;
       /** Since when someone's been standing where it's going (see walk). */
       crowdedSince: number | null;
+      /** Where it was a moment ago, to notice it's getting nowhere, and until when it squeezes past people. */
+      mark: { x: number; z: number; at: number } | null;
+      squeezeUntil: number;
       /** The path being walked, planned on the first step. */
       route: Route;
     }
@@ -146,6 +149,8 @@ export class Patron {
   private lastRoundKey = '';
   private seq = 0;
   private lastStep = 0;
+  /** Which side it's going round each person nearby: no changing its mind halfway. */
+  private readonly passing = new Map<string, 1 | -1>();
   /** Slapped flat (see slap.ts): lying there, then up and off somewhere new. */
   private knocked = false;
   /** A seat or spot this patron is walking to (so two don't pick the same one). */
@@ -308,7 +313,7 @@ export class Patron {
       const z = bounds.minZ + this.random() * (bounds.maxZ - bounds.minZ);
       if (
         isWalkable(this.lobby.layout, x, z, level) &&
-        !stairsAt(this.lobby.layout, x, z) &&
+        !this.byStairs(x, z) &&
         this.roomAt(x, z, level)
       )
         return this.walkTo({ x, z }, { type: 'wander' }, level);
@@ -372,6 +377,8 @@ export class Patron {
       goal,
       stuckSince: null,
       crowdedSince: null,
+      mark: null,
+      squeezeUntil: 0,
       route: newRoute(),
     };
   }
@@ -418,6 +425,14 @@ export class Patron {
         return { x, z };
     }
     return null;
+  }
+
+  /** On the stairs, or in the way of people getting on and off them? */
+  private byStairs(x: number, z: number): boolean {
+    const room = 1.8;
+    return this.lobby.layout.stairs.some(
+      (s) => x > s.minX - room && x < s.maxX + room && z > s.minZ - room && z < s.maxZ + room,
+    );
   }
 
   /** Everyone else on their feet on a floor (players too: patrons keep off their toes). */
@@ -474,18 +489,26 @@ export class Patron {
       const dx = o.x - session.x;
       const dz = o.z - session.z;
       const d = Math.hypot(dx, dz);
+      if (d >= STEER_ROOM) this.passing.delete(o.id);
       if (d >= STEER_ROOM || d < 1e-3) continue;
       const near = (STEER_ROOM - d) / (STEER_ROOM - 0.7);
       const ahead = (dx * ux + dz * uz) / d;
       if (ahead < -0.2) continue; // behind: walking away from them already
       // Straight at them: round by the right, unless they're already more to that side.
       const toRight = -dx * uz + dz * ux;
-      const side = toRight > 0.25 ? -1 : 1;
+      const side = this.passing.get(o.id) ?? (toRight > 0.25 ? -1 : 1);
+      this.passing.set(o.id, side);
       x += near * (-dx / d + -uz * side * 1.3 * Math.max(0, ahead));
       z += near * (-dz / d + ux * side * 1.3 * Math.max(0, ahead));
     }
+    // Round people, never back the way it came (it would only bounce to and fro).
+    const forward = x * ux + z * uz;
+    if (forward < 0.35) {
+      x += ux * (0.35 - forward);
+      z += uz * (0.35 - forward);
+    }
     const length = Math.hypot(x, z);
-    return length > 1e-3 ? { x: x / length, z: z / length } : { x: ux, z: uz };
+    return { x: x / length, z: z / length };
   }
 
   /** Right behind another patron walking the same way? Then let them get ahead. */
@@ -656,12 +679,21 @@ export class Patron {
       s.crowdedSince ??= now;
       if (now - s.crowdedSince > 4000) return this.idle();
     }
+    // Getting nowhere round people? Squeeze straight past them.
+    if (!s.mark || Math.hypot(session.x - s.mark.x, session.z - s.mark.z) > 0.6)
+      s.mark = { x: session.x, z: session.z, at: now };
+    else if (now - s.mark.at > 900) {
+      s.squeezeUntil = now + 1500;
+      s.mark = null;
+    }
+    const squeezing = now < s.squeezeUntil;
     const step = Math.min(dist, NPC_WALK_SPEED * dt);
-    if (step < 1e-6 || this.behindSomeone(dx / dist, dz / dist)) return;
+    if (step < 1e-6 || (!squeezing && this.behindSomeone(dx / dist, dz / dist))) return;
     const go = (sx: number, sz: number) =>
       stepMovement(layout, session.x, session.z, sx, sz, session.level);
     const onStairs = !!stairsAt(layout, session.x, session.z);
-    const way = onStairs ? { x: dx / dist, z: dz / dist } : this.steer(dx / dist, dz / dist);
+    const way =
+      onStairs || squeezing ? { x: dx / dist, z: dz / dist } : this.steer(dx / dist, dz / dist);
     let next = go(way.x * step, way.z * step);
     // Not going up or down? Then don't wander onto the stairs: sidestep around their end.
     const blocking = stairsAt(layout, next.x, next.z)?.stairs;

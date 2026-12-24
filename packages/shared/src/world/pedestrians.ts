@@ -31,6 +31,8 @@ import {
   PARK_GATE,
   ROAD,
   SIDE_STREETS,
+  POST_ROOM,
+  SIGN_POSTS,
   STREET_LAMPS,
   type Circle,
   type SideStreet,
@@ -389,10 +391,10 @@ export function lookFor(random: () => number): Avatar {
     outfit: pick(OUTFITS),
     top: pick(TOPS),
     fit: pick(FITS),
-    hat: some(HATS, 0.5),
+    hat: some(HATS, 0.3),
     hatColor: pick(ACCESSORY_COLORS).color,
     eyewear: some(EYEWEAR, 0.3),
-    hair: some(HAIRSTYLES, 0.4),
+    hair: some(HAIRSTYLES, 0.8),
     hairColor: some(HAIR_COLORS, 0.6)?.color,
     facial: some(FACIAL_HAIR, 0.3),
   };
@@ -673,7 +675,12 @@ const PATH_ROOM = 0.62;
 const WINDOW_ROOM = 1.65;
 
 /** What stands on the sidewalks: stepping aside mustn't mean into a lamp or a bench. */
-const POSTS: Circle[] = [...STREET_LAMPS, ...TOWN_BENCHES.flatMap((b) => b.obstacles)];
+const POSTS: Circle[] = [
+  ...SIGN_POSTS,
+
+  ...STREET_LAMPS.map((l) => ({ x: l.x, z: l.z, r: POST_ROOM })),
+  ...TOWN_BENCHES.flatMap((b) => b.obstacles),
+];
 function clearOfPosts(p: Point): void {
   for (const o of POSTS) {
     const dx = p.x - o.x;

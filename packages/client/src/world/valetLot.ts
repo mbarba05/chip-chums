@@ -328,6 +328,39 @@ function ellipseBand(
   return geo;
 }
 
+/** One side of the island, its edge `inset` in from the curb's, with rounded corners. */
+function islandHalf(side: number, inset: number): THREE.BufferGeometry {
+  const { x, z } = VALET_DRIVE;
+  const [rx, rz] = [VALET_ISLAND.rx - inset, VALET_ISLAND.rz - inset];
+  const [from, front] = [VALET_GAP + 0.15 + inset, inset];
+  const deep = (u: number) => rz * Math.sqrt(Math.max(0, 1 - (u / rx) ** 2));
+  const r = 0.3;
+  const shape = new THREE.Shape();
+  shape.moveTo(from + r, front);
+  shape.lineTo(rx - 0.25, front);
+  shape.quadraticCurveTo(rx, front, rx - 0.12, Math.max(front, deep(rx - 0.12)));
+  for (let k = 1; k <= 16; k++) {
+    const u = rx - 0.12 + ((from + r - rx + 0.12) * k) / 16;
+    shape.lineTo(u, Math.max(front, deep(u)));
+  }
+  shape.quadraticCurveTo(from, deep(from), from, deep(from) - r);
+  shape.lineTo(from, front + r);
+  shape.quadraticCurveTo(from, front, from + r, front);
+  const flatShape = new THREE.ShapeGeometry(shape, 6);
+  const p = flatShape.getAttribute('position');
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, x + side * p.getX(i), 0, z - p.getY(i));
+  const index = flatShape.getIndex()!;
+  // Mirrored, the triangles wind the other way: keep them facing up.
+  if (side < 0)
+    for (let i = 0; i < index.count; i += 3) {
+      const a = index.getX(i);
+      index.setX(i, index.getX(i + 1));
+      index.setX(i + 1, a);
+    }
+  flatShape.computeVertexNormals();
+  return flatShape;
+}
+
 /** The island in the middle of the drive. */
 export const VALET_ISLAND = { rx: 6, rz: 1 };
 
@@ -345,7 +378,7 @@ function addDrive(g: THREE.Group): void {
     g.add(m);
     return m;
   };
-  band(ellipseBand(VALET_ISLAND, outer), '#2e2a3a', 0.007, 'road');
+  band(ellipseBand({ rx: 0, rz: 0 }, outer), '#2e2a3a', 0.007, 'road');
   // A lane line round the middle, dashed.
   for (let i = 0; i < 14; i++) {
     const a = ((i + 0.25) / 14) * Math.PI;
@@ -366,24 +399,15 @@ function addDrive(g: THREE.Group): void {
   const doors = Math.acos(8 / D.rx); // the stretch within 8 m of the middle
   band(ellipseBand(outer, edge), '#b9b4cc', 0.05, 'concrete');
   band(ellipseBand(outer, edge, doors, Math.PI - doors, 24), PALETTE.red, 0.055);
-  // The island: a raised bed of grass with flowers and a little hedge.
-  band(ellipseBand({ rx: 0, rz: 0 }, VALET_ISLAND), '#b9b4cc', 0.1, 'concrete');
-  band(
-    ellipseBand({ rx: 0, rz: 0 }, { rx: VALET_ISLAND.rx - 0.25, rz: VALET_ISLAND.rz - 0.2 }),
-    '#4fbf5a',
-    0.12,
-    'grass',
-  );
-  // Paved where you walk through it, from the crosswalk to the doors.
-  flat(
-    g,
-    VALET_GAP * 2,
-    VALET_ISLAND.rz * 2,
-    noOutline(finish(toon('#b9b4cc'), 'concrete')),
-    D.x,
-    D.z,
-    0.125,
-  );
+  // The island, in two halves with the crosswalk running on between them to the doors: raised
+  // beds of grass with flowers and a little hedge, their curbs rounded.
+  for (const side of [-1, 1]) {
+    band(islandHalf(side, 0), '#b9b4cc', 0.1, 'concrete');
+    band(islandHalf(side, 0.2), '#4fbf5a', 0.12, 'grass');
+  }
+  const zebra = finish(toon('#f3f0ff'), 'paint');
+  for (let i = 0; i < 4; i++)
+    flat(g, 0.62, D.rz - 0.5, noOutline(zebra), D.x - 1.5 + i, D.z - (D.rz - 0.5) / 2, 0.0095);
   const leaf = finish(toon('#2f9a4a'), 'hidden');
   const petals = ['#ff7aa8', '#ffd84d', '#f3f0ff', '#b58cff'].map((c) => toon(c));
   for (let i = 0; i < 9; i++) {

@@ -100,7 +100,7 @@ export function isWalkable(area: AreaLayout, x: number, z: number, level = 0): b
 }
 
 /** How close you can stand to a solid box: most of a body's width, so you can lean on a bar. */
-export const SOLID_GAP = 0.3;
+export const SOLID_GAP = 0.42;
 
 /** How far a point is from a box (0 inside it). */
 const fromBox = (b: Rect, x: number, z: number) =>

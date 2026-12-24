@@ -544,7 +544,7 @@ export class RealLook {
     const plants: PlantSpot[] = [];
     const cars: Array<DisplayCar & { matrix: THREE.Matrix4 }> = [];
     const street = named('street');
-    for (const piece of [street, named('valet'), named('speedway')])
+    for (const piece of [street, named('valet'), named('speedway'), named('downs-venue')])
       piece?.traverse((o) => {
         // One of a merged piece's plants, or one standing on its own.
         plants.push(...((o.userData.plants as PlantSpot[] | undefined) ?? []));
@@ -979,7 +979,7 @@ export class RealLook {
   private lampLight(): THREE.Group {
     const g = new THREE.Group();
     for (let i = 0; i < DETAIL.high.streetLamps; i++) {
-      const light = new THREE.SpotLight('#ffcf8a', 0, 13, 1.05, 0.7, 1.8);
+      const light = new THREE.SpotLight('#ffcf8a', 0, 13, 1.05, 0.7, 1);
       this.lampLights.push(light);
       g.add(light, light.target);
     }
@@ -1004,7 +1004,7 @@ export class RealLook {
       const { l, d } = near[i]!;
       light.position.set(l.x + l.ax * 1.2, 5, l.z + l.az * 1.2);
       light.target.position.set(l.x + l.ax * 1.6, 0, l.z + l.az * 1.6);
-      light.intensity = 70 * THREE.MathUtils.clamp((cutoff - d) / 5, 0, 1);
+      light.intensity = 19 * THREE.MathUtils.clamp((cutoff - d) / 5, 0, 1);
     });
   }
 

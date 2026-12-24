@@ -27,7 +27,6 @@ import {
   ROAD,
   SHOP_DEPTH,
   SIDE_STREETS,
-  SPEEDWAY,
   STOREFRONTS,
   STOREFRONT_WIDTH,
   STOREFRONT_Z,
@@ -228,6 +227,15 @@ const grown = (r: Rect, by: number): Rect => ({
   maxZ: r.maxZ + by,
 });
 
+/** How far a spot is from the speedway's tracks and the roads to them. */
+const fromTracks = (p: Point) =>
+  Math.min(
+    ...[
+      ...TRACK_IDS.map((id) => TRACKS[id]),
+      ...SPEEDWAY_ROUTES.map((r) => ({ line: roadLine(r), width: r.width })),
+    ].flatMap((t) => t.line.map((q) => Math.hypot(q.x - p.x, q.z - p.z) - t.width / 2)),
+  );
+
 /** Open ground: patches of lighter and darker green, and trees out where nothing's built. */
 function countryside(c: CanvasRenderingContext2D, built: readonly Rect[]): void {
   c.fillStyle = MAP_COLORS.grass;
@@ -258,6 +266,7 @@ function countryside(c: CanvasRenderingContext2D, built: readonly Rect[]): void 
       )
     )
       continue;
+    if (fromTracks(p) < r + 5) continue;
     tree(c, p, r, greens[i % 3]);
   }
 }
@@ -307,7 +316,6 @@ export function drawTownPicture(): HTMLCanvasElement {
     ...shops.map((s) => s.at),
     ...casino,
     showroom,
-    SPEEDWAY,
     CHIP_DOWNS,
     DOWNS_BARN,
     PAINTBALL_LOT,
@@ -320,7 +328,16 @@ export function drawTownPicture(): HTMLCanvasElement {
 
   // The speedway's grounds, its roads between the gate and the tracks, and the tracks: each
   // with a pale edge.
-  rect(c, SPEEDWAY, tint(MAP_COLORS.lawn, -0.12), 3);
+  // Mown grass following the tracks, fading into the country round it.
+  const mown = tint(MAP_COLORS.lawn, -0.26);
+  c.save();
+  c.filter = `blur(${3 * MAP_SCALE}px)`;
+  for (const id of TRACK_IDS) {
+    path(c, TRACKS[id].line, TRACKS[id].width + 22, mown, true);
+    c.fillStyle = mown;
+    c.fill();
+  }
+  c.restore();
   for (const r of SPEEDWAY_ROUTES) path(c, roadLine(r), r.width + 1.4, MAP_COLORS.curb);
   for (const r of SPEEDWAY_ROUTES) path(c, roadLine(r), r.width, MAP_COLORS.asphalt);
   for (const id of TRACK_IDS) {

@@ -35,10 +35,10 @@ export function randomLook(random: () => number): Avatar {
     outfit: pick(OUTFITS),
     top: pick(TOPS),
     fit: pick(FITS),
-    hat: some(HATS, 0.4),
+    hat: some(HATS, 0.3),
     hatColor: pick(ACCESSORY_COLORS).color,
     eyewear: some(EYEWEAR, 0.3),
-    hair: some(HAIRSTYLES, 0.5),
+    hair: some(HAIRSTYLES, 0.8),
     hairColor: some(HAIR_COLORS, 0.6)?.color,
     facial: some(FACIAL_HAIR, 0.25),
   };
