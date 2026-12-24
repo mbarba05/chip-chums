@@ -116,7 +116,7 @@ function buildStall(stall: FoodStall, blockers: THREE.Object3D[]): THREE.Group {
   const top = toon('#f5f0e6');
   // The counter, and a back wall with shelves.
   addMesh(g, new THREE.BoxGeometry(4.2, 1.05, 0.9), body, { y: 0.525 });
-  addMesh(g, new THREE.BoxGeometry(4.4, 0.1, 1.05), top, { y: 1.1 });
+  addMesh(g, new THREE.BoxGeometry(4.46, 0.1, 1.05), top, { y: 1.1 });
   // (The stall stands 1.4 out from the room's edge: its back wall stays just inside.)
   blockers.push(addMesh(g, new THREE.BoxGeometry(4.4, 4.2, 0.25), body, { y: 2.1, z: -1.2 }));
   for (const x of [-2.1, 2.1])

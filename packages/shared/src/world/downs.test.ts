@@ -15,7 +15,9 @@ import {
   DOWNS_DOOR,
   DOWNS_PATH,
   DOWNS_LAP,
+  DOWNS_FINISH,
   DOWNS_OBSTACLES,
+  DOWNS_POLES,
   DOWNS_RAILS,
   DOWNS_STAND,
   DOWNS_TRACK,
@@ -68,6 +70,9 @@ describe('Chip Downs', () => {
       for (const off of [-DOWNS_TRACK.width / 2 - 1, 0, DOWNS_TRACK.width / 2 + 1]) {
         const p = downsPoint(s, off);
         expect(inside(CHIP_DOWNS, p.x, p.z), `${s}, ${off}`).toBe(true);
+        // (But for the finish gantry's post, and the poles marking the quarters.)
+        if ([DOWNS_FINISH, ...DOWNS_POLES].some((o) => Math.hypot(p.x - o.x, p.z - o.z) < o.r))
+          continue;
         expect(isWalkable(area, p.x, p.z), `${s}, ${off}`).toBe(true);
       }
   });

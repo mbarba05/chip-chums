@@ -31,6 +31,11 @@ interface Shape {
   /** How wide it is where it grows, and at its tip, next to its widest. */
   root?: number;
   tip?: number;
+  /**
+   * How much it's shaded as part of the whole head of hair (1) rather than as a separate
+   * strand (0): the more, the smoother it looks.
+   */
+  soft?: number;
 }
 
 /** Builds up locks into one mesh. */
@@ -39,8 +44,12 @@ class Locks {
   private readonly normals: number[] = [];
   private readonly uvs: number[] = [];
   private readonly colors: number[] = [];
+  /** Which way the hair runs, for its shine. */
+  private readonly runs: number[] = [];
   private readonly index: number[] = [];
   count = 0;
+  /** The middle of a cloud of curls: shaded as one round shape. */
+  cloud: THREE.Vector3 | null = null;
 
   /** `light`: the same locks with far fewer triangles, for hair seen from a way off. */
   constructor(
@@ -49,14 +58,18 @@ class Locks {
   ) {}
 
   /** A lock along a path: a flattened tube lying flat to the head, darker at the root. */
-  add(full: THREE.Vector3[], { width, thick, root = 0.6, tip = 0.05 }: Shape, detail = 6): void {
+  add(
+    full: THREE.Vector3[],
+    { width, thick, root = 0.6, tip = 0.05, soft = 0.72 }: Shape,
+    detail = 6,
+  ): void {
     // A curl needs all its points, or it's a zigzag.
     const curly = detail < 6 && full.length > 8;
     const path =
       this.light && !curly ? full.filter((_, i) => i % 2 === 0 || i === full.length - 1) : full;
     const sides = this.light ? 3 : detail;
     const first = this.positions.length / 3;
-    const tone = 0.95 + this.roll(0.17);
+    const tone = 1 + this.roll(0.09);
     const streak = this.count++ * 3.7;
     const last = path.length - 1;
     const flat = vec(0, 0, 0);
@@ -72,7 +85,8 @@ class Locks {
       const t = i / last;
       const size =
         t < 0.3 ? lerp(root, 1, smoothstep(t, 0, 0.3)) : lerp(tip, 1, 1 - ((t - 0.3) / 0.7) ** 2.2);
-      const light = tone * lerp(0.62, 1.12, smoothstep(t, 0, 0.75));
+      const light = tone * lerp(0.8, 1.08, smoothstep(t, 0, 0.6));
+      const whole = this.cloud ? p.clone().sub(this.cloud).normalize() : flat;
       for (let s = 0; s <= sides; s++) {
         const a = (s / sides) * TAU;
         const [c, d] = [Math.cos(a), Math.sin(a)];
@@ -84,10 +98,13 @@ class Locks {
           .clone()
           .multiplyScalar(c / width)
           .addScaledVector(flat, d / thick)
+          .normalize()
+          .lerp(whole, soft)
           .normalize();
         this.positions.push(at.x, at.y, at.z);
         this.normals.push(n.x, n.y, n.z);
         this.uvs.push(streak + s / sides, t);
+        this.runs.push(along.x, along.y, along.z);
         this.colors.push(light, light, light);
       }
     });
@@ -109,7 +126,8 @@ class Locks {
       this.positions.push(...n.clone().multiply(radius).add(center).toArray());
       this.normals.push(...n.toArray());
       this.uvs.push(0, 0);
-      this.colors.push(0.4, 0.4, 0.4);
+      this.runs.push(0, 0, 0);
+      this.colors.push(0.62, 0.62, 0.62);
     }
     for (const i of ball.index!.array) this.index.push(first + i);
   }
@@ -127,7 +145,8 @@ class Locks {
       this.positions.push(p.getX(i), p.getY(i), p.getZ(i));
       this.normals.push(...n.toArray());
       this.uvs.push(Math.atan2(n.x, n.z) * 6, n.y);
-      this.colors.push(0.55, 0.55, 0.55);
+      this.runs.push(0, 0, 0);
+      this.colors.push(0.68, 0.68, 0.68);
     }
     const index = cap.index!.array;
     for (let i = 0; i < index.length; i += 3) {
@@ -142,6 +161,7 @@ class Locks {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.normals, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uvs, 2));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3));
+    g.setAttribute('run', new THREE.Float32BufferAttribute(this.runs, 3));
     g.setIndex(this.index);
     g.userData.locks = this.count;
     return g;
@@ -219,8 +239,14 @@ const allRound = (n: number) =>
     return vec(Math.cos(a) * r, y, Math.sin(a) * r);
   });
 
-/** Above the hairline: high on the forehead, down past the ears, and low at the back. */
-const hasHair = (u: THREE.Vector3, lift = 0) => u.y > 0.22 + (u.z > 0 ? 0.42 : 0.7) * u.z + lift;
+/**
+ * Above the hairline: high on the forehead (highest at the temples, dipping a little in the
+ * middle), down past the ears, and low at the back.
+ */
+const hasHair = (u: THREE.Vector3, lift = 0) => {
+  const temples = u.z > 0 ? 0.09 * u.z * Math.sin(Math.min(1, Math.abs(u.x) * 2.2) * 2.4) : 0;
+  return u.y > 0.22 + (u.z > 0 ? 0.52 : 0.7) * u.z + temples + lift;
+};
 const scalp = (n: number, lift = 0) => allRound(n).filter((u) => hasHair(u, lift));
 
 /** Points evenly along the edge of the hair, all the way round. */
@@ -241,79 +267,97 @@ function toward(p: THREE.Vector3, to: THREE.Vector3): THREE.Vector3 {
 
 /** Hair combed from the hairline to be tied at a point, with a few wisps that got away. */
 function gathered(locks: Locks, tie: THREE.Vector3, roll: (s?: number) => number): void {
-  const head = ball(0.65);
+  // Pulled back loosely, so it stands up a bit over the crown.
+  const head: Solid = { at: vec(0, 0.03, -0.02), r: vec(0.65, 0.68, 0.655) };
   locks.roots();
-  for (const u of hairline(150)) {
-    if (roll() < 0.1) continue;
+  for (const u of [...hairline(84), ...hairline(61), ...scalp(260)]) {
+    // A soft, uneven edge, not a line.
     const from = u
       .clone()
-      .setY(u.y + 0.05)
+      .setY(u.y + roll(0.035))
+      .normalize()
       .multiplyScalar(0.6);
-    const down = vec(from.x * 0.9 + roll(0.25), -0.7, Math.max(0, from.z));
-    locks.add(
-      grow(
-        from,
-        down,
-        0.07 + Math.abs(roll(0.09)),
-        (p) => vec(p.x * 0.5, -0.3, 0),
-        [ball(0.625)],
-        5,
-      ),
-      { width: 0.03, thick: 0.016, tip: 0 },
-      4,
-    );
-  }
-  for (const u of [...hairline(64), ...scalp(300)]) {
-    const from = u.clone().multiplyScalar(0.6);
     const far = u.angleTo(tie) * 0.64;
     if (far < 0.12) continue;
     locks.add(
-      grow(from, toward(from, tie), Math.min(0.62, far), (p) => toward(p, tie), [head]),
-      { width: 0.105 + roll(0.02), thick: 0.05, root: 0.75, tip: 0.35 },
+      grow(from, toward(from, tie), Math.min(0.72, far), (p) => toward(p, tie), [head], 9),
+      { width: 0.15 + roll(0.03), thick: 0.04, root: 0.5, tip: 0.4, soft: 0.85 },
     );
   }
+  // Two loose strands framing the face, and a few short hairs at the nape.
+  for (const side of [-1, 1])
+    for (let i = 0; i < 4; i++) {
+      const from = onFace(0.62 - i * 0.045, side * (0.72 + i * 0.07), 0.6);
+      locks.add(
+        grow(
+          from,
+          vec(side * 0.9, 0.25, 0.35),
+          0.52 - i * 0.05 + roll(0.03),
+          (p, t) => vec(t < 0.5 ? side * 0.25 : -side * 0.3, -0.9, p.z > 0.3 ? -0.2 : 0.05),
+          [ball(0.66)],
+          12,
+        ),
+        { width: 0.062, thick: 0.03, root: 0.5, tip: 0.02 },
+      );
+    }
 }
 
 type Grower = (locks: Locks, roll: (spread?: number) => number) => void;
 
 const HAIR: Record<Exclude<HairStyle, 'none'>, Grower> = {
-  // A cowlick: a handful of locks flicking up off the crown and over to one side.
+  // A quiff: a soft sweep of locks up off the crown, over and to one side.
   tuft(locks, roll) {
-    for (let i = 0; i < 16; i++) {
-      const from = vec(roll(0.13), 0.56, 0.1 + roll(0.12));
-      const over = vec(0.55, -0.5, 0.35);
+    for (let i = 0; i < 34; i++) {
+      const [x, z] = [roll(0.2), roll(0.2)];
+      const from = vec(x, Math.sqrt(0.33 - x * x - (z + 0.08) ** 2), z + 0.08);
+      const over = vec(0.9, -0.62, 0.42);
       locks.add(
-        grow(from, vec(roll(0.45) - 0.15, 1, roll(0.35)), 0.34 + roll(0.09), (_, t) =>
-          over.clone().multiplyScalar(t * 0.9),
+        grow(
+          from,
+          vec(x * 0.9 - 0.35, 1, 0.28 + z),
+          0.44 + roll(0.07) - Math.abs(x) * 0.5,
+          (_, t) => over.clone().multiplyScalar(t * 1.25),
+          [ball(0.6)],
+          11,
         ),
-        { width: 0.085, thick: 0.045 },
+        { width: 0.13, thick: 0.055, root: 0.75, tip: 0.02, soft: 0.6 },
       );
     }
   },
+  // Chunky, wind-swept spikes: up and back, each with a bend in it.
   spikes(locks, roll) {
-    locks.roots(0.08);
-    for (const u of scalp(230, 0.08)) {
-      const dir = u.clone().add(vec(roll(0.18), 0.45, roll(0.18) - 0.1));
+    locks.roots(0.04);
+    for (const u of [...hairline(26), ...scalp(120, 0.02)]) {
+      const front = smoothstep(u.z, 0, 0.8);
+      const dir = u.clone().add(vec(roll(0.16) + 0.12, 0.55 + 0.25 * front, -0.22 - 0.2 * front));
+      const lean = roll(0.22) + 0.18;
       locks.add(
-        grow(u.clone().multiplyScalar(0.55), dir, 0.34 + roll(0.06), () =>
-          vec(roll(0.05), 0.12, 0),
+        grow(
+          u.clone().multiplyScalar(0.57),
+          dir,
+          0.31 + 0.1 * front + 0.06 * u.y + roll(0.05),
+          (_, t) => vec(lean * t, 0.16 - 0.2 * t, -0.3 * t),
+          [],
+          9,
         ),
-        { width: 0.12, thick: 0.09, root: 0.95, tip: 0 },
+        { width: 0.21, thick: 0.13, root: 0.85, tip: 0, soft: 0.5 },
+        8,
       );
     }
   },
   mohawk(locks, roll) {
-    for (let i = 0; i < 26; i++) {
-      const t = i / 25;
-      const theta = lerp(0.85, -1.7, t);
+    for (let i = 0; i < 40; i++) {
+      const t = i / 39;
+      const theta = lerp(0.8, -1.75, t);
       // Tallest over the crown, tapering down the back.
-      const tall = 0.46 * Math.sin(lerp(0.55, 2.7, t)) + 0.06;
-      for (const x of [-0.07, 0, 0.07]) {
-        const from = vec(x + roll(0.015), Math.cos(theta) * 0.56, Math.sin(theta) * 0.56);
-        const dir = from.clone().setX(-x * 0.6 + roll(0.06));
+      const tall = 0.5 * Math.sin(lerp(0.6, 2.75, t)) + 0.06;
+      for (const x of [-0.09, -0.03, 0.03, 0.09]) {
+        const from = vec(x + roll(0.012), Math.cos(theta) * 0.56, Math.sin(theta) * 0.56);
+        const dir = from.clone().setX(-x * 0.7 + roll(0.05));
+        const edge = 1 - 2.2 * Math.abs(x);
         locks.add(
-          grow(from, dir, tall + roll(0.04), () => vec(0, 0.05, -0.16)),
-          { width: 0.1, thick: 0.06, root: 0.9, tip: 0.08 },
+          grow(from, dir, tall * edge + roll(0.03), (_, k) => vec(0, 0.04, -0.42 * k), [], 10),
+          { width: 0.13, thick: 0.07, root: 0.9, tip: 0.06, soft: 0.55 },
         );
       }
     }
@@ -321,18 +365,19 @@ const HAIR: Record<Exclude<HairStyle, 'none'>, Grower> = {
   bun(locks, roll) {
     gathered(locks, vec(0, 0.62, -0.1), roll);
     // The bun: locks wound round and round.
-    const middle = vec(0, 0.8, -0.1);
-    locks.fill(middle, vec(0.15, 0.13, 0.15));
-    for (let i = 0; i < 34; i++) {
-      const axis = vec(roll(0.7), 1, roll(0.7)).normalize();
+    const middle = vec(0, 0.84, -0.1);
+    locks.cloud = middle;
+    locks.fill(middle, vec(0.235, 0.2, 0.235));
+    for (let i = 0; i < 40; i++) {
+      const axis = vec(roll(0.55), 1, roll(0.55)).normalize();
       const a = vec(1, 0, 0).cross(axis).normalize();
       const b = axis.clone().cross(a);
       const start = roll(Math.PI);
-      const r = 0.175 + roll(0.012);
-      const lift = roll(0.09);
+      const r = 0.25 + roll(0.014);
+      const lift = roll(0.14);
       locks.add(
-        Array.from({ length: 11 }, (_, k) => {
-          const w = start + (k / 10) * 3.4;
+        Array.from({ length: 16 }, (_, k) => {
+          const w = start + (k / 15) * 3.8;
           return a
             .clone()
             .multiplyScalar(Math.cos(w))
@@ -342,113 +387,158 @@ const HAIR: Record<Exclude<HairStyle, 'none'>, Grower> = {
             .multiply(vec(1, 0.85, 1))
             .add(middle);
         }),
-        { width: 0.075, thick: 0.045, root: 0.3, tip: 0.2 },
+        { width: 0.12, thick: 0.055, root: 0.3, tip: 0.2, soft: 0.6 },
       );
     }
+    locks.cloud = null;
   },
   ponytail(locks, roll) {
     const tie = vec(0, 0.32, -0.62);
     gathered(locks, tie, roll);
-    for (let i = 0; i < 34; i++) {
-      const from = tie.clone().add(vec(roll(0.05), roll(0.05), -0.02));
+    // A fringe, swept across the forehead to one side.
+    for (let i = 0; i < 26; i++) {
+      const k = i / 25;
+      const from = onFace(0.86 - 0.16 * k + roll(0.05), lerp(-0.5, 0.62, k) + roll(0.03), 0.625);
       locks.add(
-        grow(from, vec(roll(0.28), 0.3 + roll(0.25), -1), 0.82 + roll(0.12), (p, t) =>
-          vec(-p.x * 0.8, -1.1, t > 0.7 ? -0.25 : 0.12),
+        grow(
+          from,
+          vec(0.75, 0.5, 0.6),
+          lerp(0.5, 0.34, k) + roll(0.03),
+          (_, t) => vec(0.75, -0.95 * smoothstep(t, 0.1, 0.6), -0.15),
+          [ball(0.665)],
+          12,
         ),
-        { width: 0.09, thick: 0.05, root: 0.4, tip: 0.04 },
+        { width: 0.13, thick: 0.04, root: 0.6, tip: 0.05, soft: 0.8 },
       );
     }
-  },
-  bob(locks, roll) {
-    const head = ball(0.655);
-    const part = 0.1;
-    locks.roots();
-    // Along the parting, so it's a line and not a gap.
-    const parting = Array.from({ length: 44 }, (_, i) =>
-      vec(part + (i % 2 ? 0.012 : -0.012), 0.6, lerp(0.42, -0.4, i / 43)).normalize(),
-    );
-    for (const u of [...parting, ...hairline(60), ...scalp(420)]) {
-      const from = u.clone().multiplyScalar(0.6);
-      const side = from.x > part ? 1 : -1;
-      // The fringe is short, swept to one side; the rest falls to the jaw, clear of the face.
-      const fringe = u.z > 0.45;
-      const fall = (p: THREE.Vector3) =>
-        fringe
-          ? vec(-0.7, p.y < 0.36 ? 0.1 : -0.35, 0.1)
-          : vec(p.y > 0.3 ? side * 0.6 : -p.x * 0.35, -1, p.z > 0.12 ? -0.9 : 0);
-      const length = fringe ? 0.24 : clamp(0.5 + u.y * 0.55, 0.22, 1.05);
+    // Up out of the tie, over, and down in one swing that flicks up at the end.
+    for (let i = 0; i < 46; i++) {
+      const from = tie.clone().add(vec(roll(0.05), roll(0.05), -0.02));
+      const wide = roll(0.34);
       locks.add(
-        grow(from, toward(from, vec(side * 2, 0, from.z)), length + roll(0.03), fall, [head], 10),
-        { width: 0.13, thick: 0.05, tip: fringe ? 0.15 : 0.5 },
+        grow(
+          from,
+          vec(wide, 0.55 + roll(0.22), -1),
+          1.02 + roll(0.14),
+          (p, t) => vec(t < 0.6 ? wide * 0.25 : -p.x * 1.3, -1.05, t > 0.72 ? -0.75 : 0.2),
+          [],
+          13,
+        ),
+        { width: 0.12, thick: 0.055, root: 0.45, tip: 0.02, soft: 0.6 },
       );
     }
   },
-  curls(locks, roll) {
-    locks.roots();
-    for (const u of [...hairline(40), ...scalp(420)]) {
-      const path = grow(
-        u.clone().multiplyScalar(0.57),
-        u.clone().add(vec(roll(0.3), roll(0.3), roll(0.3))),
-        0.26 + roll(0.05),
-        (_, t) => vec(0, -0.55 * t, 0),
-        [],
-        5,
-      );
-      locks.add(coil(path, 0.052, 1.8, roll(Math.PI)), { width: 0.078, thick: 0.055, tip: 0.3 }, 5);
-    }
-  },
-  pompadour(locks, roll) {
+  // Parted in the middle, swept back off the face each side, and falling to the jaw.
+  bob(locks, roll) {
     const head = ball(0.65);
     locks.roots();
-    // The back and sides, slicked back.
-    for (const u of [...hairline(64), ...scalp(300)]) {
-      const from = u.clone().multiplyScalar(0.6);
+    const parting = Array.from({ length: 56 }, (_, i) =>
+      onFace(lerp(0.82, 3.5, i / 55), i % 2 ? 0.025 : -0.025, 1),
+    );
+    for (const u of [...parting, ...hairline(76), ...scalp(400)]) {
+      const from = u.clone().multiplyScalar(0.605);
+      const side = Math.sign(from.x) || 1;
+      const front = smoothstep(u.z, 0.25, 0.75);
+      const fall = (p: THREE.Vector3, t: number) =>
+        p.y > 0.24
+          ? vec(side * lerp(0.55, 1.15, front), -0.75, -0.25 * front)
+          : // Below the ears: clear of the face, and tucked in at the ends.
+            vec(t > 0.75 ? -side * 0.55 : 0, -1, p.z > 0.2 ? -0.75 : 0);
       locks.add(
-        grow(from, toward(from, vec(0, 0.1, -2)), 0.36, (p) => toward(p, vec(0, -0.3, -2)), [head]),
-        { width: 0.12, thick: 0.045, tip: 0.2 },
+        grow(
+          from,
+          toward(from, vec(side * 2, 0.1, from.z + 0.3 * front)),
+          clamp(0.56 + u.y * 0.58, 0.24, 1.12) + roll(0.025),
+          fall,
+          [head],
+          13,
+        ),
+        { width: 0.155, thick: 0.045, root: 0.6, tip: 0.3, soft: 0.84 },
       );
     }
-    // The front: up off the forehead, and rolled back over the top.
-    for (let row = 0; row < 4; row++)
-      for (let i = 0; i < 11; i++) {
-        const x = lerp(-0.33, 0.33, i / 10) + roll(0.015);
-        const z = Math.sqrt(Math.max(0, 0.36 - x * x)) * (0.74 - row * 0.17);
+  },
+  // Big loose ringlets.
+  curls(locks, roll) {
+    locks.roots();
+    locks.cloud = vec(0, 0.1, -0.08);
+    for (const u of [...hairline(30), ...scalp(210)]) {
+      const path = grow(
+        u.clone().multiplyScalar(0.58),
+        u.clone().add(vec(roll(0.35), roll(0.35) + 0.15, roll(0.35))),
+        0.33 + roll(0.06),
+        (p, t) => vec(p.x * 0.5, -1.1 * t, 0),
+        [ball(0.63)],
+        6,
+      );
+      locks.add(
+        coil(path, 0.066, 1.7, roll(Math.PI), 20),
+        { width: 0.105, thick: 0.08, root: 0.7, tip: 0.25, soft: 0.42 },
+        6,
+      );
+    }
+    locks.cloud = null;
+  },
+  pompadour(locks, roll) {
+    const head = ball(0.645);
+    locks.roots();
+    // The back and sides, short and slicked back.
+    for (const u of [...hairline(80), ...scalp(280)]) {
+      const from = u.clone().multiplyScalar(0.605);
+      locks.add(
+        grow(
+          from,
+          toward(from, vec(0, 0.1, -2)),
+          0.4,
+          (p) => toward(p, vec(0, -0.3, -2)),
+          [head],
+          9,
+        ),
+        { width: 0.15, thick: 0.035, root: 0.5, tip: 0.2, soft: 0.88 },
+      );
+    }
+    // The front: up off the forehead in a big wave, and rolled back over the top.
+    for (let row = 0; row < 5; row++)
+      for (let i = 0; i < 15; i++) {
+        const x = lerp(-0.36, 0.36, i / 14) + roll(0.012);
+        const z = Math.sqrt(Math.max(0, 0.36 - x * x)) * (0.72 - row * 0.15);
         const from = vec(x, Math.sqrt(Math.max(0.05, 0.345 - x * x - z * z)), z);
-        const high = 1 - (x / 0.42) ** 2;
+        const high = 1 - (x / 0.44) ** 2;
         locks.add(
           grow(
             from,
-            vec(x * 0.7, 1, 0.75 - row * 0.2),
-            (0.6 - row * 0.05) * (0.6 + 0.4 * high),
-            (_, t) => vec(-x * 0.2, -0.75 * t, -1.15),
-            [ball(0.66)],
-            11,
+            vec(x * 0.8 + 0.12, 1, 0.95 - row * 0.24),
+            (0.82 - row * 0.06) * (0.5 + 0.5 * high) + roll(0.02),
+            (_, t) => vec(0.1 - x * 0.2, -0.95 * t, -1.2),
+            [ball(0.665)],
+            14,
           ),
-          { width: 0.115, thick: 0.06, tip: 0.12 },
+          { width: 0.15, thick: 0.06, root: 0.7, tip: 0, soft: 0.74 },
         );
       }
   },
   afro(locks, roll) {
     const middle = vec(0, 0.38, -0.16);
-    const size = vec(0.64, 0.6, 0.62);
-    locks.fill(middle, size.clone().multiplyScalar(0.97));
-    for (const u of allRound(520)) {
+    const size = vec(0.66, 0.62, 0.64);
+    locks.cloud = middle;
+    locks.fill(middle, size.clone().multiplyScalar(0.99));
+    for (const u of allRound(620)) {
       const from = u.clone().multiply(size).add(middle);
-      if (from.length() < 0.56 || (from.z > 0.1 && from.y < 0.3)) continue;
+      if (from.length() < 0.56 || (from.z > 0.1 && from.y < 0.33)) continue;
       const path = grow(
         from,
         u,
-        0.1 + roll(0.02),
+        0.085 + roll(0.015),
         () => vec(roll(0.5), roll(0.5), roll(0.5)),
         [],
         3,
       );
       locks.add(
-        coil(path, 0.034, 1.4, roll(Math.PI), 10),
-        { width: 0.042, thick: 0.036, tip: 0.5 },
+        coil(path, 0.034, 1.3, roll(Math.PI), 9),
+        { width: 0.055, thick: 0.046, tip: 0.1, soft: 0.68 },
         5,
       );
     }
+    locks.cloud = null;
   },
 };
 
@@ -485,7 +575,7 @@ function mustache(
             curl && t > 0.45 ? vec(side * -0.1, 1.5, 0) : vec(0, -0.42, thin ? -0.15 : -0.35),
           [muzzle],
         ),
-        { width: 0.056 * big, thick: 0.036, root: 0.7, tip: 0.03 },
+        { width: 0.075 * big, thick: 0.04, root: 0.7, tip: 0.02, soft: 0.6 },
       );
     }
 }
@@ -506,7 +596,7 @@ function sideburns(locks: Locks, roll: (s?: number) => number): void {
         grow(from, vec(side * 0.35, -1, 0.15), 0.19 + roll(0.03), () => vec(-side * 0.1, -0.4, 0), [
           ball(0.635),
         ]),
-        { width: 0.075, thick: 0.045 },
+        { width: 0.11, thick: 0.045, tip: 0.1, soft: 0.8 },
       );
     }
 }
@@ -525,7 +615,7 @@ const FACIAL: Record<
           0.13 + roll(0.02),
           (p) => vec(-p.x * 6, -0.5, 0),
         ),
-        { width: 0.045, thick: 0.035 },
+        { width: 0.06, thick: 0.04, soft: 0.6 },
       );
   },
   mustache: (locks, roll, snout) => mustache(locks, roll, snout, 1.25),
@@ -541,7 +631,7 @@ const FACIAL: Record<
         grow(from, vec(x * 1.5, -1, 0.45), 0.34 + roll(0.05) - Math.abs(x) * 0.7, (p) =>
           vec(-p.x * 3.2, -0.5, -0.12),
         ),
-        { width: 0.075, thick: 0.05, tip: 0.03 },
+        { width: 0.1, thick: 0.05, tip: 0.05, soft: 0.65 },
       );
     }
   },
@@ -563,7 +653,7 @@ const FACIAL: Record<
             (p) => vec(-p.x * 1.1, -0.65, 0),
             solids,
           ),
-          { width: 0.105, thick: 0.055, tip: 0.04 },
+          { width: 0.15, thick: 0.055, tip: 0.1, soft: 0.74 },
         );
       }
     mustache(locks, roll, snout, 1.15);
@@ -654,7 +744,7 @@ export function baldUnderHair(skull: THREE.BufferGeometry, hair: HairStyle): voi
   const p = skull.getAttribute('position');
   const bald = (skull.getAttribute('bald')?.array ?? new Float32Array(p.count)) as Float32Array;
   for (let i = 0; i < p.count; i++)
-    if (hasHair(vec(p.getX(i), p.getY(i), p.getZ(i)).normalize(), 0.06)) bald[i] = 1;
+    if (hasHair(vec(p.getX(i), p.getY(i), p.getZ(i)).normalize(), 0.02)) bald[i] = 1;
   skull.setAttribute('bald', new THREE.BufferAttribute(bald, 1));
 }
 
@@ -676,7 +766,7 @@ export function addHair(
   if (!tie) return;
   const band = addMesh(
     head,
-    new THREE.TorusGeometry(hair === 'bun' ? 0.13 : 0.075, 0.036, 8, 18),
+    new THREE.TorusGeometry(hair === 'bun' ? 0.17 : 0.075, 0.036, 8, 18),
     finish(toon('#ff7aa8'), 'cloth'),
     tie,
   );

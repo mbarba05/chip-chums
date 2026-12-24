@@ -412,7 +412,7 @@ function buildCanopy(x: number, front: number, bulbs: MarqueeBulbs): THREE.Group
   });
   const fascia = addMesh(
     g,
-    new THREE.BoxGeometry(width, 0.9, 0.12),
+    new THREE.BoxGeometry(width + 0.04, 0.9, 0.12),
     [
       ...Array(4).fill(toon(PALETTE.velvet)),
       noOutline(toon('#ffffff', { map: sign })),
@@ -602,17 +602,19 @@ function buildRoof(
   const top = toon('#3a2850');
   const slab = addMesh(
     g,
-    new THREE.BoxGeometry(W, 0.3, D),
+    // It and its lips stop just short of the front wall's face, which rises past them: flush
+    // with it, they'd flicker through.
+    new THREE.BoxGeometry(W, 0.3, D - 0.1),
     [top, top, top, ceilingMaterial(W, D, '#1f4f5a', '#163a44'), top, top],
-    { x: cx, y: y + 0.15, z: cz },
+    { x: cx, y: y + 0.15, z: cz - 0.05 },
   );
   slab.castShadow = false;
   slab.userData.ceiling = true;
   g.userData.ceilingMesh = slab;
   const lip = toon('#4a2a6e');
   addMesh(g, new THREE.BoxGeometry(W, 1, 0.5), lip, { x: cx, y: y + 0.5, z: back });
-  addMesh(g, new THREE.BoxGeometry(0.5, 1, D), lip, { x: left, y: y + 0.5, z: cz });
-  addMesh(g, new THREE.BoxGeometry(0.5, 1, D), lip, { x: right, y: y + 0.5, z: cz });
+  addMesh(g, new THREE.BoxGeometry(0.5, 1, D - 0.1), lip, { x: left, y: y + 0.5, z: cz - 0.05 });
+  addMesh(g, new THREE.BoxGeometry(0.5, 1, D - 0.1), lip, { x: right, y: y + 0.5, z: cz - 0.05 });
   // Air conditioners and a water tank.
   const metal = toon('#8f8aa8');
   for (const [x, z] of [

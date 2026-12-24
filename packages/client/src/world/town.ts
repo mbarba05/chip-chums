@@ -657,7 +657,7 @@ function addDealership(g: THREE.Group): void {
   const front = addMesh(g, new THREE.PlaneGeometry(width, height), glass, {
     x,
     y: height / 2,
-    z: maxZ,
+    z: maxZ - 0.05, // behind the ends of the side walls
   });
   front.castShadow = false;
   for (let px = -width / 2; px <= width / 2 + 0.01; px += 4)

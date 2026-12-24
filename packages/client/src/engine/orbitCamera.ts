@@ -15,7 +15,7 @@ export const CAMERA_LIMITS = {
   minDistance: 2.5,
   maxDistance: 16,
   /** Keep this far from any wall the camera would hit. */
-  wallPadding: 0.35,
+  wallPadding: 0.45,
   sensitivity: 0.005,
   zoomStep: 1.15,
 } as const;
@@ -25,6 +25,14 @@ export interface OrbitState {
   pitch: number;
   distance: number;
 }
+
+/**
+ * Nothing closer to the camera than this is drawn (meters). The further out it starts, the
+ * finer the depth picture is everywhere else, so thin things (paint on a road, a sign on a
+ * wall) don't flicker through each other in the distance. A fixed shot can be right up close,
+ * like looking down a blaster's sights.
+ */
+export const NEAR = { orbit: 0.3, shot: 0.1 } as const;
 
 /** Apply a mouse drag and wheel steps, respecting the limits. Pure, for testing. */
 export function applyLook(
@@ -158,6 +166,11 @@ export class OrbitCamera {
     }
     this.camera.position.copy(pos);
     this.camera.lookAt(look);
+    const near = this.blend > 0 ? NEAR.shot : NEAR.orbit;
+    if (this.camera.near !== near) {
+      this.camera.near = near;
+      this.camera.updateProjectionMatrix();
+    }
   }
 }
 

@@ -13,7 +13,9 @@ import {
   type Placement,
   type Stairs,
 } from '@chip-chums/shared';
-import { findPath } from './pathfinding';
+import { clearLine, findPath } from './pathfinding';
+
+type Point = { x: number; z: number };
 import type { Random } from './strategy';
 
 export type Activity = 'table' | 'bar' | 'couch' | 'watch' | 'mingle' | 'wander';
@@ -109,11 +111,27 @@ export function stairsEnd(s: Stairs, end: 'bottom' | 'top', gap = 0.7): { x: num
   return { x: (s.minX + s.maxX) / 2, z: atMax ? s.maxZ + gap : s.minZ - gap };
 }
 
+/** How far right of the middle patrons keep on the stairs, so those going up and down pass. */
+const STAIR_LANE = 0.6;
+
+/** One end of the stairs, on the right-hand side for someone heading for their `toward` end. */
+export function stairLane(s: Stairs, end: 'bottom' | 'top', toward: 'bottom' | 'top') {
+  const at = stairsEnd(s, end);
+  const heading = (toward === 'top') === (s.ascends === 1) ? 1 : -1;
+  if (s.axis === 'x') at.z += heading * STAIR_LANE;
+  else at.x -= heading * STAIR_LANE;
+  return at;
+}
+
 /** A planned walk: the goal it was planned for, and the points still to walk through. */
 export interface Route {
   goal: { x: number; z: number } | null;
   level: number;
   points: Array<{ x: number; z: number }>;
+  /** Coming off the stairs: the spot to reach before turning, clear of the steps. */
+  off?: { x: number; z: number } | null;
+  /** At the end of the stairs and setting off along them. */
+  climbing?: boolean;
 }
 
 /** A fresh, empty route (planned on first use). */
@@ -133,8 +151,19 @@ export function nextWaypoint(
   route: Route = newRoute(),
 ): { x: number; z: number } | null {
   const on = stairsAt(layout, at.x, at.z);
-  if (on) return stairsEnd(on.stairs, target.level === on.stairs.to ? 'top' : 'bottom');
-  const leg = sameFloorGoal(layout, at, target);
+  if (on) {
+    const end = target.level === on.stairs.to ? 'top' : 'bottom';
+    // (Whatever was planned from before the stairs is out of date after them.)
+    route.goal = null;
+    route.climbing = false;
+    return (route.off = stairLane(on.stairs, end, end));
+  }
+  if (route.off) {
+    const d = Math.hypot(route.off.x - at.x, route.off.z - at.z);
+    if (d > 0.35 && d < 1.2) return route.off;
+    route.off = null;
+  }
+  const leg = sameFloorGoal(layout, at, target, route);
   if (!leg) return null;
   // At the foot (or head) of the stairs: straight up or down them, no planning.
   if (leg.climb) return leg.goal;
@@ -150,11 +179,14 @@ export function nextWaypoint(
     // End on the goal object itself, so callers can tell the last leg by identity.
     route.points[route.points.length - 1] = goal;
   }
-  while (
-    route.points.length > 1 &&
-    Math.hypot(route.points[0]!.x - at.x, route.points[0]!.z - at.z) < 0.35
-  )
+  // On to the next point once it's reached, or a little early if nothing's in the way of
+  // cutting the corner.
+  while (route.points.length > 1) {
+    const [next, after] = route.points as [Point, Point];
+    const d = Math.hypot(next.x - at.x, next.z - at.z);
+    if (d > 0.1 && !(d < 0.45 && clearLine(layout, at.level, at, after))) break;
     route.points.shift();
+  }
   return route.points[0]!;
 }
 
@@ -167,6 +199,7 @@ function sameFloorGoal(
   layout: AreaLayout,
   at: Placement,
   target: Placement,
+  route: Route,
 ): { goal: { x: number; z: number }; climb: boolean } | null {
   if (at.level === target.level) return { goal: target, climb: false };
   const stairs = layout.stairs.find(
@@ -175,10 +208,16 @@ function sameFloorGoal(
       (s.to === at.level && s.from === target.level),
   );
   if (!stairs) return null; // no way there
-  const near = stairsEnd(stairs, at.level === stairs.from ? 'bottom' : 'top');
-  const far = stairsEnd(stairs, at.level === stairs.from ? 'top' : 'bottom');
-  // Close to the near end (which reaches onto the first step): walk straight up or down.
-  return Math.hypot(at.x - near.x, at.z - near.z) < 1
-    ? { goal: far, climb: true }
-    : { goal: near, climb: false };
+  const [here, there] =
+    at.level === stairs.from ? (['bottom', 'top'] as const) : (['top', 'bottom'] as const);
+  const near = stairLane(stairs, here, there);
+  const far = stairLane(stairs, there, there);
+  // At the near end, and between the banisters (not round the side of them): straight up or down.
+  const across = stairs.axis === 'x' ? 'z' : 'x';
+  const [lo, hi] = across === 'z' ? [stairs.minZ, stairs.maxZ] : [stairs.minX, stairs.maxX];
+  const between = at[across] > lo + 0.5 && at[across] < hi - 0.5;
+  // (Once setting off, no turning back for the exact spot.)
+  const d = Math.hypot(at.x - near.x, at.z - near.z);
+  route.climbing = between && d < (route.climbing ? 1.4 : 0.4);
+  return route.climbing ? { goal: far, climb: true } : { goal: near, climb: false };
 }

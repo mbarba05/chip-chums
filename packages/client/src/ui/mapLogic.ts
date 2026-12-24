@@ -21,12 +21,21 @@ import {
   WEST_END,
   PAINTBALL_LOT,
   RANGE_LOT,
+  CASINO_FLOOR,
+  CHIP_DOWNS,
+  PARK,
+  SIDE_STREETS,
+  STREET,
+  TOWN_EDGE,
+  roomOf,
+  streetArea,
+  type Rect,
 } from '@chip-chums/shared';
 
 /** The world area the map covers (x and z, in meters): the whole town, with a margin. */
 export const MAP_BOUNDS = { minX: WEST_END - 14, maxX: 270, minZ: -78, maxZ: 268 };
 /** Picture pixels per meter. */
-export const MAP_SCALE = 3;
+export const MAP_SCALE = 5;
 
 export interface Point {
   x: number;
@@ -83,6 +92,31 @@ export function onRim(
   return { sx: (s.sx / d) * radius, sy: (s.sy / d) * radius, clipped: true };
 }
 
+const within = (r: Rect, p: Point) =>
+  p.x >= r.minX && p.x <= r.maxX && p.z >= r.minZ && p.z <= r.maxZ;
+
+/** Where you are, in a word or two: the place, or else the street (null out in between). */
+export function placeName(p: Point): string | null {
+  const shop = SHOP_INTERIORS.find((s) => within(s.room, p));
+  if (shop) return SHOP_PINS[shop.kind]!.name;
+  if (roomOf(CASINO_FLOOR, p.x, p.z)) return 'Chip Chums Casino';
+  const places: Array<[Rect, string]> = [
+    [PARK, 'Chip Park'],
+    [SPEEDWAY, 'Chip Speedway'],
+    [CHIP_DOWNS, 'Chip Downs'],
+    [RANGE_LOT, 'Chip Range'],
+    [PAINTBALL_LOT, 'Paintball'],
+    [VALET_LOT, 'Valet lot'],
+    [{ ...STREET, minX: -TOWN_EDGE, maxX: TOWN_EDGE }, 'Main Street'],
+  ];
+  const place = places.find(([r]) => within(r, p));
+  if (place) return place[1];
+  return SIDE_STREETS.find((s) => within(streetArea(s), p))?.name ?? null;
+}
+
+/** The minimap's zoom (pixels a meter) for how fast you're going: further out in a car. */
+export const miniZoom = (speed: number) => 2.1 - 0.85 * Math.min(1, Math.max(0, (speed - 9) / 16));
+
 /** "45 m", "1.2 km". */
 export function distanceText(m: number): string {
   return m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`;
@@ -123,7 +157,7 @@ export const LANDMARKS: Landmark[] = [
   },
   {
     icon: '🚧',
-    name: '🎨 Paintball',
+    name: 'Paintball',
     x: (PAINTBALL_LOT.minX + PAINTBALL_LOT.maxX) / 2,
     z: (PAINTBALL_LOT.minZ + PAINTBALL_LOT.maxZ) / 2,
   },

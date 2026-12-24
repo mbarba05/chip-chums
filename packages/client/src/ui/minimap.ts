@@ -9,7 +9,8 @@
  * (see setPin). Off the minimap's edge, the pin sits on the rim, pointing the way.
  */
 import { h } from './dom';
-import { drawTownPicture, streetLabels } from './mapArt';
+import { MAP_COLORS, drawTownPicture, streetLabels } from './mapArt';
+import { badge, pinMark, viewCone, youMark } from './mapIcons';
 import {
   BIG_ZOOM,
   LANDMARKS,
@@ -18,10 +19,12 @@ import {
   PICTURE,
   distanceText,
   mapTurn,
+  miniZoom,
   onMap,
   onMinimap,
   onRim,
   placeLabels,
+  placeName,
   toPicture,
   zoomAbout,
   type Box,
@@ -29,9 +32,10 @@ import {
   type Point,
 } from './mapLogic';
 
-/** The minimap's size on screen (CSS pixels), and how many of them to a meter. */
-const MINI_SIZE = 190;
-const MINI_ZOOM = 1.6;
+/** The minimap's size on screen (CSS pixels). */
+const MINI_SIZE = 212;
+/** How wide its rim is, inside that. */
+const RIM = 7;
 /** Small places show on the minimap only this close to you (meters), so it isn't crowded. */
 const MINOR_NEAR = 45;
 /** Zoomed in this far, the big map names the small places too. */
@@ -43,7 +47,6 @@ const REDRAW = 1 / 30;
 /** A pin you dropped yourself clears once you're this close to it (meters). */
 const ARRIVED = 6;
 const FONT = '"Arial Rounded MT Bold", "Nunito", "Segoe UI", sans-serif';
-const EMOJI = '"Segoe UI Emoji", "Apple Color Emoji", sans-serif';
 
 export interface MapPin extends Point {
   label: string;
@@ -54,6 +57,12 @@ export interface MapPin extends Point {
 export class TownMap {
   private readonly mini = h('canvas', { className: 'minimap-canvas' });
   private readonly miniEl: HTMLElement;
+  /** Where you are, on a tag at the minimap's foot (or how far the pin is). */
+  private readonly tag = h('div', { className: 'minimap-tag' });
+  /** The minimap's zoom, eased toward what suits your speed, and where you last were. */
+  private zoom = miniZoom(0);
+  private speed = 0;
+  private was: Point | null = null;
   private readonly big = h('canvas', { className: 'town-map-canvas' });
   private readonly bigEl: HTMLElement;
   private readonly bigNote = h('div', { className: 'town-map-note' });
@@ -80,6 +89,7 @@ export class TownMap {
         onclick: () => this.openBig(),
       },
       this.mini,
+      this.tag,
     );
     this.bigEl = h(
       'div',
@@ -149,6 +159,13 @@ export class TownMap {
   /** Per frame: where you are, the camera's yaw, and the other players. */
   update(you: Point, yaw: number, others: Point[], dt: number): void {
     this.last = { you: { x: you.x, z: you.z }, yaw, others };
+    if (this.was && dt > 0) {
+      const v = Math.hypot(you.x - this.was.x, you.z - this.was.z) / dt;
+      // (A jump from place to place isn't speed.)
+      if (v < 80) this.speed += (v - this.speed) * Math.min(1, dt * 2);
+    }
+    this.was = { x: you.x, z: you.z };
+    this.zoom += (miniZoom(this.speed) - this.zoom) * Math.min(1, dt * 1.5);
     if (this.pin?.by === 'you' && Math.hypot(this.pin.x - you.x, this.pin.z - you.z) < ARRIVED)
       this.setPin(null);
     if (this.miniEl.hidden) return;
@@ -180,72 +197,97 @@ export class TownMap {
   private drawMini(): void {
     const S = MINI_SIZE;
     const R = S / 2;
+    const edge = R - RIM;
     const c = this.fit(this.mini, S, S);
     const { you, yaw, others } = this.last;
+    const zoom = this.zoom;
     c.clearRect(0, 0, S, S);
     c.save();
     c.beginPath();
-    c.arc(R, R, R, 0, Math.PI * 2);
+    c.arc(R, R, edge, 0, Math.PI * 2);
     c.clip();
-    c.fillStyle = '#1a1026';
+    c.fillStyle = MAP_COLORS.grass;
     c.fillRect(0, 0, S, S);
     // The town, turned so the camera's view is up, with you in the middle.
     const at = toPicture(you);
     c.translate(R, R);
     c.rotate(mapTurn(yaw));
-    c.scale(MINI_ZOOM / MAP_SCALE, MINI_ZOOM / MAP_SCALE);
+    c.scale(zoom / MAP_SCALE, zoom / MAP_SCALE);
     c.translate(-at.px, -at.py);
+    c.imageSmoothingQuality = 'high';
     c.drawImage(this.townPicture(), 0, 0);
     c.restore();
-
+    viewCone(c, R, R, -Math.PI / 2, edge * 0.8);
     const spot = (p: Point) => {
-      const s = onMinimap(p, you, yaw, MINI_ZOOM);
+      const s = onMinimap(p, you, yaw, zoom);
       return { x: R + s.sx, y: R + s.sy, d: Math.hypot(s.sx, s.sy) };
     };
-    // Places, upright, if they're on the map.
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    for (const l of LANDMARKS) {
+    // Places, upright, if they're on the map; small ones first, so the big ones are on top.
+    const order = [...LANDMARKS].sort((a, b) => Number(!!b.minor) - Number(!!a.minor));
+    for (const l of order) {
       if (l.minor && Math.hypot(l.x - you.x, l.z - you.z) > MINOR_NEAR) continue;
       const s = spot(l);
-      if (s.d > R - 12) continue;
-      // On a dark disc, so it reads over roofs and roads alike.
-      const r = l.minor ? 8 : 10;
-      dot(c, s.x, s.y, r, 'rgba(26, 16, 38, 0.7)');
-      c.font = `${l.minor ? 10 : 13}px ${EMOJI}`;
-      c.fillText(l.icon, s.x, s.y + 1);
+      const r = l.minor ? 10 : 13;
+      if (s.d < edge - r) badge(c, l.icon, s.x, s.y, r);
     }
-    // Other players: little white dots.
+    // Other players.
     for (const o of others) {
       const s = spot(o);
-      if (s.d > R - 4) continue;
-      dot(c, s.x, s.y, 3.5, '#ffffff');
+      if (s.d < edge - 5) dot(c, s.x, s.y, 4, '#4fd8ff');
     }
+    // Darker toward the rim, like looking down through glass.
+    const shade = c.createRadialGradient(R, R, edge * 0.62, R, R, edge);
+    shade.addColorStop(0, 'rgba(16, 10, 30, 0)');
+    shade.addColorStop(1, 'rgba(16, 10, 30, 0.42)');
+    c.beginPath();
+    c.arc(R, R, edge, 0, Math.PI * 2);
+    c.fillStyle = shade;
+    c.fill();
+    this.drawRim(c, R, edge);
     // The pin, or an arrow on the rim pointing at it.
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
     if (this.pin) {
-      const s = onMinimap(this.pin, you, yaw, MINI_ZOOM);
-      const rim = onRim(s, R - 12);
-      if (rim.clipped) arrow(c, R + rim.sx, R + rim.sy, Math.atan2(rim.sy, rim.sx), '#ffd84d');
-      else pinMark(c, R + rim.sx, R + rim.sy);
+      const s = onMinimap(this.pin, you, yaw, zoom);
+      const rim = onRim(s, edge - 9);
+      if (rim.clipped) arrow(c, R + rim.sx, R + rim.sy, Math.atan2(rim.sy, rim.sx), '#ffd02e');
+      else pinMark(c, { x: R + rim.sx, y: R + rim.sy });
     }
     // North, on the rim.
-    const n = onRim(onMinimap({ x: you.x, z: you.z + 1e4 }, you, yaw, MINI_ZOOM), R - 11);
-    c.font = `900 13px ${FONT}`;
-    c.lineWidth = 3;
-    c.strokeStyle = '#1a1026';
-    c.strokeText('N', R + n.sx, R + n.sy);
-    c.fillStyle = '#ffd84d';
-    c.fillText('N', R + n.sx, R + n.sy);
+    const n = onRim(onMinimap({ x: you.x, z: you.z + 1e4 }, you, yaw, zoom), edge - 1);
+    c.beginPath();
+    c.arc(R + n.sx, R + n.sy, 8.5, 0, Math.PI * 2);
+    c.fillStyle = '#231536';
+    c.fill();
+    c.lineWidth = 1.5;
+    c.strokeStyle = '#ffd02e';
+    c.stroke();
+    c.font = `900 11px ${FONT}`;
+    c.fillStyle = '#ffffff';
+    c.fillText('N', R + n.sx, R + n.sy + 0.5);
     // You: always facing up the screen, the way the camera looks.
-    arrow(c, R, R, -Math.PI / 2, '#ff4fa3');
-    if (this.pin) {
-      const far = Math.hypot(this.pin.x - you.x, this.pin.z - you.z);
-      c.font = `800 12px ${FONT}`;
-      c.lineWidth = 3;
-      c.strokeText(distanceText(far), R, S - 16);
-      c.fillStyle = '#ffffff';
-      c.fillText(distanceText(far), R, S - 16);
-    }
+    youMark(c, R, R, -Math.PI / 2);
+    // The tag: how far the pin is, or where you are.
+    const text = this.pin
+      ? `📍 ${distanceText(Math.hypot(this.pin.x - you.x, this.pin.z - you.z))}`
+      : (placeName(you) ?? 'Chip Town');
+    if (this.tag.textContent !== text) this.tag.textContent = text;
+  }
+
+  /** The minimap's rim: a dark band with a gold ring inside it, lit from above. */
+  private drawRim(c: CanvasRenderingContext2D, R: number, edge: number): void {
+    const ring = (r: number, width: number, top: string, bottom: string) => {
+      const g = c.createLinearGradient(0, R - r, 0, R + r);
+      g.addColorStop(0, top);
+      g.addColorStop(1, bottom);
+      c.beginPath();
+      c.arc(R, R, r, 0, Math.PI * 2);
+      c.lineWidth = width;
+      c.strokeStyle = g;
+      c.stroke();
+    };
+    ring(edge + RIM / 2 - 0.5, RIM, '#4a3566', '#1c1030');
+    ring(edge + 0.5, 2, '#ffe48a', '#c98a1a');
   }
 
   /** The big map's canvas size, and its picture scale at zoom 1. */
@@ -273,9 +315,9 @@ export class TownMap {
     const ox = w / 2 - this.view.cx * k;
     const oy = hgt / 2 - this.view.cy * k;
     this.bigFit = { x: ox, y: oy, k };
-    c.fillStyle = '#1a1026';
+    c.fillStyle = MAP_COLORS.grass;
     c.fillRect(0, 0, w, hgt);
-    c.imageSmoothingEnabled = this.view.zoom < 2.5;
+    c.imageSmoothingQuality = 'high';
     c.drawImage(this.townPicture(), ox, oy, PICTURE.w * k, PICTURE.h * k);
     const spot = (p: Point) => {
       const { px, py } = toPicture(p);
@@ -290,7 +332,12 @@ export class TownMap {
       c.save();
       c.translate(p.x, p.y);
       if (s.along === 'z') c.rotate(-Math.PI / 2);
-      c.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      // Cased in the road's own color, so the line down its middle doesn't run through them.
+      c.lineWidth = 5;
+      c.lineJoin = 'round';
+      c.strokeStyle = MAP_COLORS.road;
+      c.strokeText(s.name, 0, 0);
+      c.fillStyle = 'rgba(255, 255, 255, 0.88)';
       c.fillText(s.name, 0, 0);
       c.restore();
     }
@@ -301,7 +348,7 @@ export class TownMap {
     const shown: Array<{ l: Landmark; x: number; y: number }> = [];
     for (const l of order) {
       const p = spot(l);
-      const size = l.minor ? 14 : 20;
+      const size = l.minor ? 18 : 26;
       const box = { x: p.x - size / 2, y: p.y - size / 2, w: size, h: size };
       if (
         l.minor &&
@@ -310,16 +357,15 @@ export class TownMap {
         continue;
       icons.push(box);
       shown.push({ l, ...p });
-      dot(c, p.x, p.y, size / 2 + 3, 'rgba(26, 16, 38, 0.65)');
-      c.font = `${size - 2}px ${EMOJI}`;
-      c.fillText(l.icon, p.x, p.y + 1);
+      badge(c, l.icon, p.x, p.y, size / 2, l === this.hover);
     }
     // Their names where there's room (none overlapping); small places' once zoomed in.
     c.font = `800 11px ${FONT}`;
     const named = shown.filter((s) => !s.l.minor || this.view.zoom >= NAME_MINOR_AT);
     const boxes = placeLabels(
-      named.map((s) => ({ x: s.x, y: s.y, w: c.measureText(s.l.name).width + 8, h: 15 })),
+      named.map((s) => ({ x: s.x, y: s.y, w: c.measureText(s.l.name).width + 12, h: 17 })),
       icons,
+      16,
     );
     named.forEach((s, i) => {
       const b = boxes[i];
@@ -329,21 +375,23 @@ export class TownMap {
     if (this.hover) {
       const p = spot(this.hover);
       const wd = c.measureText(this.hover.name).width + 10;
-      label(c, this.hover.name, { x: p.x - wd / 2, y: p.y - 30, w: wd, h: 17 }, true);
+      label(c, this.hover.name, { x: p.x - wd / 2, y: p.y - 34, w: wd, h: 18 }, true);
     }
     const { you, yaw, others } = this.last;
     for (const o of others) {
       const p = spot(o);
-      dot(c, p.x, p.y, 4, '#ffffff');
+      dot(c, p.x, p.y, 4.5, '#4fd8ff');
     }
     if (this.pin) {
       const p = spot(this.pin);
-      pinMark(c, p.x, p.y);
+      pinMark(c, p);
     }
     // You, pointing the way the camera looks: (−sin yaw, −cos yaw) in the world, which is
     // (sin yaw, cos yaw) on screen (+x runs left, +z up).
     const me = spot(you);
-    arrow(c, me.x, me.y, Math.atan2(Math.cos(yaw), Math.sin(yaw)), '#ff4fa3');
+    const facing = Math.atan2(Math.cos(yaw), Math.sin(yaw));
+    viewCone(c, me.x, me.y, facing, 46);
+    youMark(c, me.x, me.y, facing);
     const help = 'scroll to zoom · drag to move';
     this.bigNote.textContent = this.pin
       ? `📍 ${this.pin.label}: ${distanceText(Math.hypot(this.pin.x - you.x, this.pin.z - you.z))} away · click it to clear · ${help} · M or Esc to close`
@@ -419,9 +467,9 @@ export class TownMap {
 function label(c: CanvasRenderingContext2D, text: string, b: Box, hot: boolean): void {
   c.beginPath();
   c.roundRect(b.x, b.y, b.w, b.h, 6);
-  c.fillStyle = hot ? 'rgba(255, 216, 77, 0.95)' : 'rgba(26, 16, 38, 0.78)';
+  c.fillStyle = hot ? 'rgba(255, 216, 77, 0.95)' : 'rgba(26, 16, 38, 0.86)';
   c.fill();
-  c.fillStyle = hot ? '#1a1026' : '#fff3a8';
+  c.fillStyle = hot ? '#1a1026' : '#ffffff';
   c.fillText(text, b.x + b.w / 2, b.y + b.h / 2 + 1);
 }
 
@@ -430,8 +478,8 @@ function dot(c: CanvasRenderingContext2D, x: number, y: number, r: number, color
   c.arc(x, y, r, 0, Math.PI * 2);
   c.fillStyle = color;
   c.fill();
-  c.lineWidth = 1.5;
-  c.strokeStyle = '#1a1026';
+  c.lineWidth = 1.8;
+  c.strokeStyle = '#ffffff';
   c.stroke();
 }
 
@@ -455,21 +503,7 @@ function arrow(
   c.fillStyle = color;
   c.fill();
   c.lineWidth = 2;
-  c.strokeStyle = '#1a1026';
+  c.strokeStyle = '#ffffff';
   c.stroke();
   c.restore();
-}
-
-/** A map pin: a gold drop with its point at (x, y). */
-function pinMark(c: CanvasRenderingContext2D, x: number, y: number): void {
-  c.beginPath();
-  c.arc(x, y - 13, 7, Math.PI, 0);
-  c.lineTo(x, y);
-  c.closePath();
-  c.fillStyle = '#ffd84d';
-  c.fill();
-  c.lineWidth = 2;
-  c.strokeStyle = '#1a1026';
-  c.stroke();
-  dot(c, x, y - 13, 2.5, '#1a1026');
 }

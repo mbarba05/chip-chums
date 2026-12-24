@@ -102,6 +102,9 @@ export const DOWNS_OBSTACLES: Circle[] = [-1, 1].map((side) => ({
   r: 0.5,
 }));
 
+/** A pond in the infield, clear of where the starting gate is rolled to. */
+export const DOWNS_POND: Circle = { x: T.x - 14, z: T.z, r: 3.4 };
+
 /**
  * The grandstand along the home straight, behind the outside rail, looking south over it.
  * Centered on the track, so the finish post (on the line) is off to one side of the middle.
@@ -170,6 +173,36 @@ export const DOWNS_RAILS = {
   /** Half the outside rail's gap, round the west turn. */
   barnGap: 2.4,
 } as const;
+/** Striped poles round the inside of the track, marking the quarters of the lap. */
+export const DOWNS_POLES: Circle[] = [0.25, 0.5, 0.75].map((q) => {
+  const { x, z } = downsPoint(q * DOWNS_LAP, DOWNS_RAILS.inner - 0.7);
+  return { x, z, r: 0.6 };
+});
+/** The finish gantry's post, by the outside rail. */
+export const DOWNS_FINISH: Circle = (() => {
+  const { x, z } = downsPoint(0, DOWNS_RAILS.outer + 0.3);
+  return { x, z, r: 0.6 };
+})();
+/** Floodlights, outside the fence at the lot's corners. */
+export const DOWNS_FLOODLIGHTS = [
+  { x: CHIP_DOWNS.minX - 2.5, z: CHIP_DOWNS.minZ - 2.5 },
+  { x: CHIP_DOWNS.maxX + 2.5, z: CHIP_DOWNS.minZ - 2.5 },
+  { x: CHIP_DOWNS.minX - 2.5, z: CHIP_DOWNS.maxZ - 6 },
+  { x: CHIP_DOWNS.maxX + 2.5, z: CHIP_DOWNS.maxZ - 6 },
+];
+/** Trees round the outside of the fence, on the three sides away from the casino. */
+export const DOWNS_TREES: Array<{ x: number; z: number }> = (() => {
+  const { minX, maxX, minZ, maxZ } = CHIP_DOWNS;
+  const trees: Array<{ x: number; z: number }> = [];
+  const wobble = (k: number, by: number) => Math.sin(k * 12.9898) * by;
+  for (let i = 0; i < 13; i++)
+    trees.push({ x: minX + ((maxX - minX) * (i + 0.5)) / 13, z: minZ - 6.5 + wobble(i + 1, 1.8) });
+  for (let i = 0; i < 5; i++)
+    trees.push({ x: maxX + 6 + wobble(i + 20, 1.2), z: minZ + 4 + i * 7.5 });
+  for (const z of [minZ + 3, minZ + 9, maxZ - 15, maxZ - 9])
+    trees.push({ x: minX - 6 + wobble(z, 1.2), z });
+  return trees;
+})();
 /** How close to a rail a critter can stand: a body's width, and the rail's. */
 const RAIL_CLEARANCE = 0.45;
 
@@ -303,6 +336,12 @@ export function gateAway(race: number, now: number): number {
   const back = RACE_CYCLE_MS - BETTING_MS - roll;
   if (ms < back) return 1;
   return Math.max(0, 1 - (ms - back) / roll);
+}
+
+/** The starting gate's doors: shut once the last horse is in, till they spring open for the off. */
+export function gateShut(race: number, now: number): boolean {
+  const ms = now - race * RACE_CYCLE_MS - BETTING_MS;
+  return ms > -2_200 && ms < 0;
 }
 
 /** Whether race `race` is being run at `now` (from the gates opening till the last is home). */

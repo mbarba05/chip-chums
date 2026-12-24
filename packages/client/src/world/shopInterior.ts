@@ -133,8 +133,10 @@ export function buildShopInterior(
   );
   for (const side of [-1, 1])
     blockers.push(
-      addMesh(g, new THREE.BoxGeometry(WALL, SHOP_CEILING, SHOP_DEPTH), inside, {
-        x: x + side * (width / 2 - WALL / 2),
+      // Their outsides just inside the ends of the front and back walls: flush, they flicker.
+      // (Not their insides: everything on the walls is hung on those.)
+      addMesh(g, new THREE.BoxGeometry(WALL - 0.02, SHOP_CEILING, SHOP_DEPTH - 0.04), inside, {
+        x: x + side * (width / 2 - WALL / 2 - 0.01),
         y: SHOP_CEILING / 2,
         z: midZ,
       }),

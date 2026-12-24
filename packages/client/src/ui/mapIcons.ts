@@ -1,0 +1,336 @@
+/**
+ * The map's badges: a colored disc with a little white picture for each kind of place. Drawn
+ * by hand rather than with emoji, so they're the same crisp set on every computer and at any
+ * size. Each picture is drawn in a box from -12 to 12 both ways.
+ */
+
+type Ctx = CanvasRenderingContext2D;
+
+const line = (c: Ctx, ...points: number[]) => {
+  c.beginPath();
+  for (let i = 0; i < points.length; i += 2) c.lineTo(points[i]!, points[i + 1]!);
+};
+const disc = (c: Ctx, x: number, y: number, r: number) => {
+  c.beginPath();
+  c.arc(x, y, r, 0, Math.PI * 2);
+};
+const box = (c: Ctx, x: number, y: number, w: number, h: number, r = 1.5) => {
+  c.beginPath();
+  c.roundRect(x, y, w, h, r);
+};
+
+/** Fills and strokes are white; `cut` is the badge's own color, for details in the white. */
+type Picture = (c: Ctx, cut: string) => void;
+
+/** By the place's icon (see LANDMARKS). */
+const BADGES: Record<string, { color: string; draw: Picture }> = {
+  // The casino: a poker chip.
+  '🎰': {
+    color: '#a12fd0',
+    draw(c, cut) {
+      disc(c, 0, 0, 9.5);
+      c.fill();
+      c.fillStyle = cut;
+      for (let i = 0; i < 6; i++) {
+        c.save();
+        c.rotate((i / 6) * Math.PI * 2);
+        c.fillRect(-1.7, -10, 3.4, 4);
+        c.restore();
+      }
+      disc(c, 0, 0, 4.9);
+      c.fill();
+      c.fillStyle = '#ffffff';
+      line(c, 0, -3.4, 3, 0, 0, 3.4, -3, 0);
+      c.fill();
+    },
+  },
+  // Chip Downs: a horseshoe.
+  '🏇': {
+    color: '#b8652a',
+    draw(c) {
+      c.lineWidth = 4;
+      c.lineCap = 'butt';
+      c.beginPath();
+      c.moveTo(-4.6, 9);
+      c.bezierCurveTo(-11, -2, -7, -8.5, 0, -8.5);
+      c.bezierCurveTo(7, -8.5, 11, -2, 4.6, 9);
+      c.stroke();
+    },
+  },
+  '🎟️': {
+    color: '#b8652a',
+    draw(c, cut) {
+      c.rotate(-0.35);
+      box(c, -9.5, -5.5, 19, 11, 2);
+      c.fill();
+      c.fillStyle = cut;
+      for (const y of [-5.5, 5.5]) {
+        disc(c, 3, y, 1.8);
+        c.fill();
+      }
+      for (const y of [-2.4, 0, 2.4]) c.fillRect(2.5, y - 0.6, 1, 1.2);
+    },
+  },
+  // The speedway: a checkered flag.
+  '🏁': {
+    color: '#e0353f',
+    draw(c, cut) {
+      c.fillRect(-8, -9.5, 2.2, 19);
+      c.fillRect(-5.8, -8.5, 14, 10.4);
+      c.fillStyle = cut;
+      for (let i = 0; i < 4; i++)
+        for (let j = 0; j < 3; j++)
+          if ((i + j) % 2) c.fillRect(-5.8 + i * 3.5, -8.5 + j * 3.47, 3.5, 3.47);
+    },
+  },
+  '🌳': {
+    color: '#2f9a4f',
+    draw(c) {
+      c.fillRect(-1.4, 2, 2.8, 8);
+      for (const [x, y, r] of [
+        [0, -4.5, 5.4],
+        [-4.4, 0, 4.4],
+        [4.4, 0, 4.4],
+      ] as const) {
+        disc(c, x, y, r);
+        c.fill();
+      }
+    },
+  },
+  '🎯': {
+    color: '#d9522b',
+    draw(c) {
+      c.lineWidth = 2.2;
+      disc(c, 0, 0, 7);
+      c.stroke();
+      disc(c, 0, 0, 2.2);
+      c.fill();
+      for (const a of [0, 1, 2, 3]) {
+        c.save();
+        c.rotate((a * Math.PI) / 2);
+        c.fillRect(-1.1, -10.5, 2.2, 5);
+        c.restore();
+      }
+    },
+  },
+  // Paintball: a splat.
+  '🚧': {
+    color: '#e0408f',
+    draw(c) {
+      c.beginPath();
+      for (let i = 0; i <= 64; i++) {
+        const a = (i / 64) * Math.PI * 2;
+        const r = 6.2 + 2.9 * Math.sin(a * 7 + 0.6) * (0.7 + 0.3 * Math.sin(a * 2));
+        c.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      c.fill();
+      disc(c, 9, -7.5, 1.7);
+      c.fill();
+    },
+  },
+  // The post office: an envelope.
+  '📮': {
+    color: '#2f6fd0',
+    draw(c, cut) {
+      box(c, -9.5, -6.5, 19, 13, 2);
+      c.fill();
+      c.strokeStyle = cut;
+      c.lineWidth = 1.8;
+      line(c, -8.6, -5, 0, 1.6, 8.6, -5);
+      c.stroke();
+    },
+  },
+  '🚗': {
+    color: '#1c8fc4',
+    draw(c, cut) {
+      line(c, -6, -1, -3.8, -6.6, 3.8, -6.6, 6, -1);
+      c.fill();
+      box(c, -9, -1.6, 18, 6.6, 2);
+      c.fill();
+      for (const x of [-5.6, 5.6]) {
+        box(c, x - 1.7, 3.5, 3.4, 4, 1);
+        c.fill();
+      }
+      c.fillStyle = cut;
+      line(c, -4.2, -1.6, -2.8, -5, 2.8, -5, 4.2, -1.6);
+      c.fill();
+      for (const x of [-6, 6]) {
+        disc(c, x, 1.6, 1.4);
+        c.fill();
+      }
+    },
+  },
+  '🅿️': {
+    color: '#2f6fd0',
+    draw(c) {
+      c.lineWidth = 3.4;
+      c.lineCap = 'butt';
+      c.beginPath();
+      c.moveTo(-3.6, 8.6);
+      c.lineTo(-3.6, -6.6);
+      c.lineTo(1, -6.6);
+      c.arc(1, -2.2, 4.4, -Math.PI / 2, Math.PI / 2);
+      c.lineTo(-3.6, 2.2);
+      c.stroke();
+    },
+  },
+  '📋': {
+    color: '#c78a16',
+    draw(c, cut) {
+      box(c, -6.8, -7.6, 13.6, 17, 1.8);
+      c.fill();
+      box(c, -3, -10, 6, 4, 1.4);
+      c.fill();
+      c.fillStyle = cut;
+      for (const y of [-3, 0.8, 4.6]) c.fillRect(-4, y, 8, 1.7);
+    },
+  },
+  '✂️': {
+    color: '#1ea59b',
+    draw(c) {
+      c.lineWidth = 2.4;
+      for (const s of [-1, 1]) {
+        line(c, -5.4 * s, -9, 2.6 * s, 3.6);
+        c.stroke();
+        disc(c, 4.4 * s, 6.4, 2.7);
+        c.stroke();
+      }
+    },
+  },
+  '🛒': {
+    color: '#2f9a4f',
+    draw(c) {
+      c.lineWidth = 2;
+      line(c, -10, -7.5, -7, -7.5, -4.4, 3.4, 6.6, 3.4);
+      c.stroke();
+      line(c, -6.4, -5, 9.5, -5, 7, 1.4, -4.9, 1.4);
+      c.fill();
+      for (const x of [-3, 5.4]) {
+        disc(c, x, 7.2, 1.9);
+        c.fill();
+      }
+    },
+  },
+  '👕': {
+    color: '#7b4bd1',
+    draw(c) {
+      line(c, -4, -8, -10, -4.6, -7.6, 0, -5.2, -1, -5.2, 8.6, 5.2, 8.6, 5.2, -1, 7.6, 0, 10, -4.6);
+      c.lineTo(4, -8);
+      c.quadraticCurveTo(0, -4, -4, -8);
+      c.fill();
+    },
+  },
+  '💪': {
+    color: '#d9344a',
+    draw(c) {
+      c.rotate(-0.6);
+      c.fillRect(-6, -1.4, 12, 2.8);
+      for (const s of [-1, 1]) {
+        box(c, s * 5.6 - 1.6, -6.2, 3.2, 12.4, 1.2);
+        c.fill();
+        box(c, s * 8.8 - 1.2, -4, 2.4, 8, 1);
+        c.fill();
+      }
+    },
+  },
+};
+const PLAIN: { color: string; draw: Picture } = {
+  color: '#6b6580',
+  draw(c) {
+    disc(c, 0, 0, 4);
+    c.fill();
+  },
+};
+
+/** A place's badge, `r` pixels in radius, with its middle at (x, y). */
+export function badge(c: Ctx, icon: string, x: number, y: number, r: number, hot = false): void {
+  const { color, draw } = BADGES[icon] ?? PLAIN;
+  c.save();
+  c.translate(x, y);
+  // A soft shadow under it, the disc in a white ring, a little lighter at the top.
+  c.shadowColor = 'rgba(0, 0, 0, 0.45)';
+  c.shadowBlur = r * 0.35;
+  c.shadowOffsetY = r * 0.14;
+  disc(c, 0, 0, r);
+  c.fillStyle = hot ? '#ffd84d' : '#ffffff';
+  c.fill();
+  c.shadowColor = 'transparent';
+  disc(c, 0, 0, r * 0.86);
+  c.fillStyle = color;
+  c.fill();
+  const shine = c.createLinearGradient(0, -r, 0, r);
+  shine.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
+  shine.addColorStop(0.55, 'rgba(255, 255, 255, 0)');
+  c.fillStyle = shine;
+  c.fill();
+  c.scale(r / 17, r / 17);
+  c.fillStyle = c.strokeStyle = '#ffffff';
+  c.lineJoin = c.lineCap = 'round';
+  draw(c, color);
+  c.restore();
+}
+
+/** Which badges are drawn (for the test that every place has one). */
+export const hasBadge = (icon: string) => icon in BADGES;
+
+/** You on the map: a white-edged arrowhead at (x, y), pointing at `angle` (radians). */
+export function youMark(c: Ctx, x: number, y: number, angle: number, size = 1): void {
+  c.save();
+  c.translate(x, y);
+  c.rotate(angle);
+  c.scale(size, size);
+  c.beginPath();
+  c.moveTo(11, 0);
+  c.quadraticCurveTo(0, -4, -8.5, -8.5);
+  c.quadraticCurveTo(-4.5, 0, -8.5, 8.5);
+  c.quadraticCurveTo(0, 4, 11, 0);
+  c.closePath();
+  c.shadowColor = 'rgba(0, 0, 0, 0.5)';
+  c.shadowBlur = 5;
+  c.lineJoin = 'round';
+  c.lineWidth = 4.5;
+  c.strokeStyle = '#ffffff';
+  c.stroke();
+  c.shadowColor = 'transparent';
+  c.fillStyle = '#ff3d97';
+  c.fill();
+  c.restore();
+}
+
+/** What you can see from here: a fading cone out along `angle`. */
+export function viewCone(c: Ctx, x: number, y: number, angle: number, reach: number): void {
+  const glow = c.createRadialGradient(x, y, 4, x, y, reach);
+  glow.addColorStop(0, 'rgba(255, 255, 255, 0.34)');
+  glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  c.beginPath();
+  c.moveTo(x, y);
+  c.arc(x, y, reach, angle - 0.52, angle + 0.52);
+  c.closePath();
+  c.fillStyle = glow;
+  c.fill();
+}
+
+/** A map pin: a gold drop with its point at (x, y). */
+export function pinMark(c: Ctx, { x, y }: { x: number; y: number }): void {
+  c.save();
+  c.translate(x, y);
+  c.beginPath();
+  c.ellipse(0, 0, 5, 2, 0, 0, Math.PI * 2);
+  c.fillStyle = 'rgba(0, 0, 0, 0.4)';
+  c.fill();
+  c.beginPath();
+  c.moveTo(0, 0);
+  c.bezierCurveTo(-2, -7, -9, -9, -9, -16);
+  c.arc(0, -16, 9, Math.PI, 0);
+  c.bezierCurveTo(9, -9, 2, -7, 0, 0);
+  c.closePath();
+  c.fillStyle = '#ffd02e';
+  c.fill();
+  c.lineWidth = 2;
+  c.strokeStyle = '#ffffff';
+  c.stroke();
+  disc(c, 0, -16, 3.6);
+  c.fillStyle = '#2a1838';
+  c.fill();
+  c.restore();
+}

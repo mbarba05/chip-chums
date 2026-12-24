@@ -340,7 +340,12 @@ export function buildWing(
     [roofW, THICKNESS, roofX, front],
     [THICKNESS, D, far, cz],
   ] as const)
-    addMesh(roof, new THREE.BoxGeometry(w, 0.8, d), lip, { x, y: WALL_HEIGHT + 0.4, z });
+    // A touch proud of the roof all round, and up off its underside: flush, they'd flicker.
+    addMesh(roof, new THREE.BoxGeometry(w + 0.04, 0.8, d + 0.04), lip, {
+      x,
+      y: WALL_HEIGHT + 0.42,
+      z,
+    });
   root.add(roof);
   return { walls: [...walls, ceiling], roof };
 }

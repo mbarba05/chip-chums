@@ -1,6 +1,9 @@
 import { CASINO_FLOOR, CHIP_DOWNS, HOUSES, SPEEDWAY, TRACKS, TRACK_IDS } from '@chip-chums/shared';
 import { describe, expect, it } from 'vitest';
+import { hasBadge } from './mapIcons';
 import {
+  miniZoom,
+  placeName,
   BIG_ZOOM,
   LANDMARKS,
   MAP_BOUNDS,
@@ -111,5 +114,24 @@ describe('big map labels', () => {
     expect(v).toEqual({ cx: 125, cy: 100, zoom: 2 });
     expect(zoomAbout(v, 100, { px: 0, py: 0 }).zoom).toBe(BIG_ZOOM.max);
     expect(zoomAbout(v, 0.001, { px: 0, py: 0 }).zoom).toBe(BIG_ZOOM.min);
+  });
+});
+
+describe('badges and place names', () => {
+  it('has a drawn badge for every place on the map', () => {
+    for (const l of LANDMARKS) expect(hasBadge(l.icon), l.name).toBe(true);
+  });
+
+  it('says where you are', () => {
+    expect(placeName({ x: 0, z: 0 })).toBe('Chip Chums Casino');
+    expect(placeName({ x: 0, z: 33 })).toBe('Main Street');
+    expect(placeName({ x: 76, z: 60 })).toBe('Chip Park');
+    expect(placeName({ x: 9999, z: 0 })).toBeNull();
+  });
+
+  it('zooms out as you speed up, within limits', () => {
+    expect(miniZoom(6)).toBe(miniZoom(0));
+    expect(miniZoom(20)).toBeLessThan(miniZoom(10));
+    expect(miniZoom(200)).toBeGreaterThan(1);
   });
 });

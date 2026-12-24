@@ -13,6 +13,7 @@ import {
   levelOf,
   regionsOn,
   type AreaLayout,
+  type Circle,
   type Rect,
   type Stairs,
 } from './layout';
@@ -91,7 +92,70 @@ export function isWalkable(area: AreaLayout, x: number, z: number, level = 0): b
   if (railingZones(area, level).some((r) => inRect(r, x, z))) return false;
   // Chip Downs' rails, out of doors.
   if (level === 0 && area.outdoors && onDownsRail(x, z)) return false;
-  return area.obstacles.every((o) => levelOf(o) !== level || Math.hypot(x - o.x, z - o.z) >= o.r);
+  const near = solidsNear(area, x, z, level);
+  return (
+    near.circles.every((o) => Math.hypot(x - o.x, z - o.z) >= o.r) &&
+    near.boxes.every((b) => fromBox(b, x, z) >= SOLID_GAP)
+  );
+}
+
+/** How close you can stand to a solid box: most of a body's width, so you can lean on a bar. */
+export const SOLID_GAP = 0.42;
+
+/** How far a point is from a box (0 inside it). */
+const fromBox = (b: Rect, x: number, z: number) =>
+  Math.hypot(Math.max(b.minX - x, 0, x - b.maxX), Math.max(b.minZ - z, 0, z - b.maxZ));
+
+interface Near {
+  circles: Circle[];
+  boxes: Rect[];
+}
+const NOTHING: Near = { circles: [], boxes: [] };
+/** The size of a square in the look-up of what's solid nearby. */
+const SQUARE = 4;
+const nearCache = new WeakMap<AreaLayout, Map<string, Near>>();
+
+/**
+ * Everything solid that could touch a point: there are hundreds of solid things in town, and
+ * the server, the patrons' path-finding and every player's steps all ask.
+ */
+function solidsNear(area: AreaLayout, x: number, z: number, level: number): Near {
+  let squares = nearCache.get(area);
+  if (!squares) {
+    nearCache.set(area, (squares = new Map()));
+    const put = (lev: number, r: Rect, add: (n: Near) => void) => {
+      for (let i = Math.floor(r.minX / SQUARE); i <= Math.floor(r.maxX / SQUARE); i++)
+        for (let j = Math.floor(r.minZ / SQUARE); j <= Math.floor(r.maxZ / SQUARE); j++) {
+          const key = `${lev},${i},${j}`;
+          let n = squares!.get(key);
+          if (!n) squares!.set(key, (n = { circles: [], boxes: [] }));
+          add(n);
+        }
+    };
+    for (const o of area.obstacles)
+      put(levelOf(o), { minX: o.x - o.r, maxX: o.x + o.r, minZ: o.z - o.r, maxZ: o.z + o.r }, (n) =>
+        n.circles.push(o),
+      );
+    for (const b of area.solids ?? [])
+      put(levelOf(b), grow(b, SOLID_GAP, []), (n) => n.boxes.push(b));
+  }
+  return squares.get(`${level},${Math.floor(x / SQUARE)},${Math.floor(z / SQUARE)}`) ?? NOTHING;
+}
+
+/** The nearest point outside a solid box (and a body's width off it), from one too close. */
+function outOfBox(b: Rect, x: number, z: number): { x: number; z: number } {
+  const gap = SOLID_GAP + 1e-3;
+  const cx = Math.min(b.maxX, Math.max(b.minX, x));
+  const cz = Math.min(b.maxZ, Math.max(b.minZ, z));
+  const d = Math.hypot(x - cx, z - cz);
+  if (d > 1e-6) return { x: cx + ((x - cx) / d) * gap, z: cz + ((z - cz) / d) * gap };
+  // Inside it: out by the nearest side.
+  const sides = [x - b.minX, b.maxX - x, z - b.minZ, b.maxZ - z];
+  const least = sides.indexOf(Math.min(...sides));
+  if (least === 0) return { x: b.minX - gap, z };
+  if (least === 1) return { x: b.maxX + gap, z };
+  if (least === 2) return { x, z: b.minZ - gap };
+  return { x, z: b.maxZ + gap };
 }
 
 /**
@@ -250,8 +314,14 @@ export function stepMovement(
   // Push out of any obstacle on this floor (a few passes handle overlapping circles).
   for (let pass = 0; pass < 3; pass++) {
     let pushed = false;
-    for (const o of area.obstacles) {
-      if (levelOf(o) !== level) continue;
+    const near = solidsNear(area, next.x, next.z, level);
+    for (const b of near.boxes) {
+      if (fromBox(b, next.x, next.z) >= SOLID_GAP) continue;
+      const out = outOfBox(b, next.x, next.z);
+      next = clampToBounds(area, out.x, out.z, level);
+      pushed = true;
+    }
+    for (const o of near.circles) {
       const ox = next.x - o.x;
       const oz = next.z - o.z;
       const d = Math.hypot(ox, oz);

@@ -80,8 +80,15 @@ function patched<T extends THREE.Material>(m: T, name: string, p: Patch): T {
     if (p.shine)
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <opaque_fragment>',
-        `float gleam = pow(clamp(dot(normal, normalize(vec3(0.15, 0.72, 0.68))), 0.0, 1.0), 9.0);
-        outgoingLight += (outgoingLight + 0.035) * gleam * (0.25 + 1.4 * strands);
+        `// Hair shines in a band across the way it runs, broken up strand by strand.
+        vec3 toLight = normalize(vec3(0.15, 0.72, 0.68));
+        float facing = smoothstep(0.0, 0.8, dot(normal, toLight)) *
+          smoothstep(0.02, 0.25, vLock.y) * (1.0 - smoothstep(0.88, 1.0, vLock.y));
+        float runs = length(vRun);
+        vec3 run = normalize(vRun + 1e-4 + normal * (strands - 0.5) * 0.5 * runs);
+        float across = sqrt(max(0.0, 1.0 - pow(dot(run, toLight), 2.0))) * step(0.1, runs);
+        outgoingLight += (outgoingLight + 0.045) * facing *
+          (0.55 * pow(across, 10.0) + 1.5 * pow(across, 70.0) * (0.4 + 1.2 * strands));
         #include <opaque_fragment>`,
       );
     if (p.rim)
@@ -149,12 +156,13 @@ const coat = (color: THREE.Color, length: number, scale: number) =>
 /** Locks of hair (see characters/hair.ts): fine strands running along each one. */
 const hair = (color: THREE.Color, side: THREE.Side) =>
   patched(new THREE.MeshLambertMaterial({ color, side, vertexColors: true }), 'hair', {
-    uniforms: 'varying vec2 vLock;',
-    vertex: 'vLock = uv;',
+    uniforms: 'varying vec2 vLock; varying vec3 vRun;',
+    attributes: 'attribute vec3 run;',
+    vertex: 'vLock = uv; vRun = normalMatrix * run;',
     color: /* glsl */ `
       float strands = noise21(vec2(vLock.x * 26.0, vLock.y * 2.5)) * 0.65 +
         noise21(vec2(vLock.x * 61.0, vLock.y * 4.0 + 9.0)) * 0.35;
-      diffuseColor.rgb = (diffuseColor.rgb + 0.012) * (0.45 + 1.1 * strands);`,
+      diffuseColor.rgb = (diffuseColor.rgb + 0.022) * (0.74 + 0.52 * strands);`,
     shine: true,
     rim: 0.35,
   });

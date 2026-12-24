@@ -19,13 +19,11 @@ import {
   DOWNS_DOOR,
   WALL_GAP,
   DOWNS_LAP,
-  DOWNS_STAND,
   DOWNS_TRACK,
-  STAND_RISE,
-  STAND_RUN,
   downsPoint,
   downsRacing,
   gateAway,
+  gateShut,
   horsePose,
   horses,
   laneOffset,
@@ -36,6 +34,9 @@ import { finish } from '../style/finish';
 import { mergeStatic } from '../style/merge';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { drawRace, raceFeed } from '../ui/horsesLogic';
+import { Dust, buildGrandstand, buildRails, buildVenue, venueStuffs } from './downsVenue';
+import { HorseModel } from './racehorse';
+import { Kit } from '../style/kit';
 
 /** Past this far from the lot, the fog hides it: nothing to move or draw. */
 const SEEN_FROM = 170;
@@ -68,23 +69,29 @@ export function buildChipDowns(): ChipDownsScene {
   root.add(still);
   addGround(still);
   addTrack(still);
-  addRails(still);
   addFences(still);
   addGateSign(still);
-  const roof = addGrandstand(still);
   addBarn(still);
-  addFinishPost(still);
   const board = addToteBoard(still);
   mergeStatic(still);
+  const venue = new THREE.Group();
+  venue.name = 'downs-venue';
+  root.add(venue);
+  buildRails(venue, railOpen);
+  buildVenue(venue);
+  const roof = buildGrandstand(venue);
 
   const gate = buildStartingGate();
-  root.add(gate);
-  const field = new FieldOnTrack(root);
+  root.add(gate.root);
+  const dust = new Dust();
+  root.add(dust.points);
+  const field = new FieldOnTrack(root, dust);
 
   let last = -1;
   let shown = 0;
   let started = -1;
   let finished = -1;
+  let beat = 0;
   return {
     root,
     fadeables: [roof],
@@ -101,8 +108,16 @@ export function buildChipDowns(): ChipDownsScene {
         board.draw(raceFeed.view, now);
       }
       const { race } = horses.raceAt(now);
-      gate.position.z = NORTH - gateAway(race, now) * GATE_ROLL;
+      gate.root.position.z = NORTH - gateAway(race, now) * GATE_ROLL;
+      gate.swing(gateShut(race, now), dt);
       field.update(now, dt);
+      dust.update(dt);
+      // The thunder of hooves, from wherever the field is.
+      beat += dt;
+      if (field.leader && beat > 0.24) {
+        beat = 0;
+        sound.play('hooves', { at: field.leader });
+      }
       // The off, and the winner home, for anyone close enough to hear.
       const at = { x: DOWNS_TRACK.finishX, z: NORTH };
       const run = field.runOf(race);
@@ -132,7 +147,13 @@ class FieldOnTrack {
   private readonly runs = new Map<number, Run>();
   private readonly fields = new Map<number, HorseModel[]>();
 
-  constructor(private readonly parent: THREE.Group) {}
+  constructor(
+    private readonly parent: THREE.Group,
+    private readonly dust: Dust,
+  ) {}
+
+  /** The horse in front, while they're running. */
+  leader: { x: number; z: number } | null = null;
 
   runOf(race: number): Run | null {
     return this.runs.get(race) ?? null;
@@ -149,6 +170,7 @@ class FieldOnTrack {
         for (const m of models) m.root.removeFromParent();
         this.fields.delete(r);
       }
+    this.leader = null;
     for (const [r] of this.runs) if (r < race - 2) this.runs.delete(r);
     for (const r of live) {
       // The last race's field only if we saw how it went (otherwise it's back in the barn).
@@ -160,224 +182,109 @@ class FieldOnTrack {
         this.fields.set(r, models);
       }
       const run = this.runs.get(r) ?? null;
-      models.forEach((m, i) => m.place(horsePose(r, i, run, now), dt));
+      models.forEach((m, i) => {
+        const pose = horsePose(r, i, run, now);
+        m.place(pose, dt);
+        if (!pose || pose.speed < 4) return;
+        this.leader = pose;
+        if (Math.random() < dt * 14) this.dust.kick(pose.x, pose.z, pose.rotY);
+      });
     }
   }
 }
 
-const SKIN = '#f0c39a';
-
-/** A cartoon racehorse and its jockey, facing +z: legs that walk and gallop, a bobbing ride. */
-class HorseModel {
-  readonly root = new THREE.Group();
-  private readonly body = new THREE.Group();
-  private readonly legs: THREE.Group[] = [];
-  private readonly jockey = new THREE.Group();
-  private readonly tail: THREE.Mesh;
-  private phase = Math.random() * Math.PI * 2;
-  private heading: number | null = null;
-
-  constructor(runner: horses.Runner, number: number) {
-    const coat = toon(runner.coat);
-    const dark = toon(new THREE.Color(runner.coat).multiplyScalar(0.45));
-    const hoof = toon('#2a1c14');
-    const silks = toon(runner.silks);
-    this.root.add(this.body);
-    // The barrel, neck and head.
-    const barrel = addMesh(this.body, new THREE.CapsuleGeometry(0.36, 1.15, 6, 12), coat, {
-      y: 1.35,
-    });
-    barrel.rotation.x = Math.PI / 2;
-    const neck = addMesh(this.body, new THREE.BoxGeometry(0.32, 0.95, 0.42), coat, {
-      y: 1.82,
-      z: 0.86,
-    });
-    neck.rotation.x = 0.55;
-    const head = addMesh(this.body, new THREE.BoxGeometry(0.3, 0.32, 0.78), coat, {
-      y: 2.16,
-      z: 1.32,
-    });
-    head.rotation.x = 0.75;
-    for (const side of [-1, 1]) {
-      addMesh(this.body, new THREE.ConeGeometry(0.06, 0.18, 5), coat, {
-        x: side * 0.1,
-        y: 2.45,
-        z: 1.12,
-      });
-      addMesh(this.body, new THREE.SphereGeometry(0.045, 6, 4), toon(PALETTE.ink), {
-        x: side * 0.16,
-        y: 2.28,
-        z: 1.28,
-      });
-    }
-    const mane = addMesh(this.body, new THREE.BoxGeometry(0.1, 0.9, 0.14), dark, {
-      y: 1.95,
-      z: 0.72,
-    });
-    mane.rotation.x = 0.55;
-    this.tail = addMesh(this.body, new THREE.CylinderGeometry(0.1, 0.04, 0.9, 6), dark, {
-      y: 1.2,
-      z: -1.05,
-    });
-    this.tail.rotation.x = -0.5;
-    // The saddle cloth, numbered both sides.
-    addMesh(this.body, new THREE.BoxGeometry(0.76, 0.34, 0.62), toon('#ffffff'), {
-      y: 1.6,
-      z: -0.05,
-    });
-    const tag = noOutline(
-      new THREE.MeshBasicMaterial({
-        map: canvasTexture(64, 64, (c, w, h) => {
-          c.fillStyle = '#ffffff';
-          c.fillRect(0, 0, w, h);
-          c.fillStyle = PALETTE.ink;
-          c.font = `900 50px ${FONT}`;
-          c.textAlign = 'center';
-          c.textBaseline = 'middle';
-          c.fillText(String(number), w / 2, h / 2 + 3);
-        }),
-      }),
-    );
-    for (const side of [-1, 1]) {
-      const plate = addMesh(this.body, new THREE.PlaneGeometry(0.3, 0.3), tag, {
-        x: side * 0.385,
-        y: 1.6,
-        z: -0.05,
-      });
-      plate.rotation.y = (side * Math.PI) / 2;
-      plate.castShadow = false;
-    }
-    // Legs hang from the hips and shoulders, so they swing from the top.
-    for (const [x, z] of [
-      [-0.2, 0.62],
-      [0.2, 0.62],
-      [-0.2, -0.62],
-      [0.2, -0.62],
-    ] as const) {
-      const leg = new THREE.Group();
-      leg.position.set(x, 1.15, z);
-      addMesh(leg, new THREE.CylinderGeometry(0.08, 0.06, 1.0, 6), coat, { y: -0.5 });
-      addMesh(leg, new THREE.CylinderGeometry(0.075, 0.085, 0.14, 6), hoof, { y: -1.06 });
-      this.body.add(leg);
-      this.legs.push(leg);
-    }
-    // The jockey, crouched over the withers in the silks.
-    this.jockey.position.set(0, 1.78, 0.15);
-    this.body.add(this.jockey);
-    const torso = addMesh(this.jockey, new THREE.BoxGeometry(0.34, 0.46, 0.28), silks, {
-      y: 0.28,
-    });
-    torso.rotation.x = 0.35;
-    addMesh(this.jockey, new THREE.SphereGeometry(0.15, 10, 8), toon(SKIN), { y: 0.62, z: 0.12 });
-    const cap = addMesh(
-      this.jockey,
-      new THREE.SphereGeometry(0.16, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2),
-      silks,
-      { y: 0.66, z: 0.12 },
-    );
-    cap.rotation.x = -0.15;
-    for (const side of [-1, 1]) {
-      const thigh = addMesh(this.jockey, new THREE.BoxGeometry(0.12, 0.12, 0.38), toon('#ffffff'), {
-        x: side * 0.25,
-        y: 0.02,
-        z: 0.06,
-      });
-      thigh.rotation.x = -0.3;
-      const arm = addMesh(this.jockey, new THREE.BoxGeometry(0.09, 0.09, 0.42), silks, {
-        x: side * 0.17,
-        y: 0.36,
-        z: 0.3,
-      });
-      arm.rotation.x = 0.5;
-    }
-    this.root.visible = false;
-  }
-
-  /** Put it where it is (null: in the barn), and move its legs for how fast it's going. */
-  place(pose: ReturnType<typeof horsePose>, dt: number): void {
-    this.root.visible = pose !== null;
-    if (!pose) {
-      this.heading = null;
-      return;
-    }
-    this.root.position.set(pose.x, 0, pose.z);
-    // Turn smoothly (a quick about-turn in the gate, not a snap).
-    if (this.heading === null) this.heading = pose.rotY;
-    const diff = Math.atan2(Math.sin(pose.rotY - this.heading), Math.cos(pose.rotY - this.heading));
-    this.heading += diff * Math.min(1, dt * 5);
-    this.root.rotation.y = this.heading;
-    const galloping = pose.speed > 3;
-    // Strides a second: a walk's slow four-beat, a gallop's quick one.
-    this.phase += dt * (galloping ? 13 : pose.speed * 3.6);
-    const swing = galloping ? 0.85 : pose.speed > 0 ? 0.35 : 0;
-    const beats = galloping
-      ? [0, 0.35, Math.PI, Math.PI + 0.35]
-      : [0, Math.PI, Math.PI / 2, -Math.PI / 2];
-    this.legs.forEach((leg, i) => {
-      leg.rotation.x = Math.sin(this.phase + beats[i]!) * swing;
-    });
-    this.body.position.y = galloping ? Math.abs(Math.sin(this.phase)) * 0.12 : 0;
-    this.body.rotation.x = galloping ? Math.sin(this.phase) * 0.05 : 0;
-    this.jockey.rotation.x = galloping ? 0.35 : 0;
-    this.jockey.position.y = 1.78 + (galloping ? Math.sin(this.phase * 2) * 0.04 : 0);
-    this.tail.rotation.x = galloping ? -1.1 : -0.5 + Math.sin(this.phase * 0.5) * 0.08;
-  }
-}
-
-/** Six stalls across the home straight, on the line; rolled into the infield for the race. */
-function buildStartingGate(): THREE.Group {
-  const g = new THREE.Group();
-  g.name = 'starting-gate';
-  const frame = toon('#2fae64');
-  const white = toon('#ffffff');
+/**
+ * Six padded stalls across the home straight, on the line; rolled into the infield for the
+ * race. Each has a pair of doors at the front, which spring open for the off.
+ */
+function buildStartingGate(): { root: THREE.Group; swing(shut: boolean, dt: number): void } {
+  const root = new THREE.Group();
+  root.name = 'starting-gate';
+  const kit = new Kit();
   const across = (i: number) => laneOffset(0) - 0.525 + i * 1.05;
-  const x0 = DOWNS_TRACK.finishX;
-  const len = 2.6;
-  for (let i = 0; i <= horses.RUNNERS; i++) {
-    addMesh(g, new THREE.BoxGeometry(len, 1.5, 0.08), i % 2 ? white : frame, {
-      x: x0 - 0.2,
-      y: 1.2,
-      z: across(i),
-    });
-    // Legs with wheels, at each end of every partition.
-    for (const dx of [-len / 2, len / 2])
-      addMesh(g, new THREE.CylinderGeometry(0.06, 0.06, 0.5, 6), frame, {
-        x: x0 - 0.2 + dx,
-        y: 0.25,
-        z: across(i),
-      });
-  }
+  const x0 = DOWNS_TRACK.finishX - 0.2;
+  const len = 2.8;
+  const GREEN = '#1f7a4c';
   const span = across(horses.RUNNERS) - across(0);
   const mid = (across(0) + across(horses.RUNNERS)) / 2;
-  for (const dx of [-len / 2, len / 2])
-    addMesh(g, new THREE.BoxGeometry(0.2, 0.25, span + 0.3), frame, {
-      x: x0 - 0.2 + dx,
-      y: 2.4,
-      z: mid,
-    });
-  // The numbers along the top, facing the stand.
-  const numbers = canvasTexture(512, 64, (c, w, h) => {
+  for (let i = 0; i <= horses.RUNNERS; i++) {
+    const z = across(i);
+    // Padded partitions between steel uprights.
+    kit.box('leather', i % 2 ? '#efe9da' : GREEN, [len - 0.3, 1.0, 0.13], [x0, 1.25, z], 0.06);
+    kit.box('metal', '#aeb3bf', [len, 0.06, 0.06], [x0, 1.84, z]);
+    kit.box('metal', '#aeb3bf', [len, 0.06, 0.06], [x0, 0.62, z]);
+    for (const dx of [-len / 2, len / 2]) {
+      kit.box('matte', GREEN, [0.12, 3, 0.12], [x0 + dx, 1.62, z], 0.02);
+      kit.add(
+        'leather',
+        new THREE.CylinderGeometry(0.17, 0.17, 0.1, 16)
+          .rotateX(Math.PI / 2)
+          .translate(x0 + dx, 0.17, z),
+        '#1b1820',
+      );
+    }
+  }
+  for (const dx of [-len / 2, 0, len / 2])
+    kit.box('matte', GREEN, [0.16, 0.2, span + 0.4], [x0 + dx, 3.1, mid], 0.03);
+  for (const dz of [across(0), across(horses.RUNNERS)])
+    kit.box('matte', GREEN, [len + 0.2, 0.2, 0.16], [x0, 3.1, dz], 0.03);
+  // A striped canopy along the top.
+  for (let i = 0; i < 12; i++)
+    kit.box(
+      'cloth',
+      i % 2 ? '#ffffff' : '#d8343f',
+      [len + 0.5, 0.05, (span + 0.7) / 12],
+      [x0, 3.24, across(0) - 0.35 + ((i + 0.5) * (span + 0.7)) / 12],
+    );
+  kit.build(root, venueStuffs(), true);
+  // The numbers along the top, facing the way the stand looks.
+  const numbers = canvasTexture(768, 80, (c, w, h) => {
     c.fillStyle = PALETTE.ink;
     c.fillRect(0, 0, w, h);
-    c.font = `900 44px ${FONT}`;
+    c.font = `900 60px ${FONT}`;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    for (let i = 0; i < horses.RUNNERS; i++) {
-      c.fillStyle = '#ffffff';
-      c.fillText(String(horses.RUNNERS - i), ((i + 0.5) * w) / horses.RUNNERS, h / 2 + 2);
-    }
+    c.fillStyle = '#ffffff';
+    for (let i = 0; i < horses.RUNNERS; i++)
+      c.fillText(String(horses.RUNNERS - i), ((i + 0.5) * w) / horses.RUNNERS, h / 2 + 4);
   });
-  const plate = addMesh(
-    g,
-    new THREE.PlaneGeometry(span, 0.4),
-    noOutline(new THREE.MeshBasicMaterial({ map: numbers })),
-    { x: x0 - 0.2, y: 2.75, z: mid },
-  );
-  plate.rotation.y = Math.PI / 2;
-  plate.castShadow = false;
-  // Laid out across the straight from its center line; moved as a whole.
-  g.position.z = NORTH;
-  return g;
+  const plateAt = (x: number, turn: number, map: THREE.Texture) => {
+    const plate = addMesh(
+      root,
+      new THREE.PlaneGeometry(span, span / 9.6),
+      noOutline(new THREE.MeshBasicMaterial({ map })),
+      { x, y: 2.68, z: mid },
+    );
+    plate.rotation.y = turn;
+    plate.castShadow = false;
+  };
+  plateAt(x0 + len / 2 + 0.09, Math.PI / 2, numbers);
+  // The front doors, hinged on the uprights.
+  const doors: Array<{ hinge: THREE.Group; way: number }> = [];
+  for (let i = 0; i < horses.RUNNERS; i++)
+    for (const way of [1, -1]) {
+      const hinge = new THREE.Group();
+      hinge.position.set(x0 - len / 2, 0, way > 0 ? across(i) + 0.07 : across(i + 1) - 0.07);
+      const leaf = new Kit();
+      leaf.box('metal', '#d6dae2', [0.05, 1.5, 0.05], [0, 1.35, way * 0.43]);
+      for (const y of [0.65, 1.0, 1.35, 1.7, 2.05])
+        leaf.box('metal', '#d6dae2', [0.04, 0.05, 0.44], [0, y, way * 0.22]);
+      leaf.box('leather', '#d8343f', [0.07, 0.4, 0.36], [0.01, 1.35, way * 0.21], 0.03);
+      leaf.build(hinge, venueStuffs());
+      root.add(hinge);
+      doors.push({ hinge, way });
+    }
+  root.position.z = NORTH;
+  let open = 1;
+  return {
+    root,
+    swing(shut, dt) {
+      const to = shut ? 0 : 1;
+      // Slowly shut, then open with a bang.
+      open += (to - open) * Math.min(1, dt * (shut ? 5 : 22));
+      for (const { hinge, way } of doors) hinge.rotation.y = -way * open * 1.75;
+    },
+  };
 }
 
 // ------------------------------------------------------------------ the grounds
@@ -489,32 +396,11 @@ function addTrack(g: THREE.Group): void {
   flat(g, 0.35, DOWNS_TRACK.width, noOutline(toon('#ffffff')), DOWNS_TRACK.finishX, NORTH, 0.016);
 }
 
-/** White rails either side of the dirt: posts, and a rail along their tops. */
-function addRails(g: THREE.Group): void {
-  const white = toon('#ffffff');
-  const post = new THREE.CylinderGeometry(0.06, 0.06, 1, 6);
-  for (const [off, gap] of [
-    [INNER, (s: number) => s < GATE_GAP || s > DOWNS_LAP - GATE_GAP],
-    // The outside rail opens where the path to the barn leaves the track.
-    [OUTER, (s: number) => Math.abs(s - BARN_JOIN) < DOWNS_RAILS.barnGap],
-  ] as const) {
-    const step = 1.5;
-    for (let s = 0; s < DOWNS_LAP; s += step) {
-      const next = Math.min(s + step, DOWNS_LAP);
-      if (gap(s) || gap(next)) continue;
-      const a = downsPoint(s, off);
-      const b = downsPoint(next, off);
-      if (Math.round(s / step) % 2 === 0) addMesh(g, post, white, { x: a.x, y: 0.5, z: a.z });
-      const length = Math.hypot(b.x - a.x, b.z - a.z);
-      const rail = addMesh(g, new THREE.BoxGeometry(0.1, 0.1, length + 0.05), white, {
-        x: (a.x + b.x) / 2,
-        y: 1,
-        z: (a.z + b.z) / 2,
-      });
-      rail.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
-    }
-  }
-}
+/** Whether the rail `off` meters out is open here: at the gate, and where the barn's path joins. */
+const railOpen = (off: number, s: number) =>
+  off === INNER
+    ? s < GATE_GAP || s > DOWNS_LAP - GATE_GAP
+    : Math.abs(s - BARN_JOIN) < DOWNS_RAILS.barnGap;
 
 /** A white post-and-rail fence round the lot, open at the gate and the barn door. */
 function addFences(g: THREE.Group): void {
@@ -594,83 +480,6 @@ function addGateSign(g: THREE.Group): void {
   }
 }
 
-/** Bleachers along the home straight, stepping back north, under a striped roof. */
-function addGrandstand(g: THREE.Group): THREE.Group {
-  const s = DOWNS_STAND;
-  const length = s.to - s.from;
-  const x = (s.from + s.to) / 2;
-  const step = toon('#d8d4e6');
-  const seats = [toon('#2fae64'), toon('#25914f')];
-  for (let row = 0; row < s.rows; row++) {
-    const top = (row + 1) * STAND_RISE;
-    addMesh(g, new THREE.BoxGeometry(length, top - 0.08, STAND_RUN), step, {
-      x,
-      y: (top - 0.08) / 2,
-      z: s.front + (row + 0.5) * STAND_RUN,
-    });
-    addMesh(g, new THREE.BoxGeometry(length + 0.06, 0.12, STAND_RUN * 0.62), seats[row % 2]!, {
-      x,
-      y: top - 0.02,
-      z: s.front + row * STAND_RUN + STAND_RUN * 0.31 - 0.02,
-    });
-  }
-  const back = s.front + s.rows * STAND_RUN + 0.15;
-  const wallH = s.rows * STAND_RISE + 0.9;
-  // The back wall, the roof and its posts: one piece that fades out of the camera's way.
-  const cover = new THREE.Group();
-  g.add(cover);
-  const ink = toon(PALETTE.ink);
-  addMesh(cover, new THREE.BoxGeometry(length + 0.4, wallH, 0.3), ink, {
-    x,
-    y: wallH / 2,
-    z: back,
-  });
-  // The roof, on posts along the back and at the ends, sloping down to the front.
-  const roofY = wallH + 3;
-  for (let px = s.from; px <= s.to + 0.01; px += length / 4)
-    addMesh(cover, new THREE.CylinderGeometry(0.12, 0.12, roofY, 8), ink, {
-      x: px,
-      y: roofY / 2,
-      z: back,
-    });
-  const depth = s.rows * STAND_RUN + 2.5;
-  const stripes = canvasTexture(
-    128,
-    16,
-    (c, w, h) => {
-      for (let i = 0; i < 8; i++) {
-        c.fillStyle = i % 2 ? '#ffffff' : PALETTE.red;
-        c.fillRect((i * w) / 8, 0, w / 8, h);
-      }
-    },
-    [length / 8, 1],
-  );
-  const roof = addMesh(
-    cover,
-    new THREE.BoxGeometry(length + 1, 0.2, depth),
-    toon('#ffffff', { map: stripes }),
-    { x, y: roofY - 0.6, z: back - depth / 2 + 0.3 },
-  );
-  roof.rotation.x = -0.18;
-  // Flags along the roof's back edge.
-  const flags = ['#e8414b', '#ffc83d', '#4b8bff', '#2fae64'];
-  for (let fx = s.from + 2; fx <= s.to - 2; fx += 5) {
-    addMesh(cover, new THREE.CylinderGeometry(0.05, 0.05, 1.8, 6), ink, {
-      x: fx,
-      y: roofY + 0.9,
-      z: back,
-    });
-    addMesh(cover, new THREE.BoxGeometry(0.9, 0.55, 0.04), toon(flags[Math.round(fx) % 4]!), {
-      x: fx + 0.45,
-      y: roofY + 1.5,
-      z: back,
-    });
-  }
-  // Kept out of the merge, so it fades on its own.
-  cover.traverse((o) => (o.userData.dynamic = true));
-  return cover;
-}
-
 /** The barn the horses come out of: red, with a white-trimmed door facing the track. */
 function addBarn(g: THREE.Group): void {
   const b = DOWNS_BARN;
@@ -727,22 +536,6 @@ function addBarn(g: THREE.Group): void {
     y: h + 0.6,
     z: b.doorZ,
   });
-}
-
-/** The finish post: on the outside rail, by the line, striped, with a disc on top. */
-function addFinishPost(g: THREE.Group): void {
-  const p = downsPoint(0, OUTER + 0.3);
-  addMesh(g, new THREE.CylinderGeometry(0.07, 0.07, 3.2, 8), toon('#ffffff'), {
-    x: p.x,
-    y: 1.6,
-    z: p.z,
-  });
-  const disc = addMesh(g, new THREE.CylinderGeometry(0.45, 0.45, 0.08, 16), toon(PALETTE.red), {
-    x: p.x,
-    y: 3.3,
-    z: p.z,
-  });
-  disc.rotation.z = Math.PI / 2;
 }
 
 /** The tote board in the infield: the race book's screen, big, facing the stand. */

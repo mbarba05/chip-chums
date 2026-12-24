@@ -1,5 +1,5 @@
 import { CASINO_FLOOR, createRng, roomOf } from '@chip-chums/shared';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GameServer } from '../gameServer';
 import { LobbyManager } from '../lobbyManager';
 import { FakeClient } from '../testUtils';
@@ -37,7 +37,18 @@ function human(name: string): FakeClient {
   return c;
 }
 
-beforeEach(() => setup());
+beforeEach(() => {
+  // The tables shuffle with the system's secure randomness: seed that too, so that every run
+  // of these tests plays out the same.
+  const { next } = createRng('npc-shuffles');
+  vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => {
+    const bytes = new Uint8Array(array!.buffer, array!.byteOffset, array!.byteLength);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(next() * 256);
+    return array;
+  });
+  setup();
+});
+afterEach(() => vi.restoreAllMocks());
 
 describe('targetPopulation', () => {
   it('has no NPCs in an empty lobby and fewer as it fills', () => {

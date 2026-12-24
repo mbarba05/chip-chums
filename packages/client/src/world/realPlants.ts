@@ -15,6 +15,7 @@ const leafy = (map: THREE.Texture) =>
     new THREE.MeshStandardMaterial({
       map,
       alphaTest: 0.4,
+      alphaToCoverage: true, // soft leaf edges, that don't sparkle as you walk
       side: THREE.DoubleSide,
       roughness: 0.65,
     }),
