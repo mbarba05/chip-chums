@@ -17,7 +17,7 @@ import {
   GYM_EQUIPMENT,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
-import { finish } from '../style/finish';
+import { finish, plant } from '../style/finish';
 import { buildCharacter, type CharacterLook, type CharacterRig } from '../characters/character';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 
@@ -36,6 +36,11 @@ export interface ShopModel {
 /** The inside is a storey tall; the shop's front carries on up above it. */
 export const SHOP_CEILING = 4.4;
 const WALL = 0.3;
+
+/** Cartoon materials for what the realistic look has its own of (see shopFittings.ts). */
+const swap = (...a: Parameters<typeof toon>) => finish(toon(...a), 'hidden');
+const swapBasic = (p: THREE.MeshBasicMaterialParameters) =>
+  finish(new THREE.MeshBasicMaterial(p), 'hidden');
 
 const WORKERS: Record<ShopInterior['kind'], CharacterLook> = {
   // A bunny stylist with a pink bob, in a smock.
@@ -135,7 +140,7 @@ export function buildShopInterior(
       }),
     );
   // A colored stripe around the room.
-  const trim = toon(theme.trim);
+  const trim = swap(theme.trim);
   addMesh(g, new THREE.BoxGeometry(width - 2 * WALL, 0.25, 0.04), trim, {
     x,
     y: 1.1,
@@ -191,7 +196,7 @@ export function buildShopInterior(
     addMesh(
       g,
       new THREE.CylinderGeometry(0.5, 0.5, 0.08, 16),
-      noOutline(new THREE.MeshBasicMaterial({ color: '#fff6d8' })),
+      noOutline(swapBasic({ color: '#fff6d8' })),
       {
         x,
         y: SHOP_CEILING - 0.05,
@@ -204,7 +209,7 @@ export function buildShopInterior(
   addMesh(
     g,
     new THREE.BoxGeometry(3.4, 1.05, 0.9),
-    toon({ salon: '#ffffff', mart: '#2fae64', tailor: '#8a5a3c', gym: '#2a1f3d' }[shop.kind]),
+    swap({ salon: '#ffffff', mart: '#2fae64', tailor: '#8a5a3c', gym: '#2a1f3d' }[shop.kind]),
     {
       x: counter.x,
       y: 0.525,
@@ -213,21 +218,16 @@ export function buildShopInterior(
   );
   addMesh(g, new THREE.BoxGeometry(3.6, 0.1, 1.05), trim, { x: counter.x, y: 1.1, z: counter.z });
   // A till.
-  addMesh(g, new THREE.BoxGeometry(0.5, 0.3, 0.4), toon(PALETTE.ink), {
+  addMesh(g, new THREE.BoxGeometry(0.5, 0.3, 0.4), swap(PALETTE.ink), {
     x: counter.x + 1,
     y: 1.3,
     z: counter.z,
   });
-  addMesh(
-    g,
-    new THREE.BoxGeometry(0.4, 0.2, 0.05),
-    noOutline(new THREE.MeshBasicMaterial({ color: '#7be08a' })),
-    {
-      x: counter.x + 1,
-      y: 1.5,
-      z: counter.z - 0.15,
-    },
-  ).rotation.x = -0.4;
+  addMesh(g, new THREE.BoxGeometry(0.4, 0.2, 0.05), noOutline(swapBasic({ color: '#7be08a' })), {
+    x: counter.x + 1,
+    y: 1.5,
+    z: counter.z - 0.15,
+  }).rotation.x = -0.4;
   const worker = buildCharacter(WORKERS[shop.kind]);
   worker.root.position.set(counter.x - 0.4, 0, counter.z + 1.0);
   worker.root.rotation.y = Math.PI;
@@ -326,10 +326,10 @@ function furnishSalon(
   front: number,
   back: number,
 ): void {
-  const chrome = toon('#c9ccd8');
-  const leather = toon('#d9344a');
-  const mirrorMat = noOutline(new THREE.MeshBasicMaterial({ color: '#d6f1ff' }));
-  const frame = toon(PALETTE.gold);
+  const chrome = swap('#c9ccd8');
+  const leather = swap('#d9344a');
+  const mirrorMat = noOutline(swapBasic({ color: '#d6f1ff' }));
+  const frame = swap(PALETTE.gold);
   for (const dz of [2.6, 4.9]) {
     const z = front + dz;
     const cx = left + 1.4;
@@ -356,7 +356,7 @@ function furnishSalon(
         addMesh(
           g,
           new THREE.SphereGeometry(0.05, 8, 6),
-          noOutline(new THREE.MeshBasicMaterial({ color: '#fff6c8' })),
+          noOutline(swapBasic({ color: '#fff6c8' })),
           {
             x: left + 0.38,
             y: 2.1 + dy,
@@ -365,7 +365,7 @@ function furnishSalon(
         );
   }
   // A waiting bench along the right wall.
-  const wood = toon('#8a5a3c');
+  const wood = swap('#8a5a3c');
   addMesh(g, new THREE.BoxGeometry(0.7, 0.12, 2.2), wood, {
     x: right - 0.75,
     y: 0.5,
@@ -385,7 +385,7 @@ function furnishSalon(
   // A shelf of shampoos and dyes on the back wall.
   addMesh(g, new THREE.BoxGeometry(3, 0.08, 0.4), wood, { x: right - 2.2, y: 1.8, z: back - 0.5 });
   ['#ff7aa8', '#4b8bff', '#ffd66b', '#3fc46e', '#9b5de5', '#e8742a', '#ffffff'].forEach((c, i) =>
-    addMesh(g, new THREE.CylinderGeometry(0.1, 0.12, 0.35, 10), toon(c), {
+    addMesh(g, new THREE.CylinderGeometry(0.1, 0.12, 0.35, 10), swap(c), {
       x: right - 3.4 + i * 0.4,
       y: 2.02,
       z: back - 0.5,
@@ -396,7 +396,7 @@ function furnishSalon(
 
 /** Snack aisles, a drinks fridge along the wall, and the scratch-offs by the till. */
 function furnishMart(g: THREE.Object3D, shop: ShopInterior, left: number, front: number): void {
-  const shelf = toon('#e8ecf2');
+  const shelf = swap('#e8ecf2');
   const goods = ['#e8414b', '#ffc83d', '#4b8bff', '#2fae64', '#ff8fb1', '#ff9f3a', '#7b4bd1'];
   // Two aisles of shelves (two-sided), stocked with little boxes and bags.
   for (const dx of [-2.6, -0.2]) {
@@ -407,7 +407,7 @@ function furnishMart(g: THREE.Object3D, shop: ShopInterior, left: number, front:
       for (let i = 0; i < 5; i++)
         for (const side of [-1, 1]) {
           const color = goods[(i + level * 2 + (side > 0 ? 3 : 0)) % goods.length]!;
-          addMesh(g, new THREE.BoxGeometry(0.16, 0.3, 0.34), toon(color), {
+          addMesh(g, new THREE.BoxGeometry(0.16, 0.3, 0.34), swap(color), {
             x: sx + side * 0.5,
             y: 0.35 + level * 0.5,
             z: sz - 0.92 + i * 0.46,
@@ -417,11 +417,11 @@ function furnishMart(g: THREE.Object3D, shop: ShopInterior, left: number, front:
   // The drinks fridge against the side wall: glass doors and bottles behind them.
   const fx = left + 0.75;
   const fz = front + 3.2;
-  addMesh(g, new THREE.BoxGeometry(0.9, 2.3, 4.2), toon('#c9ccd8'), { x: fx, y: 1.15, z: fz });
+  addMesh(g, new THREE.BoxGeometry(0.9, 2.3, 4.2), swap('#c9ccd8'), { x: fx, y: 1.15, z: fz });
   addMesh(
     g,
     new THREE.BoxGeometry(0.04, 1.9, 3.9),
-    noOutline(new THREE.MeshBasicMaterial({ color: '#bfefff', transparent: true, opacity: 0.55 })),
+    noOutline(swapBasic({ color: '#bfefff', transparent: true, opacity: 0.55 })),
     { x: fx + 0.47, y: 1.2, z: fz },
   );
   for (let level = 0; level < 3; level++)
@@ -429,7 +429,7 @@ function furnishMart(g: THREE.Object3D, shop: ShopInterior, left: number, front:
       addMesh(
         g,
         new THREE.CylinderGeometry(0.08, 0.08, 0.38, 8),
-        toon(goods[(i + level) % goods.length]!),
+        swap(goods[(i + level) % goods.length]!),
         {
           x: fx + 0.25,
           y: 0.5 + level * 0.6,
@@ -471,7 +471,7 @@ function furnishTailor(
   front: number,
   back: number,
 ): void {
-  const chrome = toon('#c9ccd8');
+  const chrome = swap('#c9ccd8');
   const colors = [
     '#d9344a',
     '#4b8bff',
@@ -499,7 +499,7 @@ function furnishTailor(
       const shirt = addMesh(
         g,
         new THREE.BoxGeometry(0.5, 0.75, 0.06),
-        toon(colors[(i + r * 4) % colors.length]!),
+        swap(colors[(i + r * 4) % colors.length]!),
         {
           x: rx + Math.cos(a) * 0.75,
           y: 1.08,
@@ -557,22 +557,17 @@ function furnishTailor(
     g.add(hat);
   });
   // A long mirror on the left wall, and folded sweaters on a shelf at the back.
-  addMesh(g, new THREE.BoxGeometry(0.06, 2.6, 1.1), toon(PALETTE.gold), {
+  addMesh(g, new THREE.BoxGeometry(0.06, 2.6, 1.1), swap(PALETTE.gold), {
     x: left + 0.33,
     y: 1.5,
     z: back - 1.5,
   });
-  addMesh(
-    g,
-    new THREE.PlaneGeometry(0.9, 2.4),
-    noOutline(new THREE.MeshBasicMaterial({ color: '#d6f1ff' })),
-    {
-      x: left + 0.37,
-      y: 1.5,
-      z: back - 1.5,
-    },
-  ).rotation.y = Math.PI / 2;
-  const wood = toon('#8a5a3c');
+  addMesh(g, new THREE.PlaneGeometry(0.9, 2.4), noOutline(swapBasic({ color: '#d6f1ff' })), {
+    x: left + 0.37,
+    y: 1.5,
+    z: back - 1.5,
+  }).rotation.y = Math.PI / 2;
+  const wood = swap('#8a5a3c');
   for (const y of [1.4, 2.2]) {
     addMesh(g, new THREE.BoxGeometry(3.2, 0.08, 0.45), wood, {
       x: shop.counter.x,
@@ -583,7 +578,7 @@ function furnishTailor(
       addMesh(
         g,
         new THREE.BoxGeometry(0.5, 0.22, 0.38),
-        toon(colors[(i * 2 + (y > 2 ? 1 : 0)) % colors.length]!),
+        swap(colors[(i * 2 + (y > 2 ? 1 : 0)) % colors.length]!),
         {
           x: shop.counter.x - 1.25 + i * 0.62,
           y: y + 0.15,
@@ -599,13 +594,13 @@ function furnishTailor(
  * bench press on the right, mirrors on the right wall and a motivational poster.
  */
 function furnishGym(g: THREE.Object3D, right: number, front: number): void {
-  const dark = toon('#2a2a36');
-  const metal = toon('#b9bfcc');
-  const red = toon('#e8414b');
+  const dark = swap('#2a2a36');
+  const metal = swap('#b9bfcc');
+  const red = swap('#e8414b');
   for (const e of GYM_EQUIPMENT) {
     if (e.station === 'treadmill') {
       // A base, a dark belt on top, and the console on two posts at the front.
-      addMesh(g, new THREE.BoxGeometry(0.9, 0.25, 2), toon('#4a4a5a'), {
+      addMesh(g, new THREE.BoxGeometry(0.9, 0.25, 2), swap('#4a4a5a'), {
         x: e.x,
         y: 0.125,
         z: e.z,
@@ -618,12 +613,11 @@ function furnishGym(g: THREE.Object3D, right: number, front: number): void {
           z: e.z - 0.9,
         });
       addMesh(g, new THREE.BoxGeometry(0.9, 0.3, 0.2), red, { x: e.x, y: 1.45, z: e.z - 0.9 });
-      addMesh(
-        g,
-        new THREE.PlaneGeometry(0.5, 0.16),
-        noOutline(new THREE.MeshBasicMaterial({ color: '#7be08a' })),
-        { x: e.x, y: 1.47, z: e.z - 0.79 },
-      );
+      addMesh(g, new THREE.PlaneGeometry(0.5, 0.16), noOutline(swapBasic({ color: '#7be08a' })), {
+        x: e.x,
+        y: 1.47,
+        z: e.z - 0.79,
+      });
     } else if (e.station === 'bag') {
       // The bag itself swings, so the gym's own code draws it (see gymClient.ts).
     } else {
@@ -644,7 +638,7 @@ function furnishGym(g: THREE.Object3D, right: number, front: number): void {
   const mirror = addMesh(
     g,
     new THREE.PlaneGeometry(6, 1.8),
-    noOutline(toon('#cfe8ff', { emissive: '#3a4a66' })),
+    noOutline(swap('#cfe8ff', { emissive: '#3a4a66' })),
     { x: right - 0.33, y: 1.9, z: front + 6 },
   );
   mirror.rotation.y = -Math.PI / 2;
@@ -663,7 +657,7 @@ function furnishGym(g: THREE.Object3D, right: number, front: number): void {
   const p = addMesh(
     g,
     new THREE.PlaneGeometry(1.1, 1.4),
-    noOutline(toon('#ffffff', { map: poster })),
+    noOutline(swap('#ffffff', { map: poster })),
     {
       x: GYM_EQUIPMENT[0]!.x - 1.05,
       y: 2.2,
@@ -675,5 +669,9 @@ function furnishGym(g: THREE.Object3D, right: number, front: number): void {
 
 function addPlant(g: THREE.Object3D, x: number, z: number): void {
   addMesh(g, new THREE.CylinderGeometry(0.28, 0.22, 0.5, 12), toon('#d9a33a'), { x, y: 0.25, z });
-  addMesh(g, new THREE.IcosahedronGeometry(0.5, 0), toon('#2fae64'), { x, y: 0.95, z });
+  plant(
+    addMesh(g, new THREE.IcosahedronGeometry(0.5, 0), swap('#2fae64'), { x, y: 0.95, z }),
+    'potted',
+    0.95,
+  );
 }

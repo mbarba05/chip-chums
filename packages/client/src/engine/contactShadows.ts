@@ -49,7 +49,8 @@ const SHADE = /* glsl */ `
       float near = max(0.0, 1.0 - d2 / (REACH * REACH));
       sum += near * max(0.0, dot(v, n) - 0.03 - 0.004 * z) / (sqrt(d2) + 0.02);
     }
-    float open = 1.0 - clamp(sum * 5.5 / float(TAPS), 0.0, 1.0);
+    // Levels off well short of black: even the back of a shelf gets some light.
+    float open = 1.0 - 0.7 * (1.0 - exp(-sum * 5.5 / float(TAPS) / 0.7));
     gl_FragColor = vec4(mix(open, 1.0, smoothstep(25.0, 45.0, z)), z, 0.0, 1.0);
   }`;
 

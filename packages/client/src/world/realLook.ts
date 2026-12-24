@@ -12,6 +12,7 @@ import {
   CASINO_FLOOR,
   ROAD,
   SHOP_DEPTH,
+  SHOP_INTERIORS,
   STOREFRONTS,
   STOREFRONT_WIDTH,
   STOREFRONT_Z,
@@ -43,6 +44,7 @@ import {
 import { FUR_REACH, coatFor, critterMaterial, setCoats } from '../style/critter';
 import { mergeStatic } from '../style/merge';
 import { OPEN_FRONTS, buildFacades } from './facades';
+import { buildShopFittings, showMirrors } from './shopFittings';
 import { buildSconces } from './sconces';
 import {
   assetUrl,
@@ -152,6 +154,7 @@ export class RealLook {
   /** The lamps indoors, and the lights that go round them (see moveRoomLights). */
   private readonly lamps: THREE.PointLight[] = [];
   private readonly roomLights: THREE.SpotLight[] = [];
+  private readonly fittings: THREE.Object3D[] = [];
   private openFronts: THREE.Object3D | null = null;
   /** 0 somewhere bright (the food court, a shop) → 1 under the casino's chandeliers. */
   private mood = 1;
@@ -376,6 +379,13 @@ export class RealLook {
     this.light(this.outdoors);
     this.aim(outside);
     this.moveLamps(you);
+    const shop = SHOP_INTERIORS.find(
+      ({ x }) =>
+        Math.abs(you.x - x) < STOREFRONT_WIDTH / 2 &&
+        you.z > STOREFRONT_Z &&
+        you.z < STOREFRONT_Z + SHOP_DEPTH,
+    );
+    showMirrors(this.fittings, this.detail === DETAIL.high ? (shop?.kind ?? null) : null);
     if (this.openFronts)
       this.openFronts.visible = !(you.z > STOREFRONT_Z && you.z < STOREFRONT_Z + SHOP_DEPTH);
     this.moveRoomLights(camera, dt);
@@ -569,6 +579,11 @@ export class RealLook {
       this.openFronts = facades.getObjectByName(OPEN_FRONTS) ?? null;
       this.extra(facades, street);
       this.extra(this.lampLight(), street);
+    }
+    for (const shop of SHOP_INTERIORS) {
+      const fittings = buildShopFittings(shop);
+      this.fittings.push(fittings);
+      this.extra(fittings, named(`shop-${shop.kind}`) ?? root);
     }
     this.extra(buildSconces(root, CASINO_FLOOR), root);
     this.extra(this.city, root);
