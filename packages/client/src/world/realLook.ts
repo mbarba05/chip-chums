@@ -536,7 +536,7 @@ export class RealLook {
     const lower = named('front-wall');
     const upper = named('front-wall-upper');
     if (lower) this.extra(this.pilasters(8.4, 0), lower);
-    if (upper) this.extra(this.pilasters(3.2, 0), upper);
+    if (upper) this.extra(this.pilasters(3.2, 0, [14]), upper);
 
     this.casino.root.traverse((o) => {
       if (o instanceof THREE.Sprite && o.name === 'halo') this.halos.push(o);
@@ -819,7 +819,7 @@ export class RealLook {
   }
 
   /** Brass pilasters up the casino's front, where the cartoon stucco has painted ones. */
-  private pilasters(height: number, y: number): THREE.Group {
+  private pilasters(height: number, y: number, at = [4.6, 9.2, 14]): THREE.Group {
     const g = new THREE.Group();
     const wall = this.casino.root.getObjectByName('front-wall')!;
     const box = new THREE.Box3();
@@ -831,11 +831,12 @@ export class RealLook {
     });
     const brass = plain('#d9a24a', 0.3, 1);
     const stone = plain('#6f5788', 0.8);
-    for (const x of [4.6, 9.2, 14]) {
+    // (Upstairs only the outer pair: the big sign hangs where the others would be.)
+    for (const x of at) {
       for (const side of [-1, 1]) {
-        const add = (w: number, h: number, d: number, at: number, m: THREE.Material) => {
+        const add = (w: number, h: number, d: number, up: number, m: THREE.Material) => {
           const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
-          o.position.set(side * x, at, front + d / 2 - 0.01);
+          o.position.set(side * x, up, front + d / 2 - 0.01);
           o.castShadow = o.receiveShadow = true;
           g.add(o);
         };
@@ -948,7 +949,7 @@ export class RealLook {
       // Brick piers at each end, down to the sidewalk.
       for (const side of [-1, 1])
         add(
-          0.42,
+          0.46, // a little past the shop fronts' own posts, or the two flicker
           height - 0.4,
           0.16,
           x + side * (w / 2 - 0.36),

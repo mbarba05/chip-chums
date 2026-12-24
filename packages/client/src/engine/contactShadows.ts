@@ -62,6 +62,9 @@ const LAY = /* glsl */ `
   uniform float uStrength;
   void main() {
     vec4 picture = texture2D(tPicture, vUv);
+    // A glint a hundred times brighter than white comes and goes as you move, and the glow
+    // would smear it into a flashing patch.
+    picture.rgb = min(picture.rgb, vec3(4.0));
     if (uStrength > 0.0) {
       float z = away(vUv), sum = 0.0, all = 0.0001;
       for (int x = 0; x < 4; x++) for (int y = 0; y < 4; y++) {
