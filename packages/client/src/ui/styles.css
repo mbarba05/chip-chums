@@ -306,9 +306,6 @@ body {
 }
 
 .wallet {
-  position: fixed;
-  top: 16px;
-  right: 160px;
   display: flex;
   gap: 8px;
 }
@@ -331,16 +328,16 @@ body {
   font-weight: 900;
 }
 
-.leave {
+.hud-right {
   position: fixed;
-  top: 20px;
+  top: 16px;
   right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .trophy {
-  position: fixed;
-  top: 20px;
-  right: 100px;
   font-size: 18px;
   padding: 2px 10px;
   background: var(--cream);
@@ -3182,6 +3179,10 @@ body {
   font-weight: 800;
   pointer-events: none;
 }
+/* In a private lobby, below the invite code. */
+.hud:has(.invite:not(:empty)) ~ .body-hud {
+  top: 192px;
+}
 .body-hud[hidden] {
   display: none;
 }
@@ -3307,4 +3308,91 @@ body {
 .paint-cross.hit::before,
 .paint-cross.hit::after {
   background: #ffffff;
+}
+
+/* ---------------------------------------------------------------- houses */
+
+.home-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.home-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+}
+
+.home-row > span:first-child {
+  flex: 1;
+}
+
+.home-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 52vh;
+  overflow-y: auto;
+}
+
+.home-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.home-item-name {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  font-size: 14px;
+}
+
+.home-item-name small {
+  font-size: 11px;
+  opacity: 0.75;
+}
+
+.home-swatches,
+.home-outfit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.home-swatches .shop-swatch {
+  cursor: pointer;
+}
+
+.home-outfit .shop-swatch {
+  width: 20px;
+  height: 20px;
+}
+
+.home-short {
+  color: #ff9d9d;
+  font-weight: 800;
+}
+
+/* ------------------------------------------------------------ the mod menu */
+
+.mod-panel h3 {
+  margin: 4px 0 0;
+  font-size: 14px;
+}
+
+.mod-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mod-row .picked {
+  outline: 3px solid var(--gold);
 }

@@ -12,6 +12,7 @@ import {
   GameServer,
   PROTOCOL_VERSION,
   SERVER_CONFIG,
+  modAccounts,
   oddsApiFeed,
 } from '@chip-chums/server/portable';
 import { DurableObject } from 'cloudflare:workers';
@@ -21,6 +22,8 @@ export interface Env {
   CASINO: DurableObjectNamespace<Casino>;
   /** The sportsbook's odds feed key (a secret: `wrangler secret put ODDS_API_KEY`). */
   ODDS_API_KEY?: string;
+  /** Account ids that get the mod menu, comma-separated (`wrangler secret put MOD_ACCOUNTS`). */
+  MOD_ACCOUNTS?: string;
 }
 
 /** With bets waiting on games and nobody online, wake this often to settle them. */
@@ -54,6 +57,7 @@ export class Casino extends DurableObject<Env> {
     super(ctx, env);
     this.game = new GameServer({
       npcs: true,
+      mods: modAccounts(env.MOD_ACCOUNTS),
       store: durableSqlStore(ctx.storage),
       sportsFeed: env.ODDS_API_KEY ? oddsApiFeed(env.ODDS_API_KEY) : null,
     });

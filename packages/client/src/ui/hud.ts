@@ -17,34 +17,52 @@ export class Hud {
     title: 'Cash: trade it for chips (and back) at the cashier',
   });
 
+  private readonly modButton: HTMLElement;
+
   constructor(
     private readonly parent: HTMLElement,
     onLeave: () => void,
     onProfile: () => void,
     onSettings: () => void,
+    onMod: () => void,
   ) {
+    this.modButton = h(
+      'button',
+      { className: 'btn small trophy', title: 'Mod menu (`)', hidden: true, onclick: onMod },
+      '🛠️',
+    );
     this.el = h(
       'div',
       { className: 'hud', hidden: true },
       h('div', { className: 'panel lobby' }, this.lobbyName, this.players, this.invite),
-      h('div', { className: 'wallet' }, this.cash, this.chips),
       h(
-        'button',
-        { className: 'btn small trophy', title: 'Stats & leaderboard', onclick: onProfile },
-        '🏆',
+        'div',
+        { className: 'hud-right' },
+        h('div', { className: 'wallet' }, this.cash, this.chips),
+        h(
+          'button',
+          { className: 'btn small trophy', title: 'Stats & leaderboard', onclick: onProfile },
+          '🏆',
+        ),
+        h(
+          'button',
+          { className: 'btn small trophy', title: 'Settings (sound)', onclick: onSettings },
+          '⚙️',
+        ),
+        this.modButton,
+        h('button', { className: 'btn small leave', onclick: onLeave }, 'Leave'),
       ),
-      h(
-        'button',
-        { className: 'btn small trophy', title: 'Settings (sound)', onclick: onSettings },
-        '⚙️',
-      ),
-      h('button', { className: 'btn small leave', onclick: onLeave }, 'Leave'),
     );
     parent.append(this.el);
   }
 
   show(visible: boolean): void {
     this.el.hidden = !visible;
+  }
+
+  /** The way into the mod menu: only for mods. */
+  showMod(mod: boolean): void {
+    this.modButton.hidden = !mod;
   }
 
   setLobby(lobby: LobbyInfo): void {

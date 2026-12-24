@@ -261,6 +261,12 @@ export class CarController {
     return !!d && this.fleet.get(d.carId)?.kind === 'work';
   }
 
+  /** Where the car you're driving is, if it's one of your own. */
+  get myCarPose(): { x: number; z: number } | null {
+    const d = this.driving;
+    return d && !d.wiring && this.fleet.get(d.carId)?.kind === 'owned' ? d.pose : null;
+  }
+
   drivingPose(): { carId: string; x: number; z: number; rotY: number } | null {
     return this.driving ? { carId: this.driving.carId, ...this.driving.pose } : null;
   }

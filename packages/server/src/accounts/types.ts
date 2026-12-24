@@ -4,7 +4,14 @@
  * - MemoryAccountStore: tests and offline play in the browser, where the
  *   whole store is saved as one JSON snapshot
  */
-import type { Avatar, Garage, PlayerStats, SportsBet, SportsBetStatus } from '@chip-chums/shared';
+import type {
+  Avatar,
+  Garage,
+  Home,
+  PlayerStats,
+  SportsBet,
+  SportsBetStatus,
+} from '@chip-chums/shared';
 
 export interface AccountRow {
   id: string;
@@ -16,6 +23,8 @@ export interface AccountRow {
   lastDailyDay: number;
   /** Cars bought at the dealership (missing on accounts saved before cars). */
   garage?: Garage;
+  /** Their house and what's in it (missing: they haven't bought one). */
+  home?: Home;
 }
 
 export type LedgerKind =
@@ -33,7 +42,9 @@ export type LedgerKind =
   | 'sports'
   | 'range'
   | 'paintball'
-  | 'gym';
+  | 'gym'
+  | 'home'
+  | 'mod';
 
 export interface LedgerEntry {
   kind: LedgerKind;

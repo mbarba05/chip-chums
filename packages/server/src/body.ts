@@ -88,7 +88,7 @@ export class BodyKeeper {
 
   /** Knock some health off; at nothing, they faint where they stand. */
   hurt(session: Session, amount: number): void {
-    if (session.isNpc) return;
+    if (session.isNpc || session.modSturdy) return;
     const body = this.of(session);
     body.health = Math.max(0, body.health - amount);
     session.account.dirty = true;

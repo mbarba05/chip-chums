@@ -1,11 +1,23 @@
 /** Patrons keep out of each other's way: none standing in, or walking through, another. */
 import { createRng } from '@chip-chums/shared';
-import { expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { GameServer } from '../gameServer';
 import { LobbyManager } from '../lobbyManager';
 import { FakeClient } from '../testUtils';
 
 const TICK_MS = 1000 / 15;
+
+beforeEach(() => {
+  // The tables shuffle with the system's secure randomness: seed that too, so that every run
+  // of these tests plays out the same.
+  const { next } = createRng('crowding-shuffles');
+  vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => {
+    const bytes = new Uint8Array(array!.buffer, array!.byteOffset, array!.byteLength);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(next() * 256);
+    return array;
+  });
+});
+afterEach(() => vi.restoreAllMocks());
 
 it('patrons on their feet keep an elbow’s room from each other', () => {
   let near = 0;
@@ -91,6 +103,7 @@ it('patrons get up and down the stairs, and don’t give up beside them', () => 
       before.set(session.id, { level: session.level, kind: state.kind });
     }
   }
+  if (process.env.SHOW) console.log({ climbs, gaveUp });
   expect(climbs).toBeGreaterThan(12);
   // (Now and then one's walk really does end there.)
   expect(gaveUp).toBeLessThan(climbs / 6);

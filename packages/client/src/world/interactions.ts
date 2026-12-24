@@ -46,7 +46,8 @@ export interface InteractionPoint {
     | 'range'
     | 'paint'
     | 'gym'
-    | 'workout';
+    | 'workout'
+    | 'home';
   /** Which floor it's on. */
   level: number;
 }

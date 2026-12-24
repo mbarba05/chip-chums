@@ -56,8 +56,8 @@ can be added without rewriting what exists. See the "Designed for extension" sec
   garage with its own floors and ramps beside the casino.
 - **Cars with their own stats:** each model with its own top speed, acceleration and handling,
   so which car you drive matters in races.
-- **Houses with garages:** buy a house in town and keep the cars you own in its garage; take
-  out whichever one you want to drive.
+- **Houses with garages (done):** buy a house in town and keep the cars you own in its garage;
+  take out whichever one you want to drive.
 - **Mod shop:** tune a car you own, like in racing games: racing tires, a bigger engine, a
   better transmission, each raising its stats. And change its look: paint, a different hood
   color, and more. Tuning is saved to your account and checked by the server, like every

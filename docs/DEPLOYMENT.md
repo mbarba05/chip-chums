@@ -67,6 +67,20 @@ saves accounts in its built-in SQLite.
    Actions → **Deploy website** → Run workflow. The website now has Play Online and private
    lobbies. The desktop app gets it in the next release (the next push to `main`).
 
+### The mod menu (optional)
+
+Chosen accounts can have a menu of testing shortcuts (the `` ` `` key): cash and chips, going
+straight to places, super speed and no damage. The server checks the account on every command.
+An account's id is at the bottom of its 🏆 panel. Give the server the ids, comma-separated:
+
+```sh
+cd packages/edge
+npx wrangler secret put MOD_ACCOUNTS
+```
+
+For the Node server, put `MOD_ACCOUNTS=...` in `packages/server/.env` (not in git). Unset,
+nobody has the menu; offline play never does.
+
 ### The sportsbook's odds (optional)
 
 The sportsbook bets on real NFL games. It gets the games, odds and final scores from

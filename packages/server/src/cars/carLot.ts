@@ -109,6 +109,9 @@ type CarMessage = Extract<
   }
 >;
 
+/** Clear space to leave round someone put down near a car (the client keeps walkers this far off). */
+const STANDING_ROOM = 0.4;
+
 export class CarLot {
   readonly cars = new Map<string, Car>();
   private readonly moved = new Set<string>();
@@ -256,11 +259,15 @@ export class CarLot {
   }
 
   /** Park one of your cars outside (replacing the one you had out). */
-  private parkOwned(session: Session, owned: OwnedCar): boolean {
+  private parkOwned(
+    session: Session,
+    owned: OwnedCar,
+    spots: readonly Pose[] = PARKING_SPOTS,
+  ): boolean {
     for (const car of [...this.cars.values()])
       if (car.kind === 'owned' && car.ownerId === session.id) this.remove(car);
     const model = CAR_MODELS[owned.model];
-    const spot = PARKING_SPOTS.find((p) => this.clear(p, model.length));
+    const spot = spots.find((p) => this.clear(p, model.length));
     if (!spot) return false;
     const now = this.host.now();
     const car: Car = {
@@ -347,6 +354,14 @@ export class CarLot {
       if (hull.some((p) => theirs.some((q) => Math.hypot(p.x - q.x, p.z - q.z) < p.r + q.r)))
         return false;
     }
+    return true;
+  }
+
+  /** No car is in the way of someone standing here. */
+  roomToStand(at: { x: number; z: number }): boolean {
+    for (const car of this.cars.values())
+      for (const c of carHull(car, CAR_MODELS[car.model].length))
+        if (Math.hypot(at.x - c.x, at.z - c.z) < c.r + STANDING_ROOM) return false;
     return true;
   }
 
@@ -711,6 +726,35 @@ export class CarLot {
     account.markDirty();
     session.send({ type: 'garage', garage: account.garage });
     this.parkOwned(session, owned);
+  }
+
+  /** One of these cars (by the id on their owner's account) is out in town. */
+  isOut(ownedId: string): boolean {
+    return this.cars.has(`own-${ownedId}`);
+  }
+
+  /** Bring one of a player's cars out to a spot (clear, checked already), with them at the wheel. */
+  takeOut(session: Session, ownedId: string, spot: Pose): void {
+    const { account } = session;
+    const owned = account.garage.cars.find((c) => c.id === ownedId);
+    if (!owned || !this.parkOwned(session, owned, [spot])) return;
+    account.garage = { ...account.garage, active: owned.id };
+    account.markDirty();
+    session.send({ type: 'garage', garage: account.garage });
+    this.seat(session, this.cars.get(`own-${owned.id}`)!);
+  }
+
+  /** Put away the car a player's driving, if it's their own: they're left on foot, it's gone. */
+  stow(session: Session): boolean {
+    const car = this.drivenBy(session);
+    if (!car || car.kind !== 'owned' || car.ownerId !== session.id) return false;
+    this.raceway.leave(session);
+    this.hornOff(car);
+    car.driver = null;
+    session.carId = null;
+    this.update(car);
+    this.remove(car);
+    return true;
   }
 
   /** Swap which of your cars is parked outside. */

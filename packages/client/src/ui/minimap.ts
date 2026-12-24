@@ -145,6 +145,12 @@ export class TownMap {
     else this.openBig();
   }
 
+  /** Your own house, if you have one. */
+  home: Point | null = null;
+  private get places(): Landmark[] {
+    return this.home ? [...LANDMARKS, { ...this.home, icon: '🏠', name: 'Home' }] : LANDMARKS;
+  }
+
   /** Mark where to go (a job's next stop), or clear it. */
   setPin(pin: MapPin | null): void {
     this.pin = pin;
@@ -223,7 +229,7 @@ export class TownMap {
       return { x: R + s.sx, y: R + s.sy, d: Math.hypot(s.sx, s.sy) };
     };
     // Places, upright, if they're on the map; small ones first, so the big ones are on top.
-    const order = [...LANDMARKS].sort((a, b) => Number(!!b.minor) - Number(!!a.minor));
+    const order = [...this.places].sort((a, b) => Number(!!b.minor) - Number(!!a.minor));
     for (const l of order) {
       if (l.minor && Math.hypot(l.x - you.x, l.z - you.z) > MINOR_NEAR) continue;
       const s = spot(l);
@@ -343,7 +349,7 @@ export class TownMap {
     }
     // The places: big ones first. A small one whose icon would sit on a bigger one's waits
     // till you zoom in.
-    const order = [...LANDMARKS].sort((a, b) => Number(!!a.minor) - Number(!!b.minor));
+    const order = [...this.places].sort((a, b) => Number(!!a.minor) - Number(!!b.minor));
     const icons: Box[] = [];
     const shown: Array<{ l: Landmark; x: number; y: number }> = [];
     for (const l of order) {
@@ -432,7 +438,7 @@ export class TownMap {
     const { k } = this.bigFit;
     let best: Landmark | null = null;
     let bestD = HOVER_PX;
-    for (const l of LANDMARKS) {
+    for (const l of this.places) {
       const p = toPicture(l);
       const dpx = Math.hypot(p.px - px, p.py - py) * k;
       if (dpx < bestD) {
@@ -457,7 +463,7 @@ export class TownMap {
       this.setPin(null);
       return;
     }
-    const near = LANDMARKS.find((l) => Math.hypot(l.x - p.x, l.z - p.z) < 10);
+    const near = this.places.find((l) => Math.hypot(l.x - p.x, l.z - p.z) < 10);
     const at = near ?? p;
     this.setPin({ x: at.x, z: at.z, label: near?.name ?? 'Your pin', by: 'you' });
   }

@@ -48,6 +48,8 @@ export class Session {
   job: JobId | null = null;
   /** The car this player is driving, if any. */
   carId: string | null = null;
+  /** Whose home they're in (that player's session id), if any. */
+  homeOf: string | null = null;
   /** The bar stool or couch this player is sitting on, if any. */
   perchId: string | null = null;
   /** Scratch-off tickets bought but not yet scratched: what each one won. */
@@ -61,6 +63,9 @@ export class Session {
   /** Napping (passed out) until this server time, or 0. */
   asleepUntil = 0;
   lastSipAt = 0;
+  /** Switched on in the mod menu: super speed, and never getting hurt. */
+  modSpeed = false;
+  modSturdy = false;
   readonly limiter: TokenBucket;
   /**
    * Balances and stats. Starts as a temporary account; signing in (hello)

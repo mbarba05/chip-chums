@@ -154,6 +154,8 @@ export class RealLook {
   private glow: UnrealBloomPass | null = null;
   /** The lamps indoors, and the lights that go round them (see moveRoomLights). */
   private readonly lamps: THREE.PointLight[] = [];
+  /** Lamps in rooms of their own (a player's home), lighting nothing in the old look. */
+  readonly roomsLamps: THREE.PointLight[] = [];
   private readonly roomLights: THREE.SpotLight[] = [];
   private readonly fittings: THREE.Object3D[] = [];
   private openFronts: THREE.Object3D | null = null;
@@ -1014,7 +1016,7 @@ export class RealLook {
    * rebuilt for the new number, and the game would freeze while it was.
    */
   private moveRoomLights(camera: THREE.Vector3, dt: number): void {
-    const near = this.lamps
+    const near = [...this.lamps, ...this.roomsLamps]
       .map((lamp) => {
         const at = lamp.getWorldPosition(new THREE.Vector3());
         return { lamp, at, d: at.distanceTo(camera) };

@@ -199,9 +199,12 @@ The street outside the casino opens onto a small town. Requested by the user on 
   benches) is off the east end. Across from the casino, Critter Cuts dyes your fur and Threads
   sells outfits, for cash; you try a color on before you buy. NPC patrons stay round the
   casino for now (their path grid would get big); people out walking come with the cars.
-- **10d: your house.** Each player's front door on the street leads to a private interior
-  (loaded on its own). A bed to sleep (clears drinks and drowsiness), a wardrobe for outfits
-  you've bought, and furniture bought with cash and placed on a grid, saved to the account.
+- **10d: your house (done).** Buy any house in town at its front door (2,500 to 5,000 cash;
+  moving trades the old one in at half price). Inside is a home of your own, far off the map
+  (`shared/src/world/homes.ts`): a bed to sleep in (clears drinks and heals), a wardrobe that
+  keeps outfits, 19 kinds of furniture placed on a grid (B to decorate), wallpaper and floors,
+  and a garage your cars stand in, to drive out and put away. Friends can visit unless it's
+  locked. The server checks every purchase and layout; it's all saved to the account.
 - **10e: cars (done).** Six cars park along the streets. Steal one with two mini-games
   (pick the lock, then hot-wire it); fail, or "win" faster than a person could, and the
   alarm goes off. Chip Motors, a showroom east along Main Street, sells four models for

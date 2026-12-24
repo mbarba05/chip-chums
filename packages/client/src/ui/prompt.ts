@@ -12,8 +12,10 @@ export class InteractPrompt {
   }
 
   show(point: InteractionPoint | undefined): void {
-    if (point?.id === this.shownId) return;
-    this.shownId = point?.id;
+    // (The same spot can say something new, as when a house is bought.)
+    const id = point && `${point.id}|${point.label}|${point.detail ?? ''}`;
+    if (id === this.shownId) return;
+    this.shownId = id;
     this.el.hidden = !point;
     if (!point) return;
     this.el.replaceChildren();
