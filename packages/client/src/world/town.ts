@@ -559,14 +559,16 @@ function addPostOffice(g: THREE.Group): void {
     flat(g, 0.18, 9, noOutline(white), x, POST_OFFICE_BAY.minZ + 5, 0.035);
   // The front: steps up to double doors, windows either side, and the sign over them.
   const front = maxZ + 0.02;
-  const dark = toon('#2a1838');
-  addMesh(g, new THREE.BoxGeometry(3, 0.2, 1.2), white, { x: cx, y: 0.1, z: maxZ + 0.6 });
-  addMesh(g, new THREE.BoxGeometry(2.4, 3, 0.1), toon('#3a5bd9'), { x: cx, y: 1.6, z: front });
+  const dark = finish(toon('#2a1838'), 'hidden');
+  const step = finish(toon('#f3f0ff'), 'hidden');
+  const blue = finish(toon('#3a5bd9'), 'hidden');
+  addMesh(g, new THREE.BoxGeometry(3, 0.2, 1.2), step, { x: cx, y: 0.1, z: maxZ + 0.6 });
+  addMesh(g, new THREE.BoxGeometry(2.4, 3, 0.1), blue, { x: cx, y: 1.6, z: front });
   addMesh(g, new THREE.BoxGeometry(0.06, 3, 0.12), dark, { x: cx, y: 1.6, z: front + 0.01 });
-  const glass = noOutline(toon('#bfeeff'));
+  const glass = noOutline(finish(toon('#bfeeff'), 'hidden'));
   for (const dx of [-4.5, 4.5]) {
     addMesh(g, new THREE.BoxGeometry(2.6, 2, 0.1), glass, { x: cx + dx, y: 2.4, z: front });
-    addMesh(g, new THREE.BoxGeometry(2.9, 0.2, 0.25), white, {
+    addMesh(g, new THREE.BoxGeometry(2.9, 0.2, 0.25), step, {
       x: cx + dx,
       y: 1.35,
       z: front + 0.05,
@@ -596,18 +598,17 @@ function addPostOffice(g: THREE.Group): void {
     y: 4.5,
     z: maxZ + 1.4,
   });
-  addMesh(g, new THREE.BoxGeometry(0.04, 0.6, 1.6), toon('#3a5bd9'), {
+  addMesh(g, new THREE.BoxGeometry(0.04, 0.6, 1.6), blue, {
     x: poleX,
     y: 8.4,
     z: maxZ + 2.2,
   });
-  addMesh(g, new THREE.BoxGeometry(0.04, 0.4, 1.6), toon('#e8414b'), {
+  addMesh(g, new THREE.BoxGeometry(0.04, 0.4, 1.6), finish(toon('#e8414b'), 'hidden'), {
     x: poleX,
     y: 7.9,
     z: maxZ + 2.2,
   });
   // A blue drop box by the steps.
-  const blue = toon('#3a5bd9');
   addMesh(g, new THREE.BoxGeometry(0.9, 1.1, 0.8), blue, { x: cx + 2.6, y: 0.65, z: maxZ + 1.4 });
   addMesh(g, new THREE.CylinderGeometry(0.45, 0.45, 0.8, 12, 1, false, 0, Math.PI), blue, {
     x: cx + 2.6,
@@ -1219,7 +1220,7 @@ function addPark(g: THREE.Group, layout: AreaLayout): void {
     (POND.z + FOUNTAIN.z) / 2,
     0.006,
   );
-  pondPath.rotation.z = -Math.atan2(toPond.x, toPond.y);
+  pondPath.rotation.z = Math.atan2(toPond.x, toPond.y);
 
   addFountain(g);
   addPond(g);
@@ -1241,16 +1242,19 @@ function addPark(g: THREE.Group, layout: AreaLayout): void {
   addParkSign(g, gateX);
 }
 
+/** For what the realistic look has its own of (see landmarks.ts). */
+const cartoon = (...a: Parameters<typeof toon>) => finish(toon(...a), 'hidden');
+
 function addFountain(g: THREE.Group): void {
-  const stone = toon('#d8d4e6');
-  const water = noOutline(toon('#5fc8ff', { transparent: true, opacity: 0.85 }));
+  const stone = cartoon('#d8d4e6');
+  const water = noOutline(cartoon('#5fc8ff', { transparent: true, opacity: 0.85 }));
   const { x, z, r } = FOUNTAIN;
   addMesh(g, new THREE.CylinderGeometry(r, r + 0.2, 0.8, 32), stone, { x, y: 0.4, z });
   flat(g, 1, 1, water, x, z, 0.82).geometry = new THREE.CircleGeometry(r - 0.3, 32);
   addMesh(g, new THREE.CylinderGeometry(0.35, 0.5, 2.2, 12), stone, { x, y: 1.6, z });
   addMesh(g, new THREE.CylinderGeometry(1.3, 0.4, 0.4, 20), stone, { x, y: 2.7, z });
   // A jet of water from the top bowl, splashing back down.
-  const jet = noOutline(toon('#bfeaff', { transparent: true, opacity: 0.7 }));
+  const jet = noOutline(cartoon('#bfeaff', { transparent: true, opacity: 0.7 }));
   addMesh(g, new THREE.CylinderGeometry(0.1, 0.16, 1.4, 10), jet, { x, y: 3.6, z }).castShadow =
     false;
   addMesh(g, new THREE.SphereGeometry(0.32, 12, 8), jet, { x, y: 4.3, z }).castShadow = false;
@@ -1268,15 +1272,15 @@ function addPond(g: THREE.Group): void {
   const { x, z, r } = POND;
   const rim = new THREE.Mesh(
     new THREE.RingGeometry(r - 0.2, r + 0.5, 40),
-    noOutline(toon('#9a8f7a')),
+    noOutline(cartoon('#9a8f7a')),
   );
   rim.rotation.x = -Math.PI / 2;
   rim.position.set(x, 0.012, z);
   g.add(rim);
-  const water = flat(g, 1, 1, noOutline(toon('#3a8fd0')), x, z, 0.01);
+  const water = flat(g, 1, 1, noOutline(cartoon('#3a8fd0')), x, z, 0.01);
   water.geometry = new THREE.CircleGeometry(r - 0.2, 40);
   // Lily pads.
-  const pad = noOutline(toon('#3fbf6e'));
+  const pad = noOutline(cartoon('#3fbf6e'));
   for (const [dx, dz] of [
     [1.2, 0.8],
     [-1.6, -0.4],
@@ -1293,8 +1297,8 @@ function addBenchSeat(g: THREE.Group, seat: { x: number; z: number; rotY: number
   const b = new THREE.Group();
   b.position.set(seat.x, 0, seat.z);
   b.rotation.y = seat.rotY;
-  const wood = toon('#b5651d');
-  const iron = toon('#2a1838');
+  const wood = cartoon('#b5651d');
+  const iron = cartoon('#2a1838');
   addMesh(b, new THREE.BoxGeometry(1.25, 0.1, 0.6), wood, { y: 0.5 });
   addMesh(b, new THREE.BoxGeometry(1.25, 0.5, 0.08), wood, { y: 0.85, z: -0.32 });
   for (const lx of [-0.55, 0.55])

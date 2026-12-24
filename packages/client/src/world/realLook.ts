@@ -44,6 +44,7 @@ import {
 import { FUR_REACH, coatFor, critterMaterial, setCoats } from '../style/critter';
 import { mergeStatic } from '../style/merge';
 import { OPEN_FRONTS, buildFacades } from './facades';
+import { buildLandmarks } from './landmarks';
 import { buildShopFittings, showMirrors } from './shopFittings';
 import { buildSconces } from './sconces';
 import {
@@ -578,6 +579,7 @@ export class RealLook {
       const facades = buildFacades();
       this.openFronts = facades.getObjectByName(OPEN_FRONTS) ?? null;
       this.extra(facades, street);
+      this.extra(buildLandmarks(), street);
       this.extra(this.lampLight(), street);
     }
     for (const shop of SHOP_INTERIORS) {
