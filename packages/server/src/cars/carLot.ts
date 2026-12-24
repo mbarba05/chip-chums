@@ -15,6 +15,7 @@ import {
   CAR_MODELS,
   CAR_REACH,
   MAX_GARAGE,
+  carResale,
   PARKING_SPOTS,
   STOLEN_CAR_KEEP_MS,
   STOLEN_CAR_RETURN_MS,
@@ -28,6 +29,7 @@ import {
   hitsObstacle,
   isWalkable,
   onRoad,
+  platesPrice,
   type CarModelId,
   type ValetGuestView,
   type CarSnapshot,
@@ -98,6 +100,7 @@ type CarMessage = Extract<
       | 'theftResult'
       | 'buyCar'
       | 'useCar'
+      | 'sellCar'
       | 'joinRace'
       | 'leaveRace'
       | 'startJob'
@@ -428,6 +431,8 @@ export class CarLot {
         return this.onBuy(session, message.model, message.color);
       case 'useCar':
         return this.onUse(session, message.carId);
+      case 'sellCar':
+        return this.onSell(session, message.carId);
       case 'joinRace': {
         const car = this.drivenBy(session);
         if (!car || car.theft)
@@ -744,17 +749,74 @@ export class CarLot {
     this.seat(session, this.cars.get(`own-${owned.id}`)!);
   }
 
-  /** Put away the car a player's driving, if it's their own: they're left on foot, it's gone. */
-  stow(session: Session): boolean {
+  /**
+   * Put away the car a player's driving (or say why not): they're left on foot, it's gone. A
+   * street car they hot-wired becomes theirs, for the price of new plates.
+   */
+  stow(session: Session): string | null {
     const car = this.drivenBy(session);
-    if (!car || car.kind !== 'owned' || car.ownerId !== session.id) return false;
+    if (!car) return 'You’re not in a car';
+    if (car.kind === 'street' && car.hotwiredBy === session.id && !car.theft)
+      return this.keepStolen(session, car);
+    if (car.kind !== 'owned' || car.ownerId !== session.id) return 'That’s not one of your cars';
     this.raceway.leave(session);
     this.hornOff(car);
     car.driver = null;
     session.carId = null;
     this.update(car);
     this.remove(car);
-    return true;
+    return null;
+  }
+
+  /** A stolen car's theirs now. The street gets another like it, back where it used to stand. */
+  private keepStolen(session: Session, car: Car): string | null {
+    const { account } = session;
+    if (!account.id) return 'Sign in to keep a car';
+    if (account.garage.cars.length >= MAX_GARAGE) return `Your garage is full (${MAX_GARAGE} cars)`;
+    const price = platesPrice(car.model);
+    if (account.cash < price) return `New plates for it cost ${price} cash`;
+    account.cash -= price;
+    this.host.log(session, 'buyCar', -price);
+    const owned: OwnedCar = { id: randomHex(4), model: car.model, color: car.color, stolen: true };
+    account.garage = {
+      cars: [...account.garage.cars, owned],
+      active: account.garage.active ?? owned.id,
+    };
+    account.markDirty();
+    this.raceway.leave(session);
+    this.hornOff(car);
+    car.driver = null;
+    car.hotwiredBy = null;
+    session.carId = null;
+    if (this.clear(car.home, CAR_MODELS[car.model].length, car.id)) Object.assign(car, car.home);
+    // Something's in its spot: it goes back (see tick) as soon as that's gone.
+    else car.idleSince = -Infinity;
+    this.moved.delete(car.id);
+    this.update(car);
+    session.send({ type: 'garage', garage: account.garage });
+    return null;
+  }
+
+  /** Sell one of your cars, wherever it is. */
+  private onSell(session: Session, carId: string): void {
+    const { account } = session;
+    const no = (why: string) => this.host.fail(session, 'illegal_action', why);
+    const owned = account.garage.cars.find((c) => c.id === carId);
+    if (!owned) return no('That’s not one of your cars');
+    if (session.homeOf !== session.id && !this.atDealership(session))
+      return this.host.fail(session, 'too_far', 'Sell it at the dealership, or in your garage');
+    if (session.carId) return no('Park your car first');
+    const out = this.cars.get(`own-${carId}`);
+    if (out?.driver) return no('Someone’s driving it');
+    if (out) this.remove(out);
+    const cars = account.garage.cars.filter((c) => c.id !== carId);
+    const { active } = account.garage;
+    account.garage = { cars, active: active === carId ? (cars[0]?.id ?? null) : active };
+    const price = carResale(owned);
+    account.cash += price;
+    this.host.log(session, 'sellCar', price);
+    account.markDirty();
+    session.send({ type: 'garage', garage: account.garage });
   }
 
   /** Swap which of your cars is parked outside. */

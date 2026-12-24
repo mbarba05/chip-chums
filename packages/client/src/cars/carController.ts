@@ -19,6 +19,7 @@ import {
   type CarPose,
   type CarSnapshot,
   type ClientMessage,
+  type CarModelId,
   type Garage,
   type Circle,
 } from '@chip-chums/shared';
@@ -99,6 +100,10 @@ export class CarController {
       ui,
       (model, color) => host.send({ type: 'buyCar', model, color }),
       (carId) => host.send({ type: 'useCar', carId }),
+      (carId) => {
+        host.send({ type: 'sellCar', carId });
+        sound.play('register');
+      },
       () => {},
     );
   }
@@ -262,9 +267,13 @@ export class CarController {
   }
 
   /** Where the car you're driving is, if it's one of your own. */
-  get myCarPose(): { x: number; z: number } | null {
+  get myCarPose(): { x: number; z: number; stolen?: CarModelId } | null {
     const d = this.driving;
-    return d && !d.wiring && this.fleet.get(d.carId)?.kind === 'owned' ? d.pose : null;
+    const car = d && !d.wiring ? this.fleet.get(d.carId) : undefined;
+    if (!d || !car) return null;
+    if (car.kind === 'owned') return d.pose;
+    // One you hot-wired: you can keep it.
+    return car.kind === 'street' ? { x: d.pose.x, z: d.pose.z, stolen: car.model } : null;
   }
 
   drivingPose(): { carId: string; x: number; z: number; rotY: number } | null {

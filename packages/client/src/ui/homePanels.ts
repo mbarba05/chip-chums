@@ -3,12 +3,20 @@
  * there), the decorating shelf at home (B), and the wardrobe. The server checks every purchase.
  */
 import {
+  CAR_MODELS,
+  DISHES,
+  FRIDGE,
+  JUST_RIGHT,
+  READY,
+  cookedAt,
   FURNITURE_IDS,
   HOME_FLOORS,
   HOME_WALLS,
   MAX_OF_ONE,
   OUTFIT_SLOTS,
   REDECORATE_PRICE,
+  TV_OFF,
+  TV_START,
   furniture,
   houseById,
   housePrice,
@@ -16,6 +24,9 @@ import {
   putAway,
   resale,
   tradeIn,
+  type Cooked,
+  type Dish,
+  type OwnedCar,
   type FurnitureId,
   type Home,
   type HomeFloor,
@@ -23,6 +34,8 @@ import {
   type HomeWall,
 } from '@chip-chums/shared';
 import { h } from './dom';
+import { sobering } from './foodPanel';
+import { sellButton } from './sellButton';
 
 const money = (n: number) => `$${n.toLocaleString('en-US')}`;
 
@@ -182,22 +195,33 @@ const FLOOR_LOOKS: Record<HomeFloor, { name: string; color: string }> = {
   'carpet-blue': { name: 'Blue carpet', color: '#4a679c' },
 };
 
+export interface RoomChange {
+  wall?: HomeWall;
+  floor?: HomeFloor;
+}
+
 export class DecoratePanel extends SidePanel {
   private home: Home | null = null;
+  /** Wallpaper and floor being looked at, not bought. */
+  private trial: RoomChange = {};
   private tab: 'furniture' | 'room' = 'furniture';
 
   constructor(
     parent: HTMLElement,
     private readonly host: {
-      buy(item: FurnitureId): void;
+      /** What a piece looks like (a picture's address), if there's one. */
+      picture(item: FurnitureId): string | undefined;
       sell(item: FurnitureId): void;
+      /** Take one in hand: one you have put away, or to try before buying it. */
       place(item: FurnitureId): void;
-      style(change: { wall?: HomeWall; floor?: HomeFloor }): void;
+      /** See the room with this on the walls and floor (nothing's bought yet). */
+      preview(change: RoomChange): void;
+      style(change: RoomChange): void;
       lock(locked: boolean): void;
     },
   ) {
     super(parent, 'decorate-panel');
-    this.title.textContent = '🛋️ Decorate';
+    this.title.textContent = '🛋️ Catalogue';
   }
 
   show(home: Home, cash: number): void {
@@ -208,6 +232,22 @@ export class DecoratePanel extends SidePanel {
 
   update(home: Home): void {
     this.home = home;
+    if (this.open) this.look(this.trial);
+  }
+
+  override close(): void {
+    super.close();
+    this.look({});
+  }
+
+  /** Look at the room this way (what it has already doesn't count as a change). */
+  private look(change: RoomChange): void {
+    const { wall, floor } = change;
+    this.trial = {
+      ...(wall && wall !== this.home?.wall ? { wall } : {}),
+      ...(floor && floor !== this.home?.floor ? { floor } : {}),
+    };
+    this.host.preview(this.trial);
     if (this.open) this.render();
   }
 
@@ -240,8 +280,8 @@ export class DecoratePanel extends SidePanel {
         'p',
         { className: 'cashier-note' },
         this.tab === 'furniture'
-          ? 'Walk up to something and press E to pick it up · it sells back at half price'
-          : `New wallpaper or a new floor: ${money(REDECORATE_PRICE)}`,
+          ? 'Try anything in the room first: you only pay when you put it down · sells back at half price'
+          : `Pick one to see it in the room · ${money(REDECORATE_PRICE)} each to keep`,
       ),
     );
     const list = this.body.querySelector('.home-list');
@@ -256,10 +296,13 @@ export class DecoratePanel extends SidePanel {
         const f = furniture(id);
         const spare = putAway(home, id);
         const have = home.owned[id] ?? 0;
+        const picture = this.host.picture(id);
         return h(
           'div',
           { className: 'home-item' },
-          h('span', { className: 'shop-icon' }, f.icon),
+          picture
+            ? h('img', { className: 'home-picture', src: picture, alt: '' })
+            : h('span', { className: 'shop-icon' }, f.icon),
           h(
             'div',
             { className: 'home-item-name' },
@@ -286,10 +329,11 @@ export class DecoratePanel extends SidePanel {
                 'button',
                 {
                   className: 'btn small',
-                  disabled: this.cash < f.price || have >= MAX_OF_ONE,
-                  onclick: () => this.host.buy(id),
+                  disabled: have >= MAX_OF_ONE,
+                  title: 'See it in the room before you buy it',
+                  onclick: () => this.host.place(id),
                 },
-                money(f.price),
+                `Try it · ${money(f.price)}`,
               ),
         );
       }),
@@ -297,7 +341,9 @@ export class DecoratePanel extends SidePanel {
   }
 
   private room(home: Home): HTMLElement {
-    const short = this.cash < REDECORATE_PRICE;
+    const wallNow = this.trial.wall ?? home.wall;
+    const floorNow = this.trial.floor ?? home.floor;
+    const due = Object.keys(this.trial).length * REDECORATE_PRICE;
     return h(
       'div',
       { className: 'home-list' },
@@ -307,11 +353,10 @@ export class DecoratePanel extends SidePanel {
         { className: 'home-swatches' },
         ...HOME_WALLS.map((wall) =>
           h('button', {
-            className: `shop-swatch${wall === home.wall ? ' picked' : ''}`,
+            className: `shop-swatch${wall === wallNow ? ' picked' : ''}`,
             style: `background:${wall}`,
-            title: 'Hang this wallpaper',
-            disabled: short && wall !== home.wall,
-            onclick: () => this.host.style({ wall }),
+            title: wall === home.wall ? 'What you have now' : 'See this wallpaper',
+            onclick: () => this.look({ ...this.trial, wall }),
           }),
         ),
       ),
@@ -321,14 +366,33 @@ export class DecoratePanel extends SidePanel {
         { className: 'home-swatches' },
         ...HOME_FLOORS.map((floor) =>
           h('button', {
-            className: `shop-swatch${floor === home.floor ? ' picked' : ''}`,
+            className: `shop-swatch${floor === floorNow ? ' picked' : ''}`,
             style: `background:${FLOOR_LOOKS[floor].color}`,
             title: FLOOR_LOOKS[floor].name,
-            disabled: short && floor !== home.floor,
-            onclick: () => this.host.style({ floor }),
+            onclick: () => this.look({ ...this.trial, floor }),
           }),
         ),
       ),
+      due > 0 &&
+        h(
+          'div',
+          { className: 'home-row' },
+          h(
+            'span',
+            {},
+            this.cash < due ? `You need ${money(due - this.cash)} more cash` : 'Like it?',
+          ),
+          h('button', { className: 'btn small', onclick: () => this.look({}) }, 'Put it back'),
+          h(
+            'button',
+            {
+              className: 'btn small',
+              disabled: this.cash < due,
+              onclick: () => this.host.style(this.trial),
+            },
+            `Buy · ${money(due)}`,
+          ),
+        ),
       h('strong', {}, 'Visitors'),
       h(
         'div',
@@ -401,6 +465,251 @@ export class WardrobePanel extends SidePanel {
             h('button', { className: 'btn small', onclick: () => this.outfit('wear', i) }, 'Wear'),
         );
       }),
+    );
+  }
+}
+
+/** The TV's remote: what's on each channel, and the off button. Everyone in the home sees the change. */
+export class RemotePanel extends SidePanel {
+  private channel = TV_OFF;
+
+  constructor(
+    parent: HTMLElement,
+    private readonly channels: () => ReadonlyArray<{ name: string; now: string }>,
+    private readonly tune: (channel: number) => void,
+  ) {
+    super(parent, 'remote-panel');
+    this.title.textContent = '📺 TV remote';
+  }
+
+  show(channel: number): void {
+    this.el.hidden = false;
+    this.channel = channel;
+    this.render();
+  }
+
+  /** Someone changed the channel (you, or a friend here). */
+  update(channel: number): void {
+    if (channel === this.channel) return;
+    this.channel = channel;
+    if (this.open) this.render();
+  }
+
+  protected render(): void {
+    const list = this.channels();
+    const step = (by: number) =>
+      this.tune(
+        this.channel === TV_OFF
+          ? by > 0
+            ? 0
+            : list.length - 1
+          : (this.channel + by + list.length) % list.length,
+      );
+    const button = (label: string, onclick: () => void) =>
+      h('button', { className: 'btn small', onclick }, label);
+    this.body.replaceChildren(
+      h(
+        'div',
+        { className: 'home-row' },
+        button('◀ Channel', () => step(-1)),
+        button('Channel ▶', () => step(1)),
+        this.channel === TV_OFF
+          ? button('⏻ Turn on', () => this.tune(TV_START))
+          : button('⏻ Turn off', () => this.tune(TV_OFF)),
+      ),
+      h(
+        'div',
+        { className: 'home-list' },
+        ...list.map(({ name, now }, i) =>
+          h(
+            'button',
+            {
+              className: `remote-channel${i === this.channel ? ' on' : ''}`,
+              onclick: () => this.tune(i),
+            },
+            h('b', {}, `${i + 1}`),
+            h('span', {}, name, h('small', {}, now)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/** What's in the fridge: free, one thing at a time. */
+export class FridgePanel extends SidePanel {
+  constructor(
+    parent: HTMLElement,
+    private readonly take: (item: string) => void,
+  ) {
+    super(parent, 'fridge-panel');
+    this.title.textContent = '🧊 Fridge';
+  }
+
+  show(): void {
+    this.el.hidden = false;
+    this.render();
+  }
+
+  protected render(): void {
+    this.body.replaceChildren(
+      h('div', { className: 'cashier-speech' }, 'Help yourself!'),
+      ...FRIDGE.menu.map((i) =>
+        h(
+          'button',
+          { className: 'bar-item', onclick: () => this.take(i.id) },
+          h('span', { className: 'bar-emoji' }, i.icon),
+          h('span', { className: 'bar-name' }, i.name, h('small', {}, sobering(i.sober))),
+        ),
+      ),
+    );
+  }
+}
+
+/** Cooking: pick a dish, then take it off the heat while it's in the green (gold is perfect). */
+export class KitchenPanel extends SidePanel {
+  private cooking: { dish: Dish; since: number } | null = null;
+  private readonly needle = h('i', {});
+  private readonly state = h('div', { className: 'cashier-speech' });
+
+  constructor(
+    parent: HTMLElement,
+    private readonly started: () => void,
+    private readonly done: (dish: Dish, how: Cooked) => void,
+  ) {
+    super(parent, 'kitchen-panel');
+    this.title.textContent = '🍳 Kitchen';
+  }
+
+  show(cash: number): void {
+    this.el.hidden = false;
+    this.cash = cash;
+    this.cooking = null;
+    this.render();
+  }
+
+  override close(): void {
+    super.close();
+    this.cooking = null;
+  }
+
+  private get share(): number {
+    const { cooking } = this;
+    return cooking ? (performance.now() - cooking.since) / 1000 / cooking.dish.seconds : 0;
+  }
+
+  /** Off the heat, if it's cooked at all. */
+  private takeOff(): void {
+    const { cooking } = this;
+    const how = cookedAt(this.share);
+    if (cooking && how) this.done(cooking.dish, how);
+  }
+
+  /** Every frame while it's open; `off`: E was pressed. */
+  frame(off: boolean): void {
+    if (!this.cooking) return;
+    const { share } = this;
+    this.needle.style.left = `${Math.min(1, share) * 100}%`;
+    const how = cookedAt(share);
+    const text =
+      how === null
+        ? 'Not yet…'
+        : how === 'burnt'
+          ? 'It’s burning!'
+          : how === 'best'
+            ? 'NOW! Press E!'
+            : 'Ready: press E';
+    if (this.state.textContent !== text) this.state.textContent = text;
+    if (off || share >= 1) this.takeOff();
+  }
+
+  protected render(): void {
+    // (The cash changing doesn't start the picture over halfway through a dish.)
+    if (this.cooking) return;
+    this.body.replaceChildren(
+      this.cashLine(),
+      ...DISHES.map((dish) =>
+        h(
+          'button',
+          {
+            className: 'bar-item',
+            disabled: this.cash < dish.cost,
+            onclick: () => this.cook(dish),
+          },
+          h('span', { className: 'bar-emoji' }, dish.icon),
+          h('span', { className: 'bar-name' }, dish.name, h('small', {}, sobering(dish.sober))),
+          h('span', { className: 'cash' }, money(dish.cost)),
+        ),
+      ),
+      h('p', { className: 'cashier-note' }, 'You pay for the ingredients when it’s done'),
+    );
+  }
+
+  private cook(dish: Dish): void {
+    this.cooking = { dish, since: performance.now() };
+    this.started();
+    const zone = (className: string, { from, to }: { from: number; to: number }) =>
+      h('b', { className, style: `left:${from * 100}%;width:${(to - from) * 100}%` });
+    this.body.replaceChildren(
+      h('div', { className: 'cook-pan' }, dish.icon),
+      h(
+        'div',
+        { className: 'cook-gauge' },
+        zone('ready', READY),
+        zone('best', JUST_RIGHT),
+        this.needle,
+      ),
+      this.state,
+      h('button', { className: 'btn', onclick: () => this.takeOff() }, 'Take it off the heat (E)'),
+    );
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  }
+}
+
+/** The garage's workbench: sell the cars standing in it. */
+export class GaragePanel extends SidePanel {
+  private cars: readonly OwnedCar[] = [];
+
+  constructor(
+    parent: HTMLElement,
+    private readonly sell: (carId: string) => void,
+  ) {
+    super(parent, 'garage-panel');
+    this.title.textContent = '🔧 Sell a car';
+  }
+
+  show(cars: readonly OwnedCar[], cash: number): void {
+    this.el.hidden = false;
+    this.cars = cars;
+    this.cash = cash;
+    this.render();
+  }
+
+  update(cars: readonly OwnedCar[]): void {
+    if (JSON.stringify(cars) === JSON.stringify(this.cars)) return;
+    this.cars = cars;
+    if (this.open) this.render();
+  }
+
+  protected render(): void {
+    this.body.replaceChildren(
+      this.cashLine(),
+      ...this.cars.map((c) =>
+        h(
+          'div',
+          { className: 'carshop-owned' },
+          h('span', { className: 'shop-swatch', style: `background:${c.color}` }),
+          h('span', {}, CAR_MODELS[c.model].name, c.stolen && h('small', {}, ' (stolen)')),
+          sellButton(c, this.sell),
+        ),
+      ),
+      h(
+        'p',
+        { className: 'cashier-note' },
+        this.cars.length
+          ? 'Half price for one you bought · a stolen one only gets back what its plates cost'
+          : 'No cars in here right now',
+      ),
     );
   }
 }

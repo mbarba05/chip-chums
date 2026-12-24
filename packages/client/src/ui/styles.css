@@ -3396,3 +3396,163 @@ body {
 .mod-row .picked {
   outline: 3px solid var(--gold);
 }
+
+/* ------------------------------------------------------------ decorating a home */
+
+.decorate-cross {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -7px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  pointer-events: none;
+}
+
+.decorate-cross[hidden] {
+  display: none;
+}
+
+.decorate-cross i {
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border: 3px solid rgba(255, 255, 255, 0.85);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(26, 16, 38, 0.6);
+}
+
+.decorate-cross.on i {
+  background: var(--gold);
+  border-color: var(--gold);
+}
+
+.decorate-cross span:not(:empty) {
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgba(26, 16, 38, 0.8);
+  color: var(--cream);
+  font-weight: 800;
+}
+
+.home-picture {
+  width: 72px;
+  height: 56px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+/* The TV remote, and the arcade cabinet's screen (see homePanels.ts, arcadePanel.ts). */
+.remote-channel {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 800;
+  text-align: left;
+  cursor: pointer;
+}
+
+.remote-channel.on {
+  background: var(--gold);
+}
+
+.remote-channel small {
+  display: block;
+  opacity: 0.7;
+}
+
+.arcade {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 22px;
+  border: 6px solid #ff5fb0;
+  border-radius: 22px;
+  background: #3a2bb0;
+  box-shadow: 0 0 60px rgba(255, 95, 176, 0.5);
+}
+
+.arcade[hidden] {
+  display: none;
+}
+
+.arcade canvas {
+  height: min(68vh, 640px);
+  aspect-ratio: 4 / 5;
+  border: 6px solid #14121a;
+  border-radius: 12px;
+}
+
+.arcade-top {
+  color: #ffd84d;
+  font-size: 24px;
+  font-weight: 900;
+  letter-spacing: 2px;
+}
+
+.arcade-keys {
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+/* Cooking at home (see KitchenPanel). */
+.cook-pan {
+  font-size: 72px;
+  text-align: center;
+  animation: cook-sizzle 0.25s infinite alternate;
+}
+
+@keyframes cook-sizzle {
+  to {
+    transform: translateY(-3px) rotate(2deg);
+  }
+}
+
+.cook-gauge {
+  position: relative;
+  height: 28px;
+  border: 3px solid var(--ink);
+  border-radius: 10px;
+  background: linear-gradient(90deg, #cfe3ee 0 58%, #6b2a1c 88%);
+  overflow: hidden;
+}
+
+.cook-gauge b {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.cook-gauge .ready {
+  background: #3fc46a;
+}
+
+.cook-gauge .best {
+  background: var(--gold);
+}
+
+.cook-gauge i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 5px;
+  margin-left: -2px;
+  background: var(--ink);
+  box-shadow: 0 0 0 2px #fff;
+}

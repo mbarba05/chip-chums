@@ -13,6 +13,8 @@ import {
   BITE_COOLDOWN_MS,
   FOOD_STALLS,
   MART_STALL,
+  FRIDGE,
+  KITCHEN,
   findFood,
   CASINO_BACK,
   CASINO_FLOOR,
@@ -133,6 +135,8 @@ const HINT =
   'WASD walk · Shift sprint · Space jump · drag to look · scroll to zoom · E interact · F slap · M map · G old/new look · Enter chat · 1–6 emotes';
 const HOME_HINT =
   'B decorate · WASD walk · drag to look · scroll to zoom · E interact · Enter chat · 1–6 emotes';
+const DECORATE_HINT =
+  'Mouse look · click or E move things · right-click or X put away · R or wheel turn · Q catalogue · B done';
 const PERCHED_HINT = 'Esc or WASD to stand up · drag to look · Enter chat · 1–6 emotes';
 /** How often to re-sync the server clock while in a lobby. */
 const PING_INTERVAL_MS = 10_000;
@@ -250,6 +254,8 @@ export class Game {
   private modPanel!: ModPanel;
   /** Showing paintball's first-person view. */
   private paintView = false;
+  /** Seeing the room through our own eyes, to decorate it. */
+  private decorView = false;
   private bodyHud!: BodyHud;
   /** Each lane at Chip Range: step up and press E. */
   private readonly rangeLanes: InteractionPoint[] = RANGE_LANES.map((l) => ({
@@ -422,8 +428,15 @@ export class Game {
       me: () => this.me,
       cash: () => this.cash,
       player: this.player,
-      yaw: () => this.orbit.state.yaw,
+      canvas: this.renderer.domElement,
+      look: () => ({ yaw: this.orbit.state.yaw + Math.PI, pitch: -this.orbit.state.pitch }),
       onShift: () => !!this.jobs.current,
+      channels: () => this.casino.tvs.guide(),
+      tune: (channel) => this.casino.tvs.tune('home-tv', channel),
+      pawsFull: () => this.holding,
+      trophies: () => {
+        if (this.profilePanel.toggle()) this.conn?.send({ type: 'getProfile' });
+      },
       send: (message) => this.conn?.send(message),
       toast: (text) => toast(this.ui, text),
       moved: (at, area) => {
@@ -742,6 +755,7 @@ export class Game {
     this.cars.reset();
     this.races.reset();
     this.homes.reset();
+    this.leaveDecorView();
     this.modPanel.reset();
     this.profilePanel.close();
     this.drinks.clear();
@@ -936,8 +950,9 @@ export class Game {
       const food = findFood(m.stall, m.item)?.item;
       this.foodPanel.close();
       this.casino.food?.thank(m.stall, this.timer.getElapsed());
+      const atHome = m.stall === FRIDGE.id || m.stall === KITCHEN.id;
       if (m.stall === MART_STALL.id) this.shopOf('mart')?.thank(this.timer.getElapsed());
-      sound.play('register');
+      if (!atHome) sound.play('register');
       const what = food?.drink ? 'a sip' : 'a bite';
       toast(this.ui, `Tap F for ${what}, or hold F to finish it · X to put it down`);
     });
@@ -1529,8 +1544,10 @@ export class Game {
     if (inLobby && this.standView) this.lookFromStand(look.dx, look.dy);
     else if (inLobby && this.tableView) this.lookAtTable(look.dx, look.dy, look.wheel);
     // Paintball's first person: the mouse turns your head (no zoom).
-    else if (inLobby && this.paint.playing) this.orbit.look(look.dx, look.dy, 0);
-    else if (inLobby && !this.orbit.inShot) this.orbit.look(look.dx, look.dy, look.wheel);
+    else if (inLobby && (this.paint.playing || this.homes.decorating)) {
+      this.orbit.look(look.dx, look.dy, 0);
+      this.homes.wheel(look.wheel);
+    } else if (inLobby && !this.orbit.inShot) this.orbit.look(look.dx, look.dy, look.wheel);
     else if (!inLobby) this.orbit.state.yaw += dt * 0.15; // slow showcase spin behind the menu
 
     const drunkAmount = this.drunkFrame(inLobby, time, dt);
@@ -1564,7 +1581,8 @@ export class Game {
       knocked ||
       this.range.busy ||
       this.paint.out ||
-      this.gym.busy;
+      this.gym.busy ||
+      this.homes.playing;
     // GTA-style: walking always goes the way the camera points, so dragging while walking
     // steers you (the critter turns smoothly). The camera stays wherever you leave it.
     // Running uses stamina; out of it (or badly hurt), you walk.
@@ -1621,9 +1639,11 @@ export class Game {
       );
       this.syncJobPin();
     }
-    const tips = this.homes.own && !this.player.seated ? HOME_HINT : null;
-    if (tips && this.hint.textContent === HINT) this.hint.textContent = tips;
-    else if (!tips && this.hint.textContent === HOME_HINT) this.hint.textContent = HINT;
+    const tips = !this.homes.own || this.player.seated ? HINT : HOME_HINT;
+    const hint = this.homes.decorating ? DECORATE_HINT : tips;
+    const now = this.hint.textContent;
+    if (now !== hint && (now === HINT || now === HOME_HINT || now === DECORATE_HINT))
+      this.hint.textContent = hint;
     if (inLobby) this.lobbyFrame(dt);
     else this.prompt.show(undefined);
 
@@ -1679,9 +1699,14 @@ export class Game {
       const ear = { x: focus.x, z: focus.z, level: this.player.level };
       const indoors = focus.z <= CASINO_FLOOR_EDGE;
       const i = inLobby && indoors ? nearestTv(CASINO_FLOOR.tvs, ear) : -1;
-      const tv = CASINO_FLOOR.tvs[i];
+      const homeTv = this.homes.nearestTv();
+      const tv = homeTv ? { ...homeTv, id: 'home-tv', level: 0 } : CASINO_FLOOR.tvs[i];
       const kind = tv ? this.casino.tvs.audioOf(tv.id) : null;
-      sound.setTv(tv && kind ? { at: { x: tv.x, z: tv.z, level: tv.level ?? 0 }, kind } : null);
+      sound.setTv(
+        tv && kind
+          ? { at: { x: tv.x, z: tv.z, level: tv.level ?? 0 }, kind, home: !!homeTv }
+          : null,
+      );
     }
     // Sounds get quieter with distance from you; the murmur drops outside.
     sound.setListener(
@@ -1735,7 +1760,11 @@ export class Game {
       if (this.input.wasPressed('Escape')) this.barPanel.close();
       return;
     }
-    this.prompt.show(onStool ? order : undefined);
+    if (this.homes.inside) {
+      const { busy, prompt } = this.homes.sittingFrame(this.input);
+      this.prompt.show(prompt);
+      if (busy) return;
+    } else this.prompt.show(onStool ? order : undefined);
     if (onStool && this.input.wasPressed('KeyE')) return this.openBar();
     const move = this.input.moveAxes();
     const now = performance.now();
@@ -1836,7 +1865,14 @@ export class Game {
     const taken = new Set(this.perches.values());
     const free = (points: InteractionPoint[]) =>
       points.filter((p) => p.kind !== 'seat' || !taken.has(p.id));
-    const decorating = this.homes.frame(this.input);
+    const decorating = this.homes.frame(this.input, dt);
+    if (this.homes.playing) return this.prompt.show(undefined);
+    // Decorating: through your own eyes, so you can point at things.
+    if (this.homes.decorating) {
+      this.orbit.minPitch = -1.2;
+      this.orbit.setShot(this.homes.eyes());
+      this.decorView = true;
+    } else this.leaveDecorView();
     const near =
       findNearest(
         [
@@ -1983,6 +2019,14 @@ export class Game {
       this.sendTimer = 0;
       this.sendPosition();
     }
+  }
+
+  /** Done decorating: back to the usual camera. */
+  private leaveDecorView(): void {
+    if (!this.decorView) return;
+    this.decorView = false;
+    this.orbit.resetLookLimit();
+    this.orbit.setShot(null);
   }
 
   /** Tell the server where we are, if that's changed. */

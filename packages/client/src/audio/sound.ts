@@ -108,7 +108,7 @@ class SoundEngine {
   private tvBus!: Bus;
   private layers: Array<{ schedule(until: number): void }> = [];
   private tvSpeaker: TvSpeaker | null = null;
-  private tv: { at: Place; kind: TvAudio } | null = null;
+  private tv: { at: Place; kind: TvAudio; home?: boolean } | null = null;
   private settings: SoundSettings = loadSettings();
   private ear: Place = { x: 0, z: 0, level: 0 };
   private outdoors = false;
@@ -161,8 +161,8 @@ class SoundEngine {
     if (this.ctx) this.mix(false);
   }
 
-  /** The nearest TV in earshot and what it sounds like (null: none). */
-  setTv(tv: { at: Place; kind: TvAudio } | null): void {
+  /** The nearest TV in earshot and what it sounds like (null: none). `home`: it's in a house. */
+  setTv(tv: { at: Place; kind: TvAudio; home?: boolean } | null): void {
     this.tv = tv;
     this.tvSpeaker?.setKind(tv?.kind ?? null);
   }
@@ -493,8 +493,8 @@ class SoundEngine {
       set(this.crowd, spill, 700);
       set(this.street, 1, 20000);
     }
-    // TVs only carry a few steps (and never out through the walls).
-    const tv = this.tv && !this.outdoors ? tvGain(this.tv.at, this.ear) : 0;
+    // TVs only carry a few steps (and never out through the walls; a house's is in there with you).
+    const tv = this.tv && (this.tv.home || !this.outdoors) ? tvGain(this.tv.at, this.ear) : 0;
     if (!this.outdoors) {
       // Up close to a TV the room's music and chatter drop back, so you can follow the show.
       const room = (this.seated ? 0.45 : 1) * (1 - 0.5 * tv);

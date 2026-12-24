@@ -346,6 +346,7 @@ export class GameServer {
         },
         cars: this.carsFor(lobby),
         status: (session) => this.broadcastDrink(session),
+        serve: (session, from, item) => this.serve(lobby, session, from, item),
         rested: (session) => this.body.heal(session, MAX_HEALTH),
       });
       this.homes.set(lobby.id, homes);
@@ -524,6 +525,7 @@ export class GameServer {
       case 'theftResult':
       case 'buyCar':
       case 'useCar':
+      case 'sellCar':
       case 'joinRace':
       case 'leaveRace':
       case 'startJob':
@@ -547,6 +549,9 @@ export class GameServer {
       case 'homeLock':
       case 'homeOutfit':
       case 'homeSleep':
+      case 'homeTv':
+      case 'homeSnack':
+      case 'homeCook':
       case 'homeDrive':
       case 'homePark': {
         const lobby = this.lobbyOf(session);
@@ -1120,11 +1125,17 @@ export class GameServer {
     account.cash -= item.price;
     account.dirty = true;
     if (account.id) this.accounts.store.log(account.id, 'food', 0, -item.price, now);
-    // Handed over: eaten a bite at a time.
+    this.serve(lobby, session, stallId, itemId);
+  }
+
+  /** Food handed over: eaten a bite at a time. */
+  private serve(lobby: Lobby, session: Session, stall: string, itemId: string): void {
+    const item = findFood(stall, itemId)?.item;
+    if (!item) return;
     const bites = bitesOf(item);
-    session.food = { stall: stallId, item: itemId, bites, bitesLeft: bites };
+    session.food = { stall, item: itemId, bites, bitesLeft: bites };
     session.lastBiteAt = 0;
-    lobby.broadcast({ type: 'ate', playerId: session.id, stall: stallId, item: itemId });
+    lobby.broadcast({ type: 'ate', playerId: session.id, stall, item: itemId });
     this.broadcastDrink(session);
   }
 

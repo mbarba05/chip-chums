@@ -11,6 +11,7 @@ import {
   type Garage,
 } from '@chip-chums/shared';
 import { h } from './dom';
+import { sellButton } from './sellButton';
 
 const TOP_SPEED = Math.max(...CAR_MODEL_IDS.map((id) => CAR_MODELS[id].maxSpeed));
 
@@ -30,6 +31,7 @@ export class DealershipPanel {
     parent: HTMLElement,
     private readonly buy: (model: SaleModelId, color: string) => void,
     private readonly use: (carId: string) => void,
+    private readonly sell: (carId: string) => void,
     private readonly onClose: () => void,
   ) {
     this.el = h(
@@ -147,6 +149,7 @@ export class DealershipPanel {
                 { className: 'btn small', onclick: () => this.use(c.id) },
                 'Bring it out',
               ),
+          sellButton(c, this.sell),
         ),
       ),
     );

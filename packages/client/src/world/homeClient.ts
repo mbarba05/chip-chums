@@ -7,13 +7,17 @@ import {
   BAY_REACH,
   CAR_MODELS,
   GARAGE_REACH,
+  GUEST_USES,
   HOMES_FROM,
   HOME_BAYS,
+  HOME_BENCH,
   HOME_DOOR,
   HOME_GARAGE_DOOR,
   HOME_REACH,
   HOUSES,
   USE_REACH,
+  MAX_PLACED,
+  TV_START,
   cantPlace,
   doorstep,
   footprint,
@@ -23,6 +27,7 @@ import {
   homeUses,
   houseById,
   housePrice,
+  platesPrice,
   putAway,
   snapToRoom,
   type AreaLayout,
@@ -30,6 +35,8 @@ import {
   type FurnitureId,
   type Home,
   type HomeDoor,
+  type HomeUse,
+  type CarModelId,
   type HomeListing,
   type HomeView,
   type PlacedItem,
@@ -38,19 +45,42 @@ import * as THREE from 'three';
 import { sound } from '../audio/sound';
 import { reachInBox } from '../engine/orbitCamera';
 import type { Input } from '../engine/input';
+import type { CameraShot } from '../engine/orbitCamera';
 import type { Connection } from '../net/connection';
 import type { PlayerController } from '../player/playerController';
 import { FONT, PALETTE, canvasTexture, noOutline } from '../style/toon';
-import { DecoratePanel, HousePanel, WardrobePanel, addressOf } from '../ui/homePanels';
-import { Ghost, HOME_BOXES, HomeRoom } from './homeRoom';
+import { ArcadePanel } from '../ui/arcadePanel';
+import { h } from '../ui/dom';
+import {
+  DecoratePanel,
+  FridgePanel,
+  GaragePanel,
+  HousePanel,
+  KitchenPanel,
+  RemotePanel,
+  WardrobePanel,
+  addressOf,
+  type RoomChange,
+} from '../ui/homePanels';
+import { floorSpot, lookedAt, type Look } from './decorateLogic';
+import { furniturePictures } from './furniturePictures';
+import { Ghost, HOME_BOXES, Highlight, HomeRoom } from './homeRoom';
 import { seatInteractions, type InteractionPoint } from './interactions';
 
 export interface HomeHost {
   me(): string | null;
   cash(): number;
   player: PlayerController;
-  /** Which way the camera's turned. */
-  yaw(): number;
+  /** The view: what the mouse is grabbed by, and which way we're looking. */
+  canvas: HTMLElement;
+  look(): { yaw: number; pitch: number };
+  /** What's on the TV: every channel, and putting it on one. */
+  channels(): ReadonlyArray<{ name: string; now: string }>;
+  tune(channel: number): void;
+  /** Holding a drink or some food already. */
+  pawsFull(): boolean;
+  /** Show your stats and trophies. */
+  trophies(): void;
   /** Working a shift: letters and removals happen at these same doors. */
   onShift(): boolean;
   send(message: ClientMessage): void;
@@ -70,8 +100,25 @@ interface Held {
 
 /** Signs over homes show from this close (meters). */
 const SIGN_NEAR = 45;
-/** How close to a thing's edge you can pick it up from. */
-const PICK_REACH = 1.6;
+/** Your eyes, decorating: this high up. */
+const EYES = 2.05;
+/** How far off you can point at things, and put them down. */
+const LOOK_REACH = 13;
+const PUT_REACH = 9;
+/** From a couch, the remote works a TV this far off. */
+const REMOTE_REACH = 10;
+
+/** What the things in a home offer to do. */
+const USES: Record<HomeUse, { label: string; detail: string }> = {
+  sleep: { label: 'sleep', detail: 'Clears your head and heals you up' },
+  dress: { label: 'open your wardrobe', detail: 'Keep outfits, and change' },
+  tv: { label: 'use the TV remote', detail: 'Change the channel, or turn it off' },
+  arcade: { label: 'play Chip Invaders', detail: 'Beat your best score' },
+  trophies: { label: 'look at your trophies', detail: 'Your stats and the leaderboard' },
+  fish: { label: 'feed the fish', detail: '' },
+  snack: { label: 'open the fridge', detail: 'Grab a snack' },
+  cook: { label: 'cook something', detail: 'Take it off the heat just in time' },
+};
 
 export class HomeClient {
   readonly group = new THREE.Group();
@@ -83,14 +130,36 @@ export class HomeClient {
   private area: AreaLayout | null = null;
   private listings: HomeListing[] = [];
   private readonly signs = new Map<string, THREE.Sprite>();
-  private readonly ghost = new Ghost();
-  private decorating = false;
+  private readonly ghost: Ghost;
+  private readonly highlight: Highlight;
+  /** In the middle of the view while decorating, with the name of what it's on. */
+  private readonly crossName = h('span', {});
+  private readonly cross = h(
+    'div',
+    { className: 'decorate-cross', hidden: true },
+    h('i', {}),
+    this.crossName,
+  );
+  /** Choosing things by looking at them, in first person. */
+  decorating = false;
+  /** What the mouse did since the last frame. */
+  private clicked: 'use' | 'back' | 'escape' | null = null;
+  private lettingGo = false;
+  private turns = 0;
+  private shelfWasOpen = false;
+  /** Wallpaper and floor being tried out. */
+  private trial: RoomChange = {};
+  /** An arrangement the server hasn't answered yet. */
+  private asked = false;
   private held: Held | null = null;
-  /** Just bought: put it in your hands once it's yours. */
-  private wanted: FurnitureId | null = null;
   private readonly house: HousePanel;
   private readonly shelf: DecoratePanel;
   private readonly wardrobe: WardrobePanel;
+  private readonly remote: RemotePanel;
+  private readonly arcade: ArcadePanel;
+  private readonly fridge: FridgePanel;
+  private readonly kitchen: KitchenPanel;
+  private readonly cars: GaragePanel;
 
   constructor(
     ui: HTMLElement,
@@ -98,7 +167,11 @@ export class HomeClient {
     private readonly host: HomeHost,
   ) {
     this.room = new HomeRoom(screen);
-    this.group.add(this.room.group, this.ghost.group);
+    this.ghost = new Ghost(this.room);
+    this.highlight = new Highlight(this.room);
+    this.group.add(this.room.group, this.ghost.group, this.highlight.group);
+    ui.append(this.cross);
+    this.listenToMouse();
     this.ghost.show(null);
     const { send } = host;
     this.house = new HousePanel(ui, {
@@ -106,19 +179,20 @@ export class HomeClient {
       visit: (ownerId) => send({ type: 'homeEnter', ownerId, by: 'door' }),
     });
     this.shelf = new DecoratePanel(ui, {
-      buy: (item) => {
-        this.wanted = item;
-        send({ type: 'homeItem', op: 'buy', item });
-        this.unfocus();
-      },
+      picture: (item) => furniturePictures().get(item),
       sell: (item) => {
         if (this.held?.item === item) this.hold(null);
         send({ type: 'homeItem', op: 'sell', item });
         this.unfocus();
       },
       place: (item) => {
-        this.hold({ item, turn: 0, from: -1 });
+        this.hold({ item, turn: this.facing(), from: -1 });
         this.unfocus();
+        this.shelf.close();
+      },
+      preview: (change) => {
+        this.trial = change;
+        this.draw();
       },
       style: (change) => send({ type: 'homeStyle', ...change }),
       lock: (locked) => send({ type: 'homeLock', locked }),
@@ -127,6 +201,44 @@ export class HomeClient {
       send({ type: 'homeOutfit', op, slot });
       this.unfocus();
     });
+    this.remote = new RemotePanel(ui, host.channels, (channel) => {
+      send({ type: 'homeTv', channel });
+      sound.play('tv');
+      this.unfocus();
+    });
+    this.arcade = new ArcadePanel(ui);
+    this.fridge = new FridgePanel(ui, (item) => {
+      send({ type: 'homeSnack', item });
+      this.fridge.close();
+      this.unfocus();
+    });
+    this.kitchen = new KitchenPanel(
+      ui,
+      () => sound.play('pour'),
+      (dish, how) => {
+        send({ type: 'homeCook', dish: dish.id, how });
+        sound.play(how === 'burnt' ? 'thud' : how === 'best' ? 'win' : 'bell');
+        host.toast(
+          how === 'best'
+            ? `👨‍🍳 Perfect! The best ${dish.name.toLowerCase()} in town`
+            : how === 'good'
+              ? `${dish.icon} Not bad at all!`
+              : '🔥 Burnt! Well, it’s still food…',
+        );
+        this.kitchen.close();
+        this.unfocus();
+      },
+    );
+    this.cars = new GaragePanel(ui, (carId) => {
+      send({ type: 'sellCar', carId });
+      sound.play('register');
+      this.unfocus();
+    });
+  }
+
+  /** Playing the arcade cabinet: the keys are the game's. */
+  get playing(): boolean {
+    return this.arcade.open;
   }
 
   /** Let the keys go back to walking, not to pressing the button again. */
@@ -143,12 +255,7 @@ export class HomeClient {
       if (m.home) {
         this.shelf.update(m.home);
         this.wardrobe.update(m.home);
-        const { wanted } = this;
-        if (wanted && putAway(m.home, wanted) > 0) {
-          this.wanted = null;
-          sound.play('register');
-          if (this.decorating) this.hold({ item: wanted, turn: 0, from: -1 });
-        }
+        if (JSON.stringify(m.home.items) === JSON.stringify(this.view?.items)) this.asked = false;
         if (this.house.open && before?.houseId !== m.home.houseId) {
           this.house.close();
           sound.play('bigWin');
@@ -184,19 +291,42 @@ export class HomeClient {
       sound.play('door');
       this.host.moved(m, null);
     });
-    conn.on('error', () => (this.wanted = null));
+    conn.on('error', () => {
+      // It didn't take what we just put down: show the room as it really is.
+      if (!this.asked || !this.view || !this.own || !this.mine) return;
+      this.asked = false;
+      this.setView({ ...this.view, items: this.mine.items });
+      this.host.changed(this.area!);
+    });
   }
 
   private setView(view: HomeView): void {
     this.view = view;
     this.area = homeArea(view);
-    this.room.show(view, this.held?.from);
+    const tv = view.tv ?? TV_START;
+    this.host.tune(tv);
+    this.remote.update(tv);
+    this.cars.update(view.cars);
+    if (!homeUses(view).some((u) => u.use === 'cook')) this.kitchen.close();
+    if (!homeUses(view).some((u) => u.use === 'arcade')) this.arcade.close();
+    if (!homeUses(view).some((u) => u.use === 'tv')) this.remote.close();
+    this.draw();
+  }
+
+  /** Show the room: without what's in your hands, and with anything you're trying out. */
+  private draw(): void {
+    if (this.view) this.room.show({ ...this.view, ...this.trial }, this.held?.from);
   }
 
   /** Not in a home any more (you walked out, or were whisked off). */
   private away(): void {
     this.stopDecorating();
     this.wardrobe.close();
+    this.remote.close();
+    this.arcade.close();
+    this.fridge.close();
+    this.kitchen.close();
+    this.cars.close();
     this.view = null;
     this.area = null;
     this.room.show(null);
@@ -214,6 +344,8 @@ export class HomeClient {
   setCash(cash: number): void {
     this.house.setCash(cash);
     this.shelf.setCash(cash);
+    this.kitchen.setCash(cash);
+    this.cars.setCash(cash);
   }
 
   // ---------------------------------------------------------------- where you are
@@ -300,8 +432,10 @@ export class HomeClient {
     });
   }
 
-  /** Pulled up in your own car by your garage: put it away. */
-  parkPoint(car: { x: number; z: number } | null): InteractionPoint | undefined {
+  /** Pulled up by your garage in your own car, or one you stole: put it away. */
+  parkPoint(
+    car: { x: number; z: number; stolen?: CarModelId } | null,
+  ): InteractionPoint | undefined {
     const house = car && this.mine && houseById(this.mine.houseId);
     if (!house) return undefined;
     const { x, z } = house.garage.door;
@@ -311,7 +445,10 @@ export class HomeClient {
       x,
       z,
       radius: GARAGE_REACH,
-      label: 'put your car in the garage',
+      label: car.stolen
+        ? `keep this ${CAR_MODELS[car.stolen].name} in your garage`
+        : 'put your car in the garage',
+      detail: car.stolen ? `New plates: ${money(platesPrice(car.stolen))}` : '',
       kind: 'home',
       level: 0,
       key: 'F',
@@ -338,18 +475,24 @@ export class HomeClient {
       { ...at(HOME_GARAGE_DOOR, HOME_REACH - 0.3), id: 'out-garage', label: 'go outside' },
       ...seatInteractions(this.area!),
     ];
-    if (!this.own) return points;
-    for (const u of homeUses(view))
+    for (const u of homeUses(view)) {
+      if (!this.own && !GUEST_USES.includes(u.use)) continue;
       points.push({
         ...u,
         radius: USE_REACH - 0.2,
         kind: 'home',
         level: 0,
         id: u.use,
-        label: u.use === 'sleep' ? 'sleep' : 'open your wardrobe',
-        detail:
-          u.use === 'sleep' ? 'Clears your head and heals you up' : 'Keep outfits, and change',
+        ...USES[u.use],
       });
+    }
+    if (!this.own) return points;
+    points.push({
+      ...at(HOME_BENCH, 2.2),
+      id: 'bench',
+      label: 'sell a car',
+      detail: `${view.cars.length} in your garage`,
+    });
     view.cars.forEach((c, i) => {
       const bay = HOME_BAYS[i];
       if (bay)
@@ -379,12 +522,72 @@ export class HomeClient {
       this.house.show({ houseId, mine: this.mine, others: this.others(houseId) }, host.cash());
     } else if (id === 'sleep') host.send({ type: 'homeSleep' });
     else if (id === 'dress' && this.mine) this.wardrobe.show(this.mine);
-    else if (id.startsWith('car-')) host.send({ type: 'homeDrive', carId: id.slice(4) });
+    else if (id === 'tv') this.openRemote();
+    else if (id === 'arcade') this.arcade.show();
+    else if (id === 'bench' && this.view) this.cars.show(this.view.cars, host.cash());
+    else if (id === 'snack' || id === 'cook') {
+      if (host.pawsFull()) host.toast('Finish what’s in your paws first (or X to put it down)');
+      else if (id === 'snack') this.fridge.show();
+      else this.kitchen.show(host.cash());
+    } else if (id === 'trophies') host.trophies();
+    else if (id === 'fish' && this.view) {
+      const o = homeOrigin(this.view.slot);
+      this.room.feedFish(point.x - o.x, point.z - o.z);
+      sound.play('sip');
+    } else if (id.startsWith('car-')) host.send({ type: 'homeDrive', carId: id.slice(4) });
+  }
+
+  private openRemote(): void {
+    if (this.view) this.remote.show(this.view.tv ?? TV_START);
+  }
+
+  /** The nearest TV here (in the world), if it's this close. */
+  nearestTv(reach = REMOTE_REACH): { x: number; z: number } | null {
+    if (!this.view) return null;
+    const { x, z } = this.host.player;
+    const far = (p: { x: number; z: number }) => Math.hypot(p.x - x, p.z - z);
+    const [tv] = homeUses(this.view)
+      .filter((u) => u.use === 'tv')
+      .sort((a, b) => far(a) - far(b));
+    return tv && far(tv) < reach ? tv : null;
+  }
+
+  /** Sitting down at home: the remote's in reach. Returns whether it's open, and what to prompt. */
+  sittingFrame(input: Input): { busy: boolean; prompt?: InteractionPoint } {
+    if (this.remote.open) {
+      if (input.wasPressed('Escape') || input.wasPressed('KeyE')) this.remote.close();
+      return { busy: true };
+    }
+    const tv = this.nearestTv();
+    if (!tv) return { busy: false };
+    if (input.wasPressed('KeyE')) {
+      this.openRemote();
+      return { busy: true };
+    }
+    return {
+      busy: false,
+      prompt: { ...tv, ...USES.tv, id: 'tv', radius: REMOTE_REACH, kind: 'home', level: 0 },
+    };
+  }
+
+  /** The simple panels here, by the point each belongs to. */
+  private get panels() {
+    return { snack: this.fridge, cook: this.kitchen, bench: this.cars };
   }
 
   /** A panel's open: it closes on Esc, or when you walk off. Returns whether one is. */
   panelFrame(near: InteractionPoint | undefined, input: Input): boolean {
-    const { house, wardrobe } = this;
+    const { house, wardrobe, remote } = this;
+    for (const [id, panel] of Object.entries(this.panels)) {
+      if (!panel.open) continue;
+      if (input.wasPressed('Escape') || near?.id !== id) panel.close();
+      else if (panel === this.kitchen) this.kitchen.frame(input.wasPressed('KeyE'));
+      return true;
+    }
+    if (remote.open) {
+      if (input.wasPressed('Escape') || near?.id !== 'tv') remote.close();
+      return true;
+    }
     const escape = input.wasPressed('Escape');
     if (house.open) {
       if (escape || near?.id !== `board-${house.houseId}`) house.close();
@@ -400,7 +603,7 @@ export class HomeClient {
   // ---------------------------------------------------------------- decorating
 
   /** Every frame in a home. Returns the prompt to show while you're decorating. */
-  frame(input: Input): { busy: boolean; prompt?: InteractionPoint | undefined } {
+  frame(input: Input, dt: number): { busy: boolean; prompt?: InteractionPoint | undefined } {
     const { view, host } = this;
     if (!view) return { busy: false };
     // Whisked off to town by something else (a paintball match starting).
@@ -410,21 +613,41 @@ export class HomeClient {
       host.moved({ x, z, rotY }, null);
       return { busy: false };
     }
+    if (this.arcade.open) {
+      this.arcade.frame(input, dt);
+      return { busy: true };
+    }
     if (!this.own || !this.mine) return { busy: false };
     if (input.wasPressed('KeyB')) {
       if (this.decorating) this.stopDecorating();
-      else if (!host.player.seated) {
-        this.decorating = true;
-        this.wardrobe.close();
-        this.shelf.show(this.mine, host.cash());
-      }
+      else if (!host.player.seated) this.startDecorating();
     }
-    if (this.decorating && !this.shelf.open) this.stopDecorating(); // closed with its ✕
+    const { clicked, turns } = this;
+    this.clicked = null;
+    this.turns = 0;
     if (!this.decorating) return { busy: false };
-    const say = (id: string, label: string, detail: string): InteractionPoint => ({
+
+    // The catalogue: the mouse is free for it, and grabbed again when it's put away.
+    if (input.wasPressed('KeyQ') || (this.shelf.open && input.wasPressed('Escape'))) {
+      if (this.shelf.open) this.shelf.close();
+      else this.openShelf();
+    }
+    if (this.shelfWasOpen && !this.shelf.open) this.grabMouse();
+    this.shelfWasOpen = this.shelf.open;
+    this.cross.hidden = this.shelf.open;
+    if (this.shelf.open) {
+      this.highlight.show(null);
+      return { busy: true };
+    }
+
+    const use = input.wasPressed('KeyE') || clicked === 'use';
+    const back = input.wasPressed('KeyX') || clicked === 'back';
+    const escape = input.wasPressed('Escape') || clicked === 'escape';
+    const say = (id: string, label: string, detail: string, key = 'E'): InteractionPoint => ({
       id,
       label,
       detail,
+      key,
       x: 0,
       z: 0,
       radius: 0,
@@ -434,69 +657,183 @@ export class HomeClient {
     const { held } = this;
     if (held) {
       if (input.wasPressed('KeyR')) held.turn = (held.turn + 1) % 4;
-      const spot = this.inFront(held);
+      held.turn = (((held.turn + turns) % 4) + 4) % 4;
+      const { name, price } = furniture(held.item);
+      const buying = held.from < 0 && putAway(this.mine, held.item) <= 0;
+      const spot = this.aim(held);
       const rest = view.items.filter((_, i) => i !== held.from);
-      const no = this.onMe(spot) ? 'You’re standing there' : cantPlace(spot, rest);
+      const no =
+        rest.length >= MAX_PLACED
+          ? 'The room’s full'
+          : this.onMe(spot)
+            ? 'You’re standing there'
+            : cantPlace(spot, rest);
+      const short = buying ? price - host.cash() : 0;
+      this.highlight.show(null);
       this.ghost.show(spot, view.slot, !no);
-      const { name } = furniture(held.item);
-      if (input.wasPressed('KeyE')) {
+      this.point(!no, buying ? `${name} · ${money(price)}` : name);
+      if (use) {
         if (no) host.toast(no);
+        else if (short > 0) host.toast(`You need ${money(short)} more cash for that`);
         else {
-          sound.play('knock');
+          sound.play(buying ? 'register' : 'knock');
+          if (buying) host.send({ type: 'homeItem', op: 'buy', item: held.item });
           this.arrange([...rest, spot]);
-          this.held = null;
-          this.ghost.show(null);
         }
-      } else if (input.wasPressed('KeyX')) {
-        if (held.from >= 0) this.arrange(rest);
-        this.held = null;
-        this.ghost.show(null);
-      } else if (input.wasPressed('Escape')) this.hold(null);
+      } else if (back || escape) {
+        const trying = held.from < 0;
+        if (back && !trying) this.arrange(rest);
+        else this.hold(null);
+        // Not that one, then: back to choosing.
+        if (back && trying) this.openShelf();
+      }
+      const put = buying ? `buy it for ${money(price)} and put it here` : 'put it here';
       return {
         busy: true,
         prompt: say(
           `put-${no ?? ''}`,
-          no ?? `put the ${name.toLowerCase()} here`,
-          'R turn · X put away',
+          no ?? (short > 0 ? `${money(short)} short: just looking` : put),
+          `R or wheel turn · X ${held.from < 0 ? 'back to the catalogue' : 'put away'}`,
         ),
       };
     }
-    const i = this.nearestItem(view);
+    const i = lookedAt(this.sight(), view.items, (id) => this.room.high(id), LOOK_REACH);
     const item = view.items[i];
-    if (item && input.wasPressed('KeyE')) {
+    this.highlight.show(item ?? null, view.slot);
+    this.point(!!item, item ? furniture(item.item).name : '');
+    if (item && use) {
       sound.play('click');
       this.hold({ item: item.item, turn: item.turn, from: i });
-    } else if (input.wasPressed('Escape')) this.stopDecorating();
+    } else if (item && back) {
+      sound.play('click');
+      this.arrange(view.items.filter((_, n) => n !== i));
+    } else if (escape) this.stopDecorating();
     return {
       busy: true,
       prompt: item
         ? say(
             `pick-${i}`,
-            `pick up the ${furniture(item.item).name.toLowerCase()}`,
-            'B when you’re done',
+            `move the ${furniture(item.item).name.toLowerCase()}`,
+            'X put away · Q catalogue · B done',
           )
-        : undefined,
+        : say('browse', 'open the catalogue', 'or look at something to move it · B done', 'Q'),
     };
   }
 
+  /** The crosshair: lit up on something, with its name under it. */
+  private point(on: boolean, name: string): void {
+    this.cross.classList.toggle('on', on);
+    if (this.crossName.textContent !== name) this.crossName.textContent = name;
+  }
+
+  private startDecorating(): void {
+    this.decorating = true;
+    this.wardrobe.close();
+    this.remote.close();
+    for (const panel of Object.values(this.panels)) panel.close();
+    this.grabMouse();
+  }
+
   private stopDecorating(): void {
+    if (!this.decorating) return;
     this.decorating = false;
-    this.wanted = null;
     this.hold(null);
     this.shelf.close();
+    this.shelfWasOpen = false;
+    this.highlight.show(null);
+    this.cross.hidden = true;
+    this.freeMouse();
+  }
+
+  private openShelf(): void {
+    if (!this.mine) return;
+    this.hold(null);
+    this.freeMouse();
+    this.shelf.show(this.mine, this.host.cash());
+  }
+
+  // ---- the mouse: grabbed, to look round with; free, for the catalogue
+
+  private get grabbed(): boolean {
+    return document.pointerLockElement === this.host.canvas;
+  }
+
+  private grabMouse(): void {
+    // Refused (too soon after letting go, say): dragging looks round, and a click tries again.
+    void Promise.resolve(this.host.canvas.requestPointerLock?.()).catch(() => {});
+  }
+
+  private freeMouse(): void {
+    if (!this.grabbed) return;
+    this.lettingGo = true;
+    document.exitPointerLock();
+  }
+
+  private listenToMouse(): void {
+    const { canvas } = this.host;
+    canvas.addEventListener('mousedown', (e) => {
+      if (!this.decorating) return;
+      if (this.shelf.open) this.shelf.close();
+      else if (!this.grabbed) {
+        if (e.button === 0) this.grabMouse();
+      } else if (e.button === 0) this.clicked = 'use';
+      else if (e.button === 2) this.clicked = 'back';
+    });
+    document.addEventListener('pointerlockchange', () => {
+      if (this.grabbed) return;
+      // The browser keeps the Esc that lets go of the mouse to itself: count it as one.
+      if (this.decorating && !this.lettingGo && document.hasFocus()) this.clicked = 'escape';
+      this.lettingGo = false;
+    });
+  }
+
+  /** The mouse wheel turns what's in your hands. */
+  wheel(by: number): void {
+    if (this.decorating && this.held) this.turns += Math.sign(by);
+  }
+
+  // ---- looking
+
+  /** Your eyes, and the way they're looking, in the room's own coordinates. */
+  private sight(): Look {
+    const { yaw, pitch } = this.host.look();
+    const { x, z } = this.at();
+    return {
+      from: { x, y: EYES, z },
+      dir: {
+        x: Math.sin(yaw) * Math.cos(pitch),
+        y: Math.sin(pitch),
+        z: Math.cos(yaw) * Math.cos(pitch),
+      },
+    };
+  }
+
+  /** The view while decorating: through your own eyes. */
+  eyes(): CameraShot | null {
+    if (!this.decorating || !this.view) return null;
+    const o = homeOrigin(this.view.slot);
+    const { from, dir } = this.sight();
+    const position = new THREE.Vector3(from.x + o.x, from.y, from.z + o.z);
+    return { position, lookAt: position.clone().add(new THREE.Vector3(dir.x, dir.y, dir.z)) };
+  }
+
+  /** Which quarter turn has a new thing facing you. */
+  private facing(): number {
+    return ((Math.round((this.host.look().yaw + Math.PI) / (Math.PI / 2)) % 4) + 4) % 4;
   }
 
   private hold(held: Held | null): void {
     this.held = held;
     if (!held) this.ghost.show(null);
-    if (this.view) this.room.show(this.view, held?.from);
+    this.draw();
   }
 
   /** Put the room this way: shown at once, and the server says if it's allowed. */
   private arrange(items: PlacedItem[]): void {
     if (!this.view) return;
+    this.hold(null);
+    this.asked = true;
     this.setView({ ...this.view, items });
-    this.room.show(this.view, -1);
     this.host.changed(this.area!);
     this.host.send({ type: 'homeArrange', items });
   }
@@ -507,16 +844,13 @@ export class HomeClient {
     return { x: this.host.player.x - o.x, z: this.host.player.z - o.z };
   }
 
-  /** Where what you're holding would go: a step in front of you, the way the camera looks. */
-  private inFront(held: Held): PlacedItem {
-    const me = this.at();
-    const yaw = this.host.yaw();
+  /** Where what you're holding would go: on the floor where you're looking. */
+  private aim(held: Held): PlacedItem {
     const f = furniture(held.item);
-    const out = 0.9 + Math.max(f.w, f.d) / 2;
+    const nearest = 0.6 + Math.max(f.w, f.d) / 2;
     return snapToRoom({
       item: held.item,
-      x: me.x - Math.sin(yaw) * out,
-      z: me.z - Math.cos(yaw) * out,
+      ...floorSpot(this.sight(), nearest, PUT_REACH),
       turn: held.turn,
     });
   }
@@ -524,18 +858,6 @@ export class HomeClient {
   private onMe(p: PlacedItem): boolean {
     if (furniture(p.item).flat) return false;
     return fromEdge(p, this.at()) < 0.45;
-  }
-
-  /** The thing you're beside (a rug only if there's nothing else), or -1. */
-  private nearestItem(view: HomeView): number {
-    const me = this.at();
-    let best = -1;
-    let bestD = PICK_REACH;
-    view.items.forEach((p, i) => {
-      const d = fromEdge(p, me) + (furniture(p.item).flat ? 1.2 : 0);
-      if (d < bestD) [best, bestD] = [i, d];
-    });
-    return best;
   }
 
   // ---------------------------------------------------------------- signs
@@ -566,6 +888,7 @@ export class HomeClient {
   update(time: number, camera: THREE.Vector3, real: boolean): void {
     this.room.setReal(real);
     this.room.update(time);
+    this.highlight.update(time);
     for (const s of this.signs.values()) s.visible = s.position.distanceTo(camera) < SIGN_NEAR;
   }
 }
@@ -578,6 +901,8 @@ function fromEdge(p: PlacedItem, at: { x: number; z: number }): number {
     Math.max(r.minZ - at.z, 0, at.z - r.maxZ),
   );
 }
+
+const money = (n: number) => `$${n.toLocaleString('en-US')}`;
 
 function nameSign(text: string): THREE.Sprite {
   const map = canvasTexture(512, 96, (c, w, h) => {

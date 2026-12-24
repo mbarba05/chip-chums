@@ -12,7 +12,7 @@
  * aren't drawn.
  */
 import type { TvAudio } from '../audio/soundLogic';
-import type { TvLayout } from '@chip-chums/shared';
+import { TV_OFF, type TvLayout } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { FONT, canvasTexture, noOutline } from '../style/toon';
 import { CHANNELS } from './tvShows';
@@ -189,6 +189,26 @@ export class TvNetwork {
     return show?.audio ?? 'talk';
   }
 
+  /** Every channel, and what's on it right now. */
+  guide(now = Date.now() / 1000): Array<{ name: string; now: string }> {
+    return this.channels.map((c) => {
+      const show = c.shows[scheduleAt(now, c.shows).index]!;
+      return { name: c.name, now: show.ad ? 'Ad break' : show.title };
+    });
+  }
+
+  /** Put a TV on a channel, or turn it off (TV_OFF). */
+  tune(tvId: string, channel: number): void {
+    const tuned = this.tvs.get(tvId);
+    if (!tuned) return;
+    const to = this.channels[channel] ? channel : TV_OFF;
+    if (tuned.channel === to) return;
+    tuned.channel = to;
+    tuned.screen.map = to === TV_OFF ? null : this.feed(to).texture;
+    tuned.screen.color.set(to === TV_OFF ? '#08070c' : '#ffffff');
+    tuned.screen.needsUpdate = true;
+  }
+
   /** Change a TV to its next channel. Returns the new channel, or null if there's no such TV. */
   flip(tvId: string): Channel | null {
     const tuned = this.tvs.get(tvId);
@@ -214,7 +234,7 @@ export class TvNetwork {
     this.time = time;
     const watched = new Set<number>();
     for (const t of this.tvs.values()) {
-      watched.add(t.channel);
+      if (t.channel !== TV_OFF) watched.add(t.channel);
       if (t.banner.visible && time > t.bannerUntil) t.banner.visible = false;
     }
     for (const channel of watched) this.feed(channel).update(now);
