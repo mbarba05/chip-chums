@@ -37,7 +37,7 @@ import { buildShowroom } from './showroom';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { buildChipDowns, type ChipDownsScene } from './chipDowns';
 import { buildSpeedway, type SpeedwayScene } from './speedway';
-import { buildTown } from './town';
+import { PARK_BOARD, buildTown } from './town';
 import { buildValetLot } from './valetLot';
 import { UPPER_WALL_HEIGHT } from './upstairs';
 import { finish, plant } from '../style/finish';
@@ -140,6 +140,8 @@ export function buildOutside(
   root.add(downs.root);
   for (const shop of shops) fadeables.push(...shop.fadeables);
   fadeables.push(...downs.fadeables);
+  const parkBoard = street.getObjectByName(PARK_BOARD);
+  if (parkBoard) fadeables.push(parkBoard);
   const sky = buildSky();
   root.add(sky);
 

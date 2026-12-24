@@ -7,9 +7,9 @@ import * as THREE from 'three';
 import { seeded } from '../style/kit';
 import { canvasTexture } from '../style/toon';
 
-/** The tree by the path in from the gate, and which way the heart faces: the path. */
+/** The tree behind the fountain, and which way the heart faces: back toward it. */
 export const HEART_TREE = PARK_TREES[1]!;
-export const HEART_FACES = Math.PI / 2 + 0.25;
+export const HEART_FACES = Math.PI;
 /** How high up the trunk its middle is. */
 export const HEART_Y = 1.4;
 const SIZE = 0.5;
@@ -66,6 +66,12 @@ const LETTERS: Record<string, Point[][]> = {
 };
 
 let texture: THREE.Texture | null = null;
+/** What each look's carving is made of, to light up. */
+const lit = new Set<THREE.MeshStandardMaterial>();
+/** Have the cuts glow, 0 (not at all) to 1. */
+export function glowCarvings(amount: number): void {
+  for (const m of lit) m.emissiveIntensity = amount * 1.6;
+}
 const carvingTexture = () =>
   (texture ??= canvasTexture(512, 512, (c, w) => {
     const random = seeded(23);
@@ -155,7 +161,10 @@ const carvingTexture = () =>
  */
 export function buildCarving(below: number, above: number, material: THREE.Material): THREE.Mesh {
   const m = material as THREE.MeshStandardMaterial;
-  m.map = carvingTexture();
+  m.map = m.emissiveMap = carvingTexture();
+  m.emissive.set('#ff4f7d');
+  m.emissiveIntensity = 0;
+  lit.add(m);
   m.transparent = true;
   m.depthWrite = false;
   m.polygonOffset = true;

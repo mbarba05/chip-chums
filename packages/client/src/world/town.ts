@@ -1238,6 +1238,7 @@ function addParkHedges(g: THREE.Group): void {
 
 /** The middle of the sign over the gate: its foot well clear of the tallest hat. */
 export const PARK_SIGN_Y = 5.2;
+export const PARK_BOARD = 'park-board';
 function addParkSign(g: THREE.Group, gateX: number): void {
   const sign = canvasTexture(512, 128, (c, w, h) => {
     c.beginPath();
@@ -1261,14 +1262,21 @@ function addParkSign(g: THREE.Group, gateX: number): void {
       y: (PARK_SIGN_Y + 0.4) / 2,
       z,
     });
+  // The board fades out of the camera's way as you go under it (see WallFader), so it's kept
+  // apart from what gets merged.
+  const board = new THREE.Group();
+  board.name = PARK_BOARD;
+  board.userData.fadeAbove = true;
+  g.add(board);
   // Two faces back to back, so it reads the right way round from the street and the park.
   for (const turn of [Math.PI, 0]) {
     const plate = addMesh(
-      g,
+      board,
       new THREE.PlaneGeometry(PARK_GATE.maxX - PARK_GATE.minX + 0.6, 1.8),
       noOutline(new THREE.MeshBasicMaterial({ map: sign, transparent: true })),
       { x: gateX, y: PARK_SIGN_Y, z: z + (turn ? -0.02 : 0.02) },
     );
     plate.rotation.y = turn;
+    plate.userData.dynamic = true;
   }
 }

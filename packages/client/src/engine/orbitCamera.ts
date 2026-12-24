@@ -93,6 +93,11 @@ export class OrbitCamera {
     if (shot) this.lastShot = shot;
   }
 
+  /** Let go of a shot, unless something else has the camera by now. */
+  dropShot(shot: CameraShot): void {
+    if (this.shot === shot) this.shot = null;
+  }
+
   /** True while showing (or blending into) a fixed shot. */
   get inShot(): boolean {
     return this.shot !== null;

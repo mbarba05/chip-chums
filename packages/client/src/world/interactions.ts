@@ -41,6 +41,7 @@ export interface InteractionPoint {
     | 'car'
     | 'seat'
     | 'tv'
+    | 'heart'
     | 'mail'
     | 'move'
     | 'range'

@@ -1054,9 +1054,9 @@ export const PARK_GATE: Rect = { minX: 72, maxX: 80, minZ: STREET.maxZ - 1, maxZ
 export const FOUNTAIN: Circle = { x: 76, z: 52, r: 2.8 };
 export const POND: Circle = { x: 63, z: 68, r: 4.5 };
 export const PARK_TREES: Circle[] = [
-  [60, 42],
-  [68, 44],
-  [88, 42],
+  [60, 46.5],
+  [76, 63], // (behind the fountain: the one with a heart cut in it)
+  [89, 46.5],
   [92, 50],
   [86, 60],
   [92, 70],

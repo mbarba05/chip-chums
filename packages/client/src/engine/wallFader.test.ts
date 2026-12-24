@@ -47,6 +47,23 @@ describe('WallFader', () => {
     expect(material.depthWrite).toBe(true);
   });
 
+  it('fades a sign overhead once you are through under it, if it asks to', () => {
+    for (const fadeAbove of [false, true]) {
+      const material = new THREE.MeshBasicMaterial();
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(8, 1.8, 0.1), material);
+      sign.position.set(0, 5.2, 0);
+      sign.userData.fadeAbove = fadeAbove;
+      const fader = new WallFader();
+      fader.add(sign);
+      // Both out front: it's there to read.
+      for (let i = 0; i < 60; i++) fader.update(v(0, 5, -12), v(0, 2, -3), 1 / 30);
+      expect(material.opacity).toBe(1);
+      // In through the gate, the camera still outside looking under it.
+      for (let i = 0; i < 60; i++) fader.update(v(0, 3.4, -7), v(0, 2, 3), 1 / 30);
+      expect(material.opacity).toBeCloseTo(fadeAbove ? FADED_OPACITY : 1, 2);
+    }
+  });
+
   it('leaves a hidden wall alone', () => {
     const { fader, material, mesh } = scene();
     mesh.visible = false;

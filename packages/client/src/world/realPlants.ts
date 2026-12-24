@@ -231,11 +231,11 @@ export function buildTrees(spots: PlantSpot[]): THREE.Group {
   // The heart cut into one of them, whatever size it grew to.
   const i = spots.findIndex((s) => Math.hypot(s.x - HEART_TREE.x, s.z - HEART_TREE.z) < 0.1);
   if (i >= 0) {
-    const trunk = (y: number) => 0.34 - (0.14 * y) / 3;
-    const heart = buildCarving(trunk(HEART_SPAN[0]), trunk(HEART_SPAN[1]), plain('#ffffff', 0.95));
     const matrix = (trees.userData.at as THREE.Matrix4[])[i]!;
+    const size = new THREE.Vector3().setFromMatrixScale(matrix);
+    const trunk = (y: number) => (0.34 - (0.14 * y) / size.y / 3) * size.x;
+    const heart = buildCarving(trunk(HEART_SPAN[0]), trunk(HEART_SPAN[1]), plain('#ffffff', 0.95));
     heart.position.setFromMatrixPosition(matrix);
-    heart.scale.setFromMatrixScale(matrix);
     trees.add(heart);
   }
   return trees;

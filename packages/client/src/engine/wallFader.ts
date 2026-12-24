@@ -93,6 +93,8 @@ export class WallFader {
         // would otherwise be measured as if it stood on the ground.
         item.object.updateWorldMatrix(true, true);
         item.box = new THREE.Box3().setFromObject(item.object);
+        // Something overhead that fades while you're through under it, not only right behind it.
+        if (item.object.userData.fadeAbove) item.box.min.y = 0;
       }
       const inWay =
         shown(item.object) &&

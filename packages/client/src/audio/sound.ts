@@ -66,6 +66,7 @@ export type SoundName =
   | 'cry'
   | 'angry'
   | 'heart'
+  | 'love'
   | 'slap'
   | 'thud'
   | 'whoosh'
@@ -257,6 +258,11 @@ class SoundEngine {
         break;
       case 'win':
         [523, 659, 784, 1047].forEach((f, i) => this.chime(out, t + i * 0.09, f, 0.35));
+        break;
+      case 'love': // A little music box tune
+        [784, 988, 1175, 1568, 1319, 1175, 988, 1175, 880, 1047, 1319, 1175, 988, 784].forEach(
+          (f, i) => this.chime(out, t + 0.3 + i * 0.36, f, 0.3),
+        );
         break;
       case 'bigWin':
         [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) =>
