@@ -22,6 +22,14 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {
+  DETAIL,
+  loadGraphics,
+  pixelRatio,
+  saveGraphics,
+  type Detail,
+  type Graphics,
+} from '../engine/graphicsLogic';
+import {
   finishOf,
   realOf,
   setReal,
@@ -57,10 +65,6 @@ const SUNSET = new THREE.Vector3(-14, 9.5, 8);
 /** How far to turn the sky picture so its sun is there too. */
 const SKY_TURN = (0.6328 - 0.5) * Math.PI * 2 - Math.atan2(SUNSET.z, SUNSET.x);
 const HAZE = '#a08797';
-/** How many street lamps shine for real at once. */
-const LAMPS_LIT = 7;
-/** And how many lamps indoors. */
-const ROOM_LAMPS_LIT = 12;
 
 /** What the cartoon look's plain colors are made of, where nothing says otherwise. */
 const MADE_OF: Record<string, Finish> = {
@@ -94,6 +98,8 @@ interface Light {
 
 /** Never swapped: animals (dealers, shop workers) stay cartoon. */
 const CARTOON = /^character-/;
+/** Past this (meters), an animal's outline is too thin to see. */
+const OUTLINE_REACH = 45;
 
 /** What polished things indoors reflect: warm lamps overhead in a dim purple room. */
 function casinoReflections(renderer: THREE.WebGLRenderer): THREE.Texture {
@@ -122,6 +128,8 @@ function casinoReflections(renderer: THREE.WebGLRenderer): THREE.Texture {
   return texture;
 }
 
+const nextFrame = () => new Promise((done) => requestAnimationFrame(done));
+
 const hex = (m: THREE.MeshToonMaterial | THREE.MeshBasicMaterial) => `#${m.color.getHexString()}`;
 
 /** Draws the scene (with the outlines round characters) into the glow pipeline. */
@@ -143,9 +151,20 @@ class ScenePass extends Pass {
 }
 
 export class RealLook {
+  /** Is the realistic look showing? */
   on = false;
+  /** What was asked for (it may still be getting ready). */
+  chosen: Graphics = 'cartoon';
+  onChange: (() => void) | null = null;
+  private lastReal: Exclude<Graphics, 'cartoon'> = 'high';
+  private detail: Detail = DETAIL.high;
+  private readonly ready = new Set<Graphics>();
+  private preparing: Promise<void> | null = null;
   private readonly outline;
   private readonly lampLights: THREE.SpotLight[] = [];
+  private readonly outlined = new THREE.Scene();
+  private animals: THREE.Object3D[] = [];
+  private frame = 0;
   private readonly halos: THREE.Sprite[] = [];
   private glow: UnrealBloomPass | null = null;
   /** The lamps indoors, and the lights that go round them (see moveRoomLights). */
@@ -212,31 +231,78 @@ export class RealLook {
   }
 
   /**
-   * Put on the look you last had. Call once the wall fader knows the walls: it has to
+   * Go for the graphics you last chose. Call once the wall fader knows the walls: it has to
    * see their cartoon materials, to find both sets.
    */
   start(): void {
-    let wanted = true;
-    try {
-      wanted = localStorage.getItem('chipChums.look') !== 'cartoon';
-    } catch {
-      // No storage: start with the new look.
-    }
-    if (wanted) this.set(true);
+    void this.choose(loadGraphics());
   }
 
+  /**
+   * Change the graphics. The realistic look takes the graphics card a while to get ready the
+   * first time (several seconds on a new computer), so what you had stays on until it is.
+   */
+  async choose(graphics: Graphics): Promise<void> {
+    this.chosen = graphics;
+    saveGraphics(graphics);
+    this.onChange?.();
+    if (graphics !== 'cartoon') {
+      this.lastReal = graphics;
+      if (!this.ready.has(graphics)) {
+        try {
+          await (this.preparing ??= this.load());
+        } catch (e) {
+          // Offline, say. Stay with the old look; choosing the new one again tries again.
+          console.warn('The new look did not load', e);
+          this.preparing = null;
+          if (this.chosen === graphics) this.chosen = 'cartoon';
+          this.onChange?.();
+          return;
+        }
+        if (this.chosen === graphics) await this.warmUp(graphics);
+      }
+      // Changed your mind meanwhile?
+      if (this.chosen !== graphics) return;
+    }
+    this.renderer.setPixelRatio(pixelRatio(graphics, window.devicePixelRatio));
+    if (graphics !== 'cartoon') this.setDetail(DETAIL[graphics]);
+    this.set(graphics !== 'cartoon');
+    this.onChange?.();
+  }
+
+  /** Between the old look and the new one (as you last had it). */
   toggle(): void {
-    this.set(!this.on);
-    try {
-      localStorage.setItem('chipChums.look', this.on ? 'real' : 'cartoon');
-    } catch {
-      // It just won't be remembered.
+    void this.choose(this.chosen === 'cartoon' ? this.lastReal : 'cartoon');
+  }
+
+  /** Chosen, but still being made ready. */
+  get waiting(): boolean {
+    return this.chosen !== 'cartoon' && !this.ready.has(this.chosen);
+  }
+
+  private setDetail(detail: Detail): void {
+    this.detail = detail;
+    this.roomLights.forEach((l, i) => (l.visible = i < detail.roomLamps));
+    this.lampLights.forEach((l, i) => (l.visible = i < detail.streetLamps));
+    this.pipeline();
+    this.glow!.enabled = detail.glow;
+    for (const target of [this.composer!.renderTarget1, this.composer!.renderTarget2])
+      if (target.samples !== detail.samples) {
+        target.samples = detail.samples;
+        target.dispose();
+      }
+    const { shadow } = this.casino.sun;
+    if (shadow.mapSize.x !== detail.shadowSize) {
+      shadow.mapSize.setScalar(detail.shadowSize);
+      shadow.map?.dispose();
+      shadow.map = null;
     }
   }
 
   private set(on: boolean): void {
     this.on = on;
-    if (on) this.load();
+    // The old look has its shadows at full size.
+    if (!on) this.setDetail({ ...this.detail, shadowSize: DETAIL.high.shadowSize });
     // The canopy's lamp is tuned for the cartoon look; here it would bleach whoever's under it.
     for (const l of this.canopyLights) l.light.intensity = on ? l.was * 0.35 : l.was;
     // `moveRoomLights` stands in for the indoor lamps.
@@ -261,20 +327,26 @@ export class RealLook {
     }
   }
 
-  private load(): void {
-    if (this.sky) return;
-    const textures = loadTextures().catch((e: unknown) => console.warn('Textures did not load', e));
+  /** Fetch the textures and the sky, a little work at a time so the menu keeps moving. */
+  private async load(): Promise<void> {
+    const [sky] = await Promise.all([
+      new THREE.TextureLoader().loadAsync(assetUrl('sky')),
+      loadTextures(),
+    ]);
+    for (const t of allTextures()) {
+      await nextFrame();
+      this.renderer.initTexture(t);
+    }
+    sky.mapping = THREE.EquirectangularReflectionMapping;
+    sky.colorSpace = THREE.SRGBColorSpace;
+    await nextFrame();
     const room = casinoReflections(this.renderer);
     for (const m of this.indoors) m.envMap = room;
-    this.sky = new THREE.TextureLoader().load(assetUrl('sky'), (t) => {
-      const pmrem = new THREE.PMREMGenerator(this.renderer);
-      this.environment = pmrem.fromEquirectangular(t).texture;
-      pmrem.dispose();
-      this.showSky();
-      void textures.then(() => this.warmUp());
-    });
-    this.sky.mapping = THREE.EquirectangularReflectionMapping;
-    this.sky.colorSpace = THREE.SRGBColorSpace;
+    await nextFrame();
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.environment = pmrem.fromEquirectangular(sky).texture;
+    pmrem.dispose();
+    this.sky = sky;
   }
 
   private showSky(): void {
@@ -339,12 +411,55 @@ export class RealLook {
     composer.render();
   }
 
+  private draw(): void {
+    const { shadowMap } = this.renderer;
+    shadowMap.autoUpdate = this.detail.shadowEvery === 1;
+    if (this.frame++ % this.detail.shadowEvery === 0) shadowMap.needsUpdate = true;
+    this.renderer.render(this.scene, this.camera);
+    shadowMap.autoUpdate = true; // as the old look has it
+    this.findAnimals();
+    this.outlined.fog = this.scene.fog;
+    this.outline.renderOutline(this.outlined, this.camera);
+  }
+
+  /**
+   * Only animals have outlines in this look. The outline effect goes through everything in the
+   * scene it's given, several times a frame, which for the whole town took longer than drawing
+   * it did. So it gets a scene of its own, listing just the animals near enough to see one on.
+   */
+  private findAnimals(): void {
+    if (this.frame % 20 === 1) {
+      this.animals = [];
+      const look = (o: THREE.Object3D) => {
+        if (CARTOON.test(o.name)) this.animals.push(o);
+        else for (const child of o.children) look(child);
+      };
+      look(this.scene);
+    }
+    const at = new THREE.Vector3();
+    // Listed, not moved: they still belong to wherever they are in the real scene.
+    this.outlined.children = this.animals.filter(
+      (o) =>
+        at.setFromMatrixPosition(o.matrixWorld).distanceTo(this.camera.position) < OUTLINE_REACH &&
+        this.isShown(o),
+    );
+  }
+
+  /** In the scene, and nothing it's part of is hidden. */
+  private isShown(o: THREE.Object3D): boolean {
+    for (let p: THREE.Object3D | null = o; p; p = p.parent) {
+      if (!p.visible) return false;
+      if (p === this.scene) return true;
+    }
+    return false;
+  }
+
   private pipeline(): EffectComposer {
     if (!this.composer) {
       const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
       this.composer = new EffectComposer(this.renderer, target);
       this.composer.setPixelRatio(1);
-      this.composer.addPass(new ScenePass(() => this.outline.render(this.scene, this.camera)));
+      this.composer.addPass(new ScenePass(() => this.draw()));
       this.glow = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.32, 0.55, 1);
       this.composer.addPass(this.glow);
       this.composer.addPass(new OutputPass());
@@ -419,7 +534,7 @@ export class RealLook {
     });
     this.extra(buildHedges(potted), root);
     const roomLight = new THREE.Group();
-    for (let i = 0; i < ROOM_LAMPS_LIT; i++) {
+    for (let i = 0; i < DETAIL.high.roomLamps; i++) {
       const light = new THREE.PointLight('#ffffff', 0, 15, 1.2);
       this.roomLights.push(light);
       roomLight.add(light);
@@ -820,7 +935,7 @@ export class RealLook {
   /** Real light from the casino's neon, and from the street lamps nearest you (see moveLamps). */
   private lampLight(): THREE.Group {
     const g = new THREE.Group();
-    for (let i = 0; i < LAMPS_LIT; i++) {
+    for (let i = 0; i < DETAIL.high.streetLamps; i++) {
       const light = new THREE.SpotLight('#ffcf8a', 0, 13, 1.05, 0.7, 1.8);
       this.lampLights.push(light);
       g.add(light, light.target);
@@ -841,7 +956,7 @@ export class RealLook {
     const near = STREET_LAMPS.map((l) => ({ l, d: Math.hypot(l.x - you.x, l.z - you.z) })).sort(
       (a, b) => a.d - b.d,
     );
-    const cutoff = near[LAMPS_LIT]?.d ?? Infinity;
+    const cutoff = near[this.detail.streetLamps]?.d ?? Infinity;
     this.lampLights.forEach((light, i) => {
       const { l, d } = near[i]!;
       light.position.set(l.x + l.ax * 1.2, 5, l.z + l.az * 1.2);
@@ -862,7 +977,7 @@ export class RealLook {
         return { lamp, at, d: at.distanceTo(camera) };
       })
       .sort((a, b) => a.d - b.d);
-    const cutoff = near[ROOM_LAMPS_LIT]?.d ?? Infinity;
+    const cutoff = near[this.detail.roomLamps]?.d ?? Infinity;
     this.roomLights.forEach((light, i) => {
       const from = near[i];
       if (!from) {
@@ -880,17 +995,33 @@ export class RealLook {
   }
 
   /**
-   * Get every material and texture ready for the graphics card up front, rather than the first
-   * time you go somewhere (which would freeze the game for a moment each time).
+   * Get every material ready for the graphics card up front, rather than the first time you go
+   * somewhere (which would freeze the game for a moment each time). It works on them in the
+   * background: the look is put on just long enough to say what's needed, and taken off again
+   * before anything is drawn.
    */
-  private warm = false;
-  private warmUp(): void {
-    if (this.warm || !this.on || !this.environment) return;
-    this.warm = true;
+  private async warmUp(graphics: Exclude<Graphics, 'cartoon'>): Promise<void> {
+    const { renderer } = this;
+    const before = { on: this.on, detail: this.detail };
+    this.setDetail(DETAIL[graphics]);
+    this.set(true);
+    // Changing floors turns the canopy's lamp off (see update).
+    for (const l of this.canopyLights) l.light.visible = true;
+    this.requestMaterials();
+    const programs = [...(renderer.info.programs ?? [])] as unknown as Array<{
+      isReady(): boolean;
+    }>;
+    this.setDetail(before.detail);
+    this.set(before.on);
+    for (let left = programs; left.length; left = left.filter((p) => !p.isReady()))
+      await nextFrame();
+    this.ready.add(graphics);
+  }
+
+  private requestMaterials(): void {
     const { renderer, scene, camera } = this;
-    for (const t of allTextures()) renderer.initTexture(t);
     // Made ready for the picture they'll be drawn into.
-    const before = renderer.getRenderTarget();
+    const target = renderer.getRenderTarget();
     renderer.setRenderTarget(this.pipeline().readBuffer);
     renderer.compile(scene, camera);
     // Walls that fade need a see-through version too.
@@ -910,7 +1041,7 @@ export class RealLook {
       renderer.compile(piece, camera, scene);
       flip(false);
     }
-    renderer.setRenderTarget(before);
+    renderer.setRenderTarget(target);
   }
 
   /** The cars in the showroom and in people's garages, merged into a few meshes. */

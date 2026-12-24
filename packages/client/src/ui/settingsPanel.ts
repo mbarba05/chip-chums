@@ -1,6 +1,7 @@
-/** The ⚙️ settings panel: sound volumes (saved on this device). */
+/** The ⚙️ settings panel: graphics and sound volumes (saved on this device). */
 import { sound } from '../audio/sound';
 import type { SoundSettings } from '../audio/soundLogic';
+import { GRAPHICS, GRAPHICS_LABELS, type Graphics } from '../engine/graphicsLogic';
 import { h } from './dom';
 
 type Level = 'master' | 'effects' | 'music' | 'ambience';
@@ -17,8 +18,16 @@ export class SettingsPanel {
   private readonly sliders = new Map<Level, HTMLInputElement>();
   private readonly values = new Map<Level, HTMLElement>();
   private readonly mute: HTMLInputElement;
+  private readonly graphics: HTMLSelectElement;
+  private readonly graphicsNote = h('small', { className: 'muted' });
 
-  constructor(parent: HTMLElement) {
+  constructor(parent: HTMLElement, onGraphics: (graphics: Graphics) => void) {
+    this.graphics = h(
+      'select',
+      { className: 'field', onchange: () => onGraphics(this.graphics.value as Graphics) },
+      ...GRAPHICS.map((g) => h('option', { value: g }, GRAPHICS_LABELS[g])),
+    );
+    this.graphics.setAttribute('aria-label', 'Graphics');
     const rows = LEVELS.map(([key, name, help]) => {
       const slider = h('input', {
         type: 'range',
@@ -54,6 +63,13 @@ export class SettingsPanel {
         h('h2', {}, '⚙️ Settings'),
         h('button', { className: 'btn small', onclick: () => this.close() }, '✕'),
       ),
+      h('h3', {}, '🖥️ Graphics'),
+      h(
+        'label',
+        { className: 'settings-row' },
+        h('span', { className: 'settings-name' }, 'Quality', this.graphicsNote),
+        this.graphics,
+      ),
       h('h3', {}, '🔊 Sound'),
       ...rows,
       h('label', { className: 'settings-row mute' }, this.mute, 'Mute all sound'),
@@ -62,6 +78,14 @@ export class SettingsPanel {
     parent.append(this.el);
     sound.onChange((s) => this.render(s));
     this.render(sound.current);
+  }
+
+  /** Show the graphics chosen, and whether they're still getting ready. */
+  showGraphics(chosen: Graphics, waiting: boolean): void {
+    this.graphics.value = chosen;
+    this.graphicsNote.textContent = waiting
+      ? 'Getting it ready…'
+      : 'If the game feels slow, try low';
   }
 
   private render(s: SoundSettings): void {

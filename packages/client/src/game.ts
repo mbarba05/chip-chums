@@ -308,7 +308,14 @@ export class Game {
       },
       () => this.settingsPanel.toggle(),
     );
-    this.settingsPanel = new SettingsPanel(uiEl);
+    this.settingsPanel = new SettingsPanel(uiEl, (graphics) => {
+      // Let the keys go back to walking, not to changing the choice.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      void this.real.choose(graphics);
+    });
+    const showGraphics = () => this.settingsPanel.showGraphics(this.real.chosen, this.real.waiting);
+    this.real.onChange = showGraphics;
+    showGraphics();
     this.townMap = new TownMap(uiEl);
     sound.install();
     this.cashierPanel = new CashierPanel(
@@ -1564,7 +1571,11 @@ export class Game {
       this.real.toggle();
       toast(
         this.ui,
-        this.real.on ? 'New look on · G for the old one' : 'Old look · G for the new one',
+        this.real.chosen === 'cartoon'
+          ? 'Old look · G for the new one'
+          : this.real.waiting
+            ? 'New look coming up…'
+            : 'New look on · G for the old one',
       );
     }
     this.cars.fleet.setRealIfChanged(this.real.on);

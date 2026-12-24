@@ -55,7 +55,10 @@ export function loadTextures(): Promise<unknown> {
       t.image = await loader.loadAsync(assetUrl(name));
       t.needsUpdate = true;
     }),
-  ));
+  ).catch((e: unknown) => {
+    loading = null; // so the next try fetches them again
+    throw e;
+  }));
 }
 
 const NOISE = /* glsl */ `

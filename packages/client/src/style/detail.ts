@@ -44,13 +44,15 @@ export class ShadowFollow {
   private readonly toward = new THREE.Vector3();
   private readonly right = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
-  private readonly texel: number;
+  /** One shadow-map pixel, in meters (the map's size can change: see the graphics setting). */
+  private get texel(): number {
+    return (2 * SHADOW_REACH) / this.sun.shadow.mapSize.x;
+  }
   private readonly last = new THREE.Vector3(NaN, NaN, NaN);
 
   constructor(private readonly sun: THREE.DirectionalLight) {
     // The direction to the sun, as it was set up (position relative to the target).
     this.aim(sun.position.clone().sub(sun.target.position));
-    this.texel = (2 * SHADOW_REACH) / sun.shadow.mapSize.x;
     Object.assign(sun.shadow.camera, {
       left: -SHADOW_REACH,
       right: SHADOW_REACH,
