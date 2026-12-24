@@ -8,6 +8,8 @@ import {
   CASINO_FLOOR,
   CHIP_DOWNS,
   DEALERSHIP,
+  MOD_SHOP,
+  MOD_SHOP_BAY,
   POST_OFFICE,
   POST_OFFICE_BAY,
   POST_OFFICE_YARD,
@@ -316,6 +318,7 @@ export function drawTownPicture(): HTMLCanvasElement {
     ...shops.map((s) => s.at),
     ...casino,
     showroom,
+    MOD_SHOP,
     CHIP_DOWNS,
     DOWNS_BARN,
     PAINTBALL_LOT,
@@ -430,6 +433,8 @@ export function drawTownPicture(): HTMLCanvasElement {
   c.strokeRect(x, y, w, h);
   for (const s of shops) building(c, s.at, s.color, 8);
   building(c, showroom, '#79c6ee', 6);
+  rect(c, MOD_SHOP_BAY, MAP_COLORS.asphalt);
+  building(c, MOD_SHOP, '#ff7a3d', 6);
   rect(c, POST_OFFICE_YARD, MAP_COLORS.sidewalk);
   rect(c, POST_OFFICE_BAY, MAP_COLORS.asphalt);
   building(c, POST_OFFICE, '#c25a41', 6);

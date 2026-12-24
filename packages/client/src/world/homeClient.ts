@@ -15,6 +15,7 @@ import {
   HOME_GARAGE_DOOR,
   HOME_REACH,
   HOUSES,
+  forSale,
   USE_REACH,
   MAX_PLACED,
   TV_START,
@@ -27,7 +28,6 @@ import {
   homeUses,
   houseById,
   housePrice,
-  platesPrice,
   putAway,
   snapToRoom,
   type AreaLayout,
@@ -418,7 +418,7 @@ export class HomeClient {
           { ...at('door'), id: `in-door`, label: 'go home', detail: addressOf(house.id) },
           { ...at('garage'), id: `in-garage`, label: 'go into your garage' },
         );
-      } else if (!this.host.onShift()) {
+      } else if (forSale(house) && !this.host.onShift()) {
         const others = this.others(house.id);
         const price = `For sale: $${housePrice(house).toLocaleString('en-US')}`;
         points.push({
@@ -432,7 +432,7 @@ export class HomeClient {
     });
   }
 
-  /** Pulled up by your garage in your own car, or one you stole: put it away. */
+  /** Pulled up by your garage in your own car: put it away. (One you stole needs plates first.) */
   parkPoint(
     car: { x: number; z: number; stolen?: CarModelId } | null,
   ): InteractionPoint | undefined {
@@ -441,14 +441,12 @@ export class HomeClient {
     const { x, z } = house.garage.door;
     if (Math.hypot(x - car.x, z - car.z) > GARAGE_REACH) return undefined;
     return {
-      id: 'park',
+      id: car.stolen ? 'no-plates' : 'park',
       x,
       z,
       radius: GARAGE_REACH,
-      label: car.stolen
-        ? `keep this ${CAR_MODELS[car.stolen].name} in your garage`
-        : 'put your car in the garage',
-      detail: car.stolen ? `New plates: ${money(platesPrice(car.stolen))}` : '',
+      label: car.stolen ? 'find the mod shop' : 'put your car in the garage',
+      detail: car.stolen ? 'It’s stolen: it needs new plates before it can go in your garage' : '',
       kind: 'home',
       level: 0,
       key: 'F',

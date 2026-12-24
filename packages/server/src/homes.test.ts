@@ -16,6 +16,8 @@ import {
   THEFT_MIN_MS,
   TV_OFF,
   carResale,
+  MOD_SHOP_SPOT,
+  forSale,
   platesPrice,
   type House,
 } from '@chip-chums/shared';
@@ -53,10 +55,24 @@ const enter = (c: FakeClient, owner = c, by = 'door') =>
   c.send({ type: 'homeEnter', ownerId: owner.session.id, by });
 const home = (c: FakeClient) => c.session.account.home!;
 
+describe('the townsfolk’s own houses', () => {
+  it('are not for sale', () => {
+    const a = player('Ann', 1_000_000);
+    const lived = HOUSES.filter((h) => !forSale(h));
+    expect(lived.length).toBeGreaterThan(0);
+    for (const house of lived) {
+      buy(a, house);
+      expect(a.last('error')!.message).toMatch(/not for sale/);
+    }
+    expect(a.session.account.home).toBeNull();
+    expect(a.session.cash).toBe(1_000_000);
+  });
+});
+
 describe('coming out of a house', () => {
   it('leaves you free to walk off, by either door of every house', () => {
     const a = player('Ann', 1_000_000);
-    for (const house of HOUSES)
+    for (const house of HOUSES.filter(forSale))
       for (const by of ['door', 'garage'] as const) {
         buy(a, house);
         stand(a, doorstep(house, 'door'));
@@ -399,7 +415,14 @@ describe('the garage', () => {
 
   describe('a stolen car', () => {
     const street = HOME_CARS[0]!;
-    /** Someone at the wheel of a car they hot-wired, pulled up at their own garage. */
+    /** Drive the car they're in somewhere (all at once). */
+    function drivenTo(a: FakeClient, p: { x: number; z: number }): void {
+      const lobby = server.lobbies.lobbies.get(a.session.lobbyId!)!;
+      const lot = server.carsFor(lobby);
+      Object.assign(lot.cars.get(a.session.carId!)!, { x: p.x, z: p.z });
+      stand(a, p);
+    }
+    /** Someone with a house, at the wheel of a car they hot-wired, in the mod shop. */
     function thief(cash = 20_000): FakeClient {
       const a = player('Ann');
       buy(a);
@@ -411,18 +434,33 @@ describe('the garage', () => {
       a.send({ type: 'theftResult', carId: street.id, ok: true });
       if (!a.session.carId) a.send({ type: 'enterCar', carId: street.id });
       expect(a.session.carId).toBe(street.id);
-      stand(a, HOUSE.garage.door);
+      drivenTo(a, MOD_SHOP_SPOT);
       a.session.account.cash = cash;
       return a;
     }
 
-    it('is yours once it’s in your garage, for the price of new plates', () => {
+    it('is yours once the mod shop puts new plates on it, and you drive it out', () => {
       const a = thief();
-      a.send({ type: 'homePark' });
-      expect(a.session.carId).toBeNull();
+      a.send({ type: 'carPlates' });
       expect(a.session.cash).toBe(20_000 - platesPrice(street.model));
+      const [car] = a.session.account.garage.cars;
+      expect(car).toMatchObject({ model: street.model, color: street.color, stolen: true });
+      expect(a.session.carId).toBe(`own-${car!.id}`);
+      expect(a.last('carUpdate')!.car).toMatchObject({
+        id: `own-${car!.id}`,
+        kind: 'owned',
+        driver: a.session.id,
+        x: MOD_SHOP_SPOT.x,
+        z: MOD_SHOP_SPOT.z,
+      });
+      // It has its plates now.
+      a.send({ type: 'carPlates' });
+      expect(a.last('error')!.message).toMatch(/doesn’t need/);
+      // Home it goes.
+      drivenTo(a, HOUSE.garage.door);
+      a.send({ type: 'homePark' });
       const { view } = a.last('homeEntered')!;
-      expect(view.cars).toMatchObject([{ model: street.model, color: street.color }]);
+      expect(view.cars).toHaveLength(1);
       // The street has its own back, locked.
       const back = a.received('carUpdate').filter((m) => m.car.id === street.id);
       expect(back.at(-1)!.car).toMatchObject({ x: street.x, driver: null, hotwiredBy: null });
@@ -441,9 +479,49 @@ describe('the garage', () => {
       expect(a.session.account.garage).toEqual({ cars: [], active: null });
     });
 
-    it('stays stolen if you can’t pay, or the garage is full', () => {
+    it('won’t go in your garage without them, and only the mod shop does them', () => {
+      const a = thief();
+      drivenTo(a, HOUSE.garage.door);
+      a.send({ type: 'homePark' });
+      expect(a.last('error')!.message).toMatch(/Chip Customs/);
+      a.send({ type: 'carPlates' });
+      expect(a.last('error')!.code).toBe('too_far');
+      expect(a.session.carId).toBe(street.id);
+      expect(a.session.cash).toBe(20_000);
+    });
+
+    it('takes the place of the car you had out', () => {
+      const a = thief();
+      const lot = server.carsFor(server.lobbies.lobbies.get(a.session.lobbyId!)!);
+      a.session.account.garage = {
+        cars: [{ id: 'one', model: 'sedan', color: '#ffffff' }],
+        active: 'one',
+      };
+      a.send({ type: 'carPlates' });
+      const { cars, active } = a.session.account.garage;
+      expect(cars).toHaveLength(2);
+      expect(active).toBe(cars[1]!.id);
+      expect([...lot.cars.values()].filter((c) => c.kind === 'owned')).toHaveLength(1);
+    });
+
+    it('is back on its street only once there’s room', () => {
+      const a = thief();
+      const lot = server.carsFor(server.lobbies.lobbies.get(a.session.lobbyId!)!);
+      const other = [...lot.cars.values()].find((c) => c.kind === 'street' && c.id !== street.id)!;
+      const was = { x: other.x, z: other.z };
+      Object.assign(other, { x: street.x, z: street.z });
+      a.send({ type: 'carPlates' });
+      expect(lot.cars.has(street.id)).toBe(false);
+      lot.tick(time);
+      expect(lot.cars.has(street.id)).toBe(false);
+      Object.assign(other, was);
+      lot.tick(time);
+      expect(lot.cars.get(street.id)).toMatchObject({ x: street.x, driver: null });
+    });
+
+    it('stays stolen if you can’t pay, or have all the cars you can', () => {
       const poor = thief(5);
-      poor.send({ type: 'homePark' });
+      poor.send({ type: 'carPlates' });
       expect(poor.last('error')!.message).toMatch(/plates/i);
       expect(poor.session.carId).toBe(street.id);
       poor.session.account.cash = 20_000;
@@ -455,8 +533,8 @@ describe('the garage', () => {
         })),
         active: null,
       };
-      poor.send({ type: 'homePark' });
-      expect(poor.last('error')!.message).toMatch(/full/);
+      poor.send({ type: 'carPlates' });
+      expect(poor.last('error')!.message).toMatch(/more than/);
       expect(poor.session.cash).toBe(20_000);
       expect(poor.session.carId).toBe(street.id);
     });

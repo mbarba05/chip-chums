@@ -4,7 +4,8 @@
  * opened with M or by clicking the minimap.
  *
  * Both show the places worth knowing (the casino, Chip Downs, the speedway, the
- * shops) and the other players. A pin marks where you're headed: click the big
+ * shops), your car, and the other players (in their cars, if they're driving one of their
+ * own; nobody sees where yours is parked). A pin marks where you're headed: click the big
  * map to drop one (it clears when you get there), or a job can set one for you
  * (see setPin). Off the minimap's edge, the pin sits on the rim, pointing the way.
  */
@@ -147,8 +148,16 @@ export class TownMap {
 
   /** Your own house, if you have one. */
   home: Point | null = null;
+  /** Your own car, if it's out in town and you're not in it. */
+  car: Point | null = null;
+  /** Other players driving their own cars. */
+  drivers: Point[] = [];
   private get places(): Landmark[] {
-    return this.home ? [...LANDMARKS, { ...this.home, icon: '🏠', name: 'Home' }] : LANDMARKS;
+    return [
+      ...LANDMARKS,
+      ...(this.home ? [{ ...this.home, icon: '🏠', name: 'Home' }] : []),
+      ...(this.car ? [{ ...this.car, icon: '🚙', name: 'Your car' }] : []),
+    ];
   }
 
   /** Mark where to go (a job's next stop), or clear it. */
@@ -241,6 +250,10 @@ export class TownMap {
       const s = spot(o);
       if (s.d < edge - 5) dot(c, s.x, s.y, 4, '#4fd8ff');
     }
+    for (const o of this.drivers) {
+      const s = spot(o);
+      if (s.d < edge - 9) badge(c, '🚘', s.x, s.y, 9);
+    }
     // Darker toward the rim, like looking down through glass.
     const shade = c.createRadialGradient(R, R, edge * 0.62, R, R, edge);
     shade.addColorStop(0, 'rgba(16, 10, 30, 0)');
@@ -250,6 +263,11 @@ export class TownMap {
     c.fillStyle = shade;
     c.fill();
     this.drawRim(c, R, edge);
+    // Your car, if it's off the edge: on the rim, the way to go.
+    if (this.car) {
+      const rim = onRim(onMinimap(this.car, you, yaw, zoom), edge - 13);
+      if (rim.clipped) badge(c, '🚙', R + rim.sx, R + rim.sy, 10);
+    }
     // The pin, or an arrow on the rim pointing at it.
     c.textAlign = 'center';
     c.textBaseline = 'middle';
@@ -387,6 +405,10 @@ export class TownMap {
     for (const o of others) {
       const p = spot(o);
       dot(c, p.x, p.y, 4.5, '#4fd8ff');
+    }
+    for (const o of this.drivers) {
+      const p = spot(o);
+      badge(c, '🚘', p.x, p.y, 10);
     }
     if (this.pin) {
       const p = spot(this.pin);

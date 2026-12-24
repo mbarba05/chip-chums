@@ -16,6 +16,8 @@ import {
   CAR_REACH,
   MAX_GARAGE,
   carResale,
+  MOD_SHOP_REACH,
+  MOD_SHOP_SPOT,
   PARKING_SPOTS,
   STOLEN_CAR_KEEP_MS,
   STOLEN_CAR_RETURN_MS,
@@ -101,6 +103,7 @@ type CarMessage = Extract<
       | 'buyCar'
       | 'useCar'
       | 'sellCar'
+      | 'carPlates'
       | 'joinRace'
       | 'leaveRace'
       | 'startJob'
@@ -118,6 +121,8 @@ const STANDING_ROOM = 0.4;
 export class CarLot {
   readonly cars = new Map<string, Car>();
   private readonly moved = new Set<string>();
+  /** Street cars someone kept, waiting for their spot to be clear to turn up in it again. */
+  private away: Car[] = [];
   /** "session:car" → when that player may try that car again after an alarm. */
   private readonly cooldowns = new Map<string, number>();
   /** Races at the speedway. */
@@ -272,6 +277,12 @@ export class CarLot {
     const model = CAR_MODELS[owned.model];
     const spot = spots.find((p) => this.clear(p, model.length));
     if (!spot) return false;
+    this.putOut(session, owned, spot);
+    return true;
+  }
+
+  /** One of a player's own cars, out in town on a spot. */
+  private putOut(session: Session, owned: OwnedCar, spot: Pose): Car {
     const now = this.host.now();
     const car: Car = {
       ...spot,
@@ -292,7 +303,7 @@ export class CarLot {
     };
     this.cars.set(car.id, car);
     this.update(car);
-    return true;
+    return car;
   }
 
   /** A valet guest's car turns up (driving itself in). Null if something's in the way. */
@@ -398,6 +409,7 @@ export class CarLot {
         this.update(car);
       }
     }
+    this.away = this.away.filter((car) => !this.backHome(car));
     if (this.moved.size) {
       const round = (n: number) => Math.round(n * 100) / 100;
       const cars = [...this.moved]
@@ -433,6 +445,8 @@ export class CarLot {
         return this.onUse(session, message.carId);
       case 'sellCar':
         return this.onSell(session, message.carId);
+      case 'carPlates':
+        return this.onPlates(session);
       case 'joinRace': {
         const car = this.drivenBy(session);
         if (!car || car.theft)
@@ -749,15 +763,11 @@ export class CarLot {
     this.seat(session, this.cars.get(`own-${owned.id}`)!);
   }
 
-  /**
-   * Put away the car a player's driving (or say why not): they're left on foot, it's gone. A
-   * street car they hot-wired becomes theirs, for the price of new plates.
-   */
+  /** Put away the car a player's driving (or say why not): they're left on foot, it's gone. */
   stow(session: Session): string | null {
     const car = this.drivenBy(session);
     if (!car) return 'You’re not in a car';
-    if (car.kind === 'street' && car.hotwiredBy === session.id && !car.theft)
-      return this.keepStolen(session, car);
+    if (car.kind === 'street') return 'It’s stolen: get it new plates at Chip Customs first';
     if (car.kind !== 'owned' || car.ownerId !== session.id) return 'That’s not one of your cars';
     this.raceway.leave(session);
     this.hornOff(car);
@@ -768,33 +778,52 @@ export class CarLot {
     return null;
   }
 
-  /** A stolen car's theirs now. The street gets another like it, back where it used to stand. */
-  private keepStolen(session: Session, car: Car): string | null {
+  /**
+   * New plates at the mod shop: the stolen car a player's driving is theirs, and they drive it
+   * out. The street gets another like it, back where it used to stand.
+   */
+  private onPlates(session: Session): void {
     const { account } = session;
-    if (!account.id) return 'Sign in to keep a car';
-    if (account.garage.cars.length >= MAX_GARAGE) return `Your garage is full (${MAX_GARAGE} cars)`;
+    const no = (why: string) => this.host.fail(session, 'illegal_action', why);
+    const car = this.drivenBy(session);
+    if (!car || car.theft) return no('Drive a car in first');
+    if (Math.hypot(car.x - MOD_SHOP_SPOT.x, car.z - MOD_SHOP_SPOT.z) > MOD_SHOP_REACH)
+      return this.host.fail(session, 'too_far', 'Drive into Chip Customs first');
+    if (car.kind !== 'street') return no('This one doesn’t need new plates');
+    if (!account.id) return no('Sign in to keep a car');
+    if (account.garage.cars.length >= MAX_GARAGE)
+      return no(`You can’t own more than ${MAX_GARAGE} cars: sell one first`);
     const price = platesPrice(car.model);
-    if (account.cash < price) return `New plates for it cost ${price} cash`;
+    if (account.cash < price)
+      return this.host.fail(session, 'insufficient_chips', `New plates for it cost ${price} cash`);
     account.cash -= price;
     this.host.log(session, 'buyCar', -price);
     const owned: OwnedCar = { id: randomHex(4), model: car.model, color: car.color, stolen: true };
-    account.garage = {
-      cars: [...account.garage.cars, owned],
-      active: account.garage.active ?? owned.id,
-    };
+    account.garage = { cars: [...account.garage.cars, owned], active: owned.id };
     account.markDirty();
     this.raceway.leave(session);
     this.hornOff(car);
     car.driver = null;
     car.hotwiredBy = null;
     session.carId = null;
-    if (this.clear(car.home, CAR_MODELS[car.model].length, car.id)) Object.assign(car, car.home);
-    // Something's in its spot: it goes back (see tick) as soon as that's gone.
-    else car.idleSince = -Infinity;
-    this.moved.delete(car.id);
-    this.update(car);
+    const spot: Pose = { x: car.x, z: car.z, rotY: car.rotY };
+    this.remove(car);
+    // Something in its spot? It goes back (see tick) as soon as that's gone.
+    if (!this.backHome(car)) this.away.push(car);
+    // Any other of theirs that's out goes home, as when they swap cars.
+    for (const c of [...this.cars.values()])
+      if (c.kind === 'owned' && c.ownerId === session.id) this.remove(c);
     session.send({ type: 'garage', garage: account.garage });
-    return null;
+    this.seat(session, this.putOut(session, owned, spot));
+  }
+
+  /** Put a street car that was taken away back in its spot, locked, if there's room. */
+  private backHome(car: Car): boolean {
+    if (!this.clear(car.home, CAR_MODELS[car.model].length)) return false;
+    Object.assign(car, car.home);
+    this.cars.set(car.id, car);
+    this.update(car);
+    return true;
   }
 
   /** Sell one of your cars, wherever it is. */

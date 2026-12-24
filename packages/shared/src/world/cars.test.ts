@@ -9,6 +9,7 @@ import {
   REVERSE,
   carHull,
   exitSpots,
+  hitsObstacle,
   onRoad,
   stepCar,
   type CarPose,
@@ -19,6 +20,7 @@ import {
   LANE_ROAD,
   MAIL_TRUCK_SPOT,
   MAPLE_LANE,
+  MOD_SHOP_SPOT,
   OAK_STREET,
   ROAD,
   STREET,
@@ -107,6 +109,25 @@ describe('driving', () => {
   it('parks every model on the road in every parking spot', () => {
     for (const id of CAR_MODEL_IDS)
       for (const spot of PARKING_SPOTS) expect(onRoad(spot, CAR_MODELS[id].length)).toBe(true);
+  });
+
+  it('lets every car into the mod shop and out again, past no parked cars', () => {
+    const out = { x: MOD_SHOP_SPOT.x, z: STREET.minZ + 4 };
+    for (const id of CAR_MODEL_IDS)
+      for (let z = MOD_SHOP_SPOT.z; z <= ROAD.minZ + 2; z += 0.25)
+        for (const rotY of [0, Math.PI]) {
+          const at = { x: MOD_SHOP_SPOT.x, z, rotY };
+          expect(onRoad(at, CAR_MODELS[id].length) && !hitsObstacle(at, 5.6), `${id} ${z}`).toBe(
+            true,
+          );
+        }
+    for (const p of PARKING_SPOTS) expect(Math.abs(p.x - out.x)).toBeGreaterThan(6);
+    // And there's room to get out, inside.
+    expect(
+      exitSpots({ ...MOD_SHOP_SPOT, rotY: Math.PI }).some((p) =>
+        isWalkable(CASINO_FLOOR, p.x, p.z),
+      ),
+    ).toBe(true);
   });
 
   it('lets the driver out onto the sidewalk from a parked car', () => {

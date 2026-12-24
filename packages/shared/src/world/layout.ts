@@ -953,7 +953,10 @@ export interface House {
     door: { x: number; z: number };
     bay: { x: number; z: number; rotY: number };
   };
-  /** A car of theirs: in the garage (door open), at the curb out front, or none home. */
+  /**
+   * A car of the townsfolk's: at the curb out front, or (at the few houses that are never for
+   * sale: see forSale) poking out of the open garage. Or none home.
+   */
   parked: 'garage' | 'curb' | null;
 }
 /** How far along the street the garage door's middle is from the house's. */
@@ -992,38 +995,57 @@ const HOUSE_PLOTS: Array<[SideStreet, side: 1 | -1, along: number[]]> = [
   [ASH_STREET, -1, [-226, -212, -198, -184, -170, -130, -116, -102, -86, -72, -46, -32, -18]],
   [ASH_STREET, 1, [-226, -198, -170, -130, -102, -72, -46, -18]],
 ];
-export const HOUSES: House[] = HOUSE_PLOTS.flatMap(([street, side, spots]) =>
-  spots.map((along) => {
-    const offset = LANE_HALF + HOUSE_YARD + HOUSE_DEPTH / 2;
-    // Mix up which end the garage is at, and who's home with a car, by where the house is.
-    const n = Math.round(Math.abs(along) + Math.abs(street.at) + (side > 0 ? 7 : 0));
-    const gSide: 1 | -1 = n % 2 ? 1 : -1;
-    const gAlong = along + gSide * GARAGE_OFFSET;
-    const parked: House['parked'] =
-      n % 5 === 1 || n % 5 === 3 ? 'curb' : n % 5 === 2 ? 'garage' : null;
-    // Facing back across the yard to the street.
-    const rotY =
-      street.along === 'z' ? (side === 1 ? -Math.PI / 2 : Math.PI / 2) : side === 1 ? Math.PI : 0;
-    return {
-      street: street.id,
-      ...streetPoint(street, along, side * offset),
-      rotY,
-      door: streetPoint(street, along, side * (LANE_HALF + HOUSE_YARD - 0.4)),
-      gate: streetPoint(street, along, side * (LANE_HALF - 0.6)),
-      garage: {
-        side: gSide,
-        door: streetPoint(street, gAlong, side * (LANE_HALF + HOUSE_YARD)),
-        bay: { ...streetPoint(street, gAlong, side * (LANE_HALF + HOUSE_YARD + 1.1)), rotY },
-      },
-      parked,
-    };
-  }),
-).map((h, i) => ({
-  id: `house-${i + 1}`,
-  ...h,
-  color: HOUSE_COLORS[i % HOUSE_COLORS.length]![0],
-  roof: HOUSE_COLORS[i % HOUSE_COLORS.length]![1],
-}));
+/**
+ * A few more houses, well apart, where townsfolk live for good: you can't buy these, and their
+ * garage stands open with the car's nose poking out. (After the others, whose ids are by their
+ * place in the list, and saved as people's addresses.)
+ */
+const TOWNSFOLK_PLOTS: typeof HOUSE_PLOTS = [
+  [BIRCH_STREET, -1, [190]],
+  [SPEEDWAY_DRIVE, 1, [40]],
+  [ASH_STREET, -1, [-59]],
+  [ASH_STREET, 1, [-148]],
+];
+export const HOUSES: House[] = [...HOUSE_PLOTS, ...TOWNSFOLK_PLOTS]
+  .flatMap((row) => {
+    const [street, side, spots] = row;
+    return spots.map((along) => {
+      const offset = LANE_HALF + HOUSE_YARD + HOUSE_DEPTH / 2;
+      // Mix up which end the garage is at, and who's home with a car, by where the house is.
+      const n = Math.round(Math.abs(along) + Math.abs(street.at) + (side > 0 ? 7 : 0));
+      const gSide: 1 | -1 = n % 2 ? 1 : -1;
+      const gAlong = along + gSide * GARAGE_OFFSET;
+      const parked: House['parked'] = TOWNSFOLK_PLOTS.includes(row)
+        ? 'garage'
+        : n % 5 === 1 || n % 5 === 3
+          ? 'curb'
+          : null;
+      // Facing back across the yard to the street.
+      const rotY =
+        street.along === 'z' ? (side === 1 ? -Math.PI / 2 : Math.PI / 2) : side === 1 ? Math.PI : 0;
+      return {
+        street: street.id,
+        ...streetPoint(street, along, side * offset),
+        rotY,
+        door: streetPoint(street, along, side * (LANE_HALF + HOUSE_YARD - 0.4)),
+        gate: streetPoint(street, along, side * (LANE_HALF - 0.6)),
+        garage: {
+          side: gSide,
+          door: streetPoint(street, gAlong, side * (LANE_HALF + HOUSE_YARD)),
+          bay: { ...streetPoint(street, gAlong, side * (LANE_HALF + HOUSE_YARD + 1.1)), rotY },
+        },
+        parked,
+      };
+    });
+  })
+  .map((h, i) => ({
+    id: `house-${i + 1}`,
+    ...h,
+    color: HOUSE_COLORS[i % HOUSE_COLORS.length]![0],
+    roof: HOUSE_COLORS[i % HOUSE_COLORS.length]![1],
+  }));
+/** Whether you can buy a house: all but the few townsfolk live in for good. */
+export const forSale = (house: House): boolean => house.parked !== 'garage';
 
 /** Chip Park, off the east end of Main Street: lawns, a fountain, a pond and benches. */
 export const PARK: Rect = { minX: 56, maxX: 96, minZ: STOREFRONT_Z + 2, maxZ: 78 };
@@ -1147,6 +1169,17 @@ export const TOWN_BENCHES = [...BENCHES, ...SIDEWALK_BENCHES];
  * showroom behind the hedge, with its door onto the near sidewalk.
  */
 export const DEALERSHIP = { x: 62, width: 24, minZ: -4, maxZ: STREET.minZ - 1.25 };
+
+/**
+ * Chip Customs, the mod shop next door to Chip Motors: you drive in through its middle door
+ * (across the near sidewalk), and it puts new plates on a car you stole so it's yours.
+ */
+export const MOD_SHOP: Rect = { minX: 78.5, maxX: 97.5, minZ: 1, maxZ: STREET.minZ - 1.25 };
+/** Its open bay, out over the edge of the sidewalk (so a car can be on both at once). */
+export const MOD_SHOP_BAY: Rect = { minX: 84.6, maxX: 91.4, minZ: 3, maxZ: STREET.minZ + 3 };
+/** Where they work on your car, and how near its middle must be. */
+export const MOD_SHOP_SPOT = { x: 88, z: 8.5 };
+export const MOD_SHOP_REACH = 4.5;
 
 /**
  * The valet lot: a paved lot west of the food court, opening onto the near
@@ -1799,6 +1832,7 @@ export const CASINO_FLOOR: AreaLayout = {
         MAIN_STREET_WEST,
         MAIN_STREET_EAST,
         VALET_LOT,
+        MOD_SHOP_BAY,
         ...SIDE_STREET_AREAS,
         SPEEDWAY_GATE,
         SPEEDWAY_NORTH_GATE,

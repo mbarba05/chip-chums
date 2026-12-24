@@ -9,6 +9,7 @@ import {
   MOD_PLACES,
   SOBER,
   doorstep,
+  forSale,
   houseById,
   type landing,
   type ClientMessage,
@@ -99,7 +100,7 @@ export class ModTools {
     const mine = houseById(session.account.home?.houseId ?? '');
     if (place === 'home') return mine && atDoor(mine);
     // Any house that isn't yours.
-    if (place === 'forsale') return atDoor(HOUSES.find((h) => h !== mine)!);
+    if (place === 'forsale') return atDoor(HOUSES.find((h) => h !== mine && forSale(h))!);
     return MOD_PLACES[place];
   }
 }

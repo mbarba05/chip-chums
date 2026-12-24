@@ -60,6 +60,7 @@ import { finish, plant } from '../style/finish';
 import { mergeStatic } from '../style/merge';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { buildDisplayCar } from './carFleet';
+import { addModShop } from './modShop';
 import { addJobBoard } from './valetLot';
 
 export interface Town {
@@ -75,6 +76,7 @@ export function buildTown(layout: AreaLayout): Town {
   for (const house of HOUSES) addHouse(g, house);
   addPark(g, layout);
   addDealership(g);
+  addModShop(g);
   addPostOffice(g);
   addPaintball(g);
   addRange(g);
@@ -1009,7 +1011,7 @@ function addGarage(h: THREE.Group, house: House, front: number, gz: number): voi
       (['sedan', 'bubble', 'roadster', 'pickup'] as const)[i % 4]!,
       ['#4b8bff', '#e8414b', '#ffc83d', '#7be08a', '#b07be0'][i % 5]!,
     );
-    car.position.set(front - 1.1, 0, gz);
+    car.position.set(front - 0.5, 0, gz); // creeping out onto the drive
     car.rotation.y = Math.PI / 2;
     h.add(car);
   } else {

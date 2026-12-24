@@ -22,6 +22,25 @@ const box = (c: Ctx, x: number, y: number, w: number, h: number, r = 1.5) => {
 /** Fills and strokes are white; `cut` is the badge's own color, for details in the white. */
 type Picture = (c: Ctx, cut: string) => void;
 
+/** A car, from the front. */
+const car: Picture = (c, cut) => {
+  line(c, -6, -1, -3.8, -6.6, 3.8, -6.6, 6, -1);
+  c.fill();
+  box(c, -9, -1.6, 18, 6.6, 2);
+  c.fill();
+  for (const x of [-5.6, 5.6]) {
+    box(c, x - 1.7, 3.5, 3.4, 4, 1);
+    c.fill();
+  }
+  c.fillStyle = cut;
+  line(c, -4.2, -1.6, -2.8, -5, 2.8, -5, 4.2, -1.6);
+  c.fill();
+  for (const x of [-6, 6]) {
+    disc(c, x, 1.6, 1.4);
+    c.fill();
+  }
+};
+
 /** By the place's icon (see LANDMARKS). */
 const BADGES: Record<string, { color: string; draw: Picture }> = {
   // The casino: a poker chip.
@@ -140,24 +159,21 @@ const BADGES: Record<string, { color: string; draw: Picture }> = {
       c.stroke();
     },
   },
-  '🚗': {
-    color: '#1c8fc4',
+  '🚗': { color: '#1c8fc4', draw: car },
+  // Your own car, and someone else out driving theirs.
+  '🚙': { color: '#d98a00', draw: car },
+  '🚘': { color: '#4a55d8', draw: car },
+  // The mod shop: a wrench.
+  '🔧': {
+    color: '#5b4a8a',
     draw(c, cut) {
-      line(c, -6, -1, -3.8, -6.6, 3.8, -6.6, 6, -1);
+      c.rotate(Math.PI / 4);
+      box(c, -1.9, -4, 3.8, 14, 1.9);
       c.fill();
-      box(c, -9, -1.6, 18, 6.6, 2);
+      disc(c, 0, -5.4, 5);
       c.fill();
-      for (const x of [-5.6, 5.6]) {
-        box(c, x - 1.7, 3.5, 3.4, 4, 1);
-        c.fill();
-      }
       c.fillStyle = cut;
-      line(c, -4.2, -1.6, -2.8, -5, 2.8, -5, 4.2, -1.6);
-      c.fill();
-      for (const x of [-6, 6]) {
-        disc(c, x, 1.6, 1.4);
-        c.fill();
-      }
+      c.fillRect(-1.8, -11, 3.6, 6);
     },
   },
   '🅿️': {

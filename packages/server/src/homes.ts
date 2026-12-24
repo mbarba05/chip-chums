@@ -27,6 +27,7 @@ import {
   curbSpots,
   doorstep,
   dressedIn,
+  forSale,
   furniture,
   homeArea,
   homeOrigin,
@@ -269,6 +270,7 @@ export class HomeKeeper {
     if (m.type === 'homeBuy') {
       const house = houseById(m.houseId);
       if (!house) return no('No such house');
+      if (!forSale(house)) return no('This one’s not for sale: someone lives here');
       if (!account.id) return no('Sign in to buy a house');
       if (session.homeOf || !near(session, doorstep(house, 'door'), HOME_REACH))
         return no('Walk up to the front door first', 'too_far');
@@ -451,7 +453,7 @@ export class HomeKeeper {
     this.refresh(session.id);
   }
 
-  /** Put the car you're driving away in your garage, yours or stolen (and go in with it). */
+  /** Put the car you're driving away in your garage (and go in with it). */
   private park(session: Session, home: Home | null): void {
     const no = (why: string) => this.host.fail(session, 'illegal_action', why);
     const house = home && houseById(home.houseId);

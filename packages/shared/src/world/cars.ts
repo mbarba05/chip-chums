@@ -16,6 +16,7 @@ import {
   POST_OFFICE_MOUTH,
   POST_OFFICE_YARD,
   MAPLE_LANE,
+  MOD_SHOP_BAY,
   OAK_STREET,
   SIDE_STREET_AREAS,
   ROAD,
@@ -156,6 +157,7 @@ export const DRIVE_AREAS: Rect[] = [
   { minX: -TOWN_EDGE, maxX: TOWN_EDGE, minZ: STREET.minZ, maxZ: STREET.maxZ },
   ...SIDE_STREET_AREAS,
   VALET_LOT,
+  MOD_SHOP_BAY,
   SPEEDWAY_GATE,
   SPEEDWAY_NORTH_GATE,
   SPEEDWAY,
@@ -464,9 +466,12 @@ export const HOME_CARS: typeof STREET_CARS = HOUSES.flatMap((house, i) => {
   ];
 });
 
-/** Where your own car is parked when you arrive: along the near curb, outside the dealership. */
+/**
+ * Where your own car is parked when you arrive: along the near curb, outside the dealership
+ * (and not across the mod shop's way in).
+ */
 export const PARKING_SPOTS: Array<{ x: number; z: number; rotY: number }> = [
-  50, 56, 68, 74, 80, 86, 92, 38,
+  50, 56, 68, 74, 80, 44, 38, 62,
 ].map((x) => ({ x, z: ROAD.minZ + 1.3, rotY: -Math.PI / 2 }));
 
 // ------------------------------------------------------------------ owning cars
@@ -476,7 +481,7 @@ export interface OwnedCar {
   id: string;
   model: CarModelId;
   color: string;
-  /** Stolen, then kept: worth no more to sell than its plates cost. */
+  /** Stolen, then given new plates: worth no more to sell than they cost. */
   stolen?: true;
 }
 
@@ -489,7 +494,7 @@ export interface Garage {
 export const emptyGarage = (): Garage => ({ cars: [], active: null });
 /** The most cars one account can own. */
 export const MAX_GARAGE = 6;
-/** Keeping a car you stole (parking it in your own garage): new plates, by what it's worth. */
+/** Keeping a car you stole: new plates for it at the mod shop, by what it's worth. */
 export const platesPrice = (model: CarModelId): number => Math.round(CAR_MODELS[model].price / 4);
 /** What selling a car gives you: half its price, or for a stolen one just what its plates cost. */
 export const carResale = (car: Pick<OwnedCar, 'model' | 'stolen'>): number =>

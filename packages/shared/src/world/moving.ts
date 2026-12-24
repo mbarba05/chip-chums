@@ -12,7 +12,7 @@
  * with things in the back breaks something and takes some off the bonus. Three moves make
  * a shift; then the truck goes back to the post office.
  */
-import { HOUSES, OAK_STREET, LANE_ROAD, type House } from './layout';
+import { HOUSES, OAK_STREET, LANE_ROAD, forSale, type House } from './layout';
 import { CAR_HALF_WIDTH, CAR_MODELS } from './cars';
 
 interface Point {
@@ -111,7 +111,7 @@ export function pickMove(
   pick: (n: number) => number,
   not?: string,
 ): { family: string; from: string; to: string; items: MoveItem[] } {
-  const pool = HOUSES.filter((h) => h.id !== not);
+  const pool = HOUSES.filter((h) => forSale(h) && h.id !== not);
   const from = pool[pick(pool.length)]!;
   const others = pool.filter((h) => h !== from);
   const to = others[pick(others.length)]!;
