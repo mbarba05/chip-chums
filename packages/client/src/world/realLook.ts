@@ -11,6 +11,7 @@
 import {
   CASINO_FLOOR,
   ROAD,
+  SHOP_DEPTH,
   STOREFRONTS,
   STOREFRONT_WIDTH,
   STOREFRONT_Z,
@@ -41,6 +42,7 @@ import {
 } from '../style/finish';
 import { FUR_REACH, coatFor, critterMaterial, setCoats } from '../style/critter';
 import { mergeStatic } from '../style/merge';
+import { OPEN_FRONTS, buildFacades } from './facades';
 import { buildSconces } from './sconces';
 import {
   assetUrl,
@@ -150,6 +152,7 @@ export class RealLook {
   /** The lamps indoors, and the lights that go round them (see moveRoomLights). */
   private readonly lamps: THREE.PointLight[] = [];
   private readonly roomLights: THREE.SpotLight[] = [];
+  private openFronts: THREE.Object3D | null = null;
   /** 0 somewhere bright (the food court, a shop) → 1 under the casino's chandeliers. */
   private mood = 1;
   /** Stand-ins indoors: they reflect the casino, not the sunset. */
@@ -373,6 +376,8 @@ export class RealLook {
     this.light(this.outdoors);
     this.aim(outside);
     this.moveLamps(you);
+    if (this.openFronts)
+      this.openFronts.visible = !(you.z > STOREFRONT_Z && you.z < STOREFRONT_Z + SHOP_DEPTH);
     this.moveRoomLights(camera, dt);
     // Changing floors turns the canopy's lamp off, and the number of lights mustn't change.
     for (const l of this.canopyLights) l.light.visible = true;
@@ -560,6 +565,9 @@ export class RealLook {
       this.extra(this.displayCars(cars), street);
       this.extra(this.streetPaint(), street);
       this.extra(this.shopTrim(), street);
+      const facades = buildFacades();
+      this.openFronts = facades.getObjectByName(OPEN_FRONTS) ?? null;
+      this.extra(facades, street);
       this.extra(this.lampLight(), street);
     }
     this.extra(buildSconces(root, CASINO_FLOOR), root);

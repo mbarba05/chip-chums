@@ -890,20 +890,20 @@ function addShops(g: THREE.Group, frontZ: number): ShopModel[] {
         c.textAlign = 'center';
         c.textBaseline = 'middle';
         c.fillStyle = ink;
-        c.fillText('COMING SOON', 0, 2);
+        c.fillText('COMING SOON', 0, 2, 166); // squeezed to fit its sign
         c.restore();
       });
       addMesh(
         g,
         new THREE.PlaneGeometry(5.4, 3.2),
-        noOutline(finish(new THREE.MeshBasicMaterial({ map: window }), 'paint')),
+        noOutline(finish(new THREE.MeshBasicMaterial({ map: window }), 'hidden')),
         {
           x: x - 1.8,
           y: 2.4,
           z: frontZ - 0.02,
         },
       ).rotation.y = Math.PI;
-      addMesh(g, new THREE.PlaneGeometry(1.8, 3.2), noOutline(toon('#3a2850')), {
+      addMesh(g, new THREE.PlaneGeometry(1.8, 3.2), noOutline(finish(toon('#3a2850'), 'hidden')), {
         x: doorX,
         y: 1.6,
         z: frontZ - 0.02,

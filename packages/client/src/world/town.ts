@@ -1139,10 +1139,15 @@ function addHouse(g: THREE.Group, house: House): void {
   });
   // The front: door, windows, a step and a little porch light.
   const front = depth / 2 + 0.02;
-  const door = addMesh(h, new THREE.PlaneGeometry(1.5, 2.6), noOutline(toon('#5a3420')), {
-    x: front,
-    y: 1.3,
-  });
+  const door = addMesh(
+    h,
+    new THREE.PlaneGeometry(1.5, 2.6),
+    noOutline(finish(toon('#5a3420'), 'hidden')),
+    {
+      x: front,
+      y: 1.3,
+    },
+  );
   door.rotation.y = Math.PI / 2;
   const knob = addMesh(h, new THREE.SphereGeometry(0.08, 8, 6), toon(PALETTE.gold), {
     x: front + 0.04,
@@ -1151,9 +1156,11 @@ function addHouse(g: THREE.Group, house: House): void {
   });
   knob.castShadow = false;
   const glow = noOutline(new THREE.MeshBasicMaterial({ color: '#ffe7a0' }));
+  // The realistic look has rooms behind its windows, and doors with panels (facades.ts).
+  const pane = finish(noOutline(new THREE.MeshBasicMaterial({ color: '#ffe7a0' })), 'hidden');
   for (const wz of [-2.8, 2.8]) {
     if (onGarageSide(wz)) continue;
-    const win = addMesh(h, new THREE.PlaneGeometry(1.8, 1.4), glow, {
+    const win = addMesh(h, new THREE.PlaneGeometry(1.8, 1.4), pane, {
       x: front + 0.025, // proud of the frame behind it
       y: 2.6,
       z: wz,
@@ -1220,7 +1227,7 @@ function addHouse(g: THREE.Group, house: House): void {
   const plate = addMesh(
     h,
     new THREE.PlaneGeometry(0.55, 0.55),
-    noOutline(new THREE.MeshBasicMaterial({ map: number, transparent: true })),
+    noOutline(finish(new THREE.MeshBasicMaterial({ map: number, transparent: true }), 'paint')),
     { x: front + 0.01, y: 2.95 },
   );
   plate.rotation.y = Math.PI / 2;
