@@ -54,6 +54,8 @@ import {
   RANGE_LOT,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
+import { bunkerParts, bunkerTargets } from './bunkers';
+import { firstHit, splatMaterial, splatOn } from './paintSplat';
 import { finish, plant } from '../style/finish';
 import { mergeStatic } from '../style/merge';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
@@ -258,87 +260,32 @@ function addPaintball(g: THREE.Group): void {
       z: PAINT_DESK.z - 0.92,
     });
   // The bunkers, each with a few old splats on it.
-  const splats = ['#e8414b', '#4b8bff', '#ffc83d', '#7be08a', '#ff7aa8', '#b07be0'].map((c) =>
-    noOutline(toon(c)),
-  );
-  let n = 0;
-  const splat = (x: number, y: number, z: number, face: number, size: number) => {
-    const m = addMesh(g, new THREE.CircleGeometry(size, 7), splats[n++ % splats.length]!, {
-      x,
-      y,
-      z,
-    });
-    m.rotation.y = face;
-    m.castShadow = false;
-  };
-  for (const b of PAINT_BUNKERS) {
-    const seed = Math.abs(Math.round(b.x * 7 + b.z * 13));
-    if (b.kind === 'wall') {
-      const along = b.along === 'x';
-      addMesh(
-        g,
-        new THREE.BoxGeometry(along ? b.length : 1, 1.5, along ? 1 : b.length),
-        toon('#c9a06a'),
-        {
-          x: b.x,
-          y: 0.75,
-          z: b.z,
-        },
-      ).userData.blocker = true;
-      for (const sgn of [-1, 1])
-        splat(
-          b.x + (along ? ((seed % 5) - 2) * 0.5 : sgn * 0.51),
-          0.5 + (seed % 3) * 0.3,
-          b.z + (along ? sgn * 0.51 : ((seed % 5) - 2) * 0.5),
-          along ? (sgn > 0 ? 0 : Math.PI) : sgn > 0 ? Math.PI / 2 : -Math.PI / 2,
-          0.25,
-        );
-      continue;
+  for (const b of PAINT_BUNKERS)
+    for (const { geometry, color, x, y, z, rotY } of bunkerParts(b)) {
+      const mesh = addMesh(g, geometry, toon(color), { x, y, z });
+      mesh.rotation.y = rotY;
+      if (b.kind === 'wall') mesh.userData.blocker = true;
     }
-    const color = ['#e8414b', '#4b8bff', '#ffc83d', '#3cc6c0'][seed % 4]!;
-    if (b.kind === 'can') {
-      addMesh(g, new THREE.CylinderGeometry(b.r, b.r, 2, 20), toon(color), {
-        x: b.x,
-        y: 1,
-        z: b.z,
-      });
-      addMesh(
-        g,
-        new THREE.SphereGeometry(b.r, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2),
-        toon(color),
-        {
-          x: b.x,
-          y: 2,
-          z: b.z,
-        },
+  const colors = ['#e8414b', '#4b8bff', '#ffc83d', '#7be08a', '#ff7aa8', '#b07be0'];
+  let seed = 5;
+  const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  for (const [n, b] of PAINT_BUNKERS.entries()) {
+    const targets = bunkerTargets([b]);
+    for (let i = 0; i < 4; i++) {
+      // Thrown at it from somewhere round about.
+      const a = (i + random()) * (Math.PI / 2);
+      const aside = b.kind === 'wall' ? (random() - 0.5) * (b.length - 1) : 0;
+      const at = new THREE.Vector3(
+        b.x + (b.kind === 'wall' && b.along === 'x' ? aside : 0),
+        0.45 + random() * 0.6,
+        b.z + (b.kind === 'wall' && b.along === 'z' ? aside : 0),
       );
-      addMesh(g, new THREE.CylinderGeometry(b.r + 0.02, b.r + 0.02, 0.3, 20), toon('#ffffff'), {
-        x: b.x,
-        y: 1.2,
-        z: b.z,
-      });
-    } else if (b.kind === 'wedge') {
-      addMesh(g, new THREE.ConeGeometry(b.r + 0.3, 2, 3), toon(color), {
-        x: b.x,
-        y: 1,
-        z: b.z,
-      }).rotation.y = seed;
-    } else {
-      addMesh(g, new THREE.CylinderGeometry(b.r, b.r, 1.1, 14), toon('#4b6a9a'), {
-        x: b.x,
-        y: 0.55,
-        z: b.z,
-      });
-      addMesh(g, new THREE.CylinderGeometry(b.r + 0.02, b.r + 0.02, 0.08, 14), toon('#2a3a5a'), {
-        x: b.x,
-        y: 0.75,
-        z: b.z,
-      });
-    }
-    for (let i = 0; i < 2; i++) {
-      const a = seed + i * 2.4;
-      const rr = b.kind === 'wedge' ? b.r * 0.75 : b.r + 0.02;
-      splat(b.x + Math.sin(a) * rr, 0.6 + i * 0.5, b.z + Math.cos(a) * rr, a, 0.22);
+      const out = new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
+      const hit = firstHit(targets, at.clone().addScaledVector(out, 5), out.clone().negate(), 5);
+      const splat = hit && splatOn(targets, hit.point, hit.normal, 0.5 + random() * 0.35, random);
+      if (!splat) continue;
+      const mesh = addMesh(g, splat, splatMaterial(colors[(n + i) % colors.length]!));
+      mesh.castShadow = false;
     }
   }
 }

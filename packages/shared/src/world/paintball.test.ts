@@ -56,16 +56,18 @@ describe('a paintball in three dimensions', () => {
   it('lets a ball past the slope of a wedge, but not through it', () => {
     const wedge = { x: from.x + 4, z: from.z, r: 1, h: 2, tip: 2 };
     const beside = { ...wedge, z: from.z + 0.7 };
-    expect(paintRay(from, east, [target(8)], [wedge]).hit).toBeNull();
-    expect(paintRay(from, east, [target(8)], [beside]).hit).toBe('them');
+    expect(paintRay(from, east, [target(8)], [wedge], 0, 1.2).hit).toBeNull();
+    expect(paintRay(from, east, [target(8)], [beside], 0, 1.2).hit).toBe('them');
   });
 
   it('clears a low bunker when aimed high enough, but not a tall one', () => {
     const barrel = { x: from.x + 4, z: from.z, r: 0.6, h: 1.1 };
     const can = { ...barrel, h: 2.6 };
-    // Level from standing eyes (1.55 m) clears a barrel; crouched (0.95 m) it doesn't.
+    // Level from standing eyes clears something a crouched critter can't see over.
+    const chest = { ...barrel, h: (PAINT_EYE + PAINT_EYE_CROUCHED) / 2 };
     expect(paintRay(from, east, [target(8)], [barrel]).hit).toBe('them');
-    expect(paintRay(from, east, [target(8)], [barrel], 0, PAINT_EYE_CROUCHED).end.x).toBeLessThan(
+    expect(paintRay(from, east, [target(8)], [chest]).hit).toBe('them');
+    expect(paintRay(from, east, [target(8)], [chest], 0, PAINT_EYE_CROUCHED).end.x).toBeLessThan(
       from.x + 4,
     );
     expect(paintRay(from, east, [target(8)], [can]).hit).toBeNull();

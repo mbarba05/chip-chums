@@ -146,9 +146,12 @@ function rayCone(
 
 /** Crouched, you're a smaller target. */
 export const PAINT_CROUCH_RADIUS = 0.6;
-/** Where a ball leaves from (your eyes: the crosshair), standing and crouched. */
-export const PAINT_EYE = 1.55;
-export const PAINT_EYE_CROUCHED = 0.95;
+/**
+ * Where a ball leaves from (your eyes: the crosshair), standing and crouched: as high as a
+ * critter's eyes are drawn, and crouched, just over the low walls.
+ */
+export const PAINT_EYE = 2.05;
+export const PAINT_EYE_CROUCHED = 1.6;
 /** How tall a player is to a ball, standing and crouched: the top of the head, ears not counted. */
 export const PAINT_BODY = 2.35;
 export const PAINT_BODY_CROUCHED = 2;

@@ -141,6 +141,7 @@ export function buildPistol(): { group: THREE.Group; slide: THREE.Object3D } {
  */
 export function buildMarker(color = '#3cc6c0'): THREE.Group {
   const g = new THREE.Group();
+  g.userData.marker = true;
   // The hopper: an egg on its side, off to the right, on a short feed neck.
   const egg = (r: number, y: number) =>
     new THREE.SphereGeometry(r, 18, 12).scale(0.72, 0.72, 1.35).translate(-0.05, y, -0.02);
