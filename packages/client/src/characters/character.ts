@@ -11,12 +11,11 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE, addMesh, noOutline, toon } from '../style/toon';
 import { finish } from '../style/finish';
 import { trimShadows } from '../style/detail';
+import { addFacialHair, addHair, baldUnderHair } from './hair';
 import { SPECIES_PARTS, bellyColor, type AccessoryId, type SpeciesParts } from './parts';
 import {
   FIT_SCALE,
   addEyewear,
-  addFacialHair,
-  addHair,
   addHat,
   addTopDetails,
   naturalHair,
@@ -203,6 +202,7 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
   body.add(head);
   const skull = new THREE.SphereGeometry(0.58, 40, 28);
   if (parts.marking === 'mask') baldUnderMask(skull);
+  baldUnderHair(skull, look.hair ?? 'none');
   addMesh(head, skull, fur);
   addSnout(head, parts, belly);
   if (parts.marking === 'mask') {
@@ -266,6 +266,7 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
         y: 0.45 + 0.05 * k,
       });
       ear.rotation.z = -side * 0.4;
+      ear.name = 'ear';
       // No ear casts a shadow: with the sun low, they fall on the head and look like eyes.
       ear.castShadow = false;
       // Pink inside, and dark tips on a fox.
@@ -276,10 +277,10 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
       if (parts.earTips) {
         addMesh(
           ear,
-          new THREE.ConeGeometry(0.09 * k, 0.16 * k, 10),
+          new THREE.ConeGeometry(0.125 * k, 0.2 * k, 12),
           finish(toon(parts.earTips), 'fur'),
           {
-            y: 0.13 * k,
+            y: 0.135 * k,
           },
         ).castShadow = false;
       }
@@ -305,6 +306,7 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
         },
       );
       ear.scale.set(parts.earSize, parts.earSize, 0.55 * parts.earSize);
+      ear.name = 'ear';
       ear.castShadow = false;
     }
   }
@@ -334,7 +336,7 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
   // From the shops in town: hair first, so a hat can sit on top of it.
   const hair = look.hair ?? 'none';
   const hairColor = look.hairColor ?? naturalHair(look.fur);
-  addHair(head, hair, hairColor);
+  addHair(head, hair, hairColor, look.hat);
   addFacialHair(head, look.facial ?? 'none', hairColor, parts.snout);
   addEyewear(head, eyewear, look.eyewearColor);
   addHat(head, look.hat ?? 'none', look.hatColor, hair);

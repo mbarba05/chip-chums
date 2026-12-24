@@ -58,6 +58,8 @@ const rim = (strength: number) => /* glsl */ `
 
 type Patch = Partial<Record<'vertex' | 'color' | 'uniforms' | 'attributes', string>> & {
   rim?: number;
+  /** Hair's shine: a soft band of light where it curves toward the light above you. */
+  shine?: boolean;
   values?: Record<string, THREE.IUniform>;
 };
 function patched<T extends THREE.Material>(m: T, name: string, p: Patch): T {
@@ -75,6 +77,13 @@ function patched<T extends THREE.Material>(m: T, name: string, p: Patch): T {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${COMMON}${p.uniforms ?? ''}`)
       .replace('#include <map_fragment>', `#include <map_fragment>\n${p.color ?? ''}`);
+    if (p.shine)
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `float gleam = pow(clamp(dot(normal, normalize(vec3(0.15, 0.72, 0.68))), 0.0, 1.0), 9.0);
+        outgoingLight += (outgoingLight + 0.035) * gleam * (0.25 + 1.4 * strands);
+        #include <opaque_fragment>`,
+      );
     if (p.rim)
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <opaque_fragment>',
@@ -137,6 +146,19 @@ const coat = (color: THREE.Color, length: number, scale: number) =>
     rim: 0.6,
   });
 
+/** Locks of hair (see characters/hair.ts): fine strands running along each one. */
+const hair = (color: THREE.Color, side: THREE.Side) =>
+  patched(new THREE.MeshLambertMaterial({ color, side, vertexColors: true }), 'hair', {
+    uniforms: 'varying vec2 vLock;',
+    vertex: 'vLock = uv;',
+    color: /* glsl */ `
+      float strands = noise21(vec2(vLock.x * 26.0, vLock.y * 2.5)) * 0.65 +
+        noise21(vec2(vLock.x * 61.0, vLock.y * 4.0 + 9.0)) * 0.35;
+      diffuseColor.rgb = (diffuseColor.rgb + 0.012) * (0.45 + 1.1 * strands);`,
+    shine: true,
+    rim: 0.35,
+  });
+
 const cloth = (color: THREE.Color, side: THREE.Side) =>
   patched(new THREE.MeshLambertMaterial({ color, side }), 'cloth', {
     color: /* glsl */ `
@@ -177,6 +199,8 @@ export function critterMaterial(m: THREE.Material): THREE.Material | undefined {
   switch (kind) {
     case 'fur':
       return shared(key, () => skin(color.clone(), side));
+    case 'hair':
+      return shared(key, () => hair(color.clone(), side));
     case 'cloth':
       return shared(key, () => cloth(color.clone(), side));
     case 'gloss':

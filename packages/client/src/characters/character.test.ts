@@ -1,4 +1,4 @@
-import { SPECIES, TOPS } from '@chip-chums/shared';
+import { HAIRSTYLES, SPECIES, TOPS } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { buildCharacter } from './character';
@@ -52,16 +52,31 @@ describe('the wardrobe', () => {
     },
   );
 
-  it('builds a beard from chunks, not one smooth shell', () => {
-    const plain = buildCharacter({ species: 'cat', fur: '#ff9f3a', outfit: '#3cc6c0' });
+  it('builds a beard from many separate locks, not one smooth shell', () => {
     const bearded = buildCharacter({
       species: 'cat',
       fur: '#ff9f3a',
       outfit: '#3cc6c0',
       facial: 'beard',
     });
-    expect(bearded.head.children.length - plain.head.children.length).toBeGreaterThan(12);
+    const beard = bearded.head.getObjectByName('facial-hair') as THREE.Mesh;
+    expect(beard.geometry.userData.locks).toBeGreaterThan(100);
   });
+
+  it.each(HAIRSTYLES.filter((h) => h !== 'none'))(
+    'grows %s out of the head, clear of the eyes',
+    (hair) => {
+      const rig = buildCharacter({ species: 'cat', fur: '#ff9f3a', outfit: '#3cc6c0', hair });
+      const p = (rig.head.getObjectByName('hair') as THREE.Mesh).geometry.getAttribute('position');
+      let inEyes = 0;
+      for (let i = 0; i < p.count; i++) {
+        const [x, y, z] = [Math.abs(p.getX(i)), p.getY(i), p.getZ(i)];
+        expect(Number.isFinite(x + y + z)).toBe(true);
+        if (z > 0.5 && Math.hypot(x - 0.21, y - 0.1) < 0.1) inEyes++;
+      }
+      expect(inEyes).toBe(0);
+    },
+  );
 });
 
 describe('buildCharacter', () => {
