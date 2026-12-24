@@ -12,7 +12,7 @@ import { PALETTE, addMesh, noOutline, toon } from '../style/toon';
 import { finish } from '../style/finish';
 import { trimShadows } from '../style/detail';
 import { mergePieces } from '../style/merge';
-import { ARM_OUT, ELBOW_REST, HIP, SHIN, THIGH, cadence, strideAt } from './gait';
+import { ARM_OUT, ELBOW_REST, HIP, SHIN, THIGH, cadence, mannerOf, strideAt } from './gait';
 import { addFacialHair, addHair, baldUnderHair } from './hair';
 import { SPECIES_PARTS, bellyColor, type AccessoryId, type SpeciesParts } from './parts';
 import {
@@ -413,6 +413,7 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
   let sitLift = 0;
   /** Where in the stride it is, and when it last took part of one. */
   let step = phase;
+  const manner = mannerOf(`${look.species}|${look.fur}|${look.outfit}|${look.hair ?? ''}`);
   let steppedAt = 0;
   const tip = new THREE.Quaternion();
   const aim = new THREE.Vector3();
@@ -574,10 +575,10 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
       }
       if (speed > 0.05) {
         // Only moving uses up time here, as some callers pose the body twice in a frame.
-        step += cadence(speed) * Math.min(0.1, Math.max(0, time - steppedAt));
+        step += cadence(speed, manner) * Math.min(0.1, Math.max(0, time - steppedAt));
         steppedAt = time;
       }
-      const stride = strideAt(step, speed);
+      const stride = strideAt(step, speed, manner);
       stride.legs.forEach((l, i) => {
         legs[i]!.rotation.x = l.hip;
         knees[i]!.rotation.x = l.knee;
@@ -586,19 +587,24 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
       // Standing about: breathing, and shifting from foot to foot.
       const idle = 1 - Math.min(speed, 1);
       const breath = Math.sin(time * 2 + phase) * idle;
+      const hang = ARM_OUT * lerp(manner.wide, 1, idle);
       arms.forEach((arm, i) => {
         const side = i ? 1 : -1;
-        arm.rotation.set(stride.arms[i]! + 0.03 * breath, 0, side * (ARM_OUT + 0.015 * breath));
+        arm.rotation.set(stride.arms[i]! + 0.03 * breath, 0, side * (hang + 0.015 * breath));
         elbows[i]!.rotation.set(stride.elbows[i]!, 0, 0);
       });
-      body.position.set(stride.sway, 0.012 * breath, 0);
-      body.rotation.set(0, stride.twist, Math.sin(time * 0.7 + phase) * 0.02 * idle);
+      body.position.set(stride.sway, 0.012 * breath + stride.bounce, 0);
+      body.rotation.set(0, stride.twist, Math.sin(time * 0.7 + phase) * 0.02 * idle + stride.roll);
       lean(stride.lean);
 
       // Emotes play on top of the walk/idle pose, then everything resets.
       pose.position.y = stride.lift;
       // Looking where it's going, whatever the shoulders are doing.
-      head.rotation.set(0 - stride.lean * 0.6, 0 - stride.twist, 0);
+      head.rotation.set(
+        0 + stride.nod - stride.lean * 0.6,
+        0 - stride.twist,
+        0 - stride.roll * 0.7,
+      );
       const g = gesture && time - gesture.start < GESTURE_SECONDS[gesture.kind] ? gesture : null;
       if (g) {
         const t = (time - g.start) / GESTURE_SECONDS[g.kind];
