@@ -23,6 +23,7 @@ import { Kit, plainStuffs, seeded, type Stuff } from '../style/kit';
 import { plain, surface } from '../style/realMaterials';
 import { buildPanes, type Pane } from '../style/rooms';
 import { FONT, canvasTexture } from '../style/toon';
+import { onParkPath, pathEdges } from './parkPaths';
 import { PARK_SIGN_Y } from './town';
 
 type Materials = Record<Stuff, THREE.Material>;
@@ -716,18 +717,8 @@ function tufts(): THREE.InstancedMesh {
   const shape = new THREE.BufferGeometry();
   shape.setAttribute('position', new THREE.Float32BufferAttribute(blades, 3));
   shape.setAttribute('normal', new THREE.Float32BufferAttribute(up, 3));
-  const gateX = (PARK_GATE.minX + PARK_GATE.maxX) / 2;
-  const pondWay = new THREE.Vector2(POND.x - FOUNTAIN.x, POND.z - FOUNTAIN.z).normalize();
-  const clear = (x: number, z: number) => {
-    const away = new THREE.Vector2(x - FOUNTAIN.x, z - FOUNTAIN.z);
-    const alongPond = away.dot(pondWay);
-    return (
-      away.length() > FOUNTAIN.r + 4.4 &&
-      Math.hypot(x - POND.x, z - POND.z) > POND.r + 0.7 &&
-      !(Math.abs(x - gateX) < 1.8 && z < FOUNTAIN.z) &&
-      !(alongPond > 0 && alongPond < 21 && Math.abs(away.cross(pondWay)) < 1.5)
-    );
-  };
+  const clear = (x: number, z: number) =>
+    !onParkPath(x, z, 0.15) && Math.hypot(x - POND.x, z - POND.z) > POND.r + 0.7;
   const spots: THREE.Matrix4[] = [];
   for (let i = 0; i < 2600; i++) {
     // Thicker round the trees and the pond.
@@ -741,6 +732,16 @@ function tufts(): THREE.InstancedMesh {
     spots.push(
       new THREE.Matrix4()
         .makeRotationY(a)
+        .scale(new THREE.Vector3(s, s, s))
+        .setPosition(x, 0, z),
+    );
+  }
+  // And all along the edges of the paths, where nobody treads.
+  for (const { x, z } of pathEdges(520, random)) {
+    const s = 0.4 + random() * 0.6;
+    spots.push(
+      new THREE.Matrix4()
+        .makeRotationY(random() * 6)
         .scale(new THREE.Vector3(s, s, s))
         .setPosition(x, 0, z),
     );

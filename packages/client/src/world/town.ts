@@ -57,10 +57,12 @@ import { bunkerParts, bunkerTargets } from './bunkers';
 import { firstHit, splatMaterial, splatOn } from './paintSplat';
 import { finish, plant } from '../style/finish';
 import { mergeStatic } from '../style/merge';
+import { seeded } from '../style/kit';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { buildDisplayCar } from './carFleet';
 import { HEART_SPAN, HEART_TREE, buildCarving } from './carving';
 import { addModShop } from './modShop';
+import { parkPaths, pathEdges } from './parkPaths';
 import { addJobBoard } from './valetLot';
 
 export interface Town {
@@ -1109,22 +1111,20 @@ function addPark(g: THREE.Group, layout: AreaLayout): void {
   // Paths: from the gate to the fountain, then round it and out to the pond.
   const path = noOutline(toon('#c9b98f'));
   const gateX = (PARK_GATE.minX + PARK_GATE.maxX) / 2;
-  flat(g, 3, FOUNTAIN.z - PARK_GATE.minZ, path, gateX, (PARK_GATE.minZ + FOUNTAIN.z) / 2, 0.006);
-  const ring = new THREE.Mesh(new THREE.RingGeometry(FOUNTAIN.r + 1.2, FOUNTAIN.r + 4.2, 40), path);
-  ring.rotation.x = -Math.PI / 2;
-  ring.position.set(FOUNTAIN.x, 0.007, FOUNTAIN.z);
-  g.add(ring);
-  const toPond = new THREE.Vector2(POND.x - FOUNTAIN.x, POND.z - FOUNTAIN.z);
-  const pondPath = flat(
-    g,
-    2.4,
-    toPond.length(),
-    path,
-    (POND.x + FOUNTAIN.x) / 2,
-    (POND.z + FOUNTAIN.z) / 2,
-    0.006,
-  );
-  pondPath.rotation.z = Math.atan2(toPond.x, toPond.y);
+  for (const { geometry, y } of parkPaths()) addMesh(g, geometry, path, { y }).castShadow = false;
+  // Stones kicked to the edges, half sunk in.
+  const random = seeded(12);
+  const stones = ['#a39a8b', '#8d8478', '#b8ad9a'].map((c) => finish(toon(c), 'concrete'));
+  pathEdges(64, random).forEach(({ x, z }, i) => {
+    const r = 0.04 + random() ** 2 * 0.09;
+    const stone = addMesh(g, new THREE.IcosahedronGeometry(r, 0), noOutline(stones[i % 3]!), {
+      x,
+      y: r * 0.25,
+      z,
+    });
+    stone.scale.set(1.3, 0.75, 1);
+    stone.rotation.y = random() * 6;
+  });
 
   addFountain(g);
   addPond(g);
