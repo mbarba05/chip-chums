@@ -8,12 +8,15 @@
 import {
   BAY_REACH,
   CAR_MODELS,
+  DISHES,
+  FRIDGE,
   GARAGE_REACH,
   HOMES_FROM,
   HOME_BAYS,
   HOME_DOOR,
   HOME_GARAGE_DOOR,
   HOME_REACH,
+  KITCHEN,
   MAX_OF_ONE,
   OUTFIT_SLOTS,
   REDECORATE_PRICE,
@@ -37,6 +40,7 @@ import {
   outfitOf,
   resale,
   roomier,
+  servingId,
   tradeIn,
   wayOut,
   type AreaLayout,
@@ -62,6 +66,8 @@ export interface HomeHost {
   cars: CarLot;
   /** Tell the lobby how a player is (drunk, asleep). */
   status(session: Session): void;
+  /** Put something to eat in their paw. */
+  serve(session: Session, from: string, item: string): void;
   /** Back to full health. */
   rested(session: Session): void;
 }
@@ -308,6 +314,25 @@ export class HomeKeeper {
       return this.refresh(at);
     }
 
+    if (m.type === 'homeSnack') {
+      if (!this.at(session, 'snack')) return no('Walk up to a fridge first', 'too_far');
+      if (!FRIDGE.menu.some((i) => i.id === m.item)) return no('There’s none of that');
+      if (session.drink || session.food) return no('Your paws are full: finish that first');
+      return this.host.serve(session, FRIDGE.id, m.item);
+    }
+    if (m.type === 'homeCook') {
+      const dish = DISHES.find((d) => d.id === m.dish);
+      if (!this.at(session, 'cook')) return no('Walk up to a kitchen first', 'too_far');
+      if (!dish) return no('Nobody knows how to make that');
+      if (session.drink || session.food) return no('Your paws are full: finish that first');
+      if (account.cash < dish.cost)
+        return no(`The ingredients cost ${dish.cost} cash`, 'insufficient_chips');
+      account.cash -= dish.cost;
+      account.markDirty();
+      this.host.log(session, -dish.cost);
+      return this.host.serve(session, KITCHEN.id, servingId(dish.id, m.how));
+    }
+
     // Everything else is for the owner, at home.
     if (!home || session.homeOf !== session.id) return no('You have to be at home for that');
     switch (m.type) {
@@ -377,9 +402,9 @@ export class HomeKeeper {
     this.refresh(session.id);
   }
 
-  /** Beside a bed or a wardrobe in this home. */
+  /** Beside something that does this, in the home they're in. */
   private at(session: Session, use: HomeUse): boolean {
-    const view = this.look(session.id)?.view;
+    const view = session.homeOf ? this.look(session.homeOf)?.view : undefined;
     return !!view && homeUses(view).some((u) => u.use === use && near(session, u, USE_REACH));
   }
 

@@ -7,6 +7,7 @@
  * at a time, F for a bite or held down to keep eating till it's gone.
  */
 
+import { FRIDGE, KITCHEN } from './homeFood';
 import { MART_STALL } from './mart';
 
 export interface FoodItem {
@@ -122,7 +123,14 @@ export const FOOD_STALLS: FoodStall[] = [
   },
 ];
 
+/** Anything you can be handed, wherever it's from: a stall, the mart, or your own kitchen. */
 export const findFood = (stall: string, item: string) => {
-  const s = [...FOOD_STALLS, MART_STALL].find((x) => x.id === stall);
+  const from: Array<Pick<FoodStall, 'id' | 'name' | 'menu'>> = [
+    ...FOOD_STALLS,
+    MART_STALL,
+    FRIDGE,
+    KITCHEN,
+  ];
+  const s = from.find((x) => x.id === stall);
   return s ? { stall: s, item: s.menu.find((i) => i.id === item) } : undefined;
 };

@@ -15,6 +15,7 @@ import {
   CAR_MODELS,
   CAR_REACH,
   MAX_GARAGE,
+  carResale,
   PARKING_SPOTS,
   STOLEN_CAR_KEEP_MS,
   STOLEN_CAR_RETURN_MS,
@@ -99,6 +100,7 @@ type CarMessage = Extract<
       | 'theftResult'
       | 'buyCar'
       | 'useCar'
+      | 'sellCar'
       | 'joinRace'
       | 'leaveRace'
       | 'startJob'
@@ -429,6 +431,8 @@ export class CarLot {
         return this.onBuy(session, message.model, message.color);
       case 'useCar':
         return this.onUse(session, message.carId);
+      case 'sellCar':
+        return this.onSell(session, message.carId);
       case 'joinRace': {
         const car = this.drivenBy(session);
         if (!car || car.theft)
@@ -773,7 +777,7 @@ export class CarLot {
     if (account.cash < price) return `New plates for it cost ${price} cash`;
     account.cash -= price;
     this.host.log(session, 'buyCar', -price);
-    const owned: OwnedCar = { id: randomHex(4), model: car.model, color: car.color };
+    const owned: OwnedCar = { id: randomHex(4), model: car.model, color: car.color, stolen: true };
     account.garage = {
       cars: [...account.garage.cars, owned],
       active: account.garage.active ?? owned.id,
@@ -791,6 +795,28 @@ export class CarLot {
     this.update(car);
     session.send({ type: 'garage', garage: account.garage });
     return null;
+  }
+
+  /** Sell one of your cars, wherever it is. */
+  private onSell(session: Session, carId: string): void {
+    const { account } = session;
+    const no = (why: string) => this.host.fail(session, 'illegal_action', why);
+    const owned = account.garage.cars.find((c) => c.id === carId);
+    if (!owned) return no('That’s not one of your cars');
+    if (session.homeOf !== session.id && !this.atDealership(session))
+      return this.host.fail(session, 'too_far', 'Sell it at the dealership, or in your garage');
+    if (session.carId) return no('Park your car first');
+    const out = this.cars.get(`own-${carId}`);
+    if (out?.driver) return no('Someone’s driving it');
+    if (out) this.remove(out);
+    const cars = account.garage.cars.filter((c) => c.id !== carId);
+    const { active } = account.garage;
+    account.garage = { cars, active: active === carId ? (cars[0]?.id ?? null) : active };
+    const price = carResale(owned);
+    account.cash += price;
+    this.host.log(session, 'sellCar', price);
+    account.markDirty();
+    session.send({ type: 'garage', garage: account.garage });
   }
 
   /** Swap which of your cars is parked outside. */

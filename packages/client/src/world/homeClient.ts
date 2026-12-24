@@ -10,6 +10,7 @@ import {
   GUEST_USES,
   HOMES_FROM,
   HOME_BAYS,
+  HOME_BENCH,
   HOME_DOOR,
   HOME_GARAGE_DOOR,
   HOME_REACH,
@@ -52,7 +53,10 @@ import { ArcadePanel } from '../ui/arcadePanel';
 import { h } from '../ui/dom';
 import {
   DecoratePanel,
+  FridgePanel,
+  GaragePanel,
   HousePanel,
+  KitchenPanel,
   RemotePanel,
   WardrobePanel,
   addressOf,
@@ -73,6 +77,8 @@ export interface HomeHost {
   /** What's on the TV: every channel, and putting it on one. */
   channels(): ReadonlyArray<{ name: string; now: string }>;
   tune(channel: number): void;
+  /** Holding a drink or some food already. */
+  pawsFull(): boolean;
   /** Show your stats and trophies. */
   trophies(): void;
   /** Working a shift: letters and removals happen at these same doors. */
@@ -110,6 +116,8 @@ const USES: Record<HomeUse, { label: string; detail: string }> = {
   arcade: { label: 'play Chip Invaders', detail: 'Beat your best score' },
   trophies: { label: 'look at your trophies', detail: 'Your stats and the leaderboard' },
   fish: { label: 'feed the fish', detail: '' },
+  snack: { label: 'open the fridge', detail: 'Grab a snack' },
+  cook: { label: 'cook something', detail: 'Take it off the heat just in time' },
 };
 
 export class HomeClient {
@@ -149,6 +157,9 @@ export class HomeClient {
   private readonly wardrobe: WardrobePanel;
   private readonly remote: RemotePanel;
   private readonly arcade: ArcadePanel;
+  private readonly fridge: FridgePanel;
+  private readonly kitchen: KitchenPanel;
+  private readonly cars: GaragePanel;
 
   constructor(
     ui: HTMLElement,
@@ -196,6 +207,33 @@ export class HomeClient {
       this.unfocus();
     });
     this.arcade = new ArcadePanel(ui);
+    this.fridge = new FridgePanel(ui, (item) => {
+      send({ type: 'homeSnack', item });
+      this.fridge.close();
+      this.unfocus();
+    });
+    this.kitchen = new KitchenPanel(
+      ui,
+      () => sound.play('pour'),
+      (dish, how) => {
+        send({ type: 'homeCook', dish: dish.id, how });
+        sound.play(how === 'burnt' ? 'thud' : how === 'best' ? 'win' : 'bell');
+        host.toast(
+          how === 'best'
+            ? `👨‍🍳 Perfect! The best ${dish.name.toLowerCase()} in town`
+            : how === 'good'
+              ? `${dish.icon} Not bad at all!`
+              : '🔥 Burnt! Well, it’s still food…',
+        );
+        this.kitchen.close();
+        this.unfocus();
+      },
+    );
+    this.cars = new GaragePanel(ui, (carId) => {
+      send({ type: 'sellCar', carId });
+      sound.play('register');
+      this.unfocus();
+    });
   }
 
   /** Playing the arcade cabinet: the keys are the game's. */
@@ -268,6 +306,8 @@ export class HomeClient {
     const tv = view.tv ?? TV_START;
     this.host.tune(tv);
     this.remote.update(tv);
+    this.cars.update(view.cars);
+    if (!homeUses(view).some((u) => u.use === 'cook')) this.kitchen.close();
     if (!homeUses(view).some((u) => u.use === 'arcade')) this.arcade.close();
     if (!homeUses(view).some((u) => u.use === 'tv')) this.remote.close();
     this.draw();
@@ -284,6 +324,9 @@ export class HomeClient {
     this.wardrobe.close();
     this.remote.close();
     this.arcade.close();
+    this.fridge.close();
+    this.kitchen.close();
+    this.cars.close();
     this.view = null;
     this.area = null;
     this.room.show(null);
@@ -301,6 +344,8 @@ export class HomeClient {
   setCash(cash: number): void {
     this.house.setCash(cash);
     this.shelf.setCash(cash);
+    this.kitchen.setCash(cash);
+    this.cars.setCash(cash);
   }
 
   // ---------------------------------------------------------------- where you are
@@ -442,6 +487,12 @@ export class HomeClient {
       });
     }
     if (!this.own) return points;
+    points.push({
+      ...at(HOME_BENCH, 2.2),
+      id: 'bench',
+      label: 'sell a car',
+      detail: `${view.cars.length} in your garage`,
+    });
     view.cars.forEach((c, i) => {
       const bay = HOME_BAYS[i];
       if (bay)
@@ -473,7 +524,12 @@ export class HomeClient {
     else if (id === 'dress' && this.mine) this.wardrobe.show(this.mine);
     else if (id === 'tv') this.openRemote();
     else if (id === 'arcade') this.arcade.show();
-    else if (id === 'trophies') host.trophies();
+    else if (id === 'bench' && this.view) this.cars.show(this.view.cars, host.cash());
+    else if (id === 'snack' || id === 'cook') {
+      if (host.pawsFull()) host.toast('Finish what’s in your paws first (or X to put it down)');
+      else if (id === 'snack') this.fridge.show();
+      else this.kitchen.show(host.cash());
+    } else if (id === 'trophies') host.trophies();
     else if (id === 'fish' && this.view) {
       const o = homeOrigin(this.view.slot);
       this.room.feedFish(point.x - o.x, point.z - o.z);
@@ -514,9 +570,20 @@ export class HomeClient {
     };
   }
 
+  /** The simple panels here, by the point each belongs to. */
+  private get panels() {
+    return { snack: this.fridge, cook: this.kitchen, bench: this.cars };
+  }
+
   /** A panel's open: it closes on Esc, or when you walk off. Returns whether one is. */
   panelFrame(near: InteractionPoint | undefined, input: Input): boolean {
     const { house, wardrobe, remote } = this;
+    for (const [id, panel] of Object.entries(this.panels)) {
+      if (!panel.open) continue;
+      if (input.wasPressed('Escape') || near?.id !== id) panel.close();
+      else if (panel === this.kitchen) this.kitchen.frame(input.wasPressed('KeyE'));
+      return true;
+    }
     if (remote.open) {
       if (input.wasPressed('Escape') || near?.id !== 'tv') remote.close();
       return true;
@@ -663,6 +730,7 @@ export class HomeClient {
     this.decorating = true;
     this.wardrobe.close();
     this.remote.close();
+    for (const panel of Object.values(this.panels)) panel.close();
     this.grabMouse();
   }
 

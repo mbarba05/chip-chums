@@ -476,6 +476,8 @@ export interface OwnedCar {
   id: string;
   model: CarModelId;
   color: string;
+  /** Stolen, then kept: worth no more to sell than its plates cost. */
+  stolen?: true;
 }
 
 /** Your cars, and which one is parked outside when you arrive. */
@@ -489,3 +491,6 @@ export const emptyGarage = (): Garage => ({ cars: [], active: null });
 export const MAX_GARAGE = 6;
 /** Keeping a car you stole (parking it in your own garage): new plates, by what it's worth. */
 export const platesPrice = (model: CarModelId): number => Math.round(CAR_MODELS[model].price / 4);
+/** What selling a car gives you: half its price, or for a stolen one just what its plates cost. */
+export const carResale = (car: Pick<OwnedCar, 'model' | 'stolen'>): number =>
+  car.stolen ? platesPrice(car.model) : Math.floor(CAR_MODELS[car.model].price / 2);

@@ -13,6 +13,8 @@ import {
   BITE_COOLDOWN_MS,
   FOOD_STALLS,
   MART_STALL,
+  FRIDGE,
+  KITCHEN,
   findFood,
   CASINO_BACK,
   CASINO_FLOOR,
@@ -431,6 +433,7 @@ export class Game {
       onShift: () => !!this.jobs.current,
       channels: () => this.casino.tvs.guide(),
       tune: (channel) => this.casino.tvs.tune('home-tv', channel),
+      pawsFull: () => this.holding,
       trophies: () => {
         if (this.profilePanel.toggle()) this.conn?.send({ type: 'getProfile' });
       },
@@ -947,8 +950,9 @@ export class Game {
       const food = findFood(m.stall, m.item)?.item;
       this.foodPanel.close();
       this.casino.food?.thank(m.stall, this.timer.getElapsed());
+      const atHome = m.stall === FRIDGE.id || m.stall === KITCHEN.id;
       if (m.stall === MART_STALL.id) this.shopOf('mart')?.thank(this.timer.getElapsed());
-      sound.play('register');
+      if (!atHome) sound.play('register');
       const what = food?.drink ? 'a sip' : 'a bite';
       toast(this.ui, `Tap F for ${what}, or hold F to finish it · X to put it down`);
     });

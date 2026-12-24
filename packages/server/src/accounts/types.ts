@@ -35,6 +35,7 @@ export type LedgerKind =
   | 'drink'
   | 'restyle'
   | 'buyCar'
+  | 'sellCar'
   | 'food'
   | 'lottery'
   | 'race'

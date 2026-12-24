@@ -8,7 +8,7 @@
  * client offers them by, and walking round the furniture is the usual movement code.
  */
 import type { Avatar } from '../protocol/messages';
-import { CAR_MODELS, hitsObstacle, onRoad, type CarModelId } from './cars';
+import { CAR_MODELS, hitsObstacle, onRoad, type CarModelId, type OwnedCar } from './cars';
 import {
   CASINO_FLOOR,
   HOUSES,
@@ -119,8 +119,8 @@ export interface FurnitureDef {
   use?: HomeUse;
 }
 /** What furniture can do. Guests can use some of it too (see GUEST_USES). */
-export type HomeUse = 'sleep' | 'dress' | 'tv' | 'arcade' | 'trophies' | 'fish';
-export const GUEST_USES: readonly HomeUse[] = ['tv', 'arcade', 'fish'];
+export type HomeUse = 'sleep' | 'dress' | 'tv' | 'arcade' | 'trophies' | 'fish' | 'snack' | 'cook';
+export const GUEST_USES: readonly HomeUse[] = ['tv', 'arcade', 'fish', 'snack', 'cook'];
 
 export const FURNITURE = {
   bed: { name: 'Cozy bed', icon: '🛏️', price: 150, w: 1.6, d: 2.4, use: 'sleep' },
@@ -155,8 +155,8 @@ export const FURNITURE = {
   },
   coffee: { name: 'Coffee table', icon: '☕', price: 80, w: 1.4, d: 0.8 },
   table: { name: 'Dining table', icon: '🍽️', price: 160, w: 2, d: 1.1 },
-  kitchen: { name: 'Kitchen', icon: '🍳', price: 450, w: 2.6, d: 0.8 },
-  fridge: { name: 'Fridge', icon: '🧊', price: 300, w: 1, d: 0.85 },
+  kitchen: { name: 'Kitchen', icon: '🍳', price: 450, w: 2.6, d: 0.8, use: 'cook' },
+  fridge: { name: 'Fridge', icon: '🧊', price: 300, w: 1, d: 0.85, use: 'snack' },
   tv: { name: 'Big TV', icon: '📺', price: 350, w: 2, d: 0.55, use: 'tv' },
   bookshelf: { name: 'Bookshelf', icon: '📚', price: 130, w: 1.5, d: 0.5 },
   lamp: { name: 'Floor lamp', icon: '💡', price: 60, w: 0.6, d: 0.6 },
@@ -289,7 +289,7 @@ export interface HomeView {
   /** The channel the TV's on (TV_OFF: it's off). */
   tv: number;
   /** The cars standing in the garage (not the one that's out). */
-  cars: Array<{ id: string; model: CarModelId; color: string }>;
+  cars: OwnedCar[];
 }
 
 /** A TV that's off; the channel one starts on; and a cap on channel numbers. */
@@ -328,6 +328,8 @@ export const HOME_BAYS = Array.from({ length: 6 }, (_, i) => ({
   x: HOME_GARAGE.minX + 1.6 + i * 3.2,
   z: -1.6,
 }));
+/** The garage's workbench, by the door: where you sell your cars. */
+export const HOME_BENCH = { x: HOME_GARAGE.minX + 2, z: HOME_GARAGE.maxZ };
 /** How close to a car in the garage you can get in from. */
 export const BAY_REACH = 3.4;
 

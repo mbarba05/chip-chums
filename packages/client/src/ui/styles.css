@@ -3509,3 +3509,50 @@ body {
   font-size: 14px;
   font-weight: 800;
 }
+
+/* Cooking at home (see KitchenPanel). */
+.cook-pan {
+  font-size: 72px;
+  text-align: center;
+  animation: cook-sizzle 0.25s infinite alternate;
+}
+
+@keyframes cook-sizzle {
+  to {
+    transform: translateY(-3px) rotate(2deg);
+  }
+}
+
+.cook-gauge {
+  position: relative;
+  height: 28px;
+  border: 3px solid var(--ink);
+  border-radius: 10px;
+  background: linear-gradient(90deg, #cfe3ee 0 58%, #6b2a1c 88%);
+  overflow: hidden;
+}
+
+.cook-gauge b {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.cook-gauge .ready {
+  background: #3fc46a;
+}
+
+.cook-gauge .best {
+  background: var(--gold);
+}
+
+.cook-gauge i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 5px;
+  margin-left: -2px;
+  background: var(--ink);
+  box-shadow: 0 0 0 2px #fff;
+}

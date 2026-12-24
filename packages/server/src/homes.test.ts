@@ -15,6 +15,7 @@ import {
   MAX_GARAGE,
   THEFT_MIN_MS,
   TV_OFF,
+  carResale,
   platesPrice,
   type House,
 } from '@chip-chums/shared';
@@ -279,6 +280,46 @@ describe('inside', () => {
     expect(a.last('homeView')!.view.tv).toBe(TV_OFF);
   });
 
+  it('the fridge and kitchen: snacks are free, a dish costs its ingredients, guests too', () => {
+    const a = player('Ann');
+    const b = player('Bea', 5);
+    buy(a);
+    enter(a);
+    stand(b, doorstep(HOUSE, 'door'));
+    enter(b, a);
+    const o = homeOrigin(a.last('homeEntered')!.view.slot);
+    a.send({ type: 'homeSnack', item: 'apple' });
+    expect(a.last('error')!.code).toBe('too_far');
+    for (const item of ['fridge', 'kitchen']) a.send({ type: 'homeItem', op: 'buy', item });
+    a.send({
+      type: 'homeArrange',
+      items: [
+        ...home(a).items,
+        { item: 'fridge', x: 0, z: -6, turn: 0 },
+        { item: 'kitchen', x: 2.5, z: -6, turn: 0 },
+      ],
+    });
+    for (const c of [a, b]) stand(c, { x: o.x + 1, z: o.z - 4.6 });
+    const { cash } = a.session;
+    a.send({ type: 'homeSnack', item: 'lobster' });
+    expect(a.session.food).toBeNull();
+    a.send({ type: 'homeSnack', item: 'apple' });
+    expect(a.session.food).toMatchObject({ stall: 'fridge', item: 'apple' });
+    expect(a.session.cash).toBe(cash);
+    // Paws full.
+    a.send({ type: 'homeCook', dish: 'soup', how: 'good' });
+    expect(a.last('error')!.message).toMatch(/full/);
+    a.session.food = null;
+    a.send({ type: 'homeCook', dish: 'soup', how: 'best' });
+    expect(a.session.food).toMatchObject({ stall: 'kitchen', item: 'soup-best' });
+    expect(a.session.cash).toBe(cash - 8);
+    b.send({ type: 'homeCook', dish: 'steak', how: 'best' });
+    expect(b.last('error')!.code).toBe('insufficient_chips');
+    b.send({ type: 'homeCook', dish: 'eggs', how: 'burnt' });
+    expect(b.session.food).toMatchObject({ item: 'eggs-burnt' });
+    expect(b.session.cash).toBe(1);
+  });
+
   it('a home saved before the rooms got bigger is spread out as you arrive', () => {
     const store = new MemoryAccountStore();
     server = new GameServer({ now: () => time, store });
@@ -394,6 +435,10 @@ describe('the garage', () => {
       a.send({ type: 'homePark' });
       expect(a.last('homeEntered')!.view.cars).toHaveLength(1);
       expect(a.session.cash).toBe(cash);
+      // No money in selling it: just the plates back.
+      a.send({ type: 'sellCar', carId: view.cars[0]!.id });
+      expect(a.session.cash).toBe(20_000);
+      expect(a.session.account.garage).toEqual({ cars: [], active: null });
     });
 
     it('stays stolen if you can’t pay, or the garage is full', () => {
@@ -415,6 +460,39 @@ describe('the garage', () => {
       expect(poor.session.cash).toBe(20_000);
       expect(poor.session.carId).toBe(street.id);
     });
+  });
+
+  it('selling: half price for one you bought, at home or the dealership, even if it’s out', () => {
+    const a = player('Ann');
+    a.session.account.garage = {
+      cars: [
+        { id: 'one', model: 'sedan', color: '#ffffff' },
+        { id: 'two', model: 'roadster', color: '#ff0000' },
+      ],
+      active: 'two',
+    };
+    buy(a);
+    const { cash } = a.session;
+    a.send({ type: 'sellCar', carId: 'one' });
+    expect(a.last('error')!.code).toBe('too_far');
+    enter(a);
+    a.send({ type: 'sellCar', carId: 'nope' });
+    expect(a.session.cash).toBe(cash);
+    a.send({ type: 'sellCar', carId: 'two' });
+    expect(a.session.cash).toBe(cash + carResale({ model: 'roadster' }));
+    expect(a.session.account.garage).toMatchObject({ cars: [{ id: 'one' }], active: 'one' });
+    // Again: it's gone.
+    a.send({ type: 'sellCar', carId: 'two' });
+    expect(a.session.cash).toBe(cash + carResale({ model: 'roadster' }));
+    // One that's out in town goes from the street too.
+    a.send({ type: 'homeExit', by: 'door' });
+    a.send({ type: 'useCar', carId: 'one' });
+    enter(a);
+    a.send({ type: 'sellCar', carId: 'one' });
+    expect(a.last('carGone')!.carId).toBe('own-one');
+    // Only half back, so buying and selling never pays.
+    for (const model of ['sedan', 'bubble', 'roadster'] as const)
+      expect(carResale({ model, stolen: true })).toBe(platesPrice(model));
   });
 
   it('only at your own garage, and only your own car', () => {

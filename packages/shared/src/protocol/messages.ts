@@ -28,6 +28,7 @@ import { EYEWEAR, FACIAL_HAIR, FITS, HAIRSTYLES, HATS, TOPS } from '../core/ward
 import type { TableView } from './views';
 import type { TrackId } from '../world/speedway';
 import { SPORTS_LIMITS, type SportsBet, type SportsBoard } from '../sports/sportsbook';
+import { COOKED } from '../core/homeFood';
 import { CAR_MODEL_IDS, type CarModelId, type Garage, type TheftStage } from '../world/cars';
 import {
   JOB_IDS,
@@ -326,6 +327,8 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('theftResult'), carId: z.string().max(32), ok: z.boolean() }),
   z.object({ type: z.literal('buyCar'), model: z.enum(CAR_MODEL_IDS), color: hexColor }),
   z.object({ type: z.literal('useCar'), carId: z.string().max(32) }),
+  /** Sell one of your cars: at the dealership, or at home. */
+  z.object({ type: z.literal('sellCar'), carId: z.string().max(32) }),
   // Your house (see homes.ts): buy one at its door, go in and out, furnish it, and use it.
   z.object({ type: z.literal('homeBuy'), houseId: z.string().max(32) }),
   z.object({
@@ -366,6 +369,9 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
     slot: z.number().int().min(0).max(20),
   }),
   z.object({ type: z.literal('homeSleep') }),
+  /** Something out of the fridge, or a dish you cooked (and how it came out). */
+  z.object({ type: z.literal('homeSnack'), item: z.string().max(32) }),
+  z.object({ type: z.literal('homeCook'), dish: z.string().max(32), how: z.enum(COOKED) }),
   /** The TV's remote: anyone in the home can use it, and everyone there sees the same. */
   z.object({
     type: z.literal('homeTv'),

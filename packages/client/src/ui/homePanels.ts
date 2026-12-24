@@ -3,6 +3,12 @@
  * there), the decorating shelf at home (B), and the wardrobe. The server checks every purchase.
  */
 import {
+  CAR_MODELS,
+  DISHES,
+  FRIDGE,
+  JUST_RIGHT,
+  READY,
+  cookedAt,
   FURNITURE_IDS,
   HOME_FLOORS,
   HOME_WALLS,
@@ -18,6 +24,9 @@ import {
   putAway,
   resale,
   tradeIn,
+  type Cooked,
+  type Dish,
+  type OwnedCar,
   type FurnitureId,
   type Home,
   type HomeFloor,
@@ -25,6 +34,8 @@ import {
   type HomeWall,
 } from '@chip-chums/shared';
 import { h } from './dom';
+import { sobering } from './foodPanel';
+import { sellButton } from './sellButton';
 
 const money = (n: number) => `$${n.toLocaleString('en-US')}`;
 
@@ -520,6 +531,184 @@ export class RemotePanel extends SidePanel {
             h('span', {}, name, h('small', {}, now)),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/** What's in the fridge: free, one thing at a time. */
+export class FridgePanel extends SidePanel {
+  constructor(
+    parent: HTMLElement,
+    private readonly take: (item: string) => void,
+  ) {
+    super(parent, 'fridge-panel');
+    this.title.textContent = '🧊 Fridge';
+  }
+
+  show(): void {
+    this.el.hidden = false;
+    this.render();
+  }
+
+  protected render(): void {
+    this.body.replaceChildren(
+      h('div', { className: 'cashier-speech' }, 'Help yourself!'),
+      ...FRIDGE.menu.map((i) =>
+        h(
+          'button',
+          { className: 'bar-item', onclick: () => this.take(i.id) },
+          h('span', { className: 'bar-emoji' }, i.icon),
+          h('span', { className: 'bar-name' }, i.name, h('small', {}, sobering(i.sober))),
+        ),
+      ),
+    );
+  }
+}
+
+/** Cooking: pick a dish, then take it off the heat while it's in the green (gold is perfect). */
+export class KitchenPanel extends SidePanel {
+  private cooking: { dish: Dish; since: number } | null = null;
+  private readonly needle = h('i', {});
+  private readonly state = h('div', { className: 'cashier-speech' });
+
+  constructor(
+    parent: HTMLElement,
+    private readonly started: () => void,
+    private readonly done: (dish: Dish, how: Cooked) => void,
+  ) {
+    super(parent, 'kitchen-panel');
+    this.title.textContent = '🍳 Kitchen';
+  }
+
+  show(cash: number): void {
+    this.el.hidden = false;
+    this.cash = cash;
+    this.cooking = null;
+    this.render();
+  }
+
+  override close(): void {
+    super.close();
+    this.cooking = null;
+  }
+
+  private get share(): number {
+    const { cooking } = this;
+    return cooking ? (performance.now() - cooking.since) / 1000 / cooking.dish.seconds : 0;
+  }
+
+  /** Off the heat, if it's cooked at all. */
+  private takeOff(): void {
+    const { cooking } = this;
+    const how = cookedAt(this.share);
+    if (cooking && how) this.done(cooking.dish, how);
+  }
+
+  /** Every frame while it's open; `off`: E was pressed. */
+  frame(off: boolean): void {
+    if (!this.cooking) return;
+    const { share } = this;
+    this.needle.style.left = `${Math.min(1, share) * 100}%`;
+    const how = cookedAt(share);
+    const text =
+      how === null
+        ? 'Not yet…'
+        : how === 'burnt'
+          ? 'It’s burning!'
+          : how === 'best'
+            ? 'NOW! Press E!'
+            : 'Ready: press E';
+    if (this.state.textContent !== text) this.state.textContent = text;
+    if (off || share >= 1) this.takeOff();
+  }
+
+  protected render(): void {
+    // (The cash changing doesn't start the picture over halfway through a dish.)
+    if (this.cooking) return;
+    this.body.replaceChildren(
+      this.cashLine(),
+      ...DISHES.map((dish) =>
+        h(
+          'button',
+          {
+            className: 'bar-item',
+            disabled: this.cash < dish.cost,
+            onclick: () => this.cook(dish),
+          },
+          h('span', { className: 'bar-emoji' }, dish.icon),
+          h('span', { className: 'bar-name' }, dish.name, h('small', {}, sobering(dish.sober))),
+          h('span', { className: 'cash' }, money(dish.cost)),
+        ),
+      ),
+      h('p', { className: 'cashier-note' }, 'You pay for the ingredients when it’s done'),
+    );
+  }
+
+  private cook(dish: Dish): void {
+    this.cooking = { dish, since: performance.now() };
+    this.started();
+    const zone = (className: string, { from, to }: { from: number; to: number }) =>
+      h('b', { className, style: `left:${from * 100}%;width:${(to - from) * 100}%` });
+    this.body.replaceChildren(
+      h('div', { className: 'cook-pan' }, dish.icon),
+      h(
+        'div',
+        { className: 'cook-gauge' },
+        zone('ready', READY),
+        zone('best', JUST_RIGHT),
+        this.needle,
+      ),
+      this.state,
+      h('button', { className: 'btn', onclick: () => this.takeOff() }, 'Take it off the heat (E)'),
+    );
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  }
+}
+
+/** The garage's workbench: sell the cars standing in it. */
+export class GaragePanel extends SidePanel {
+  private cars: readonly OwnedCar[] = [];
+
+  constructor(
+    parent: HTMLElement,
+    private readonly sell: (carId: string) => void,
+  ) {
+    super(parent, 'garage-panel');
+    this.title.textContent = '🔧 Sell a car';
+  }
+
+  show(cars: readonly OwnedCar[], cash: number): void {
+    this.el.hidden = false;
+    this.cars = cars;
+    this.cash = cash;
+    this.render();
+  }
+
+  update(cars: readonly OwnedCar[]): void {
+    if (JSON.stringify(cars) === JSON.stringify(this.cars)) return;
+    this.cars = cars;
+    if (this.open) this.render();
+  }
+
+  protected render(): void {
+    this.body.replaceChildren(
+      this.cashLine(),
+      ...this.cars.map((c) =>
+        h(
+          'div',
+          { className: 'carshop-owned' },
+          h('span', { className: 'shop-swatch', style: `background:${c.color}` }),
+          h('span', {}, CAR_MODELS[c.model].name, c.stolen && h('small', {}, ' (stolen)')),
+          sellButton(c, this.sell),
+        ),
+      ),
+      h(
+        'p',
+        { className: 'cashier-note' },
+        this.cars.length
+          ? 'Half price for one you bought · a stolen one only gets back what its plates cost'
+          : 'No cars in here right now',
       ),
     );
   }

@@ -22,6 +22,7 @@ export * from './core/bar';
 export * from './core/shops';
 export * from './core/wardrobe';
 export * from './core/food';
+export * from './core/homeFood';
 export * from './core/mart';
 export * from './core/lottery';
 

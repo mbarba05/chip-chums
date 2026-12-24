@@ -100,6 +100,10 @@ export class CarController {
       ui,
       (model, color) => host.send({ type: 'buyCar', model, color }),
       (carId) => host.send({ type: 'useCar', carId }),
+      (carId) => {
+        host.send({ type: 'sellCar', carId });
+        sound.play('register');
+      },
       () => {},
     );
   }
