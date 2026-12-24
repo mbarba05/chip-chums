@@ -24,6 +24,7 @@ import {
   drunkStage,
   PROTOCOL_VERSION,
   SHOP_INTERIORS,
+  SHOWROOM,
   STOREY_HEIGHT,
   type Avatar,
   type JobId,
@@ -119,6 +120,7 @@ import { nearestTv } from './audio/soundLogic';
 import { tableCues } from './audio/tableCues';
 import { buildCasino, type CasinoScene } from './world/casino';
 import { areaInteractions, findNearest, type InteractionPoint } from './world/interactions';
+import { HEART_POINT, LoveTree } from './world/loveTree';
 import { createVisual, type TableVisual } from './world/tableVisuals';
 
 /** Movement updates sent per second (matches the server tick). */
@@ -179,6 +181,8 @@ export class Game {
   private readonly outline;
   private readonly casino: CasinoScene;
   private readonly input: Input;
+  /** The tree in the park with a heart cut in it. */
+  private readonly loveTree = new LoveTree();
   private readonly orbit: OrbitCamera;
   /** Fades the front wall while it's between the camera and you. */
   private readonly fader = new WallFader();
@@ -401,6 +405,7 @@ export class Game {
       this.conn?.send({ type: 'rangeShot', t, hit }),
     );
     this.scene.add(this.range.group);
+    this.scene.add(this.loveTree.group);
     this.paint = new PaintballClient(this.camera, this.renderer.domElement, uiEl, {
       me: () => this.me,
       rigOf: (id) => this.rigOf(id),
@@ -1146,7 +1151,14 @@ export class Game {
   }
 
   /** An open shop's model (with its worker), if this area has it. */
-  private shopOf(kind: ShopKind) {
+  /** Step back from the heart in the tree, if we're looking at it. */
+  private leaveHeart(): void {
+    if (!this.loveTree.looking) return;
+    this.orbit.dropShot(this.loveTree.leave());
+    this.player.rig.root.visible = true;
+  }
+
+  private shopOf(kind: ShopKind | 'dealership') {
     return this.casino.outside?.shops.find((s) => s.kind === kind) ?? null;
   }
 
@@ -1465,7 +1477,7 @@ export class Game {
     return !!(status?.held || status?.food);
   }
 
-  private stationShot(kind: 'cashier' | 'bar'): CameraShot | null {
+  private stationShot(kind: 'cashier' | 'bar' | 'dealership'): CameraShot | null {
     const s = CASINO_FLOOR.stations.find((x) => x.kind === kind);
     if (!s) return null;
     const front = { x: Math.sin(s.rotY), z: Math.cos(s.rotY) };
@@ -1607,6 +1619,10 @@ export class Game {
       this.fitting.update(this.player.rig.root, look.dx, turn, dt);
     }
     if (inLobby) this.cars.keepOut();
+    // Walked off (or sat down, been bowled over, or left) while looking at the heart in the tree.
+    if (!inLobby || knocked || this.player.seated || this.loveTree.gone(this.player))
+      this.leaveHeart();
+    this.loveTree.update(dt);
     const focus = this.player.focus;
     const head = new THREE.Vector3(focus.x, focus.y + (inLobby ? 2.2 : 1.6), focus.z);
     this.orbit.reach = inLobby ? (this.homes.reach(focus) ?? shopReach(focus)) : null;
@@ -1836,6 +1852,13 @@ export class Game {
       }
       return;
     }
+    // Looking at the heart in the tree: E or Esc to step back.
+    if (this.loveTree.looking) {
+      this.player.rig.root.visible = false;
+      this.prompt.show(this.loveTree.prompt);
+      if (this.input.wasPressed('KeyE') || this.input.wasPressed('Escape')) this.leaveHeart();
+      return;
+    }
     // At the range: shooting, nothing else (Esc to stop early).
     this.paint.restingFov = this.range.fov;
     this.paint.frame(dt, this.timer.getElapsed());
@@ -1893,6 +1916,7 @@ export class Game {
           ...this.jobs.mailPoints(),
           ...this.jobs.movePoints(),
           ...this.rangeLanes,
+          HEART_POINT,
           ...(this.paint.playing ? [] : [this.paint.desk]),
           ...this.gym.points(this.me),
         ],
@@ -1996,12 +2020,22 @@ export class Game {
           this.sportsPanel.show(this.wallet);
           conn.send({ type: 'sportsBoard' });
         } else if (near.kind === 'dealership') {
-          this.cars.dealer.show(this.cash, this.cars.garage);
+          this.cars.dealer.show(this.myName, this.cash, this.cars.garage);
+          const shop = this.shopOf('dealership');
+          this.orbit.setShot(this.stationShot('dealership'));
+          this.cars.dealer.onSold = () => shop?.thank(this.timer.getElapsed());
+          if (shop) {
+            shop.greet(this.timer.getElapsed());
+            showBubble(shop.worker.root, { text: 'Hey hey! Welcome to Chip Motors!' });
+          }
         } else if (near.kind === 'car') {
           this.cars.interact(near);
         } else if (near.kind === 'tv') {
           this.casino.tvs.flip(near.id); // just on your screen
           sound.play('tv');
+        } else if (near.kind === 'heart') {
+          this.orbit.setShot(this.loveTree.look(this.player));
+          sound.play('love');
         } else if (near.kind === 'seat') {
           conn.send({ type: 'perch', seatId: near.id });
         } else if (near.kind === 'home') {
@@ -2063,16 +2097,16 @@ function hashOf(text: string): number {
  * which isn't solid to the camera, being glass and a door) instead of out into the street.
  */
 function shopReach(at: { x: number; z: number }) {
-  const shop = SHOP_INTERIORS.find(
-    (s) => at.x > s.room.minX && at.x < s.room.maxX && at.z > s.room.minZ && at.z < s.room.maxZ,
+  const room = [...SHOP_INTERIORS.map((s) => s.room), SHOWROOM].find(
+    (r) => at.x > r.minX && at.x < r.maxX && at.z > r.minZ && at.z < r.maxZ,
   );
-  if (!shop) return null;
+  if (!room) return null;
   // The walkable room stops short of the walls; the camera can go nearly to them.
   const walls = {
-    minX: shop.room.minX - 0.4,
-    maxX: shop.room.maxX + 0.4,
-    minZ: shop.room.minZ - 0.2,
-    maxZ: shop.room.maxZ + 0.3,
+    minX: room.minX - 0.4,
+    maxX: room.maxX + 0.4,
+    minZ: room.minZ - 0.2,
+    maxZ: room.maxZ + 0.3,
   };
   return (from: { x: number; z: number }, dir: { x: number; z: number }) =>
     reachInBox(walls, from, dir);

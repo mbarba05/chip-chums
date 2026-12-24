@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../core/rng';
-import { CASINO_FLOOR, isIndoors, type AreaLayout } from './layout';
+import {
+  CASINO_FLOOR,
+  STREET_LAMPS,
+  TOWN_BENCHES,
+  isIndoors,
+  localPoint,
+  type AreaLayout,
+} from './layout';
 import {
   WALK_SPEED,
   floorHeight,
@@ -38,7 +45,30 @@ describe('isWalkable', () => {
 
 describe('stepMovement', () => {
   it('moves freely in open space', () => {
-    expect(stepMovement(room, 0, 0, 1, -1)).toEqual({ x: 1, z: -1, level: 0 });
+    const at = stepMovement(room, 0, 0, 1, -1);
+    expect(at.x).toBeCloseTo(1);
+    expect(at.z).toBeCloseTo(-1);
+  });
+
+  it('never hops over anything, however long the step (super speed, a slow computer)', () => {
+    const lamp = STREET_LAMPS.find((l) => l.x === 42 && l.z < 24)!;
+    for (const long of [0.4, 0.8, 1.5, 3])
+      for (let start = 0; start < long; start += 0.2) {
+        let at = { x: lamp.x - 4 - start, z: lamp.z, level: 0 };
+        // Straight at the middle of the post: you stop at it.
+        for (let i = 0; i < 40; i++) at = stepMovement(CASINO_FLOOR, at.x, at.z, long, 0);
+        expect(at.x).toBeLessThan(lamp.x - 0.7);
+        expect(at.x).toBeGreaterThan(lamp.x - 1.2);
+      }
+  });
+
+  it('keeps you out of every bench in town: its seat, back and arms', () => {
+    for (const b of TOWN_BENCHES)
+      for (let lx = -1.35; lx <= 1.35; lx += 0.15)
+        for (let lz = -0.6; lz <= 0.45; lz += 0.15) {
+          const p = localPoint(b.origin, lx, lz);
+          expect(isWalkable(CASINO_FLOOR, p.x, p.z), `${lx} ${lz}`).toBe(false);
+        }
   });
 
   it('clamps to the walls', () => {
@@ -157,7 +187,9 @@ describe('stairs', () => {
     expect(on).toMatchObject({ level: 0 });
     const off = tryMove(area, { x: s.maxX - 0.2, z, level: 1 }, s.maxX + 0.2, z);
     expect(off).toMatchObject({ level: 1 });
-    expect(stepMovement(area, s.maxX + 0.2, z, 0.3, 0, 1)).toMatchObject({ x: s.maxX + 0.5 });
+    expect(stepMovement(area, s.maxX + 0.2, z, 0.3, 0, 1)).toMatchObject({
+      x: expect.closeTo(s.maxX + 0.5) as number,
+    });
   });
 
   it('keeps upstairs players out of the stairwell', () => {

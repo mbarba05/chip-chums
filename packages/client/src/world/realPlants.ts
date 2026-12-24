@@ -1,5 +1,6 @@
 /** Palm trees and leafy hedges for the realistic look: leaf pictures on bent cards, instanced. */
 import * as THREE from 'three';
+import { HEART_SPAN, HEART_TREE, buildCarving } from './carving';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { canvasTexture, noOutline } from '../style/toon';
 import type { PlantSpot } from '../style/finish';
@@ -136,6 +137,7 @@ function grow(
     m.castShadow = m.receiveShadow = true;
     group.add(m);
   }
+  group.userData.at = at;
   return group;
 }
 
@@ -222,8 +224,19 @@ export function buildTrees(spots: PlantSpot[]): THREE.Group {
       cards.push(card);
     }
   }
-  return grow(spots, [
+  const trees = grow(spots, [
     [mergeGeometries(wood)!, plain('#4f3f33', 0.95)],
     [mergeGeometries(cards)!, leafy(leaves())],
   ]);
+  // The heart cut into one of them, whatever size it grew to.
+  const i = spots.findIndex((s) => Math.hypot(s.x - HEART_TREE.x, s.z - HEART_TREE.z) < 0.1);
+  if (i >= 0) {
+    const matrix = (trees.userData.at as THREE.Matrix4[])[i]!;
+    const size = new THREE.Vector3().setFromMatrixScale(matrix);
+    const trunk = (y: number) => (0.34 - (0.14 * y) / size.y / 3) * size.x;
+    const heart = buildCarving(trunk(HEART_SPAN[0]), trunk(HEART_SPAN[1]), plain('#ffffff', 0.95));
+    heart.position.setFromMatrixPosition(matrix);
+    trees.add(heart);
+  }
+  return trees;
 }

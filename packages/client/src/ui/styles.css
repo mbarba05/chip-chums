@@ -2346,6 +2346,25 @@ body {
   opacity: 0.75;
 }
 
+.carshop-name {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.carshop-name:hover {
+  color: var(--gold);
+}
+
+.carshop-chat {
+  align-self: flex-start;
+}
+
 .carshop-speed {
   height: 6px;
   margin-top: 4px;

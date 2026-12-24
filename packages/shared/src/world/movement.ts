@@ -297,11 +297,30 @@ function throughWall(area: AreaLayout, from: Placement, x: number, z: number): b
   return false;
 }
 
+/** The furthest you go in one go (m): a longer step could land you past a lamp post, not at it. */
+const STRIDE = 0.25;
+
 /**
- * Move from `from` by (dx, dz), sliding along walls, obstacles and railings
- * instead of stopping dead. The result is always a legal step.
+ * Move from (x, z) by (dx, dz), sliding along walls, obstacles and railings instead of
+ * stopping dead. The result is always a legal step. (A long way, running on a slow computer
+ * say, is taken a stride at a time, so you never hop over anything.)
  */
 export function stepMovement(
+  area: AreaLayout,
+  x: number,
+  z: number,
+  dx: number,
+  dz: number,
+  level = 0,
+): Placement {
+  const strides = Math.max(1, Math.ceil(Math.hypot(dx, dz) / STRIDE));
+  let at: Placement = { x, z, level };
+  for (let i = 0; i < strides; i++)
+    at = stride(area, at.x, at.z, dx / strides, dz / strides, at.level);
+  return at;
+}
+
+function stride(
   area: AreaLayout,
   x: number,
   z: number,
