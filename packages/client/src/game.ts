@@ -133,6 +133,8 @@ const HINT =
   'WASD walk · Shift sprint · Space jump · drag to look · scroll to zoom · E interact · F slap · M map · G old/new look · Enter chat · 1–6 emotes';
 const HOME_HINT =
   'B decorate · WASD walk · drag to look · scroll to zoom · E interact · Enter chat · 1–6 emotes';
+const DECORATE_HINT =
+  'Mouse look · click or E move things · right-click or X put away · R or wheel turn · Q catalogue · B done';
 const PERCHED_HINT = 'Esc or WASD to stand up · drag to look · Enter chat · 1–6 emotes';
 /** How often to re-sync the server clock while in a lobby. */
 const PING_INTERVAL_MS = 10_000;
@@ -250,6 +252,8 @@ export class Game {
   private modPanel!: ModPanel;
   /** Showing paintball's first-person view. */
   private paintView = false;
+  /** Seeing the room through our own eyes, to decorate it. */
+  private decorView = false;
   private bodyHud!: BodyHud;
   /** Each lane at Chip Range: step up and press E. */
   private readonly rangeLanes: InteractionPoint[] = RANGE_LANES.map((l) => ({
@@ -422,7 +426,8 @@ export class Game {
       me: () => this.me,
       cash: () => this.cash,
       player: this.player,
-      yaw: () => this.orbit.state.yaw,
+      canvas: this.renderer.domElement,
+      look: () => ({ yaw: this.orbit.state.yaw + Math.PI, pitch: -this.orbit.state.pitch }),
       onShift: () => !!this.jobs.current,
       send: (message) => this.conn?.send(message),
       toast: (text) => toast(this.ui, text),
@@ -742,6 +747,7 @@ export class Game {
     this.cars.reset();
     this.races.reset();
     this.homes.reset();
+    this.leaveDecorView();
     this.modPanel.reset();
     this.profilePanel.close();
     this.drinks.clear();
@@ -1529,8 +1535,10 @@ export class Game {
     if (inLobby && this.standView) this.lookFromStand(look.dx, look.dy);
     else if (inLobby && this.tableView) this.lookAtTable(look.dx, look.dy, look.wheel);
     // Paintball's first person: the mouse turns your head (no zoom).
-    else if (inLobby && this.paint.playing) this.orbit.look(look.dx, look.dy, 0);
-    else if (inLobby && !this.orbit.inShot) this.orbit.look(look.dx, look.dy, look.wheel);
+    else if (inLobby && (this.paint.playing || this.homes.decorating)) {
+      this.orbit.look(look.dx, look.dy, 0);
+      this.homes.wheel(look.wheel);
+    } else if (inLobby && !this.orbit.inShot) this.orbit.look(look.dx, look.dy, look.wheel);
     else if (!inLobby) this.orbit.state.yaw += dt * 0.15; // slow showcase spin behind the menu
 
     const drunkAmount = this.drunkFrame(inLobby, time, dt);
@@ -1621,9 +1629,11 @@ export class Game {
       );
       this.syncJobPin();
     }
-    const tips = this.homes.own && !this.player.seated ? HOME_HINT : null;
-    if (tips && this.hint.textContent === HINT) this.hint.textContent = tips;
-    else if (!tips && this.hint.textContent === HOME_HINT) this.hint.textContent = HINT;
+    const tips = !this.homes.own || this.player.seated ? HINT : HOME_HINT;
+    const hint = this.homes.decorating ? DECORATE_HINT : tips;
+    const now = this.hint.textContent;
+    if (now !== hint && (now === HINT || now === HOME_HINT || now === DECORATE_HINT))
+      this.hint.textContent = hint;
     if (inLobby) this.lobbyFrame(dt);
     else this.prompt.show(undefined);
 
@@ -1837,6 +1847,12 @@ export class Game {
     const free = (points: InteractionPoint[]) =>
       points.filter((p) => p.kind !== 'seat' || !taken.has(p.id));
     const decorating = this.homes.frame(this.input);
+    // Decorating: through your own eyes, so you can point at things.
+    if (this.homes.decorating) {
+      this.orbit.minPitch = -1.2;
+      this.orbit.setShot(this.homes.eyes());
+      this.decorView = true;
+    } else this.leaveDecorView();
     const near =
       findNearest(
         [
@@ -1983,6 +1999,14 @@ export class Game {
       this.sendTimer = 0;
       this.sendPosition();
     }
+  }
+
+  /** Done decorating: back to the usual camera. */
+  private leaveDecorView(): void {
+    if (!this.decorView) return;
+    this.decorView = false;
+    this.orbit.resetLookLimit();
+    this.orbit.setShot(null);
   }
 
   /** Tell the server where we are, if that's changed. */

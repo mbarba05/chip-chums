@@ -12,7 +12,9 @@ import {
   HOME_PASSAGE,
   HOME_ROOM,
   HOME_WALL_GAP,
+  furniture,
   homeOrigin,
+  type FurnitureId,
   type HomeFloor,
   type HomeView,
   type PlacedItem,
@@ -461,6 +463,24 @@ export class HomeRoom {
     if (fresh) m.needsUpdate = true;
   }
 
+  /** A piece of furniture by itself. */
+  model(item: FurnitureId): THREE.Group {
+    return furnitureModel(item, this.stuffs, this.screen, this.water);
+  }
+
+  private readonly heights = new Map<FurnitureId, number>();
+  /** How tall a piece is. */
+  high(item: FurnitureId): number {
+    let high = this.heights.get(item);
+    if (high === undefined) {
+      const model = this.model(item);
+      high = new THREE.Box3().setFromObject(model).max.y;
+      emptied(model);
+      this.heights.set(item, high);
+    }
+    return high;
+  }
+
   private furnish(items: PlacedItem[]): void {
     for (const o of this.furniture.children) {
       const mesh = o as THREE.Mesh;
@@ -474,10 +494,9 @@ export class HomeRoom {
       const at = placed(p);
       kit.at = at;
       drawFurniture(kit, p.item);
-      if (p.item === 'tv')
-        this.fit(new THREE.PlaneGeometry(1.76, 0.99), this.screen, at, 1.16, 0.045);
+      if (p.item === 'tv') this.fit(tvGlass(), this.screen, at);
       if (p.item === 'aquarium') {
-        this.fit(new THREE.BoxGeometry(1.5, 0.8, 0.54), this.water, at, 1.1, 0);
+        this.fit(tankWater(), this.water, at);
         this.fishSkins.forEach((skin, n) => {
           const mesh = new THREE.Mesh(this.fishShape, skin);
           this.furniture.add(mesh);
@@ -488,14 +507,8 @@ export class HomeRoom {
     kit.build(this.furniture, this.stuffs, true);
   }
 
-  private fit(
-    g: THREE.BufferGeometry,
-    m: THREE.Material,
-    at: THREE.Matrix4,
-    y: number,
-    z: number,
-  ): void {
-    this.furniture.add(new THREE.Mesh(g.translate(0, y, z).applyMatrix4(at), m));
+  private fit(g: THREE.BufferGeometry, m: THREE.Material, at: THREE.Matrix4): void {
+    this.furniture.add(new THREE.Mesh(g.applyMatrix4(at), m));
   }
 
   private standCar(
@@ -552,39 +565,132 @@ const papered =
     for (let i = 0; i < 4; i++) c.fillRect((i * w) / 4, 0, w / 8, h);
   };
 
+/** The TV's picture, and the water in the fish tank: the parts with stuffs of their own. */
+const tvGlass = () => new THREE.PlaneGeometry(1.76, 0.99).translate(0, 1.16, 0.045);
+const tankWater = () => new THREE.BoxGeometry(1.5, 0.8, 0.54).translate(0, 1.1, 0);
+
 /** Where a placed thing goes. */
 const placed = (p: PlacedItem) =>
   new THREE.Matrix4().makeRotationY((p.turn * Math.PI) / 2).setPosition(p.x, 0, p.z);
 
-/** The thing you're placing: see-through, green where it can stand and red where it can't. */
+/** A piece of furniture by itself, as it looks in the room (but no fish). */
+export function furnitureModel(
+  item: FurnitureId,
+  stuffs: Record<Stuff, THREE.Material>,
+  screen: THREE.Material,
+  water: THREE.Material,
+): THREE.Group {
+  const group = new THREE.Group();
+  const kit = new Kit();
+  drawFurniture(kit, item);
+  kit.build(group, stuffs, true);
+  const fit = (g: THREE.BufferGeometry, m: THREE.Material) => group.add(new THREE.Mesh(g, m));
+  if (item === 'tv') fit(tvGlass(), screen);
+  if (item === 'aquarium') fit(tankWater(), water);
+  return group;
+}
+
+const emptied = (group: THREE.Object3D) => {
+  group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+  group.clear();
+};
+
+/** One see-through color for every stuff. */
+const allOne = (skin: THREE.Material) =>
+  Object.fromEntries(
+    ['matte', 'gloss', 'cloth', 'leather', 'metal', 'wood', 'glow', 'goods'].map((s) => [s, skin]),
+  ) as unknown as Record<Stuff, THREE.Material>;
+const seeThrough = (color: string, opacity: number) =>
+  noOutline(
+    new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    }),
+  );
+const CAN = '#6dff9a';
+const CANT = '#ff5f6a';
+
+/**
+ * The thing in your hands, just as it'll look, over the patch of floor it would cover: green
+ * where it can stand; red (and the thing itself reddened) where it can't.
+ */
 export class Ghost {
   readonly group = new THREE.Group();
-  private readonly skin = noOutline(
-    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false }),
-  );
-  private item: PlacedItem['item'] | null = null;
+  private readonly model = new THREE.Group();
+  private readonly redness = new THREE.Group();
+  private readonly red = seeThrough(CANT, 0.5);
+  private readonly pad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), seeThrough(CAN, 0.4));
+  private item: FurnitureId | null = null;
+
+  constructor(private readonly room: HomeRoom) {
+    this.pad.rotation.x = -Math.PI / 2;
+    this.pad.position.y = 0.035;
+    this.group.add(this.model, this.redness, this.pad);
+  }
 
   show(p: PlacedItem | null, slot = 0, ok = true): void {
     this.group.visible = !!p;
     if (!p) return;
     if (this.item !== p.item) {
       this.item = p.item;
-      for (const o of this.group.children) (o as THREE.Mesh).geometry.dispose();
-      this.group.clear();
+      emptied(this.model);
+      emptied(this.redness);
+      this.model.add(this.room.model(p.item));
       const kit = new Kit();
       drawFurniture(kit, p.item);
-      const { skin } = this;
-      const all = Object.fromEntries(
-        ['matte', 'gloss', 'cloth', 'leather', 'metal', 'wood', 'glow', 'goods'].map((s) => [
-          s,
-          skin,
-        ]),
-      ) as unknown as Record<Stuff, THREE.Material>;
-      kit.build(this.group, all);
+      kit.build(this.redness, allOne(this.red));
+      const { w, d } = furniture(p.item);
+      this.pad.scale.set(w + 0.2, d + 0.2, 1);
     }
-    const o = homeOrigin(slot);
-    this.group.position.set(o.x + p.x, 0.02, o.z + p.z);
-    this.group.rotation.y = (p.turn * Math.PI) / 2;
-    this.skin.color.set(ok ? '#6dff9a' : '#ff5f6a');
+    stand(this.group, p, slot);
+    this.redness.visible = !ok;
+    this.pad.material.color.set(ok ? CAN : CANT);
   }
+}
+
+/** The thing the crosshair is on: it glows, in a bright frame. */
+export class Highlight {
+  readonly group = new THREE.Group();
+  private readonly glow = new THREE.Group();
+  private readonly skin = seeThrough('#ffe27a', 0.35);
+  private readonly frame = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0)),
+    noOutline(new THREE.LineBasicMaterial({ color: '#ffd84d' })),
+  );
+  private item: FurnitureId | null = null;
+
+  constructor(private readonly room: HomeRoom) {
+    this.group.add(this.glow, this.frame);
+    this.group.visible = false;
+  }
+
+  show(p: PlacedItem | null, slot = 0): void {
+    this.group.visible = !!p;
+    if (!p) return;
+    if (this.item !== p.item) {
+      this.item = p.item;
+      emptied(this.glow);
+      const kit = new Kit();
+      drawFurniture(kit, p.item);
+      kit.build(this.glow, allOne(this.skin));
+      const { w, d } = furniture(p.item);
+      this.frame.scale.set(w + 0.06, this.room.high(p.item) + 0.04, d + 0.06);
+    }
+    stand(this.group, p, slot);
+  }
+
+  update(time: number): void {
+    if (this.group.visible) this.skin.opacity = 0.3 + 0.12 * Math.sin(time * 5);
+  }
+}
+
+function stand(group: THREE.Object3D, p: PlacedItem, slot: number): void {
+  const o = homeOrigin(slot);
+  group.position.set(o.x + p.x, 0, o.z + p.z);
+  group.rotation.y = (p.turn * Math.PI) / 2;
 }

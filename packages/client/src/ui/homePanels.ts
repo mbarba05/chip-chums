@@ -182,22 +182,33 @@ const FLOOR_LOOKS: Record<HomeFloor, { name: string; color: string }> = {
   'carpet-blue': { name: 'Blue carpet', color: '#4a679c' },
 };
 
+export interface RoomChange {
+  wall?: HomeWall;
+  floor?: HomeFloor;
+}
+
 export class DecoratePanel extends SidePanel {
   private home: Home | null = null;
+  /** Wallpaper and floor being looked at, not bought. */
+  private trial: RoomChange = {};
   private tab: 'furniture' | 'room' = 'furniture';
 
   constructor(
     parent: HTMLElement,
     private readonly host: {
-      buy(item: FurnitureId): void;
+      /** What a piece looks like (a picture's address), if there's one. */
+      picture(item: FurnitureId): string | undefined;
       sell(item: FurnitureId): void;
+      /** Take one in hand: one you have put away, or to try before buying it. */
       place(item: FurnitureId): void;
-      style(change: { wall?: HomeWall; floor?: HomeFloor }): void;
+      /** See the room with this on the walls and floor (nothing's bought yet). */
+      preview(change: RoomChange): void;
+      style(change: RoomChange): void;
       lock(locked: boolean): void;
     },
   ) {
     super(parent, 'decorate-panel');
-    this.title.textContent = '🛋️ Decorate';
+    this.title.textContent = '🛋️ Catalogue';
   }
 
   show(home: Home, cash: number): void {
@@ -208,6 +219,22 @@ export class DecoratePanel extends SidePanel {
 
   update(home: Home): void {
     this.home = home;
+    if (this.open) this.look(this.trial);
+  }
+
+  override close(): void {
+    super.close();
+    this.look({});
+  }
+
+  /** Look at the room this way (what it has already doesn't count as a change). */
+  private look(change: RoomChange): void {
+    const { wall, floor } = change;
+    this.trial = {
+      ...(wall && wall !== this.home?.wall ? { wall } : {}),
+      ...(floor && floor !== this.home?.floor ? { floor } : {}),
+    };
+    this.host.preview(this.trial);
     if (this.open) this.render();
   }
 
@@ -240,8 +267,8 @@ export class DecoratePanel extends SidePanel {
         'p',
         { className: 'cashier-note' },
         this.tab === 'furniture'
-          ? 'Walk up to something and press E to pick it up · it sells back at half price'
-          : `New wallpaper or a new floor: ${money(REDECORATE_PRICE)}`,
+          ? 'Try anything in the room first: you only pay when you put it down · sells back at half price'
+          : `Pick one to see it in the room · ${money(REDECORATE_PRICE)} each to keep`,
       ),
     );
     const list = this.body.querySelector('.home-list');
@@ -256,10 +283,13 @@ export class DecoratePanel extends SidePanel {
         const f = furniture(id);
         const spare = putAway(home, id);
         const have = home.owned[id] ?? 0;
+        const picture = this.host.picture(id);
         return h(
           'div',
           { className: 'home-item' },
-          h('span', { className: 'shop-icon' }, f.icon),
+          picture
+            ? h('img', { className: 'home-picture', src: picture, alt: '' })
+            : h('span', { className: 'shop-icon' }, f.icon),
           h(
             'div',
             { className: 'home-item-name' },
@@ -286,10 +316,11 @@ export class DecoratePanel extends SidePanel {
                 'button',
                 {
                   className: 'btn small',
-                  disabled: this.cash < f.price || have >= MAX_OF_ONE,
-                  onclick: () => this.host.buy(id),
+                  disabled: have >= MAX_OF_ONE,
+                  title: 'See it in the room before you buy it',
+                  onclick: () => this.host.place(id),
                 },
-                money(f.price),
+                `Try it · ${money(f.price)}`,
               ),
         );
       }),
@@ -297,7 +328,9 @@ export class DecoratePanel extends SidePanel {
   }
 
   private room(home: Home): HTMLElement {
-    const short = this.cash < REDECORATE_PRICE;
+    const wallNow = this.trial.wall ?? home.wall;
+    const floorNow = this.trial.floor ?? home.floor;
+    const due = Object.keys(this.trial).length * REDECORATE_PRICE;
     return h(
       'div',
       { className: 'home-list' },
@@ -307,11 +340,10 @@ export class DecoratePanel extends SidePanel {
         { className: 'home-swatches' },
         ...HOME_WALLS.map((wall) =>
           h('button', {
-            className: `shop-swatch${wall === home.wall ? ' picked' : ''}`,
+            className: `shop-swatch${wall === wallNow ? ' picked' : ''}`,
             style: `background:${wall}`,
-            title: 'Hang this wallpaper',
-            disabled: short && wall !== home.wall,
-            onclick: () => this.host.style({ wall }),
+            title: wall === home.wall ? 'What you have now' : 'See this wallpaper',
+            onclick: () => this.look({ ...this.trial, wall }),
           }),
         ),
       ),
@@ -321,14 +353,33 @@ export class DecoratePanel extends SidePanel {
         { className: 'home-swatches' },
         ...HOME_FLOORS.map((floor) =>
           h('button', {
-            className: `shop-swatch${floor === home.floor ? ' picked' : ''}`,
+            className: `shop-swatch${floor === floorNow ? ' picked' : ''}`,
             style: `background:${FLOOR_LOOKS[floor].color}`,
             title: FLOOR_LOOKS[floor].name,
-            disabled: short && floor !== home.floor,
-            onclick: () => this.host.style({ floor }),
+            onclick: () => this.look({ ...this.trial, floor }),
           }),
         ),
       ),
+      due > 0 &&
+        h(
+          'div',
+          { className: 'home-row' },
+          h(
+            'span',
+            {},
+            this.cash < due ? `You need ${money(due - this.cash)} more cash` : 'Like it?',
+          ),
+          h('button', { className: 'btn small', onclick: () => this.look({}) }, 'Put it back'),
+          h(
+            'button',
+            {
+              className: 'btn small',
+              disabled: this.cash < due,
+              onclick: () => this.host.style(this.trial),
+            },
+            `Buy · ${money(due)}`,
+          ),
+        ),
       h('strong', {}, 'Visitors'),
       h(
         'div',

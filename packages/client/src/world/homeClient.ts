@@ -14,6 +14,7 @@ import {
   HOME_REACH,
   HOUSES,
   USE_REACH,
+  MAX_PLACED,
   cantPlace,
   doorstep,
   footprint,
@@ -38,19 +39,30 @@ import * as THREE from 'three';
 import { sound } from '../audio/sound';
 import { reachInBox } from '../engine/orbitCamera';
 import type { Input } from '../engine/input';
+import type { CameraShot } from '../engine/orbitCamera';
 import type { Connection } from '../net/connection';
 import type { PlayerController } from '../player/playerController';
 import { FONT, PALETTE, canvasTexture, noOutline } from '../style/toon';
-import { DecoratePanel, HousePanel, WardrobePanel, addressOf } from '../ui/homePanels';
-import { Ghost, HOME_BOXES, HomeRoom } from './homeRoom';
+import { h } from '../ui/dom';
+import {
+  DecoratePanel,
+  HousePanel,
+  WardrobePanel,
+  addressOf,
+  type RoomChange,
+} from '../ui/homePanels';
+import { floorSpot, lookedAt, type Look } from './decorateLogic';
+import { furniturePictures } from './furniturePictures';
+import { Ghost, HOME_BOXES, Highlight, HomeRoom } from './homeRoom';
 import { seatInteractions, type InteractionPoint } from './interactions';
 
 export interface HomeHost {
   me(): string | null;
   cash(): number;
   player: PlayerController;
-  /** Which way the camera's turned. */
-  yaw(): number;
+  /** The view: what the mouse is grabbed by, and which way we're looking. */
+  canvas: HTMLElement;
+  look(): { yaw: number; pitch: number };
   /** Working a shift: letters and removals happen at these same doors. */
   onShift(): boolean;
   send(message: ClientMessage): void;
@@ -70,8 +82,11 @@ interface Held {
 
 /** Signs over homes show from this close (meters). */
 const SIGN_NEAR = 45;
-/** How close to a thing's edge you can pick it up from. */
-const PICK_REACH = 1.6;
+/** Your eyes, decorating: this high up. */
+const EYES = 2.05;
+/** How far off you can point at things, and put them down. */
+const LOOK_REACH = 9;
+const PUT_REACH = 6.5;
 
 export class HomeClient {
   readonly group = new THREE.Group();
@@ -83,11 +98,28 @@ export class HomeClient {
   private area: AreaLayout | null = null;
   private listings: HomeListing[] = [];
   private readonly signs = new Map<string, THREE.Sprite>();
-  private readonly ghost = new Ghost();
-  private decorating = false;
+  private readonly ghost: Ghost;
+  private readonly highlight: Highlight;
+  /** In the middle of the view while decorating, with the name of what it's on. */
+  private readonly crossName = h('span', {});
+  private readonly cross = h(
+    'div',
+    { className: 'decorate-cross', hidden: true },
+    h('i', {}),
+    this.crossName,
+  );
+  /** Choosing things by looking at them, in first person. */
+  decorating = false;
+  /** What the mouse did since the last frame. */
+  private clicked: 'use' | 'back' | 'escape' | null = null;
+  private lettingGo = false;
+  private turns = 0;
+  private shelfWasOpen = false;
+  /** Wallpaper and floor being tried out. */
+  private trial: RoomChange = {};
+  /** An arrangement the server hasn't answered yet. */
+  private asked = false;
   private held: Held | null = null;
-  /** Just bought: put it in your hands once it's yours. */
-  private wanted: FurnitureId | null = null;
   private readonly house: HousePanel;
   private readonly shelf: DecoratePanel;
   private readonly wardrobe: WardrobePanel;
@@ -98,7 +130,11 @@ export class HomeClient {
     private readonly host: HomeHost,
   ) {
     this.room = new HomeRoom(screen);
-    this.group.add(this.room.group, this.ghost.group);
+    this.ghost = new Ghost(this.room);
+    this.highlight = new Highlight(this.room);
+    this.group.add(this.room.group, this.ghost.group, this.highlight.group);
+    ui.append(this.cross);
+    this.listenToMouse();
     this.ghost.show(null);
     const { send } = host;
     this.house = new HousePanel(ui, {
@@ -106,19 +142,20 @@ export class HomeClient {
       visit: (ownerId) => send({ type: 'homeEnter', ownerId, by: 'door' }),
     });
     this.shelf = new DecoratePanel(ui, {
-      buy: (item) => {
-        this.wanted = item;
-        send({ type: 'homeItem', op: 'buy', item });
-        this.unfocus();
-      },
+      picture: (item) => furniturePictures().get(item),
       sell: (item) => {
         if (this.held?.item === item) this.hold(null);
         send({ type: 'homeItem', op: 'sell', item });
         this.unfocus();
       },
       place: (item) => {
-        this.hold({ item, turn: 0, from: -1 });
+        this.hold({ item, turn: this.facing(), from: -1 });
         this.unfocus();
+        this.shelf.close();
+      },
+      preview: (change) => {
+        this.trial = change;
+        this.draw();
       },
       style: (change) => send({ type: 'homeStyle', ...change }),
       lock: (locked) => send({ type: 'homeLock', locked }),
@@ -143,12 +180,7 @@ export class HomeClient {
       if (m.home) {
         this.shelf.update(m.home);
         this.wardrobe.update(m.home);
-        const { wanted } = this;
-        if (wanted && putAway(m.home, wanted) > 0) {
-          this.wanted = null;
-          sound.play('register');
-          if (this.decorating) this.hold({ item: wanted, turn: 0, from: -1 });
-        }
+        if (JSON.stringify(m.home.items) === JSON.stringify(this.view?.items)) this.asked = false;
         if (this.house.open && before?.houseId !== m.home.houseId) {
           this.house.close();
           sound.play('bigWin');
@@ -184,13 +216,24 @@ export class HomeClient {
       sound.play('door');
       this.host.moved(m, null);
     });
-    conn.on('error', () => (this.wanted = null));
+    conn.on('error', () => {
+      // It didn't take what we just put down: show the room as it really is.
+      if (!this.asked || !this.view || !this.own || !this.mine) return;
+      this.asked = false;
+      this.setView({ ...this.view, items: this.mine.items });
+      this.host.changed(this.area!);
+    });
   }
 
   private setView(view: HomeView): void {
     this.view = view;
     this.area = homeArea(view);
-    this.room.show(view, this.held?.from);
+    this.draw();
+  }
+
+  /** Show the room: without what's in your hands, and with anything you're trying out. */
+  private draw(): void {
+    if (this.view) this.room.show({ ...this.view, ...this.trial }, this.held?.from);
   }
 
   /** Not in a home any more (you walked out, or were whisked off). */
@@ -413,18 +456,34 @@ export class HomeClient {
     if (!this.own || !this.mine) return { busy: false };
     if (input.wasPressed('KeyB')) {
       if (this.decorating) this.stopDecorating();
-      else if (!host.player.seated) {
-        this.decorating = true;
-        this.wardrobe.close();
-        this.shelf.show(this.mine, host.cash());
-      }
+      else if (!host.player.seated) this.startDecorating();
     }
-    if (this.decorating && !this.shelf.open) this.stopDecorating(); // closed with its ✕
+    const { clicked, turns } = this;
+    this.clicked = null;
+    this.turns = 0;
     if (!this.decorating) return { busy: false };
-    const say = (id: string, label: string, detail: string): InteractionPoint => ({
+
+    // The catalogue: the mouse is free for it, and grabbed again when it's put away.
+    if (input.wasPressed('KeyQ') || (this.shelf.open && input.wasPressed('Escape'))) {
+      if (this.shelf.open) this.shelf.close();
+      else this.openShelf();
+    }
+    if (this.shelfWasOpen && !this.shelf.open) this.grabMouse();
+    this.shelfWasOpen = this.shelf.open;
+    this.cross.hidden = this.shelf.open;
+    if (this.shelf.open) {
+      this.highlight.show(null);
+      return { busy: true };
+    }
+
+    const use = input.wasPressed('KeyE') || clicked === 'use';
+    const back = input.wasPressed('KeyX') || clicked === 'back';
+    const escape = input.wasPressed('Escape') || clicked === 'escape';
+    const say = (id: string, label: string, detail: string, key = 'E'): InteractionPoint => ({
       id,
       label,
       detail,
+      key,
       x: 0,
       z: 0,
       radius: 0,
@@ -434,69 +493,181 @@ export class HomeClient {
     const { held } = this;
     if (held) {
       if (input.wasPressed('KeyR')) held.turn = (held.turn + 1) % 4;
-      const spot = this.inFront(held);
+      held.turn = (((held.turn + turns) % 4) + 4) % 4;
+      const { name, price } = furniture(held.item);
+      const buying = held.from < 0 && putAway(this.mine, held.item) <= 0;
+      const spot = this.aim(held);
       const rest = view.items.filter((_, i) => i !== held.from);
-      const no = this.onMe(spot) ? 'You’re standing there' : cantPlace(spot, rest);
+      const no =
+        rest.length >= MAX_PLACED
+          ? 'The room’s full'
+          : this.onMe(spot)
+            ? 'You’re standing there'
+            : cantPlace(spot, rest);
+      const short = buying ? price - host.cash() : 0;
+      this.highlight.show(null);
       this.ghost.show(spot, view.slot, !no);
-      const { name } = furniture(held.item);
-      if (input.wasPressed('KeyE')) {
+      this.point(!no, buying ? `${name} · ${money(price)}` : name);
+      if (use) {
         if (no) host.toast(no);
+        else if (short > 0) host.toast(`You need ${money(short)} more cash for that`);
         else {
-          sound.play('knock');
+          sound.play(buying ? 'register' : 'knock');
+          if (buying) host.send({ type: 'homeItem', op: 'buy', item: held.item });
           this.arrange([...rest, spot]);
-          this.held = null;
-          this.ghost.show(null);
         }
-      } else if (input.wasPressed('KeyX')) {
-        if (held.from >= 0) this.arrange(rest);
-        this.held = null;
-        this.ghost.show(null);
-      } else if (input.wasPressed('Escape')) this.hold(null);
+      } else if (back || escape) {
+        const trying = held.from < 0;
+        if (back && !trying) this.arrange(rest);
+        else this.hold(null);
+        // Not that one, then: back to choosing.
+        if (back && trying) this.openShelf();
+      }
+      const put = buying ? `buy it for ${money(price)} and put it here` : 'put it here';
       return {
         busy: true,
         prompt: say(
           `put-${no ?? ''}`,
-          no ?? `put the ${name.toLowerCase()} here`,
-          'R turn · X put away',
+          no ?? (short > 0 ? `${money(short)} short: just looking` : put),
+          `R or wheel turn · X ${held.from < 0 ? 'back to the catalogue' : 'put away'}`,
         ),
       };
     }
-    const i = this.nearestItem(view);
+    const i = lookedAt(this.sight(), view.items, (id) => this.room.high(id), LOOK_REACH);
     const item = view.items[i];
-    if (item && input.wasPressed('KeyE')) {
+    this.highlight.show(item ?? null, view.slot);
+    this.point(!!item, item ? furniture(item.item).name : '');
+    if (item && use) {
       sound.play('click');
       this.hold({ item: item.item, turn: item.turn, from: i });
-    } else if (input.wasPressed('Escape')) this.stopDecorating();
+    } else if (item && back) {
+      sound.play('click');
+      this.arrange(view.items.filter((_, n) => n !== i));
+    } else if (escape) this.stopDecorating();
     return {
       busy: true,
       prompt: item
         ? say(
             `pick-${i}`,
-            `pick up the ${furniture(item.item).name.toLowerCase()}`,
-            'B when you’re done',
+            `move the ${furniture(item.item).name.toLowerCase()}`,
+            'X put away · Q catalogue · B done',
           )
-        : undefined,
+        : say('browse', 'open the catalogue', 'or look at something to move it · B done', 'Q'),
     };
   }
 
+  /** The crosshair: lit up on something, with its name under it. */
+  private point(on: boolean, name: string): void {
+    this.cross.classList.toggle('on', on);
+    if (this.crossName.textContent !== name) this.crossName.textContent = name;
+  }
+
+  private startDecorating(): void {
+    this.decorating = true;
+    this.wardrobe.close();
+    this.grabMouse();
+  }
+
   private stopDecorating(): void {
+    if (!this.decorating) return;
     this.decorating = false;
-    this.wanted = null;
     this.hold(null);
     this.shelf.close();
+    this.shelfWasOpen = false;
+    this.highlight.show(null);
+    this.cross.hidden = true;
+    this.freeMouse();
+  }
+
+  private openShelf(): void {
+    if (!this.mine) return;
+    this.hold(null);
+    this.freeMouse();
+    this.shelf.show(this.mine, this.host.cash());
+  }
+
+  // ---- the mouse: grabbed, to look round with; free, for the catalogue
+
+  private get grabbed(): boolean {
+    return document.pointerLockElement === this.host.canvas;
+  }
+
+  private grabMouse(): void {
+    // Refused (too soon after letting go, say): dragging looks round, and a click tries again.
+    void Promise.resolve(this.host.canvas.requestPointerLock?.()).catch(() => {});
+  }
+
+  private freeMouse(): void {
+    if (!this.grabbed) return;
+    this.lettingGo = true;
+    document.exitPointerLock();
+  }
+
+  private listenToMouse(): void {
+    const { canvas } = this.host;
+    canvas.addEventListener('mousedown', (e) => {
+      if (!this.decorating) return;
+      if (this.shelf.open) this.shelf.close();
+      else if (!this.grabbed) {
+        if (e.button === 0) this.grabMouse();
+      } else if (e.button === 0) this.clicked = 'use';
+      else if (e.button === 2) this.clicked = 'back';
+    });
+    document.addEventListener('pointerlockchange', () => {
+      if (this.grabbed) return;
+      // The browser keeps the Esc that lets go of the mouse to itself: count it as one.
+      if (this.decorating && !this.lettingGo && document.hasFocus()) this.clicked = 'escape';
+      this.lettingGo = false;
+    });
+  }
+
+  /** The mouse wheel turns what's in your hands. */
+  wheel(by: number): void {
+    if (this.decorating && this.held) this.turns += Math.sign(by);
+  }
+
+  // ---- looking
+
+  /** Your eyes, and the way they're looking, in the room's own coordinates. */
+  private sight(): Look {
+    const { yaw, pitch } = this.host.look();
+    const { x, z } = this.at();
+    return {
+      from: { x, y: EYES, z },
+      dir: {
+        x: Math.sin(yaw) * Math.cos(pitch),
+        y: Math.sin(pitch),
+        z: Math.cos(yaw) * Math.cos(pitch),
+      },
+    };
+  }
+
+  /** The view while decorating: through your own eyes. */
+  eyes(): CameraShot | null {
+    if (!this.decorating || !this.view) return null;
+    const o = homeOrigin(this.view.slot);
+    const { from, dir } = this.sight();
+    const position = new THREE.Vector3(from.x + o.x, from.y, from.z + o.z);
+    return { position, lookAt: position.clone().add(new THREE.Vector3(dir.x, dir.y, dir.z)) };
+  }
+
+  /** Which quarter turn has a new thing facing you. */
+  private facing(): number {
+    return ((Math.round((this.host.look().yaw + Math.PI) / (Math.PI / 2)) % 4) + 4) % 4;
   }
 
   private hold(held: Held | null): void {
     this.held = held;
     if (!held) this.ghost.show(null);
-    if (this.view) this.room.show(this.view, held?.from);
+    this.draw();
   }
 
   /** Put the room this way: shown at once, and the server says if it's allowed. */
   private arrange(items: PlacedItem[]): void {
     if (!this.view) return;
+    this.hold(null);
+    this.asked = true;
     this.setView({ ...this.view, items });
-    this.room.show(this.view, -1);
     this.host.changed(this.area!);
     this.host.send({ type: 'homeArrange', items });
   }
@@ -507,16 +678,13 @@ export class HomeClient {
     return { x: this.host.player.x - o.x, z: this.host.player.z - o.z };
   }
 
-  /** Where what you're holding would go: a step in front of you, the way the camera looks. */
-  private inFront(held: Held): PlacedItem {
-    const me = this.at();
-    const yaw = this.host.yaw();
+  /** Where what you're holding would go: on the floor where you're looking. */
+  private aim(held: Held): PlacedItem {
     const f = furniture(held.item);
-    const out = 0.9 + Math.max(f.w, f.d) / 2;
+    const nearest = 0.6 + Math.max(f.w, f.d) / 2;
     return snapToRoom({
       item: held.item,
-      x: me.x - Math.sin(yaw) * out,
-      z: me.z - Math.cos(yaw) * out,
+      ...floorSpot(this.sight(), nearest, PUT_REACH),
       turn: held.turn,
     });
   }
@@ -524,18 +692,6 @@ export class HomeClient {
   private onMe(p: PlacedItem): boolean {
     if (furniture(p.item).flat) return false;
     return fromEdge(p, this.at()) < 0.45;
-  }
-
-  /** The thing you're beside (a rug only if there's nothing else), or -1. */
-  private nearestItem(view: HomeView): number {
-    const me = this.at();
-    let best = -1;
-    let bestD = PICK_REACH;
-    view.items.forEach((p, i) => {
-      const d = fromEdge(p, me) + (furniture(p.item).flat ? 1.2 : 0);
-      if (d < bestD) [best, bestD] = [i, d];
-    });
-    return best;
   }
 
   // ---------------------------------------------------------------- signs
@@ -566,6 +722,7 @@ export class HomeClient {
   update(time: number, camera: THREE.Vector3, real: boolean): void {
     this.room.setReal(real);
     this.room.update(time);
+    this.highlight.update(time);
     for (const s of this.signs.values()) s.visible = s.position.distanceTo(camera) < SIGN_NEAR;
   }
 }
@@ -578,6 +735,8 @@ function fromEdge(p: PlacedItem, at: { x: number; z: number }): number {
     Math.max(r.minZ - at.z, 0, at.z - r.maxZ),
   );
 }
+
+const money = (n: number) => `$${n.toLocaleString('en-US')}`;
 
 function nameSign(text: string): THREE.Sprite {
   const map = canvasTexture(512, 96, (c, w, h) => {
