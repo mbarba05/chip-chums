@@ -3,6 +3,7 @@ import {
   type Avatar,
   type GameKind,
   type Garage,
+  type Home,
   type PlayerStats,
   type ServerMessage,
 } from '@chip-chums/shared';
@@ -44,6 +45,8 @@ export class PlayerAccount {
   dirty = false;
   /** Cars bought at the dealership. */
   garage: Garage = emptyGarage();
+  /** Their house, if they've bought one. */
+  home: Home | null = null;
   private _chips: number;
   private _cash: number;
 

@@ -112,6 +112,7 @@ export class AccountService {
         row.lastDailyDay,
       );
       if (row.garage) account.garage = row.garage;
+      if (row.home) account.home = row.home;
       this.live.set(row.id, account);
     }
     // A returning account keeps its name and look (they change in town, at
@@ -191,5 +192,6 @@ function toRow(a: PlayerAccount): AccountRow {
     stats: a.stats,
     lastDailyDay: a.lastDailyDay,
     garage: a.garage,
+    ...(a.home ? { home: a.home } : {}),
   };
 }

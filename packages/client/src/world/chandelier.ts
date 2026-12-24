@@ -20,6 +20,9 @@ interface Parts {
   halo: THREE.SpriteMaterial;
 }
 
+/** A shape with no index, as they must all be to merge. */
+const loose = (g: THREE.BufferGeometry) => (g.index ? g.toNonIndexed() : g);
+
 let parts: Parts | null = null;
 
 /** The shared shapes, built the first time a chandelier is. Its origin is the bottom ring's middle. */
@@ -82,9 +85,9 @@ function chandelierParts(): Parts {
     c.fillRect(0, 0, w, h);
   });
   parts = {
-    gold: mergeGeometries(gold.map((g) => g.toNonIndexed()))!,
-    crystals: mergeGeometries(crystals.map((g) => g.toNonIndexed()))!,
-    bulbs: mergeGeometries(bulbs.map((g) => g.toNonIndexed()))!,
+    gold: mergeGeometries(gold.map(loose))!,
+    crystals: mergeGeometries(crystals.map(loose))!,
+    bulbs: mergeGeometries(bulbs.map(loose))!,
     goldMaterial: toon(PALETTE.gold),
     crystalMaterial: noOutline(
       new THREE.MeshBasicMaterial({ color: '#fff1d0', transparent: true, opacity: 0.92 }),

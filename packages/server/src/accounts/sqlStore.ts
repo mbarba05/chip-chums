@@ -11,7 +11,7 @@
  * a copied database can't be used to sign in. The schema is versioned and
  * migrates in order on startup.
  */
-import type { Avatar, Garage, PlayerStats } from '@chip-chums/shared';
+import type { Avatar, Garage, Home, PlayerStats } from '@chip-chums/shared';
 import type { SportsBetStatus, SportsPick } from '@chip-chums/shared';
 import type { AccountRow, AccountStore, LedgerEntry, LedgerKind, SportsBetRow } from './types';
 
@@ -92,6 +92,8 @@ export const MIGRATIONS: string[] = [
      body TEXT NOT NULL,
      at   INTEGER NOT NULL
    );`,
+  // v6: the house they've bought and what's in it, as JSON
+  `ALTER TABLE accounts ADD COLUMN home TEXT;`,
 ];
 
 interface RawBet {
@@ -130,6 +132,7 @@ interface RawRow {
   stats: string;
   last_daily_day: number;
   garage: string | null;
+  home: string | null;
 }
 
 const fromRaw = (r: RawRow): AccountRow => ({
@@ -141,10 +144,11 @@ const fromRaw = (r: RawRow): AccountRow => ({
   stats: JSON.parse(r.stats) as PlayerStats,
   lastDailyDay: r.last_daily_day,
   ...(r.garage ? { garage: JSON.parse(r.garage) as Garage } : {}),
+  ...(r.home ? { home: JSON.parse(r.home) as Home } : {}),
 });
 
 const SELECT_ROW =
-  'SELECT id, name, avatar, chips, cash, stats, last_daily_day, garage FROM accounts';
+  'SELECT id, name, avatar, chips, cash, stats, last_daily_day, garage, home FROM accounts';
 
 export class SqlAccountStore implements AccountStore {
   constructor(protected readonly db: SqlDriver) {
@@ -162,8 +166,8 @@ export class SqlAccountStore implements AccountStore {
 
   create(row: AccountRow, tokenHash: string, now: number): void {
     this.db.run(
-      `INSERT INTO accounts (id, token_hash, name, avatar, chips, cash, stats, last_daily_day, garage, created_at, last_seen_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO accounts (id, token_hash, name, avatar, chips, cash, stats, last_daily_day, garage, home, created_at, last_seen_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       row.id,
       tokenHash,
       row.name,
@@ -173,6 +177,7 @@ export class SqlAccountStore implements AccountStore {
       JSON.stringify(row.stats),
       row.lastDailyDay,
       row.garage ? JSON.stringify(row.garage) : null,
+      row.home ? JSON.stringify(row.home) : null,
       now,
       now,
     );
@@ -208,7 +213,7 @@ export class SqlAccountStore implements AccountStore {
     this.db.transaction(() => {
       for (const r of rows) {
         this.db.run(
-          `UPDATE accounts SET name = ?, avatar = ?, chips = ?, cash = ?, stats = ?, last_daily_day = ?, garage = ?, last_seen_at = ?
+          `UPDATE accounts SET name = ?, avatar = ?, chips = ?, cash = ?, stats = ?, last_daily_day = ?, garage = ?, home = ?, last_seen_at = ?
            WHERE id = ?`,
           r.name,
           r.avatar ? JSON.stringify(r.avatar) : null,
@@ -217,6 +222,7 @@ export class SqlAccountStore implements AccountStore {
           JSON.stringify(r.stats),
           r.lastDailyDay,
           r.garage ? JSON.stringify(r.garage) : null,
+          r.home ? JSON.stringify(r.home) : null,
           now,
           r.id,
         );

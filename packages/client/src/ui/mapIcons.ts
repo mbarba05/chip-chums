@@ -220,6 +220,17 @@ const BADGES: Record<string, { color: string; draw: Picture }> = {
       c.fill();
     },
   },
+  // Your house.
+  '🏠': {
+    color: '#e0662f',
+    draw(c, cut) {
+      line(c, 0, -9.5, 10, -0.5, 7, -0.5, 7, 8.5, -7, 8.5, -7, -0.5, -10, -0.5);
+      c.fill();
+      c.fillStyle = cut;
+      box(c, -2.2, 2, 4.4, 6.5, 0.8);
+      c.fill();
+    },
+  },
   '💪': {
     color: '#d9344a',
     draw(c) {

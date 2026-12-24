@@ -1,0 +1,264 @@
+import {
+  HOUSES,
+  HOME_BAYS,
+  HOME_DOOR,
+  doorstep,
+  homeOrigin,
+  housePrice,
+  tradeIn,
+  type House,
+} from '@chip-chums/shared';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { MemoryAccountStore } from './accounts/memoryStore';
+import { SqliteAccountStore } from './accounts/sqliteStore';
+import { GameServer } from './gameServer';
+import { FakeClient } from './testUtils';
+
+let time: number;
+let server: GameServer;
+const HOUSE = HOUSES[0]!;
+const OTHER = HOUSES.find((h) => h.street !== HOUSE.street)!;
+
+beforeEach(() => {
+  time = 1_000_000;
+  server = new GameServer({ now: () => time });
+});
+
+function player(name: string, cash = 20_000): FakeClient {
+  const c = new FakeClient(server).hello(name);
+  c.send({ type: 'joinPublic' });
+  c.session.account.cash = cash;
+  return c;
+}
+const stand = (c: FakeClient, p: { x: number; z: number }) => {
+  c.session.x = p.x;
+  c.session.z = p.z;
+};
+function buy(c: FakeClient, house: House = HOUSE): void {
+  stand(c, doorstep(house, 'door'));
+  c.send({ type: 'homeBuy', houseId: house.id });
+}
+const enter = (c: FakeClient, owner = c, by = 'door') =>
+  c.send({ type: 'homeEnter', ownerId: owner.session.id, by });
+const home = (c: FakeClient) => c.session.account.home!;
+
+describe('buying a house', () => {
+  it('takes the cash, at the door only, and tells the lobby', () => {
+    const a = player('Ann');
+    const b = player('Bea');
+    a.send({ type: 'homeBuy', houseId: HOUSE.id });
+    expect(a.last('error')?.code).toBe('too_far');
+    buy(a);
+    expect(a.session.cash).toBe(20_000 - housePrice(HOUSE));
+    expect(home(a).houseId).toBe(HOUSE.id);
+    expect(b.last('homes')!.homes).toMatchObject([{ ownerName: 'Ann', houseId: HOUSE.id }]);
+    // Again: no.
+    a.send({ type: 'homeBuy', houseId: HOUSE.id });
+    expect(a.session.cash).toBe(20_000 - housePrice(HOUSE));
+  });
+
+  it('needs the money', () => {
+    const a = player('Ann', 10);
+    buy(a);
+    expect(a.last('error')?.code).toBe('insufficient_chips');
+    expect(a.session.account.home).toBeNull();
+  });
+
+  it('moving house trades the old one in, and everything comes along', () => {
+    const a = player('Ann');
+    buy(a);
+    enter(a);
+    a.send({ type: 'homeItem', op: 'buy', item: 'couch' });
+    a.send({ type: 'homeExit', by: 'door' });
+    const before = a.session.cash;
+    buy(a, OTHER);
+    expect(a.session.cash).toBe(before - housePrice(OTHER) + tradeIn(HOUSE));
+    expect(home(a)).toMatchObject({ houseId: OTHER.id, owned: { couch: 1, bed: 1 } });
+  });
+
+  it('is saved, in both kinds of store', () => {
+    for (const store of [new MemoryAccountStore(), new SqliteAccountStore(':memory:')]) {
+      server = new GameServer({ now: () => time, store });
+      const a = player('Ann');
+      buy(a);
+      const token = a.last('welcome')!.token;
+      a.disconnect();
+      server.saveAccounts();
+      server = new GameServer({ now: () => time, store });
+      const again = new FakeClient(server).hello('Ann', token);
+      again.send({ type: 'joinPublic' });
+      expect(again.last('myHome')!.home).toMatchObject({ houseId: HOUSE.id, owned: { bed: 1 } });
+    }
+  });
+});
+
+describe('inside', () => {
+  it('you walk round your own rooms, not through the walls or the furniture, and back out', () => {
+    const a = player('Ann');
+    buy(a);
+    enter(a);
+    const { view, x, z } = a.last('homeEntered')!;
+    expect(view.ownerId).toBe(a.session.id);
+    const o = homeOrigin(view.slot);
+    time += 1000;
+    a.send({ type: 'move', x, z: z - 2, rotY: 0, seq: 1 });
+    expect(a.session.z).toBeCloseTo(z - 2);
+    // Into the bed, and out through the back wall: put back.
+    stand(a, { x: o.x - 3.8, z: o.z - 3 });
+    time += 1000;
+    a.send({ type: 'move', x: o.x - 5, z: o.z - 3, rotY: 0, seq: 2 });
+    expect(a.last('correction')).toMatchObject({ seq: 2, x: o.x - 3.8 });
+    stand(a, { x: o.x + HOME_DOOR.x, z: o.z + HOME_DOOR.z - 0.5 });
+    a.send({ type: 'homeExit', by: 'door' });
+    expect(a.last('homeLeft')).toMatchObject(doorstep(HOUSE, 'door'));
+    expect(a.session.homeOf).toBeNull();
+  });
+
+  it('two owners of the same house each have their own inside', () => {
+    const a = player('Ann');
+    const b = player('Bea');
+    buy(a);
+    buy(b);
+    enter(a);
+    enter(b);
+    expect(a.last('homeEntered')!.view.slot).not.toBe(b.last('homeEntered')!.view.slot);
+  });
+
+  it('friends can visit unless it’s locked, can’t touch anything, and leave when you do', () => {
+    const a = player('Ann');
+    const b = player('Bea');
+    buy(a);
+    stand(b, doorstep(HOUSE, 'door'));
+    enter(b, a);
+    expect(b.session.homeOf).toBe(a.session.id);
+    b.send({ type: 'homeStyle', wall: '#6d5a8c' });
+    b.send({ type: 'homeArrange', items: [] });
+    expect(home(a).items.length).toBeGreaterThan(0);
+    // They see it change.
+    enter(a);
+    a.send({ type: 'homeStyle', wall: '#6d5a8c' });
+    expect(b.last('homeView')!.view.wall).toBe('#6d5a8c');
+    a.disconnect();
+    expect(b.last('homeLeft')).toMatchObject(doorstep(HOUSE, 'door'));
+    expect(b.session.homeOf).toBeNull();
+
+    const c = player('Cat');
+    buy(c);
+    enter(c);
+    c.send({ type: 'homeLock', locked: true });
+    stand(b, doorstep(HOUSE, 'door'));
+    enter(b, c);
+    expect(b.session.homeOf).toBeNull();
+    expect(b.last('error')!.message).toMatch(/locked/);
+  });
+
+  it('furniture: buy, place, sit, put away, sell', () => {
+    const a = player('Ann');
+    buy(a);
+    enter(a);
+    const { slot } = a.last('homeEntered')!.view;
+    const o = homeOrigin(slot);
+    const start = a.session.cash;
+    const items = home(a).items;
+    const couch = { item: 'couch', x: 3, z: 0, turn: 0 };
+    a.send({ type: 'homeArrange', items: [...items, couch] });
+    expect(a.last('error')!.message).toMatch(/don’t have/);
+    a.send({ type: 'homeItem', op: 'buy', item: 'couch' });
+    expect(a.session.cash).toBe(start - 250);
+    a.send({ type: 'homeArrange', items: [...items, couch] });
+    expect(home(a).items).toHaveLength(items.length + 1);
+    // Sold only once it's put away.
+    a.send({ type: 'homeItem', op: 'sell', item: 'couch' });
+    expect(home(a).owned.couch).toBe(1);
+    stand(a, { x: o.x + 3, z: o.z + 1.2 });
+    a.send({ type: 'perch', seatId: `home-${slot}-${items.length}-0` });
+    expect(a.session.perchId).toBeTruthy();
+    a.send({ type: 'homeArrange', items });
+    expect(a.session.perchId).toBeNull();
+    a.send({ type: 'homeItem', op: 'sell', item: 'couch' });
+    expect(a.session.cash).toBe(start - 125);
+  });
+
+  it('furniture put down on a guest moves them out of it, not into it for good', () => {
+    const a = player('Ann');
+    const b = player('Bea');
+    buy(a);
+    stand(b, doorstep(HOUSE, 'door'));
+    enter(b, a);
+    enter(a);
+    const o = homeOrigin(a.last('homeEntered')!.view.slot);
+    a.send({ type: 'homeItem', op: 'buy', item: 'table' });
+    stand(b, { x: o.x + 2, z: o.z });
+    a.send({
+      type: 'homeArrange',
+      items: [...home(a).items, { item: 'table', x: 2, z: 0, turn: 0 }],
+    });
+    expect(b.last('homeView')!.view.items.at(-1)!.item).toBe('table');
+    expect(b.last('correction')).toMatchObject({ x: b.session.x, z: b.session.z });
+    expect(b.session.z).toBeGreaterThan(o.z + 2);
+  });
+
+  it('a sleep sobers you up and heals you; the wardrobe keeps outfits', () => {
+    const a = player('Ann');
+    buy(a);
+    enter(a);
+    const o = homeOrigin(a.last('homeEntered')!.view.slot);
+    a.session.intoxication = { level: 60, at: time };
+    a.session.account.stats.body!.health = 20;
+    stand(a, { x: o.x + 4, z: o.z + 3 });
+    a.send({ type: 'homeSleep' });
+    expect(a.last('error')!.code).toBe('too_far');
+    stand(a, { x: o.x - 3.8, z: o.z - 3 });
+    a.send({ type: 'homeSleep' });
+    expect(a.session.drunkLevel(time)).toBe(0);
+    expect(a.session.account.stats.body!.health).toBe(100);
+    expect(a.session.asleep(time)).toBe(true);
+    time += 5000;
+    const first = a.session.avatar!;
+    a.send({ type: 'homeOutfit', op: 'save', slot: 0 });
+    a.session.avatar = { ...first, outfit: '#ffffff', hat: 'crown' } as typeof first;
+    a.send({ type: 'homeOutfit', op: 'wear', slot: 0 });
+    expect(a.session.avatar).toEqual(first);
+    expect(a.last('restyled')!.avatar).toEqual(first);
+  });
+});
+
+describe('the garage', () => {
+  it('your cars stand in it: drive one out, drive it back, and it’s away again', () => {
+    const a = player('Ann');
+    a.session.account.garage = {
+      cars: [
+        { id: 'one', model: 'sedan', color: '#ffffff' },
+        { id: 'two', model: 'roadster', color: '#ff0000' },
+      ],
+      active: 'one',
+    };
+    buy(a);
+    stand(a, doorstep(HOUSE, 'garage'));
+    enter(a, a, 'garage');
+    const { view } = a.last('homeEntered')!;
+    expect(view.cars.map((c) => c.id)).toEqual(['one', 'two']);
+    a.send({ type: 'homeDrive', carId: 'two' });
+    expect(a.last('error')!.code).toBe('too_far');
+    const o = homeOrigin(view.slot);
+    stand(a, { x: o.x + HOME_BAYS[1]!.x, z: o.z + 2 });
+    a.send({ type: 'homeDrive', carId: 'two' });
+    expect(a.session.homeOf).toBeNull();
+    expect(a.session.carId).toBe('own-two');
+    expect(a.last('carUpdate')!.car).toMatchObject({ id: 'own-two', driver: a.session.id });
+    a.send({ type: 'homePark' });
+    expect(a.session.carId).toBeNull();
+    expect(a.last('carGone')!.carId).toBe('own-two');
+    expect(a.last('homeEntered')!.view.cars).toHaveLength(2);
+  });
+
+  it('only at your own garage, and only your own car', () => {
+    const a = player('Ann');
+    a.session.account.garage = {
+      cars: [{ id: 'one', model: 'sedan', color: '#ffffff' }],
+      active: 'one',
+    };
+    a.send({ type: 'homePark' });
+    expect(a.last('error')!.message).toMatch(/garage/);
+  });
+});

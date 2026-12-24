@@ -48,6 +48,8 @@ export class Session {
   job: JobId | null = null;
   /** The car this player is driving, if any. */
   carId: string | null = null;
+  /** Whose home they're in (that player's session id), if any. */
+  homeOf: string | null = null;
   /** The bar stool or couch this player is sitting on, if any. */
   perchId: string | null = null;
   /** Scratch-off tickets bought but not yet scratched: what each one won. */

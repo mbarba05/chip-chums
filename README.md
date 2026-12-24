@@ -28,6 +28,8 @@ livelier casino with crowds, a bar and TVs. See the [roadmap](#roadmap).
 - Texas Hold'em, Blackjack, Roulette and Slots, with friendly and high-limit tables
 - Shared timed rounds: everyone at a table plays the same round together
 - AI patrons that keep the casino lively without hogging the tables
+- **Your own house:** buy one in town, furnish it, keep your cars in its garage and have friends
+  round
 - Cartoon avatars, chat with speech bubbles, and emotes
 - **Saved progress:** chips, cash and stats are kept between visits (no sign-up needed), plus free
   daily chips

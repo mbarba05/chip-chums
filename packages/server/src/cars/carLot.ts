@@ -256,11 +256,15 @@ export class CarLot {
   }
 
   /** Park one of your cars outside (replacing the one you had out). */
-  private parkOwned(session: Session, owned: OwnedCar): boolean {
+  private parkOwned(
+    session: Session,
+    owned: OwnedCar,
+    spots: readonly Pose[] = PARKING_SPOTS,
+  ): boolean {
     for (const car of [...this.cars.values()])
       if (car.kind === 'owned' && car.ownerId === session.id) this.remove(car);
     const model = CAR_MODELS[owned.model];
-    const spot = PARKING_SPOTS.find((p) => this.clear(p, model.length));
+    const spot = spots.find((p) => this.clear(p, model.length));
     if (!spot) return false;
     const now = this.host.now();
     const car: Car = {
@@ -711,6 +715,35 @@ export class CarLot {
     account.markDirty();
     session.send({ type: 'garage', garage: account.garage });
     this.parkOwned(session, owned);
+  }
+
+  /** One of these cars (by the id on their owner's account) is out in town. */
+  isOut(ownedId: string): boolean {
+    return this.cars.has(`own-${ownedId}`);
+  }
+
+  /** Bring one of a player's cars out to a spot (clear, checked already), with them at the wheel. */
+  takeOut(session: Session, ownedId: string, spot: Pose): void {
+    const { account } = session;
+    const owned = account.garage.cars.find((c) => c.id === ownedId);
+    if (!owned || !this.parkOwned(session, owned, [spot])) return;
+    account.garage = { ...account.garage, active: owned.id };
+    account.markDirty();
+    session.send({ type: 'garage', garage: account.garage });
+    this.seat(session, this.cars.get(`own-${owned.id}`)!);
+  }
+
+  /** Put away the car a player's driving, if it's their own: they're left on foot, it's gone. */
+  stow(session: Session): boolean {
+    const car = this.drivenBy(session);
+    if (!car || car.kind !== 'owned' || car.ownerId !== session.id) return false;
+    this.raceway.leave(session);
+    this.hornOff(car);
+    car.driver = null;
+    session.carId = null;
+    this.update(car);
+    this.remove(car);
+    return true;
   }
 
   /** Swap which of your cars is parked outside. */

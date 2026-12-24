@@ -14,6 +14,7 @@ import {
   MART_STALL,
   MAX_UNSCRATCHED,
   SCRATCH_TICKETS,
+  MAX_HEALTH,
   offField,
   SLAP_THROW,
   slapDamage,
@@ -56,6 +57,7 @@ import { CarLot } from './cars/carLot';
 import { RangeKeeper } from './range';
 import { PaintballArena } from './paintball';
 import { BodyKeeper, FOOD_HEALTH_PER_CASH } from './body';
+import { HomeKeeper } from './homes';
 import { Lobby } from './lobby';
 import { LobbyManager } from './lobbyManager';
 import { NpcDirector } from './npc/director';
@@ -250,7 +252,10 @@ export class GameServer {
       if (this.npcsEnabled) this.directorFor(lobby).tick(now);
       this.carsFor(lobby).tick(now);
       this.paintballs.get(lobby.id)?.tick(now);
-      if (this.tickCount % SERVER_CONFIG.tickRate === 0) this.body.tick(lobby.members.values());
+      if (this.tickCount % SERVER_CONFIG.tickRate === 0) {
+        this.body.tick(lobby.members.values());
+        this.homes.get(lobby.id)?.tick();
+      }
       this.broadcastPositions(lobby);
     }
     if (now - this.lastSaveAt >= SERVER_CONFIG.saveIntervalMs) this.saveAccounts();
@@ -300,6 +305,27 @@ export class GameServer {
       this.paintballs.set(lobby.id, arena);
     }
     return arena;
+  }
+
+  /** Players' homes, per lobby. */
+  private readonly homes = new Map<string, HomeKeeper>();
+  private homesFor(lobby: Lobby): HomeKeeper {
+    let homes = this.homes.get(lobby.id);
+    if (!homes) {
+      homes = new HomeKeeper(lobby, {
+        now: () => this.now(),
+        fail: (session, code, message) => this.fail(session, code, message),
+        log: (session, cashDelta) => {
+          const id = session.account.id;
+          if (id) this.accounts.store.log(id, 'home', 0, cashDelta, this.now());
+        },
+        cars: this.carsFor(lobby),
+        status: (session) => this.broadcastDrink(session),
+        rested: (session) => this.body.heal(session, MAX_HEALTH),
+      });
+      this.homes.set(lobby.id, homes);
+    }
+    return homes;
   }
 
   /** The cars in a lobby (made the first time someone needs them). */
@@ -432,10 +458,11 @@ export class GameServer {
     // Drunk critters walk slower; the client slows down by the same rule.
     const speed = SERVER_CONFIG.maxWalkSpeed * walkSpeedFactor(session.drunkLevel(now));
     const maxDistance = speed * elapsed + SERVER_CONFIG.moveTolerance;
-    const target = clampToBounds(lobby.layout, message.x, message.z, session.level);
+    const area = this.homesFor(lobby).areaOf(session);
+    const target = clampToBounds(area, message.x, message.z, session.level);
     const distance = Math.hypot(target.x - session.x, target.z - session.z);
     // The same rule the client walks by: walls, obstacles on this floor, stair railings.
-    const next = tryMove(lobby.layout, session, target.x, target.z);
+    const next = tryMove(area, session, target.x, target.z);
     if (distance > maxDistance || !next) return correct();
     session.x = next.x;
     session.z = next.z;
@@ -482,6 +509,21 @@ export class GameServer {
         // A crash knocks the driver about a bit.
         if (message.type === 'carCrash' && session.carId) this.body.crashed(session);
         return this.carsFor(lobby).handle(session, message);
+      }
+      case 'homeBuy':
+      case 'homeEnter':
+      case 'homeExit':
+      case 'homeItem':
+      case 'homeArrange':
+      case 'homeStyle':
+      case 'homeLock':
+      case 'homeOutfit':
+      case 'homeSleep':
+      case 'homeDrive':
+      case 'homePark': {
+        const lobby = this.lobbyOf(session);
+        if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
+        return this.homesFor(lobby).handle(session, message);
       }
       case 'joinPublic':
         return this.joinLobby(session, this.lobbies.findPublic());
@@ -670,7 +712,9 @@ export class GameServer {
     if (session.tableId || session.perchId)
       return this.fail(session, 'illegal_action', 'Stand up first');
     if (session.asleep(this.now())) return this.fail(session, 'illegal_action', 'You’re napping');
-    const seat = lobby.layout.seats.find((s) => s.id === seatId);
+    const seat = this.homesFor(lobby)
+      .areaOf(session)
+      .seats.find((s) => s.id === seatId);
     if (!seat) return this.fail(session, 'illegal_action', 'No such seat');
     if (!this.within(session, seat, SEAT_REACH)) {
       return this.fail(session, 'too_far', 'Walk closer to sit down');
@@ -721,7 +765,7 @@ export class GameServer {
     const from = { x: target.x, z: target.z };
     const strength = this.body.strength(session);
     const to = slapLanding(
-      lobby.layout,
+      this.homesFor(lobby).areaOf(target),
       session,
       target,
       session.rotY,
@@ -1150,6 +1194,7 @@ export class GameServer {
       session.send({ type: 'tableState', tableId: table.id, ...table.viewFor(session.id) });
     }
     this.carsFor(lobby).join(session);
+    this.homesFor(lobby).join(session);
     this.paintballs.get(lobby.id)?.hello(session);
     this.body.send(session, true);
     for (const use of this.body.inUse())
@@ -1168,6 +1213,7 @@ export class GameServer {
     this.paintballs.get(lobby.id)?.leave(session);
     this.body.leave(session);
     lobby.members.delete(session.id);
+    this.homesFor(lobby).leave(session);
     lobby.moved.delete(session.id);
     lobby.broadcast({ type: 'playerLeft', playerId: session.id });
     if (lobby.isEmpty) {
@@ -1175,6 +1221,7 @@ export class GameServer {
       this.npcDirectors.get(lobby.id)?.dispose();
       this.npcDirectors.delete(lobby.id);
       this.carLots.delete(lobby.id);
+      this.homes.delete(lobby.id);
       this.paintballs.delete(lobby.id);
     }
     this.lobbies.removeIfEmpty(lobby);

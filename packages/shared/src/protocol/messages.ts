@@ -9,6 +9,15 @@
 import type { MoveItem } from '../world/moving';
 import type { BodyStats, BodyView, GymStation } from '../world/body';
 import { z } from 'zod';
+import {
+  FURNITURE_IDS,
+  HOME_FLOORS,
+  HOME_WALLS,
+  MAX_PLACED,
+  type Home,
+  type HomeListing,
+  type HomeView,
+} from '../world/homes';
 import { SCRATCH_TICKET_IDS, type ScratchTicketId } from '../core/lottery';
 import { DRINK_IDS, type DrinkId, type DrinkStatus } from '../core/bar';
 import type { ExchangeDirection } from '../core/economy';
@@ -314,6 +323,49 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('theftResult'), carId: z.string().max(32), ok: z.boolean() }),
   z.object({ type: z.literal('buyCar'), model: z.enum(CAR_MODEL_IDS), color: hexColor }),
   z.object({ type: z.literal('useCar'), carId: z.string().max(32) }),
+  // Your house (see homes.ts): buy one at its door, go in and out, furnish it, and use it.
+  z.object({ type: z.literal('homeBuy'), houseId: z.string().max(32) }),
+  z.object({
+    type: z.literal('homeEnter'),
+    ownerId: z.string().max(64),
+    by: z.enum(['door', 'garage']),
+  }),
+  z.object({ type: z.literal('homeExit'), by: z.enum(['door', 'garage']) }),
+  z.object({
+    type: z.literal('homeItem'),
+    op: z.enum(['buy', 'sell']),
+    item: z.enum(FURNITURE_IDS),
+  }),
+  /** Where everything stands now (the server checks it all fits, and that it's yours). */
+  z.object({
+    type: z.literal('homeArrange'),
+    items: z
+      .array(
+        z.object({
+          item: z.enum(FURNITURE_IDS),
+          x: finite,
+          z: finite,
+          turn: z.number().int().min(0).max(3),
+        }),
+      )
+      .max(MAX_PLACED),
+  }),
+  z.object({
+    type: z.literal('homeStyle'),
+    wall: z.enum(HOME_WALLS).optional(),
+    floor: z.enum(HOME_FLOORS).optional(),
+  }),
+  z.object({ type: z.literal('homeLock'), locked: z.boolean() }),
+  /** Your wardrobe: keep what you have on in a slot, change into one, or clear it. */
+  z.object({
+    type: z.literal('homeOutfit'),
+    op: z.enum(['save', 'wear', 'forget']),
+    slot: z.number().int().min(0).max(20),
+  }),
+  z.object({ type: z.literal('homeSleep') }),
+  /** Drive a car out of your garage, or put the one you're driving away in it. */
+  z.object({ type: z.literal('homeDrive'), carId: z.string().max(32) }),
+  z.object({ type: z.literal('homePark') }),
   /** Buy a new fur color at the salon, or an outfit at the clothing store. */
   z.object({ type: z.literal('restyle'), part: z.enum(['fur', 'outfit']), color: hexColor }),
   /** Buy a scratch-off ticket at the Corner Mart's register (paid in cash). */
@@ -628,6 +680,16 @@ export type ServerMessage =
   /** A track's board of best times (each racer's best), on arrival and after every finish. */
   | { type: 'raceRecords'; track: TrackId; records: Array<{ name: string; ms: number }> }
   | { type: 'garage'; garage: Garage }
+  /** Your own home, as saved (null: you haven't got one). */
+  | { type: 'myHome'; home: Home | null }
+  /** Whose homes are where in this lobby. */
+  | { type: 'homes'; homes: HomeListing[] }
+  /** You went into a home (yours or a friend's): you're here in it now. */
+  | { type: 'homeEntered'; view: HomeView; x: number; z: number; rotY: number }
+  /** The home you're in changed. */
+  | { type: 'homeView'; view: HomeView }
+  /** You're back out in town. */
+  | { type: 'homeLeft'; x: number; z: number; rotY: number }
   /** Your job, and what it wants doing now (null: not working). */
   | { type: 'job'; job: JobView | null }
   /** A job just paid you: the fee, and the tip. */

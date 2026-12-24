@@ -27,10 +27,12 @@ import {
   type JobId,
   wornLook,
   type LobbyInfo,
+  type LoungeSeat,
   type TableInfo,
   type ShopKind,
   type TableView,
   type TableViews,
+  HOMES_FROM,
   RANGE_AMMO,
   RANGE_FEE,
   RANGE_LANES,
@@ -68,6 +70,7 @@ import { Knockouts } from './player/knockouts';
 import { RangeClient } from './world/rangeClient';
 import { PaintballClient } from './world/paintballClient';
 import { GymClient } from './world/gymClient';
+import { HomeClient } from './world/homeClient';
 import { BodyHud } from './ui/bodyHud';
 import { RemotePlayers } from './net/remotePlayers';
 import { PlayerController } from './player/playerController';
@@ -121,10 +124,13 @@ const sitLift = (height: number) => height - 0.53;
 const CASINO_FLOOR_EDGE = 14.2;
 /** Out of doors: in front of the casino, behind it (Chip Downs), or past either wing. */
 const underTheSky = (at: { x: number; z: number }) =>
-  at.z > CASINO_FLOOR_EDGE || at.z < CASINO_BACK || at.x < -47.5 || at.x > 41.5;
+  at.x < HOMES_FROM &&
+  (at.z > CASINO_FLOOR_EDGE || at.z < CASINO_BACK || at.x < -47.5 || at.x > 41.5);
 
 const HINT =
   'WASD walk · Shift sprint · Space jump · drag to look · scroll to zoom · E interact · F slap · M map · G old/new look · Enter chat · 1–6 emotes';
+const HOME_HINT =
+  'B decorate · WASD walk · drag to look · scroll to zoom · E interact · Enter chat · 1–6 emotes';
 const PERCHED_HINT = 'Esc or WASD to stand up · drag to look · Enter chat · 1–6 emotes';
 /** How often to re-sync the server clock while in a lobby. */
 const PING_INTERVAL_MS = 10_000;
@@ -238,6 +244,7 @@ export class Game {
   private range!: RangeClient;
   private paint!: PaintballClient;
   private gym!: GymClient;
+  private homes!: HomeClient;
   /** Showing paintball's first-person view. */
   private paintView = false;
   private bodyHud!: BodyHud;
@@ -406,6 +413,30 @@ export class Game {
       toast: (text) => toast(this.ui, text),
     });
     this.scene.add(this.gym.group);
+    const homeTv = { id: 'home-tv', x: 0, y: 0, z: 0, rotY: 0, width: 1.76 };
+    this.homes = new HomeClient(uiEl, this.casino.tvs.screenFor(homeTv, 1).screen, {
+      me: () => this.me,
+      cash: () => this.cash,
+      player: this.player,
+      yaw: () => this.orbit.state.yaw,
+      onShift: () => !!this.jobs.current,
+      send: (message) => this.conn?.send(message),
+      toast: (text) => toast(this.ui, text),
+      moved: (at, area) => {
+        this.player.teleport(at.x, at.z, at.rotY, 0, area ?? CASINO_FLOOR);
+        this.orbit.state.yaw = at.rotY + Math.PI; // behind you
+        this.player.rig.root.visible = true;
+        this.applySeats();
+      },
+      changed: (area) => {
+        const { x, z, rotY, level } = this.player;
+        this.player.teleport(x, z, rotY, level, area);
+        this.applySeats();
+      },
+    });
+    this.scene.add(this.homes.group);
+    this.real.roomsLamps.push(...this.homes.room.lamps);
+    this.casino.cameraBlockers.push(this.homes.room.ceiling);
     this.jobsPanel = new JobsPanel(
       uiEl,
       (job) => this.conn?.send({ type: 'startJob', job }),
@@ -565,7 +596,7 @@ export class Game {
     this.player.frozen = true;
     this.player.seatAt(null);
     this.orbit.setShot(null);
-    this.player.teleport(CASINO_FLOOR.spawn.x, CASINO_FLOOR.spawn.z, 0);
+    this.player.teleport(CASINO_FLOOR.spawn.x, CASINO_FLOOR.spawn.z, 0, 0, CASINO_FLOOR);
     this.orbit.state = { yaw: 0.5, pitch: 0.25, distance: 7 };
     this.menu.show(true);
     this.menu.setBusy(false);
@@ -701,6 +732,7 @@ export class Game {
     this.scratchCard.reset();
     this.cars.reset();
     this.races.reset();
+    this.homes.reset();
     this.profilePanel.close();
     this.drinks.clear();
     this.perches.clear();
@@ -717,6 +749,7 @@ export class Game {
 
   private listen(conn: Connection): void {
     this.conn = conn;
+    this.homes.listen(conn);
     this.cars.listen(conn);
     conn.on('race', (m) => this.races.onRace(m.track, m.race));
     conn.on('raceRecords', (m) => this.races.onRecords(m.track, m.records));
@@ -766,13 +799,14 @@ export class Game {
       this.lobby = m.lobby;
       // A new lobby: no shift here yet (the old one ended as we left).
       this.clockOff();
+      this.homes.reset();
       this.remotes.clear();
       const now = performance.now();
       this.drinks.clear();
       this.perches.clear();
       for (const p of m.players) {
         if (p.perch) this.perches.set(p.id, p.perch);
-        if (p.id === m.you) this.player.teleport(p.x, p.z, p.rotY, p.level);
+        if (p.id === m.you) this.player.teleport(p.x, p.z, p.rotY, p.level, CASINO_FLOOR);
         else this.remotes.add(p, now);
         this.drinks.set(p.id, p.drink, this.timer.getElapsed());
       }
@@ -838,6 +872,7 @@ export class Game {
       this.martPanel.update(m.cash);
       if (this.myAvatar) this.shopPanel.update(this.myAvatar, m.cash);
       this.cars.dealer.update(m.cash);
+      this.homes.setCash(m.cash);
       const view = this.myTable && this.tableViews.get(this.myTable.id);
       if (view) this.renderScreen(view); // re-enable chips the player can now afford
     });
@@ -1252,10 +1287,17 @@ export class Game {
    * The player ends up behind the trade panel (on the right of the screen)
    * and the attendant stays in view on the left.
    */
+  /** A stool, couch or bench by its id, in town or in the home you're in. */
+  private seatBy(id: string | null | undefined): LoungeSeat | undefined {
+    if (!id) return undefined;
+    const { seats } = (id.startsWith('home-') && this.homes.layout) || CASINO_FLOOR;
+    return seats.find((s) => s.id === id);
+  }
+
   /** Where a player sits if they're on a bar stool or couch. */
   private perchSeat(playerId: string): { x: number; z: number; rotY: number; lift: number } | null {
     const id = this.perches.get(playerId);
-    const seat = id ? CASINO_FLOOR.seats.find((s) => s.id === id) : undefined;
+    const seat = this.seatBy(id);
     return seat ? { x: seat.x, z: seat.z, rotY: seat.rotY, lift: sitLift(seat.height) } : null;
   }
 
@@ -1272,7 +1314,7 @@ export class Game {
   private standShot(perch: string | null): CameraShot | null {
     this.standView = null;
     this.player.rig.root.visible = true;
-    const seat = perch ? CASINO_FLOOR.seats.find((s) => s.id === perch) : undefined;
+    const seat = this.seatBy(perch);
     if (!seat) return null;
     const stand = GRANDSTANDS.find((s) => standRow(s, seat.x, seat.z) >= 0);
     let yaw = seat.rotY;
@@ -1532,8 +1574,10 @@ export class Game {
     if (inLobby) this.cars.keepOut();
     const focus = this.player.focus;
     const head = new THREE.Vector3(focus.x, focus.y + (inLobby ? 2.2 : 1.6), focus.z);
-    this.orbit.reach = inLobby ? shopReach(focus) : null;
+    this.orbit.reach = inLobby ? (this.homes.reach(focus) ?? shopReach(focus)) : null;
     this.orbit.update(head, dt);
+    if (this.homes.inside && !this.player.seated)
+      this.player.rig.root.visible = !this.homes.hidesYou(this.camera.position);
     this.fader.update(this.camera.position, head, dt);
     // Light the floor we're on.
     this.casino.setViewLevel(this.player.level);
@@ -1551,9 +1595,19 @@ export class Game {
     if (mapShown) {
       if (this.input.wasPressed('KeyM')) this.townMap.toggleBig();
       if (this.townMap.bigOpen && this.input.wasPressed('Escape')) this.townMap.closeBig();
-      this.townMap.update(focus, this.orbit.state.yaw, this.remotes.humanPositions(), dt);
+      // At home, you're where your house is.
+      this.townMap.home = this.homes.mark;
+      this.townMap.update(
+        this.homes.address ?? focus,
+        this.orbit.state.yaw,
+        this.remotes.humanPositions(),
+        dt,
+      );
       this.syncJobPin();
     }
+    const tips = this.homes.own && !this.player.seated ? HOME_HINT : null;
+    if (tips && this.hint.textContent === HINT) this.hint.textContent = tips;
+    else if (!tips && this.hint.textContent === HOME_HINT) this.hint.textContent = HINT;
     if (inLobby) this.lobbyFrame(dt);
     else this.prompt.show(undefined);
 
@@ -1598,6 +1652,7 @@ export class Game {
     }
     this.cars.fleet.setRealIfChanged(this.real.on);
     this.races.setReal(this.real.on);
+    this.homes.update(time, this.camera.position, this.real.on);
     this.real.update(dt, underTheSky(focus), this.camera.position, focus);
     this.casino.followShadow(focus);
     this.casino.update(time, dt);
@@ -1615,7 +1670,7 @@ export class Game {
     // Sounds get quieter with distance from you; the murmur drops outside.
     sound.setListener(
       { x: focus.x, z: focus.z, level: this.player.level },
-      inLobby && focus.z > CASINO_FLOOR_EDGE,
+      inLobby && (focus.z > CASINO_FLOOR_EDGE || this.homes.inside),
     );
     if (this.real.on && !this.drunkPass.active) this.real.render();
     else
@@ -1706,9 +1761,11 @@ export class Game {
     if (this.cars.isDriving || this.cars.heist.open) {
       const pose = this.cars.inWorkCar ? this.cars.drivingPose() : null;
       const stop = pose ? this.jobs.truckPoint(pose.x, pose.z) : undefined;
-      this.prompt.show(stop);
+      const garage = stop ? undefined : this.homes.parkPoint(this.cars.myCarPose);
+      this.prompt.show(stop ?? garage);
       if (stop && this.input.wasPressed('KeyF'))
         conn.send({ type: 'deliverMail', houseId: stop.id });
+      if (garage && this.input.wasPressed('KeyF')) conn.send({ type: 'homePark' });
       return;
     }
     const perch = this.myPerch;
@@ -1759,13 +1816,15 @@ export class Game {
       if (this.input.wasPressed('Escape') && this.range.escape()) conn.send({ type: 'rangeDone' });
       return;
     }
-    const free = this.interactions.filter(
-      (p) => p.kind !== 'seat' || ![...this.perches.values()].includes(p.id),
-    );
+    const taken = new Set(this.perches.values());
+    const free = (points: InteractionPoint[]) =>
+      points.filter((p) => p.kind !== 'seat' || !taken.has(p.id));
+    const decorating = this.homes.frame(this.input);
     const near =
       findNearest(
         [
-          ...free,
+          ...free(this.homes.points()),
+          ...free(this.interactions),
           ...this.jobs.mailPoints(),
           ...this.jobs.movePoints(),
           ...this.rangeLanes,
@@ -1816,6 +1875,10 @@ export class Game {
       this.prompt.show(undefined);
       const at = this.shopPanel.which;
       if (near?.kind !== at || this.input.wasPressed('Escape')) this.shopPanel.close();
+    } else if (decorating.busy) {
+      this.prompt.show(decorating.prompt);
+    } else if (this.homes.panelFrame(near, this.input)) {
+      this.prompt.show(undefined);
     } else {
       // A full table with a patron in it: ask one to move along instead.
       const nudge = near?.kind === 'table' && this.nudgeable(near.id);
@@ -1876,6 +1939,8 @@ export class Game {
           sound.play('tv');
         } else if (near.kind === 'seat') {
           conn.send({ type: 'perch', seatId: near.id });
+        } else if (near.kind === 'home') {
+          this.homes.use(near);
         } else if (near.kind === 'workout') {
           conn.send({ type: 'gymStart', spot: near.id });
         } else if (near.kind === 'gym') {
