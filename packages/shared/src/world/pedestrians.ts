@@ -31,6 +31,8 @@ import {
   PARK_GATE,
   ROAD,
   SIDE_STREETS,
+  STREET_LAMPS,
+  type Circle,
   type SideStreet,
   STOREFRONT_Z,
   STOREFRONTS,
@@ -560,43 +562,168 @@ export function pedestrians(): Pedestrian[] {
   return (townspeople ??= Array.from({ length: PEDESTRIAN_COUNT }, (_, i) => townsperson(i)));
 }
 
-/** Where a townsperson is, and what they're doing, at `seconds` on the shared clock. */
-export function pedestrianPose(p: Pedestrian, seconds: number): PedestrianPose {
+/** Where their day has got to, before anyone makes room for anyone else. */
+interface Place extends PedestrianPose {
+  /**
+   * How far to step aside, and which way is "right" for that: `free` while walking along,
+   * `still` at a shop window (their right hand while looking in). In between, some of each.
+   */
+  free: number;
+  still: number;
+  stillX: number;
+  stillZ: number;
+}
+
+/** How far ahead and behind the path is averaged over, so they walk round a corner. */
+const CORNER = 0.7;
+/** They keep to the right by about this much, so two who meet pass by. */
+const KEEP_RIGHT = 0.3;
+/** How near its end a walk comes back to the middle of the path. */
+const EASE = 1.6;
+
+/** A point `d` along a path. */
+function along(path: Point[], d: number): Point {
+  if (d <= 0) return path[0]!;
+  for (let j = 1; j < path.length; j++) {
+    const a = path[j - 1]!;
+    const b = path[j]!;
+    const length = Math.hypot(b.x - a.x, b.z - a.z);
+    if (d <= length && length > 0)
+      return { x: a.x + ((b.x - a.x) * d) / length, z: a.z + ((b.z - a.z) * d) / length };
+    d -= length;
+  }
+  return path[path.length - 1]!;
+}
+
+const smooth = (t: number) => {
+  const k = Math.max(0, Math.min(1, t));
+  return k * k * (3 - 2 * k);
+};
+
+function placeOf(p: Pedestrian, seconds: number): Place {
   const at = seconds + p.offset;
   const k = Math.floor(at / OUTING_SECONDS);
-  const outing = outingOf(p, k);
-  let t = at - k * OUTING_SECONDS - outing.leave;
+  const { leave, legs } = outingOf(p, k);
+  const nowhere = { free: 0, still: 0, stillX: 0, stillZ: 0 };
   const indoors = {
     ...p.home.door,
     rotY: p.home.rotY + Math.PI,
     activity: 'inside' as const,
     speed: 0,
+    ...nowhere,
   };
+  let t = at - k * OUTING_SECONDS - leave;
   if (t < 0) return indoors;
-  for (const leg of outing.legs) {
+  for (const [i, leg] of legs.entries()) {
     if (t > leg.seconds) {
       t -= leg.seconds;
       continue;
     }
-    if (leg.kind === 'stay') return { ...leg.at, rotY: leg.rotY, activity: leg.activity, speed: 0 };
-    let d = t * leg.speed;
-    for (let j = 1; j < leg.path.length; j++) {
-      const a = leg.path[j - 1]!;
-      const b = leg.path[j]!;
-      const length = Math.hypot(b.x - a.x, b.z - a.z);
-      if (d <= length || j === leg.path.length - 1) {
-        const k = length > 0 ? Math.min(1, d / length) : 1;
-        return {
-          x: a.x + (b.x - a.x) * k,
-          z: a.z + (b.z - a.z) * k,
-          rotY: facing(a, b),
-          activity: 'walk',
-          speed: leg.speed,
-        };
-      }
-      d -= length;
-    }
+    // Looking in a window: room for the next person along it is to their right and left.
+    const right = (rotY: number) => ({ stillX: -Math.cos(rotY), stillZ: Math.sin(rotY) });
+    if (leg.kind === 'stay')
+      return {
+        ...leg.at,
+        rotY: leg.rotY,
+        activity: leg.activity,
+        speed: 0,
+        ...nowhere,
+        ...(leg.activity === 'browse' ? { still: 1, ...right(leg.rotY) } : {}),
+      };
+    const length = pathLength(leg.path);
+    const d = Math.min(length, t * leg.speed);
+    const behind = along(leg.path, d - CORNER);
+    const ahead = along(leg.path, d + CORNER);
+    const mid = along(leg.path, d);
+    // At either end back on the path itself: a door, a bench, or a place at a window.
+    const before = legs[i - 1];
+    const after = legs[i + 1];
+    const out = smooth(d / EASE);
+    const home = smooth((length - d) / EASE);
+    const window = [
+      before?.kind === 'stay' && before.activity === 'browse' ? { leg: before, by: 1 - out } : null,
+      after?.kind === 'stay' && after.activity === 'browse' ? { leg: after, by: 1 - home } : null,
+    ]
+      .filter((w) => w !== null)
+      .sort((a, b) => b.by - a.by)[0];
+    // Rounded only away from the ends, so it starts and stops exactly where it should.
+    const round = 0.5 * Math.min(out, home);
+    return {
+      x: mid.x * (1 - round) + ((behind.x + ahead.x) / 2) * round,
+      z: mid.z * (1 - round) + ((behind.z + ahead.z) / 2) * round,
+      rotY: facing(behind, ahead),
+      activity: 'walk',
+      speed: leg.speed,
+      free: Math.min(out, home),
+      still: window?.by ?? 0,
+      ...(window ? right(window.leg.rotY) : { stillX: 0, stillZ: 0 }),
+    };
   }
   // Back home for the rest of the stretch.
   return indoors;
+}
+
+/** Closer than this to someone, they start to step aside. */
+const NOTICE = 2.6;
+/** How far each of two steps aside to pass the other. */
+const ASIDE = 0.55;
+/** The furthest off the middle of the path they go (or they'd walk into lamps and benches). */
+const PATH_ROOM = 0.62;
+/** The furthest along from the middle of a shop window. */
+const WINDOW_ROOM = 1.65;
+
+/** What stands on the sidewalks: stepping aside mustn't mean into a lamp or a bench. */
+const POSTS: Circle[] = [...STREET_LAMPS, ...TOWN_BENCHES.flatMap((b) => b.obstacles)];
+function clearOfPosts(p: Point): void {
+  for (const o of POSTS) {
+    const dx = p.x - o.x;
+    const dz = p.z - o.z;
+    const r = o.r + 0.02;
+    if (Math.abs(dx) >= r || Math.abs(dz) >= r) continue;
+    const d = Math.hypot(dx, dz);
+    if (d >= r || d < 1e-6) continue;
+    p.x = o.x + (dx / d) * r;
+    p.z = o.z + (dz / d) * r;
+  }
+}
+
+/** Everyone's places at one moment (they're asked for one by one, all at the same time). */
+let moment: { seconds: number; places: Place[] } | null = null;
+
+/**
+ * Where a townsperson is, and what they're doing, at `seconds` on the shared clock. They keep
+ * to the right, step aside for each other and stand side by side at a window; all of it
+ * worked out from where everyone is at that moment, so it's still the same on every screen.
+ */
+export function pedestrianPose(p: Pedestrian, seconds: number): PedestrianPose {
+  const everyone = pedestrians();
+  if (moment?.seconds !== seconds)
+    moment = { seconds, places: everyone.map((q) => placeOf(q, seconds)) };
+  const me = everyone.indexOf(p);
+  const at = moment.places[me] ?? placeOf(p, seconds);
+  const { x, z, rotY, activity, speed, free, still, stillX, stillZ } = at;
+  if (!free && !still) return { x, z, rotY, activity, speed };
+  const [fx, fz] = [Math.sin(rotY), Math.cos(rotY)];
+  // Their right hand, walking.
+  const [rx, rz] = [-fz, fx];
+  let walking = KEEP_RIGHT;
+  let standing = 0;
+  moment.places.forEach((o, i) => {
+    if (i === me) return;
+    const there = Math.max(o.free, o.still);
+    if (!there) return;
+    const d = Math.hypot(o.x - x, o.z - z);
+    if (d >= NOTICE) return;
+    const near = smooth((NOTICE - d) / (NOTICE - 0.9)) * there;
+    // Going the same way: one goes left, the other right. Meeting: each to their own right.
+    const same = fx * Math.sin(o.rotY) + fz * Math.cos(o.rotY);
+    const side = i < me ? 1 : -1;
+    walking += near * (same > 0 ? same * side * ASIDE : -same * (ASIDE - KEEP_RIGHT));
+    standing += near * o.still * side * ASIDE;
+  });
+  const w = Math.max(-PATH_ROOM, Math.min(PATH_ROOM, walking)) * free;
+  const s = Math.max(-WINDOW_ROOM, Math.min(WINDOW_ROOM, standing)) * still;
+  const to = { x: x + rx * w + stillX * s, z: z + rz * w + stillZ * s };
+  if (activity === 'walk') clearOfPosts(to);
+  return { ...to, rotY, activity, speed };
 }

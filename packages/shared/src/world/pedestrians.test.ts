@@ -144,10 +144,20 @@ describe('the neighborhoods', () => {
 describe('townsfolk', { timeout: 30_000 }, () => {
   /** Their poses over a few stretches, starting from a real-looking clock. */
   const START = 1_765_000_000;
-  const day = (p: (typeof PEDESTRIANS)[number], step = 0.5, stretches = 3) =>
-    Array.from({ length: Math.ceil((stretches * OUTING_SECONDS) / step) }, (_, i) =>
-      pedestrianPose(p, START + i * step),
-    );
+  const days = new Map<string, Array<Array<ReturnType<typeof pedestrianPose>>>>();
+  const day = (p: (typeof PEDESTRIANS)[number], step = 0.5, stretches = 3) => {
+    const key = `${step},${stretches}`;
+    let all = days.get(key);
+    if (!all) {
+      // Moment by moment, everyone together: where one is depends on who's near them then.
+      all = PEDESTRIANS.map(() => []);
+      const n = Math.ceil((stretches * OUTING_SECONDS) / step);
+      for (let i = 0; i < n; i++)
+        PEDESTRIANS.forEach((q, j) => all![j]!.push(pedestrianPose(q, START + i * step)));
+      days.set(key, all);
+    }
+    return all[PEDESTRIANS.indexOf(p)]!;
+  };
 
   it('are the same for everyone: where they are depends only on the clock', () => {
     const p = PEDESTRIANS[3]!;
@@ -201,7 +211,7 @@ describe('townsfolk', { timeout: 30_000 }, () => {
       for (const pose of day(p)) {
         if (pose.activity !== 'walk') continue;
         const at = `${p.id} ${pose.x.toFixed(2)},${pose.z.toFixed(2)}`;
-        const onPath = HOUSES.some((h) => distanceToSegment(pose, h.gate, h.door) < 0.3);
+        const onPath = HOUSES.some((h) => distanceToSegment(pose, h.gate, h.door) < 0.7);
         if (!onPath && !isWalkable(CASINO_FLOOR, pose.x, pose.z)) offPath.push(at);
         if (CAR_OBSTACLES.some((o) => Math.hypot(pose.x - o.x, pose.z - o.z) <= o.r))
           intoLamps.push(at);
@@ -209,6 +219,24 @@ describe('townsfolk', { timeout: 30_000 }, () => {
     expect(offPath).toEqual([]);
     expect(intoLamps).toEqual([]);
   }, 20_000);
+
+  it('walk round each other, and never stand in the same spot', () => {
+    let close = 0;
+    let pairs = 0;
+    for (let t = START; t < START + 2 * OUTING_SECONDS; t += 0.5) {
+      const out = PEDESTRIANS.map((p) => pedestrianPose(p, t)).filter(
+        (x) => x.activity !== 'inside',
+      );
+      for (let i = 0; i < out.length; i++)
+        for (let j = i + 1; j < out.length; j++) {
+          const d = Math.hypot(out[i]!.x - out[j]!.x, out[i]!.z - out[j]!.z);
+          if (d < 3) pairs++;
+          if (d < 0.6) close++;
+        }
+    }
+    expect(pairs).toBeGreaterThan(200); // they do meet
+    expect(close / pairs).toBeLessThan(0.03);
+  });
 
   it('go out to read the paper, and home again, each on a bench of their own', () => {
     const seats = new Set<string>();

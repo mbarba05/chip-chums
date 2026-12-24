@@ -14,7 +14,17 @@ import {
   DOWNS_WINDOW,
   DOWNS_WINDOW_OBSTACLES,
 } from './downs';
-import { SPEEDWAY, SPEEDWAY_GATE, SPEEDWAY_NORTH_GATE, STAND_SEATS, STAND_WALKS } from './speedway';
+import {
+  BANK_BOULDERS,
+  BOARD_POSTS,
+  SPEEDWAY,
+  SPEEDWAY_GATE,
+  SPEEDWAY_NORTH_GATE,
+  STAND_SEATS,
+  STAND_WALKS,
+  TRACKS,
+} from './speedway';
+import { seatSpots } from './seats';
 import { FOOD_STALLS } from '../core/food';
 
 /** Which floor something is on: 0 is the ground floor. Leaving it out means 0. */
@@ -35,6 +45,9 @@ export interface Rect {
   minZ: number;
   maxZ: number;
 }
+
+/** A solid box on the floor plan: a counter, a shelf, a hedge, a wall. */
+export interface Solid extends Rect, OnLevel {}
 
 /** One floor of a building. Upper floors sit on top of the ones below. */
 export interface FloorLayout {
@@ -191,6 +204,24 @@ export function localPoint(
   return { x: origin.x + lx * c + lz * s, z: origin.z - lx * s + lz * c };
 }
 
+/** A solid box in something's own space (turned by quarter turns only), out in the world. */
+function boxAt(
+  origin: { x: number; z: number; rotY: number },
+  [x0, x1]: readonly [number, number],
+  [z0, z1]: readonly [number, number],
+  level = 0,
+): Solid {
+  const a = localPoint(origin, x0, z0);
+  const b = localPoint(origin, x1, z1);
+  return {
+    minX: Math.min(a.x, b.x),
+    maxX: Math.max(a.x, b.x),
+    minZ: Math.min(a.z, b.z),
+    maxZ: Math.max(a.z, b.z),
+    ...(level ? { level } : {}),
+  };
+}
+
 /** Bar stools sit along the counter, in the bar's own space. */
 export const BAR_STOOL_X = [-2.7, -1.35, 1.35, 2.7];
 export const BAR_STOOL_Z = 1.25;
@@ -218,6 +249,8 @@ export interface AreaLayout {
   stations: StationLayout[];
   /** Solid objects players can't walk through (approximated as circles). */
   obstacles: Circle[];
+  /** Solid boxes, at the size you see: the movement rules keep a body's width from them. */
+  solids?: Solid[];
   /** Bar stools and couches. */
   seats: LoungeSeat[];
   tvs: TvLayout[];
@@ -252,8 +285,9 @@ function couch(
   n: number,
   origin: { x: number; z: number; rotY: number },
   level = 0,
-): { seats: LoungeSeat[]; obstacles: Circle[] } {
+): { origin: typeof origin; seats: LoungeSeat[]; obstacles: Circle[] } {
   return {
+    origin,
     seats: [-0.6, 0.6].map((lx, j) => ({
       id: `couch-${n}-${j + 1}`,
       kind: 'couch',
@@ -815,7 +849,7 @@ export const PAINT_COVER: PaintCover[] = PAINT_BUNKERS.flatMap<PaintCover>((b) =
   return [{ x: b.x, z: b.z, r: b.r, h, ...(b.kind === 'wedge' ? { tip: h } : {}) }];
 });
 /** The bunkers as they stop feet. */
-const PAINT_OBSTACLES: Circle[] = PAINT_BUNKERS.flatMap<Circle>((b) =>
+export const PAINT_OBSTACLES: Circle[] = PAINT_BUNKERS.flatMap<Circle>((b) =>
   b.kind === 'wall' ? wallCircles(b, 0.6, 1.2, 0.3) : [{ x: b.x, z: b.z, r: b.r }],
 );
 /** Where players come back in after being tagged: round the edge of the field. */
@@ -1010,6 +1044,7 @@ export const PARK_TREES: Circle[] = [
 function bench(n: number, origin: { x: number; z: number; rotY: number }) {
   const c = couch(n, origin);
   return {
+    origin,
     seats: c.seats.map((s) => ({
       ...s,
       id: `bench-${n}-${s.id.split('-').pop()}`,
@@ -1122,6 +1157,8 @@ export const VALET_LOT: Rect = { minX: -80, maxX: -49, minZ: 3, maxZ: STREET.min
  * there anyway): an ellipse centered on the near curb, of which only the casino's half shows.
  */
 export const VALET_DRIVE = { x: 0, z: ROAD.minZ, rx: 16, rz: 4.8 };
+/** The gap in the hedge down the middle of it, in line with the doors: half its width. */
+export const VALET_GAP = 1.9;
 /** The valet stand, by the front doors (guests wait here for their cars). */
 export const VALET_STAND = { x: -7.5, z: STREET.minZ + 1.0 };
 /** The job board, on the other side of the front doors. */
@@ -1372,6 +1409,159 @@ const DEALERS: Circle[] = TABLES.flatMap((t) => {
   return spot ? [{ x: spot.x, z: spot.z, r: 0.55, ...(t.level ? { level: t.level } : {}) }] : [];
 });
 
+/** A solid strip along the inside of an area's edge, where a wall or a hedge stands on it. */
+const edge = (r: Rect, side: keyof Rect, thick = 0.1): Solid =>
+  side === 'minX'
+    ? { ...r, maxX: r.minX + thick }
+    : side === 'maxX'
+      ? { ...r, minX: r.maxX - thick }
+      : side === 'minZ'
+        ? { ...r, maxZ: r.minZ + thick }
+        : { ...r, minZ: r.maxZ - thick };
+
+/** Chairs are solid: you walk round them, and sit in them from beside. */
+const CHAIRS: Circle[] = [
+  ...TABLES.flatMap((t) =>
+    seatSpots(t).map((s) => ({ ...s, r: 0.55, ...(t.level ? { level: t.level } : {}) })),
+  ),
+  ...CAFE_SEATS.map((s) => ({ x: s.x, z: s.z, r: 0.5 })),
+  ...barStools(BAR).map((s) => ({ x: s.x, z: s.z, r: 0.5 })),
+];
+
+/** Solid boxes round the casino, its shops and the town (see `AreaLayout.solids`). */
+const SOLIDS: Solid[] = [
+  // The bar's counter, the cashier's, and the couches.
+  { minX: -19, maxX: -16.7, minZ: -11.7, maxZ: -4.3 },
+  { minX: 8.2, maxX: 13.8, minZ: -14, maxZ: -11.7 },
+  ...COUCHES.map((c) => boxAt(c.origin, [-1.55, 1.55], [-0.55, 0.5])),
+  ...[...VIP_COUCHES, ...BALCONY_COUCHES].map((c) =>
+    boxAt(c.origin, [-1.55, 1.55], [-0.55, 0.5], 1),
+  ),
+  // The food stalls: from the front of the counter back to the wall.
+  ...FOOD_STALL_SPOTS.map((s) => boxAt(s, [-2.2, 2.2], [-1.4, 0.52])),
+  // Upstairs: the craps table, the counters of the race book and the sportsbook, the plinko
+  // boards. And the race book's twin, the window at Chip Downs.
+  { minX: 2.8, maxX: 9.2, minZ: 1.6, maxZ: 4.4, level: 1 },
+  { minX: -14, maxX: -8, minZ: -14, maxZ: -12.2, level: 1 },
+  { minX: SPORTSBOOK.x - 1.9, maxX: SPORTSBOOK.x + 1.9, minZ: -14, maxZ: -12.7, level: 1 },
+  ...TABLES.filter((t) => t.game === 'plinko').map((t) => ({
+    minX: t.x - 0.3,
+    maxX: BUILDING.maxX,
+    minZ: t.z - 1.6,
+    maxZ: t.z + 1.6,
+    level: 1,
+  })),
+  {
+    minX: DOWNS_WINDOW.x - 3.2,
+    maxX: DOWNS_WINDOW.x + 3.2,
+    minZ: DOWNS_WINDOW.z - 1.1,
+    maxZ: DOWNS_WINDOW.z + 0.6,
+  },
+  // The shops: counters, and the store's shelves and fridge.
+  ...SHOP_INTERIORS.map((s) => boxAt({ ...s.counter, rotY: 0 }, [-1.7, 1.7], [-0.45, 1.7])),
+  ...SHOP_INTERIORS.filter((s) => s.kind === 'mart').flatMap((s) => [
+    ...[-2.6, -0.2].map((dx) =>
+      boxAt({ x: s.x + dx, z: STOREFRONT_Z, rotY: 0 }, [-0.42, 0.42], [1.1, 3.75]),
+    ),
+    boxAt({ x: s.x - 4.8, z: STOREFRONT_Z, rotY: 0 }, [-0.6, 0.7], [1.1, 5.4]),
+  ]),
+  // The boards by the casino's doors and the post office's.
+  ...[JOB_BOARD, POST_BOARD].map((b) => boxAt({ ...b, rotY: 0 }, [-1.2, 1.2], [-0.2, 0.2])),
+  // The valet drive's hedge, either side of the gap in line with the doors; the lot's fence.
+  ...[-1, 1].map((s) =>
+    boxAt({ ...VALET_DRIVE, rotY: 0 }, s < 0 ? [-5.3, -VALET_GAP] : [VALET_GAP, 5.3], [-0.9, 1]),
+  ),
+  edge(VALET_LOT, 'minZ'),
+  edge({ ...VALET_LOT, maxZ: STREET.minZ }, 'minX'),
+  edge({ ...VALET_LOT, maxZ: STREET.minZ }, 'maxX'),
+  // The park's hedges, and the piers of its gate.
+  edge(PARK, 'minX'),
+  edge(PARK, 'maxX'),
+  edge(PARK, 'maxZ'),
+  edge({ ...PARK, maxX: PARK_GATE.minX }, 'minZ'),
+  edge({ ...PARK, minX: PARK_GATE.maxX }, 'minZ'),
+  ...[PARK_GATE.minX - 0.3, PARK_GATE.maxX + 0.3].map((x) =>
+    boxAt({ x, z: PARK.minZ - 0.9, rotY: 0 }, [-0.48, 0.48], [-0.48, 0.48]),
+  ),
+  // The post office: its front, and the fence down the far side of its bay.
+  { ...POST_OFFICE, maxZ: POST_OFFICE.maxZ + 0.1 },
+  { minX: POST_OFFICE_BAY.maxX - 0.2, maxX: 20, minZ: POST_OFFICE_BAY.minZ, maxZ: 99.9 },
+  // Chip Range: its counter, and the partitions between the lanes.
+  {
+    minX: RANGE_LOT.minX,
+    maxX: RANGE_LOT.maxX,
+    minZ: RANGE_LINE_Z - 0.35,
+    maxZ: RANGE_LINE_Z + 0.35,
+  },
+  ...Array.from({ length: RANGE_LANES.length + 1 }, (_, i) =>
+    boxAt(
+      { x: RANGE_LANES[0]!.x + (i - 0.5) * RANGE_LANE_WIDTH, z: RANGE_LINE_Z, rotY: 0 },
+      [-0.08, 0.08],
+      [-0.2, 2.2],
+    ),
+  ),
+  // The speedway's tire wall, open at its gates.
+  ...(() => {
+    const { minX, maxX, minZ, maxZ } = SPEEDWAY;
+    const west = { minX: minX - 1.15, maxX: minX + 0.15 };
+    const [a, b] = [SPEEDWAY_GATE, SPEEDWAY_NORTH_GATE];
+    return [
+      { ...west, minZ, maxZ: a.minZ - 0.3 },
+      { ...west, minZ: a.maxZ + 0.3, maxZ: b.minZ - 0.3 },
+      { ...west, minZ: b.maxZ + 0.3, maxZ },
+      edge(SPEEDWAY, 'maxX', 0.15),
+      edge({ minX, maxX, minZ, maxZ }, 'minZ', 0.15),
+      edge({ minX, maxX, minZ, maxZ }, 'maxZ', 0.15),
+    ];
+  })(),
+];
+
+/** Smaller solid things out and about: planters, posts, the rims of the fountain and pond. */
+const FIXTURES: Circle[] = [
+  { ...FOUNTAIN, r: FOUNTAIN.r + 0.5 },
+  { ...POND, r: POND.r + 0.35 },
+  // The lamps behind the park's benches.
+  ...BENCHES.map((b) => ({ ...localPoint(b.origin, 0, -0.62), r: 0.45 })),
+  // The post office's drop box and flagpole.
+  { x: (POST_OFFICE.minX + POST_OFFICE.maxX) / 2 + 2.6, z: POST_OFFICE.maxZ + 1.4, r: 0.75 },
+  { x: POST_OFFICE.maxX - 0.8, z: POST_OFFICE.maxZ + 1.4, r: 0.4 },
+  // The clothes racks, wider than their stands.
+  ...SHOP_INTERIORS.filter((s) => s.kind === 'tailor').flatMap((s) =>
+    [-3.4, -0.6].map((dx) => ({ x: s.x + dx, z: STOREFRONT_Z + 2.8, r: 1.3 })),
+  ),
+  // Out at the speedway: the straw bales on Mud Run, the boards of best times, the start
+  // gantries, and the boulders below the banks.
+  ...TRACKS.dirt.bales.map((b) => ({ ...b, r: 1.1 })),
+  ...BOARD_POSTS.map((p) => ({ ...p, r: 0.45 })),
+  ...BANK_BOULDERS.map((b) => ({ ...b, r: 0.85 })),
+  // Posts: the street signs on their corners, the valet's sign, the start gantries, the
+  // speedway's lamps, and either side of the range's gate.
+  ...(
+    [
+      [-52.5, 100.5],
+      [17.5, 120.5],
+      [18.5, 194.5],
+      [-52.5, 160.5],
+      [-50.5, 120.5],
+      [-140.5, 120.5],
+      [15.5, 230.5],
+      [-140.5, 180.5],
+      [-50.5, 42.2],
+      [-17.55, 36.75],
+      [53.5, 126],
+      [68.5, 126],
+      [142.5, 134],
+      [157.5, 134],
+      [134, 112.1],
+      [43.3, 102.3],
+      [44.6, 120.1],
+      [44.6, 100.1],
+      [RANGE_GATE.minX, RANGE_LOT.maxZ],
+      [RANGE_GATE.maxX, RANGE_LOT.maxZ],
+    ] as const
+  ).map(([x, z]) => ({ x, z, r: 0.42 })),
+];
+
 export const CASINO_FLOOR: AreaLayout = {
   id: 'casino-floor',
   outdoors: true,
@@ -1456,7 +1646,10 @@ export const CASINO_FLOOR: AreaLayout = {
     // room. (The front of the room is open so the camera can see in; nothing tall goes there.)
     BAR,
   ],
+  solids: SOLIDS,
   obstacles: [
+    ...CHAIRS,
+    ...FIXTURES,
     { x: -1.4, z: -7, r: 2.2 },
     { x: 1.4, z: -7, r: 2.2 },
     { x: -6.4, z: 6, r: 2.2 },

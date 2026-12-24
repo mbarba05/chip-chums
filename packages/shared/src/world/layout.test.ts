@@ -45,10 +45,10 @@ describe('CASINO_FLOOR layout', () => {
     expect(t.x).toBeLessThan(CHIP_DOWNS.maxX);
     expect(t.z).toBeGreaterThan(CHIP_DOWNS.minZ);
     expect(t.z).toBeLessThan(CHIP_DOWNS.maxZ);
-    // Every seat's spot can be walked to, and is in reach of the counter.
+    // There's room to walk up behind every seat, and they're in reach of the counter.
     for (const s of localSeats('horses', t.seats)) {
       const p = localPoint(t, s.x, s.z);
-      expect(isWalkable(CASINO_FLOOR, p.x, p.z), `${p.x}, ${p.z}`).toBe(true);
+      expect(isWalkable(CASINO_FLOOR, p.x, p.z + 0.8), `${p.x}, ${p.z}`).toBe(true);
       expect(Math.hypot(p.x - t.x, p.z - t.z)).toBeLessThan(t.interactRadius);
     }
   });

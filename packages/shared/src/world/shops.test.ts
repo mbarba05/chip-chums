@@ -133,6 +133,11 @@ describe('the food court', () => {
   it('has a chair you can reach on every side of every table', () => {
     const chairs = CASINO_FLOOR.seats.filter((s) => s.kind === 'chair');
     expect(chairs).toHaveLength(CAFE_TABLES.length * 4);
-    for (const c of chairs) expect(isWalkable(CASINO_FLOOR, c.x, c.z, 0)).toBe(true);
+    // Room to stand behind each (the chairs themselves are solid).
+    for (const c of chairs)
+      expect(
+        isWalkable(CASINO_FLOOR, c.x - Math.sin(c.rotY) * 0.8, c.z - Math.cos(c.rotY) * 0.8, 0),
+        c.id,
+      ).toBe(true);
   });
 });

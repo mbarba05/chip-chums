@@ -10,6 +10,7 @@
 import {
   CASINO_BACK,
   DRINKS,
+  SEAT_REACH,
   WALK_SPEED,
   isWalkable,
   levelOf,
@@ -63,6 +64,12 @@ export const NPC_TIMING = {
 
 /** NPCs stroll a bit slower than players walk. */
 export const NPC_WALK_SPEED = WALK_SPEED * 0.6;
+/** Room patrons leave each other (m, middle to middle) when picking somewhere to stand. */
+export const ELBOW_ROOM = 1.3;
+/** Closer than this to someone, a patron walking by steers round them. */
+const STEER_ROOM = 1.7;
+/** Closer than this, two standing about shuffle apart. */
+const TOO_CLOSE = 1;
 /** Chips an NPC is topped back up to when it runs low (its own supply, separate from players). */
 export const NPC_BANKROLL = 2000;
 
@@ -84,6 +91,8 @@ type State =
       level: number;
       goal: Goal;
       stuckSince: number | null;
+      /** Since when someone's been standing where it's going (see walk). */
+      crowdedSince: number | null;
       /** The path being walked, planned on the first step. */
       route: Route;
     }
@@ -211,10 +220,14 @@ export class Patron {
     }
     if (s.kind === 'idle') {
       if (now >= s.until) this.decideWhereToGo();
+      else this.shuffle(dt);
       return;
     }
     if (s.kind === 'lounging') return this.lounge(s, now);
-    if (s.kind === 'hanging') return this.hang(s, now);
+    if (s.kind === 'hanging') {
+      this.shuffle(dt);
+      return this.hang(s, now);
+    }
     this.walk(s, now, dt);
   }
 
@@ -290,10 +303,14 @@ export class Patron {
     // Wander to a random open spot, on any floor.
     const { bounds, floors } = this.lobby.layout;
     const level = floors.length ? floors[Math.floor(this.random() * floors.length)]!.level : 0;
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 40; i++) {
       const x = bounds.minX + this.random() * (bounds.maxX - bounds.minX);
       const z = bounds.minZ + this.random() * (bounds.maxZ - bounds.minZ);
-      if (isWalkable(this.lobby.layout, x, z, level) && !stairsAt(this.lobby.layout, x, z))
+      if (
+        isWalkable(this.lobby.layout, x, z, level) &&
+        !stairsAt(this.lobby.layout, x, z) &&
+        this.roomAt(x, z, level)
+      )
         return this.walkTo({ x, z }, { type: 'wander' }, level);
     }
     this.idle();
@@ -325,16 +342,23 @@ export class Patron {
   }
 
   private approachPoint(t: TableLayout): { x: number; z: number } | null {
-    const r = t.interactRadius - 0.8;
     let best: { x: number; z: number } | null = null;
     let bestDist = Infinity;
-    for (let i = 0; i < 24; i++) {
-      const a = (i / 24) * Math.PI * 2;
-      const x = t.x + Math.cos(a) * r;
-      const z = t.z + Math.sin(a) * r;
-      if (!isWalkable(this.lobby.layout, x, z, levelOf(t))) continue;
-      const d = Math.hypot(x - this.session.x, z - this.session.z);
-      if (d < bestDist) [best, bestDist] = [{ x, z }, d];
+    // Round the table, a little further out if its chairs are in the way there.
+    for (const inside of [0.8, 0.45, 0.15]) {
+      const r = t.interactRadius - inside;
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2;
+        const x = t.x + Math.cos(a) * r;
+        const z = t.z + Math.sin(a) * r;
+        if (!isWalkable(this.lobby.layout, x, z, levelOf(t))) continue;
+        // Somewhere free, if there is anywhere.
+        const d =
+          Math.hypot(x - this.session.x, z - this.session.z) +
+          (this.roomAt(x, z, levelOf(t)) ? 0 : 100);
+        if (d < bestDist) [best, bestDist] = [{ x, z }, d];
+      }
+      if (best) return best;
     }
     return best;
   }
@@ -347,6 +371,7 @@ export class Patron {
       level,
       goal,
       stuckSince: null,
+      crowdedSince: null,
       route: newRoute(),
     };
   }
@@ -385,13 +410,107 @@ export class Patron {
   /** An open spot a conversation's distance from someone. */
   private besideOf(friend: Session): { x: number; z: number } | null {
     const base = Math.atan2(this.session.x - friend.x, this.session.z - friend.z);
-    for (const turn of [0, 0.6, -0.6, 1.2, -1.2, Math.PI]) {
+    for (const turn of [0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9, 2.5, -2.5, Math.PI]) {
       const a = base + turn;
       const x = friend.x + Math.sin(a) * 1.4;
       const z = friend.z + Math.cos(a) * 1.4;
-      if (isWalkable(this.lobby.layout, x, z, friend.level)) return { x, z };
+      if (isWalkable(this.lobby.layout, x, z, friend.level) && this.roomAt(x, z, friend.level))
+        return { x, z };
     }
     return null;
+  }
+
+  /** Everyone else on their feet on a floor (players too: patrons keep off their toes). */
+  private others(level: number): Session[] {
+    return [...this.lobby.members.values()].filter(
+      (m) => m !== this.session && m.level === level && !m.tableId && !m.perchId && !m.carId,
+    );
+  }
+
+  /** Is there room to stand here: nobody there, and nobody on their way there? */
+  private roomAt(x: number, z: number, level: number): boolean {
+    const free = (o: { x: number; z: number }) => Math.hypot(o.x - x, o.z - z) >= ELBOW_ROOM;
+    return (
+      this.others(level).every(free) &&
+      this.crowd.patrons.every(
+        (p) => p === this || p.state.kind !== 'walking' || p.state.level !== level || free(p.state),
+      )
+    );
+  }
+
+  /** Standing right up against someone? Shuffle a step apart, still facing the same way. */
+  private shuffle(dt: number): void {
+    const { session } = this;
+    let px = 0;
+    let pz = 0;
+    for (const o of this.others(session.level)) {
+      const dx = session.x - o.x;
+      const dz = session.z - o.z;
+      const d = Math.hypot(dx, dz);
+      if (d >= TOO_CLOSE) continue;
+      // On the very same spot: each its own way.
+      const a = d > 0.02 ? Math.atan2(dx, dz) : session.id < o.id ? 0 : Math.PI;
+      px += Math.sin(a) * (TOO_CLOSE - d);
+      pz += Math.cos(a) * (TOO_CLOSE - d);
+    }
+    const push = Math.hypot(px, pz);
+    if (push < 0.03) return;
+    const step = Math.min(push, NPC_WALK_SPEED * 0.5 * dt) / push;
+    const layout = this.lobby.layout;
+    const next = stepMovement(layout, session.x, session.z, px * step, pz * step, session.level);
+    if (stairsAt(layout, next.x, next.z)) return;
+    this.send({ type: 'move', x: next.x, z: next.z, rotY: session.rotY, seq: ++this.seq });
+  }
+
+  /**
+   * Which way to step (a unit vector) to get along (ux, uz) without walking through anyone:
+   * leaning away from people close by, and to the right of anyone coming the other way.
+   */
+  private steer(ux: number, uz: number): { x: number; z: number } {
+    const { session } = this;
+    let x = ux;
+    let z = uz;
+    for (const o of this.others(session.level)) {
+      const dx = o.x - session.x;
+      const dz = o.z - session.z;
+      const d = Math.hypot(dx, dz);
+      if (d >= STEER_ROOM || d < 1e-3) continue;
+      const near = (STEER_ROOM - d) / (STEER_ROOM - 0.7);
+      const ahead = (dx * ux + dz * uz) / d;
+      if (ahead < -0.2) continue; // behind: walking away from them already
+      // Straight at them: round by the right, unless they're already more to that side.
+      const toRight = -dx * uz + dz * ux;
+      const side = toRight > 0.25 ? -1 : 1;
+      x += near * (-dx / d + -uz * side * 1.3 * Math.max(0, ahead));
+      z += near * (-dz / d + ux * side * 1.3 * Math.max(0, ahead));
+    }
+    const length = Math.hypot(x, z);
+    return length > 1e-3 ? { x: x / length, z: z / length } : { x: ux, z: uz };
+  }
+
+  /** Right behind another patron walking the same way? Then let them get ahead. */
+  private behindSomeone(ux: number, uz: number): boolean {
+    const { session } = this;
+    return this.crowd.patrons.some(({ session: o, state }) => {
+      if (o === session || state.kind !== 'walking' || o.level !== session.level) return false;
+      if (o.lobbyId !== session.lobbyId) return false;
+      const dx = o.x - session.x;
+      const dz = o.z - session.z;
+      const d = Math.hypot(dx, dz);
+      if (d >= TOO_CLOSE || d < 1e-3) return false;
+      const sameWay = Math.sin(o.rotY) * ux + Math.cos(o.rotY) * uz;
+      return sameWay > 0.6 && (dx * ux + dz * uz) / d > 0.6;
+    });
+  }
+
+  /** Whether a walk's goal can be done from here (the server checks how far a seat is). */
+  private inReach(goal: Goal): boolean {
+    const near = (at: { x: number; z: number }, reach: number) =>
+      Math.hypot(at.x - this.session.x, at.z - this.session.z) < reach - 0.05;
+    if (goal.type === 'seat') return near(goal.seat, SEAT_REACH);
+    if (goal.type !== 'table') return true;
+    const table = this.lobby.tables.get(goal.tableId)?.layout;
+    return !!table && near(table, table.interactRadius);
   }
 
   /** Turn to face a direction without moving (a zero-length move). */
@@ -526,11 +645,24 @@ export class Patron {
     if (dist < (final ? 0.3 : 0.05)) {
       if (final) return this.arrive(s.goal, now);
     }
+    // Someone's standing where it was going: near enough, if it can sit down from here. Not
+    // yet? Edge closer, but don't jostle them for long.
+    if (
+      final &&
+      dist < ELBOW_ROOM &&
+      this.others(session.level).some((o) => Math.hypot(o.x - s.x, o.z - s.z) < TOO_CLOSE)
+    ) {
+      if (this.inReach(s.goal)) return this.arrive(s.goal, now);
+      s.crowdedSince ??= now;
+      if (now - s.crowdedSince > 4000) return this.idle();
+    }
     const step = Math.min(dist, NPC_WALK_SPEED * dt);
-    if (step < 1e-6) return;
+    if (step < 1e-6 || this.behindSomeone(dx / dist, dz / dist)) return;
     const go = (sx: number, sz: number) =>
       stepMovement(layout, session.x, session.z, sx, sz, session.level);
-    let next = go((dx / dist) * step, (dz / dist) * step);
+    const onStairs = !!stairsAt(layout, session.x, session.z);
+    const way = onStairs ? { x: dx / dist, z: dz / dist } : this.steer(dx / dist, dz / dist);
+    let next = go(way.x * step, way.z * step);
     // Not going up or down? Then don't wander onto the stairs: sidestep around their end.
     const blocking = stairsAt(layout, next.x, next.z)?.stairs;
     if (final && blocking && !stairsAt(layout, session.x, session.z)) {
@@ -563,7 +695,13 @@ export class Patron {
       return;
     }
     s.stuckSince = null;
-    this.send({ type: 'move', x: next.x, z: next.z, rotY: Math.atan2(dx, dz), seq: ++this.seq });
+    this.send({
+      type: 'move',
+      x: next.x,
+      z: next.z,
+      rotY: Math.atan2(way.x, way.z),
+      seq: ++this.seq,
+    });
   }
 
   private idle(): void {

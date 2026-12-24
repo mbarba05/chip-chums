@@ -10,6 +10,7 @@ import {
   VALET_BAY_WIDTH,
   VALET_CURB_ZONE,
   VALET_DRIVE,
+  VALET_GAP,
   VALET_LOT,
   VALET_PICKUP,
   VALET_STAND,
@@ -373,10 +374,21 @@ function addDrive(g: THREE.Group): void {
     0.12,
     'grass',
   );
+  // Paved where you walk through it, from the crosswalk to the doors.
+  flat(
+    g,
+    VALET_GAP * 2,
+    VALET_ISLAND.rz * 2,
+    noOutline(finish(toon('#b9b4cc'), 'concrete')),
+    D.x,
+    D.z,
+    0.125,
+  );
   const leaf = finish(toon('#2f9a4a'), 'hidden');
   const petals = ['#ff7aa8', '#ffd84d', '#f3f0ff', '#b58cff'].map((c) => toon(c));
   for (let i = 0; i < 9; i++) {
     const lx = (i - 4) * 1.15;
+    if (Math.abs(lx) < VALET_GAP) continue; // the way through to the doors
     const depth = VALET_ISLAND.rz * Math.sqrt(Math.max(0, 1 - (lx / VALET_ISLAND.rx) ** 2));
     const bush = addMesh(g, new THREE.SphereGeometry(0.34, 10, 8), leaf, {
       x: D.x + lx,
