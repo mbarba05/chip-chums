@@ -637,7 +637,8 @@ describe('the moving job', () => {
   it('moves a family: loaded at the old house, carried into the new one, then paid', () => {
     const c = mover();
     const items = move(c).pile.length;
-    // The truck's still at the post office: nothing to load it into.
+    // The truck's nowhere near (some houses are close to the post office): nothing to load into.
+    Object.assign(truck(c), { x: truck(c).x + 500 });
     stand(c, moveSpot(house(move(c).from)));
     c.send({ type: 'moveTake' });
     expect(c.last('error')?.message).toMatch(/Park the truck/);
