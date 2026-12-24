@@ -23,6 +23,7 @@ import { Kit, plainStuffs, seeded, type Stuff } from '../style/kit';
 import { plain, surface } from '../style/realMaterials';
 import { buildPanes, type Pane } from '../style/rooms';
 import { FONT, canvasTexture } from '../style/toon';
+import { PARK_SIGN_Y } from './town';
 
 type Materials = Record<Stuff, THREE.Material>;
 
@@ -786,7 +787,7 @@ function addPark(root: THREE.Group, materials: Materials): void {
         0.03,
       );
     k.box('matte', STONE, [0.96, 0.14, 0.96], [0, 1.54, 0], 0.04);
-    k.box('metal', IRON, [0.36, 0.12, 0.36], [0, 3.62, 0], 0.03);
+    k.box('metal', IRON, [0.36, 0.12, 0.36], [0, PARK_SIGN_Y + 0.42, 0], 0.03);
   }
   k.at = null;
   k.build(g, materials, true);

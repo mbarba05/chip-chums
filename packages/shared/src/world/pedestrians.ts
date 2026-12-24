@@ -31,7 +31,7 @@ import {
   PARK_GATE,
   ROAD,
   SIDE_STREETS,
-  POST_ROOM,
+  LAMP_ROOM,
   SIGN_POSTS,
   STREET_LAMPS,
   type Circle,
@@ -677,9 +677,8 @@ const WINDOW_ROOM = 1.65;
 /** What stands on the sidewalks: stepping aside mustn't mean into a lamp or a bench. */
 const POSTS: Circle[] = [
   ...SIGN_POSTS,
-
-  ...STREET_LAMPS.map((l) => ({ x: l.x, z: l.z, r: POST_ROOM })),
-  ...TOWN_BENCHES.flatMap((b) => b.obstacles),
+  ...STREET_LAMPS.map((l) => ({ x: l.x, z: l.z, r: LAMP_ROOM })),
+  ...TOWN_BENCHES.flatMap((b) => b.solid),
 ];
 function clearOfPosts(p: Point): void {
   for (const o of POSTS) {

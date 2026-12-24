@@ -1065,7 +1065,7 @@ export const PARK_TREES: Circle[] = [
   [60, 56],
 ].map(([x, z]) => ({ x: x!, z: z!, r: 0.7 }));
 
-/** A two-seat park bench: like a couch, but outdoors. */
+/** A two-seat park bench: like a couch, but outdoors. (`solid`: what walkers go round.) */
 function bench(n: number, origin: { x: number; z: number; rotY: number }) {
   const c = couch(n, origin);
   return {
@@ -1077,6 +1077,8 @@ function bench(n: number, origin: { x: number; z: number; rotY: number }) {
       height: 0.55,
     })),
     obstacles: c.obstacles.map((o) => ({ ...o, r: 0.6 })),
+    // All of it, arms and back and all, and half a critter's width more.
+    solid: [-0.85, -0.3, 0.3, 0.85].map((lx) => ({ ...localPoint(origin, lx, -0.06), r: 0.76 })),
   };
 }
 /** Benches round the fountain, facing it. */
@@ -1131,24 +1133,24 @@ export const STREET_LAMPS: StreetLamp[] = [
 
 /**
  * Benches on the side streets' sidewalks, backs to the yards, facing the
- * road: somewhere to sit and read the paper.
+ * road: somewhere to sit and read the paper. (Clear of the lamps, driveways and mailboxes.)
  */
 const SIDEWALK_BENCHES = (
   [
-    [MAPLE_STREET, -1, 65],
-    [MAPLE_STREET, 1, 79],
-    [OAK_STREET, -1, -78],
-    [OAK_STREET, 1, -30],
+    [MAPLE_STREET, -1, 51],
+    [MAPLE_STREET, 1, 86],
+    [OAK_STREET, -1, -79],
+    [OAK_STREET, 1, -29],
     [OAK_STREET, -1, 4],
     [OAK_STREET, 1, 34],
-    [BIRCH_STREET, -1, 145],
-    [BIRCH_STREET, 1, 154],
-    [ELM_STREET, -1, -80],
-    [ELM_STREET, 1, -30],
+    [BIRCH_STREET, -1, 152],
+    [BIRCH_STREET, 1, 144],
+    [ELM_STREET, -1, -80.5],
+    [ELM_STREET, 1, -31],
     [OAK_STREET, 1, -191],
-    [ELM_STREET, -1, -205],
+    [ELM_STREET, -1, -208],
     [ASH_STREET, -1, -123],
-    [ASH_STREET, 1, -59],
+    [ASH_STREET, 1, -56],
     [WILLOW_STREET, -1, 134],
     [PINE_STREET, 1, 204],
     [ELM_STREET, 1, -191],
@@ -1169,6 +1171,33 @@ export const TOWN_BENCHES = [...BENCHES, ...SIDEWALK_BENCHES];
  * showroom behind the hedge, with its door onto the near sidewalk.
  */
 export const DEALERSHIP = { x: 62, width: 24, minZ: -4, maxZ: STREET.minZ - 1.25 };
+/** The showroom you can walk round, and the way in from the sidewalk. */
+export const SHOWROOM: Rect = { minX: 50.6, maxX: 73.4, minZ: -3.4, maxZ: DEALERSHIP.maxZ - 0.4 };
+export const SHOWROOM_DOOR: Rect = {
+  minX: DEALERSHIP.x - 1.5,
+  maxX: DEALERSHIP.x + 1.5,
+  minZ: SHOWROOM.maxZ - 0.5,
+  maxZ: STREET.minZ + 0.5,
+};
+/** The salesman's desk, facing the door; he stands behind it. */
+export const SALES_DESK = { x: DEALERSHIP.x, z: -0.6, rotY: 0 };
+/** The cars on show, two down each side of the room. */
+export const SHOW_CARS = [
+  { model: 'roadster', color: '#e8414b', x: 54.6, z: 9.8, rotY: 0.75 },
+  { model: 'pickup', color: '#2fae64', x: 54.6, z: 1.6, rotY: 0.95 },
+  { model: 'bubble', color: '#6fd3ff', x: 69.4, z: 9.8, rotY: -0.75 },
+  { model: 'sedan', color: '#ffc83d', x: 69.4, z: 1.6, rotY: -0.95 },
+] as const;
+/** Where each one's price is up: on a stand by the aisle. */
+export const showStand = (car: { x: number; z: number }) => ({
+  x: car.x + Math.sign(DEALERSHIP.x - car.x) * 3.1,
+  z: car.z + 2.1,
+});
+/** Somewhere to sit and think it over, against each side wall between the cars. */
+export const SHOW_SOFAS = [
+  { x: 51, z: 5.7, rotY: Math.PI / 2 },
+  { x: 73, z: 5.7, rotY: -Math.PI / 2 },
+];
 
 /**
  * Chip Customs, the mod shop next door to Chip Motors: you drive in through its middle door
@@ -1493,6 +1522,9 @@ const SOLIDS: Solid[] = [
     minZ: DOWNS_WINDOW.z - 1.1,
     maxZ: DOWNS_WINDOW.z + 0.6,
   },
+  // The car showroom: the desk (and behind it, where only the salesman goes), and the sofas.
+  { minX: SALES_DESK.x - 1.7, maxX: SALES_DESK.x + 1.7, minZ: -4, maxZ: 0 },
+  ...SHOW_SOFAS.map((s) => boxAt(s, [-1, 1], [-0.45, 0.45])),
   // The shops: counters, and the store's shelves and fridge.
   ...SHOP_INTERIORS.map((s) => boxAt({ ...s.counter, rotY: 0 }, [-1.7, 1.7], [-0.45, 1.7])),
   ...SHOP_INTERIORS.filter((s) => s.kind === 'mart').flatMap((s) => [
@@ -1554,6 +1586,8 @@ const SOLIDS: Solid[] = [
 
 /** How far a body keeps from a thin post: its own half width, and the post's. */
 export const POST_ROOM = 0.64;
+/** And from a street lamp, by its foot. */
+export const LAMP_ROOM = 0.8;
 
 /**
  * Posts: the street signs on their corners, the valet's sign, the start gantries, the
@@ -1589,7 +1623,12 @@ const FIXTURES: Circle[] = [
   { ...FOUNTAIN, r: FOUNTAIN.r + 0.5 },
   { ...POND, r: POND.r + 0.35 },
   // The lamps behind the park's benches.
-  ...BENCHES.map((b) => ({ ...localPoint(b.origin, 0, -0.62), r: 0.5 })),
+  ...BENCHES.map((b) => ({ ...localPoint(b.origin, 0, -0.62), r: POST_ROOM })),
+  // The cars in the showroom, their prices, and its plants.
+  ...SHOW_CARS.flatMap((c) => [-1.35, 0, 1.35].map((lz) => ({ ...localPoint(c, 0, lz), r: 1.45 }))),
+  ...SHOW_CARS.map((c) => ({ ...showStand(c), r: POST_ROOM })),
+  { x: 51.2, z: -2.8, r: 1.1 },
+  { x: 72.8, z: -2.8, r: 1.1 },
   // The post office's drop box and flagpole.
   { x: (POST_OFFICE.minX + POST_OFFICE.maxX) / 2 + 2.6, z: POST_OFFICE.maxZ + 1.4, r: 0.75 },
   { x: POST_OFFICE.maxX - 0.8, z: POST_OFFICE.maxZ + 1.4, r: POST_ROOM },
@@ -1619,11 +1658,11 @@ export const CASINO_FLOOR: AreaLayout = {
     {
       id: 'dealership',
       kind: 'dealership',
-      name: 'car dealer',
-      x: DEALERSHIP.x,
-      z: STREET.minZ + 0.6,
+      name: 'Honest Hal',
+      x: SALES_DESK.x,
+      z: SALES_DESK.z + 1.2,
       rotY: 0,
-      interactRadius: 2.8,
+      interactRadius: 2.4,
     },
     // The food court's stalls: you order standing in front of the counter.
     ...FOOD_STALL_SPOTS.map((s): StationLayout => ({
@@ -1749,7 +1788,7 @@ export const CASINO_FLOOR: AreaLayout = {
     // Upstairs: the TV couches
     ...VIP_COUCHES.flatMap((c) => c.obstacles),
     ...BALCONY_COUCHES.flatMap((c) => c.obstacles),
-    ...TOWN_BENCHES.flatMap((c) => c.obstacles),
+    ...TOWN_BENCHES.flatMap((c) => c.solid),
     ...SHOP_INTERIORS.flatMap((s) => s.obstacles),
     // The paintball field's bunkers (a critter's half-width more, so you stop at their edge),
     // and the sign-up desk.
@@ -1766,7 +1805,7 @@ export const CASINO_FLOOR: AreaLayout = {
     ...CAFE_TABLES.map((t) => ({ ...t, r: 0.85 })),
     FOUNTAIN,
     POND,
-    ...PARK_TREES,
+    ...PARK_TREES.map((t) => ({ ...t, r: 0.85 })),
     // The tote board's posts at Chip Downs.
     ...DOWNS_OBSTACLES.map((o) => ({ ...o, r: 0.7 })),
     // Its infield pond, the poles round the inside rail, and the finish gantry's post.
@@ -1781,7 +1820,8 @@ export const CASINO_FLOOR: AreaLayout = {
       ...UP,
     })),
     // Outside: lamp posts, and parked cars (two circles each)
-    ...STREET_LAMPS.map((l) => ({ x: l.x, z: l.z, r: POST_ROOM })),
+    // (a lamp's foot is wider than its post).
+    ...STREET_LAMPS.map((l) => ({ x: l.x, z: l.z, r: LAMP_ROOM })),
     // The valet stand's podium, and the job board
     { x: VALET_STAND.x, z: VALET_STAND.z, r: 0.55 },
     { x: JOB_BOARD.x, z: JOB_BOARD.z, r: 0.6 },
@@ -1832,6 +1872,8 @@ export const CASINO_FLOOR: AreaLayout = {
         MAIN_STREET_WEST,
         MAIN_STREET_EAST,
         VALET_LOT,
+        SHOWROOM,
+        SHOWROOM_DOOR,
         MOD_SHOP_BAY,
         ...SIDE_STREET_AREAS,
         SPEEDWAY_GATE,

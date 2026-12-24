@@ -11,6 +11,7 @@
 import {
   DEALERSHIP,
   MOD_SHOP,
+  SHOWROOM,
   POST_OFFICE,
   DOWNS_TRACK,
   DOWNS_WINDOW,
@@ -102,6 +103,8 @@ export function placeName(p: Point): string | null {
   if (shop) return SHOP_PINS[shop.kind]!.name;
   if (roomOf(CASINO_FLOOR, p.x, p.z)) return 'Chip Chums Casino';
   const places: Array<[Rect, string]> = [
+    [SHOWROOM, 'Chip Motors'],
+    [MOD_SHOP, 'Chip Customs'],
     [PARK, 'Chip Park'],
     [SPEEDWAY, 'Chip Speedway'],
     [CHIP_DOWNS, 'Chip Downs'],

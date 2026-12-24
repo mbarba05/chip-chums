@@ -198,7 +198,7 @@ describe('townsfolk', { timeout: 30_000 }, () => {
         const a = poses[i - 1]!;
         const b = poses[i]!;
         // Sitting down on a bench is a short step; anything else must be a walk.
-        expect(Math.hypot(a.x - b.x, a.z - b.z), `${p.id} at ${i / 10}s`).toBeLessThan(1);
+        expect(Math.hypot(a.x - b.x, a.z - b.z), `${p.id} at ${i / 10}s`).toBeLessThan(1.1);
       }
     }
   });

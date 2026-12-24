@@ -24,6 +24,7 @@ import {
   drunkStage,
   PROTOCOL_VERSION,
   SHOP_INTERIORS,
+  SHOWROOM,
   STOREY_HEIGHT,
   type Avatar,
   type JobId,
@@ -1146,7 +1147,7 @@ export class Game {
   }
 
   /** An open shop's model (with its worker), if this area has it. */
-  private shopOf(kind: ShopKind) {
+  private shopOf(kind: ShopKind | 'dealership') {
     return this.casino.outside?.shops.find((s) => s.kind === kind) ?? null;
   }
 
@@ -1465,7 +1466,7 @@ export class Game {
     return !!(status?.held || status?.food);
   }
 
-  private stationShot(kind: 'cashier' | 'bar'): CameraShot | null {
+  private stationShot(kind: 'cashier' | 'bar' | 'dealership'): CameraShot | null {
     const s = CASINO_FLOOR.stations.find((x) => x.kind === kind);
     if (!s) return null;
     const front = { x: Math.sin(s.rotY), z: Math.cos(s.rotY) };
@@ -1996,7 +1997,14 @@ export class Game {
           this.sportsPanel.show(this.wallet);
           conn.send({ type: 'sportsBoard' });
         } else if (near.kind === 'dealership') {
-          this.cars.dealer.show(this.cash, this.cars.garage);
+          this.cars.dealer.show(this.myName, this.cash, this.cars.garage);
+          const shop = this.shopOf('dealership');
+          this.orbit.setShot(this.stationShot('dealership'));
+          this.cars.dealer.onSold = () => shop?.thank(this.timer.getElapsed());
+          if (shop) {
+            shop.greet(this.timer.getElapsed());
+            showBubble(shop.worker.root, { text: 'Hey hey! Welcome to Chip Motors!' });
+          }
         } else if (near.kind === 'car') {
           this.cars.interact(near);
         } else if (near.kind === 'tv') {
@@ -2063,16 +2071,16 @@ function hashOf(text: string): number {
  * which isn't solid to the camera, being glass and a door) instead of out into the street.
  */
 function shopReach(at: { x: number; z: number }) {
-  const shop = SHOP_INTERIORS.find(
-    (s) => at.x > s.room.minX && at.x < s.room.maxX && at.z > s.room.minZ && at.z < s.room.maxZ,
+  const room = [...SHOP_INTERIORS.map((s) => s.room), SHOWROOM].find(
+    (r) => at.x > r.minX && at.x < r.maxX && at.z > r.minZ && at.z < r.maxZ,
   );
-  if (!shop) return null;
+  if (!room) return null;
   // The walkable room stops short of the walls; the camera can go nearly to them.
   const walls = {
-    minX: shop.room.minX - 0.4,
-    maxX: shop.room.maxX + 0.4,
-    minZ: shop.room.minZ - 0.2,
-    maxZ: shop.room.maxZ + 0.3,
+    minX: room.minX - 0.4,
+    maxX: room.maxX + 0.4,
+    minZ: room.minZ - 0.2,
+    maxZ: room.maxZ + 0.3,
   };
   return (from: { x: number; z: number }, dir: { x: number; z: number }) =>
     reachInBox(walls, from, dir);

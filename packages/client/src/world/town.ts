@@ -12,7 +12,6 @@
 import {
   GARAGE_OFFSET,
   GARAGE_WIDTH,
-  DEALERSHIP,
   FOUNTAIN,
   HOUSES,
   HOUSE_DEPTH,
@@ -60,6 +59,7 @@ import { finish, plant } from '../style/finish';
 import { mergeStatic } from '../style/merge';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { buildDisplayCar } from './carFleet';
+import { HEART_SPAN, HEART_TREE, buildCarving } from './carving';
 import { addModShop } from './modShop';
 import { addJobBoard } from './valetLot';
 
@@ -75,7 +75,6 @@ export function buildTown(layout: AreaLayout): Town {
   for (const street of SIDE_STREETS) addSideStreet(g, street);
   for (const house of HOUSES) addHouse(g, house);
   addPark(g, layout);
-  addDealership(g);
   addModShop(g);
   addPostOffice(g);
   addPaintball(g);
@@ -623,103 +622,6 @@ function addPostOffice(g: THREE.Group): void {
   ]);
 }
 
-// ------------------------------------------------------------------ Chip Motors
-
-/** The car dealership: a glass showroom with cars on display, its door onto the sidewalk. */
-function addDealership(g: THREE.Group): void {
-  const { x, width, minZ, maxZ } = DEALERSHIP;
-  const depth = maxZ - minZ;
-  const height = 6.5;
-  const cz = (minZ + maxZ) / 2;
-  const wall = toon('#f3f0ff');
-  const trim = toon('#4b8bff');
-  // Back and side walls, a roof, and a shiny floor.
-  addMesh(g, new THREE.BoxGeometry(width, height, 0.4), wall, { x, y: height / 2, z: minZ });
-  for (const s of [-1, 1])
-    addMesh(g, new THREE.BoxGeometry(0.4, height, depth), wall, {
-      x: x + (s * width) / 2,
-      y: height / 2,
-      z: cz,
-    });
-  addMesh(g, new THREE.BoxGeometry(width + 0.8, 0.5, depth + 0.8), trim, {
-    x,
-    y: height + 0.25,
-    z: cz,
-  });
-  flat(g, width, depth, noOutline(toon('#d8d4e6')), x, cz, 0.02);
-  // The glass front, in panes, with a door in the middle.
-  const glass = noOutline(
-    new THREE.MeshBasicMaterial({
-      color: '#bfeaff',
-      transparent: true,
-      opacity: 0.25,
-      depthWrite: false,
-    }),
-  );
-  const front = addMesh(g, new THREE.PlaneGeometry(width, height), glass, {
-    x,
-    y: height / 2,
-    z: maxZ - 0.05, // behind the ends of the side walls
-  });
-  front.castShadow = false;
-  for (let px = -width / 2; px <= width / 2 + 0.01; px += 4)
-    addMesh(g, new THREE.BoxGeometry(0.2, height, 0.2), trim, {
-      x: x + px,
-      y: height / 2,
-      z: maxZ,
-    });
-  addMesh(g, new THREE.BoxGeometry(2.4, 0.2, 0.25), trim, { x, y: 3.4, z: maxZ });
-  // Cars on display, turned to show off.
-  const display = [
-    { model: 'roadster', color: '#e8414b', dx: -7, turn: 0.6 },
-    { model: 'pickup', color: '#2fae64', dx: 0, turn: Math.PI / 2 },
-    { model: 'bubble', color: '#6fd3ff', dx: 7, turn: -0.6 },
-  ] as const;
-  for (const d of display) {
-    const car = buildDisplayCar(d.model, d.color);
-    car.position.set(x + d.dx, 0.05, cz + 1);
-    car.rotation.y = d.turn;
-    g.add(car);
-    // A turntable under each.
-    const disc = flat(g, 1, 1, noOutline(toon('#ffc83d')), x + d.dx, cz + 1, 0.03);
-    disc.geometry = new THREE.CircleGeometry(3.2, 32);
-  }
-  // The big sign on the roof.
-  const sign = canvasTexture(768, 160, (c, w, h) => {
-    c.beginPath();
-    c.roundRect(6, 6, w - 12, h - 12, 36);
-    c.fillStyle = '#4b8bff';
-    c.fill();
-    c.lineWidth = 8;
-    c.strokeStyle = PALETTE.gold;
-    c.stroke();
-    c.font = `900 84px ${FONT}`;
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.fillStyle = '#ffffff';
-    c.fillText('🚗 CHIP MOTORS', w / 2, h / 2 + 4);
-  });
-  const board = addMesh(
-    g,
-    new THREE.PlaneGeometry(14, 2.9),
-    noOutline(new THREE.MeshBasicMaterial({ map: sign, transparent: true })),
-    { x, y: height + 2, z: maxZ - 0.5 },
-  );
-  board.castShadow = false;
-  // Bunting: little flags strung along the front.
-  const colors = ['#e8414b', '#ffc83d', '#4b8bff', '#2fae64'];
-  for (let i = 0; i < 16; i++) {
-    const flag = addMesh(
-      g,
-      new THREE.ConeGeometry(0.3, 0.6, 3),
-      noOutline(toon(colors[i % colors.length]!)),
-      { x: x - width / 2 + 0.8 + i * ((width - 1.6) / 15), y: height - 0.6, z: maxZ + 0.3 },
-    );
-    flag.rotation.x = Math.PI;
-    flag.castShadow = false;
-  }
-}
-
 /** A flat, unlit-by-shadow plane lying on the ground. */
 function flat(
   g: THREE.Group,
@@ -1239,6 +1141,13 @@ function addPark(g: THREE.Group, layout: AreaLayout): void {
     addMesh(g, new THREE.IcosahedronGeometry(2.3, 0), leaf, { x: t.x, y: 4, z: t.z });
     addMesh(g, new THREE.IcosahedronGeometry(1.5, 0), dark, { x: t.x + 0.7, y: 5.4, z: t.z - 0.3 });
   }
+  // The heart cut into one of them (the realistic look carves its own tree: see realPlants.ts).
+  const trunkAt = (y: number) => 0.45 - (0.1 * y) / 2.8;
+  const heart = buildCarving(trunkAt(HEART_SPAN[0]), trunkAt(HEART_SPAN[1]), cartoon('#ffffff'));
+  noOutline(heart.material as THREE.Material);
+  heart.position.set(HEART_TREE.x, 0, HEART_TREE.z);
+  heart.userData.dynamic = true; // (merging would lose how it's laid over the bark)
+  g.add(heart);
   for (const seat of layout.seats) if (seat.kind === 'bench') addBenchSeat(g, seat);
   addParkHedges(g);
   addParkSign(g, gateX);
@@ -1327,6 +1236,8 @@ function addParkHedges(g: THREE.Group): void {
     for (let z = frontZ; z <= PARK.maxZ + 0.6; z += 1.3) bush(x, z, i++);
 }
 
+/** The middle of the sign over the gate: its foot well clear of the tallest hat. */
+export const PARK_SIGN_Y = 5.2;
 function addParkSign(g: THREE.Group, gateX: number): void {
   const sign = canvasTexture(512, 128, (c, w, h) => {
     c.beginPath();
@@ -1345,9 +1256,9 @@ function addParkSign(g: THREE.Group, gateX: number): void {
   const wood = toon(PALETTE.woodDark);
   const z = PARK.minZ - 0.9;
   for (const side of [-1, 1])
-    addMesh(g, new THREE.BoxGeometry(0.3, 3.6, 0.3), wood, {
+    addMesh(g, new THREE.BoxGeometry(0.3, PARK_SIGN_Y + 0.4, 0.3), wood, {
       x: gateX + side * ((PARK_GATE.maxX - PARK_GATE.minX) / 2 + 0.3),
-      y: 1.8,
+      y: (PARK_SIGN_Y + 0.4) / 2,
       z,
     });
   // Two faces back to back, so it reads the right way round from the street and the park.
@@ -1356,7 +1267,7 @@ function addParkSign(g: THREE.Group, gateX: number): void {
       g,
       new THREE.PlaneGeometry(PARK_GATE.maxX - PARK_GATE.minX + 0.6, 1.8),
       noOutline(new THREE.MeshBasicMaterial({ map: sign, transparent: true })),
-      { x: gateX, y: 3.4, z: z + (turn ? -0.02 : 0.02) },
+      { x: gateX, y: PARK_SIGN_Y, z: z + (turn ? -0.02 : 0.02) },
     );
     plate.rotation.y = turn;
   }

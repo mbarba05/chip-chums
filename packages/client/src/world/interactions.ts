@@ -108,7 +108,7 @@ const STATION_TEXT: Record<
     label: () => 'shop for clothes',
     detail: 'Threads · tops, hats & glasses · paid in cash',
   },
-  dealership: { label: () => 'shop for a car', detail: 'Chip Motors · paid in cash' },
+  dealership: { label: (name) => `talk to ${name}`, detail: 'Chip Motors · paid in cash' },
   gym: {
     label: () => 'buy a protein shake',
     detail: `Paw Power Gym · +${SHAKE_HEALTH} health · ${SHAKE_PRICE} cash`,

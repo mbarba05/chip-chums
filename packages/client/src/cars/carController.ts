@@ -107,7 +107,7 @@ export class CarController {
         host.send({ type: 'sellCar', carId });
         sound.play('register');
       },
-      () => {},
+      () => host.orbit.setShot(null),
     );
   }
 
