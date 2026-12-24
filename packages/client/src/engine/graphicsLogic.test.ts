@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DETAIL, parseGraphics, pixelRatio } from './graphicsLogic';
+import { DETAIL, SlowWatch, parseGraphics, pixelRatio } from './graphicsLogic';
 
 describe('graphics settings', () => {
   it('remembers a valid choice and falls back to high', () => {
@@ -20,5 +20,39 @@ describe('graphics settings', () => {
   it('never spends more on low than on high', () => {
     for (const key of ['roomLamps', 'streetLamps', 'samples', 'shadowSize'] as const)
       expect(DETAIL.low[key]).toBeLessThan(DETAIL.high[key]);
+  });
+});
+
+describe('noticing the game is slow', () => {
+  /** Run at `fps` for `seconds`; did it ever say "too slow"? */
+  const run = (watch: SlowWatch, fps: number, seconds: number) => {
+    let slow = false;
+    for (let i = 0; i < fps * seconds; i++) slow = watch.add(1000 / fps) || slow;
+    return slow;
+  };
+
+  it('speaks up when it stays slow, but not right away', () => {
+    const watch = new SlowWatch();
+    expect(run(watch, 20, 14)).toBe(false);
+    expect(run(watch, 20, 3)).toBe(true);
+  });
+
+  it('is happy at 30 and up (some screens are capped there)', () => {
+    expect(run(new SlowWatch(), 30, 60)).toBe(false);
+    expect(run(new SlowWatch(), 60, 60)).toBe(false);
+  });
+
+  it('puts up with a slow moment', () => {
+    const watch = new SlowWatch();
+    run(watch, 60, 6);
+    expect(run(watch, 15, 2)).toBe(false);
+    expect(run(watch, 60, 30)).toBe(false);
+  });
+
+  it('starts over after the tab was hidden', () => {
+    const watch = new SlowWatch();
+    run(watch, 20, 14);
+    expect(watch.add(60_000)).toBe(false);
+    expect(run(watch, 20, 14)).toBe(false);
   });
 });

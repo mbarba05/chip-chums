@@ -50,6 +50,7 @@ import { OrbitCamera, reachInBox, type CameraShot } from './engine/orbitCamera';
 import { DrunkPass } from './engine/drunkPass';
 import { createRenderer } from './engine/renderer';
 import { RealLook } from './world/realLook';
+import { SlowWatch, pickedHigh, savePicked } from './engine/graphicsLogic';
 import { WallFader } from './engine/wallFader';
 import { DrinkHud } from './drinks/drinkHud';
 import {
@@ -168,6 +169,8 @@ export class Game {
   private readonly orbit: OrbitCamera;
   /** Fades the front wall while it's between the camera and you. */
   private readonly fader = new WallFader();
+  private readonly slowWatch = new SlowWatch();
+  private lastFrameAt = 0;
   private readonly player: PlayerController;
   private readonly remotes: RemotePlayers;
   private readonly townsfolk: Townsfolk;
@@ -311,6 +314,7 @@ export class Game {
     this.settingsPanel = new SettingsPanel(uiEl, (graphics) => {
       // Let the keys go back to walking, not to changing the choice.
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      savePicked(graphics);
       void this.real.choose(graphics);
     });
     const showGraphics = () => this.settingsPanel.showGraphics(this.real.chosen, this.real.waiting);
@@ -1443,7 +1447,20 @@ export class Game {
 
   // ---------------------------------------------------------------- per frame
 
+  /** Running slowly on High? Go down to Low, unless they picked High themselves. */
+  private watchSpeed(timestamp: number): void {
+    const ms = timestamp - this.lastFrameAt;
+    this.lastFrameAt = timestamp;
+    const { real } = this;
+    if (!this.lobby || !real.on || real.waiting || real.chosen !== 'high')
+      return this.slowWatch.reset();
+    if (!this.slowWatch.add(ms) || pickedHigh()) return;
+    void real.choose('low');
+    toast(this.ui, 'Running slowly, so graphics are now on Low · change it in ⚙️ Settings', 6000);
+  }
+
   private frame(timestamp: number): void {
+    this.watchSpeed(timestamp);
     this.timer.update(timestamp);
     const dt = Math.min(this.timer.getDelta(), 0.05);
     const time = this.timer.getElapsed();

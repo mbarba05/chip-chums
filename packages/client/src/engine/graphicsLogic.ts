@@ -53,3 +53,60 @@ export function saveGraphics(graphics: Graphics): void {
     // It just won't be remembered.
   }
 }
+
+const PICKED_KEY = 'chipChums.lookPicked';
+
+/** Did the player pick High in the settings themselves? Then it's never changed for them. */
+export function pickedHigh(): boolean {
+  try {
+    return localStorage.getItem(PICKED_KEY) === 'high';
+  } catch {
+    return false;
+  }
+}
+
+export function savePicked(graphics: Graphics): void {
+  try {
+    localStorage.setItem(PICKED_KEY, graphics);
+  } catch {
+    // It just won't be remembered.
+  }
+}
+
+/** Slower than this (frames a second), on average, is too slow. Under 30: some screens stop there. */
+const SLOW_FPS = 28;
+/** For this long (ms), so one busy moment doesn't count. */
+const SLOW_FOR = 10_000;
+/** Getting going is always a bit slow: don't count the first few seconds (ms). */
+const SETTLE = 5_000;
+/** A gap this long (ms) isn't slowness: the tab was hidden, or the computer slept. */
+const AWAY = 1_000;
+
+/** Watches how long frames take, and says when the game has been running too slowly for a while. */
+export class SlowWatch {
+  private settled = 0;
+  private time = 0;
+  private frames = 0;
+
+  reset(): void {
+    this.settled = this.time = this.frames = 0;
+  }
+
+  /** Add a frame that took `ms`. True once it's been too slow for too long. */
+  add(ms: number): boolean {
+    if (ms > AWAY) {
+      this.reset();
+      return false;
+    }
+    if (this.settled < SETTLE) {
+      this.settled += ms;
+      return false;
+    }
+    this.time += ms;
+    this.frames++;
+    if (this.time < SLOW_FOR) return false;
+    const fps = (this.frames * 1000) / this.time;
+    this.time = this.frames = 0;
+    return fps < SLOW_FPS;
+  }
+}
