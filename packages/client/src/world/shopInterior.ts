@@ -175,7 +175,7 @@ export function buildShopInterior(
   const floor = addMesh(
     g,
     new THREE.PlaneGeometry(width - 2 * WALL, SHOP_DEPTH - WALL),
-    noOutline(toon('#ffffff', { map: floorTex })),
+    noOutline(finish(toon('#ffffff', { map: floorTex }), 'tile')),
     { x, y: 0.03, z: midZ + WALL / 2 },
   );
   floor.rotation.x = -Math.PI / 2;

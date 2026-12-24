@@ -224,7 +224,9 @@ function buildLowerFacade(
   const d0 = door.x - door.width / 2;
   const d1 = door.x + door.width / 2;
 
-  const inside = noOutline(toon('#ffffff', { map: casinoWallpaper([(right - left) / 2.4, 3]) }));
+  const inside = noOutline(
+    finish(toon('#ffffff', { map: casinoWallpaper([(right - left) / 2.4, 3]) }), 'wallpaper'),
+  );
   const piece = (x0: number, x1: number, y0: number, y1: number) => {
     const outside = noOutline(
       finish(

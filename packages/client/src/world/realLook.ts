@@ -5,8 +5,8 @@
  * It's a second set of clothes for the same scene. Each cartoon material out
  * of doors gets a stand-in, and the switch swaps them (and the lights, sky and extra
  * models) over, so both looks can be compared from the same spot. Nothing here
- * changes where you can walk. Characters and the rooms
- * indoors stay cartoon, with softer shading and thinner outlines.
+ * changes where you can walk. Indoors: carpet, damask, polished wood and
+ * brass. Characters stay cartoon, with softer shading and thinner outlines.
  */
 import {
   ROAD,
@@ -31,7 +31,14 @@ import {
   type PlantSpot,
 } from '../style/finish';
 import { mergeStatic } from '../style/merge';
-import { assetUrl, glowing, loadTextures, plain, surface } from '../style/realMaterials';
+import {
+  assetUrl,
+  glowing,
+  loadTextures,
+  allTextures,
+  plain,
+  surface,
+} from '../style/realMaterials';
 import {
   PALETTE,
   canvasTexture,
@@ -52,6 +59,8 @@ const SKY_TURN = (0.6328 - 0.5) * Math.PI * 2 - Math.atan2(SUNSET.z, SUNSET.x);
 const HAZE = '#a08797';
 /** How many street lamps shine for real at once. */
 const LAMPS_LIT = 7;
+/** And how many lamps indoors. */
+const ROOM_LAMPS_LIT = 12;
 
 /** What the cartoon look's plain colors are made of, where nothing says otherwise. */
 const MADE_OF: Record<string, Finish> = {
@@ -83,6 +92,36 @@ interface Light {
   skyPower: number;
 }
 
+/** Never swapped: animals (dealers, shop workers) stay cartoon. */
+const CARTOON = /^character-/;
+
+/** What polished things indoors reflect: warm lamps overhead in a dim purple room. */
+function casinoReflections(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const room = new THREE.Scene();
+  const glow = (color: string, strength: number, w: number, h: number, d: number) => {
+    const m = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+    m.color.set(color).multiplyScalar(strength);
+    const box = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+    room.add(box);
+    return box;
+  };
+  glow('#4a2f52', 0.5, 20, 8, 20);
+  glow('#5a2a3c', 0.35, 19.8, 0.1, 19.8).position.y = -3.8;
+  for (const x of [-6, 0, 6])
+    for (const z of [-6, 0, 6]) glow('#ffd08a', 14, 1.1, 0.4, 1.1).position.set(x, 3.2, z);
+  glow('#ff5fb0', 3, 19, 0.2, 0.2).position.set(0, 2.6, -9.7);
+  glow('#ffd84d', 2, 0.2, 0.2, 19).position.set(9.7, 2.6, 0);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const { texture } = pmrem.fromScene(room, 0.03);
+  pmrem.dispose();
+  room.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    o.geometry.dispose();
+    (o.material as THREE.Material).dispose();
+  });
+  return texture;
+}
+
 const hex = (m: THREE.MeshToonMaterial | THREE.MeshBasicMaterial) => `#${m.color.getHexString()}`;
 
 /** Draws the scene (with the outlines round characters) into the glow pipeline. */
@@ -108,6 +147,12 @@ export class RealLook {
   private readonly outline;
   private readonly lampLights: THREE.SpotLight[] = [];
   private readonly halos: THREE.Sprite[] = [];
+  private glow: UnrealBloomPass | null = null;
+  /** The lamps indoors, and the lights that go round them (see moveRoomLights). */
+  private readonly lamps: THREE.PointLight[] = [];
+  private readonly roomLights: THREE.PointLight[] = [];
+  /** Stand-ins indoors: they reflect the casino, not the sunset. */
+  private readonly indoors = new Set<THREE.MeshStandardMaterial>();
   private readonly canopyLights: Array<{ light: THREE.PointLight; was: number }> = [];
   private readonly dressed = new Set<THREE.Mesh>();
   private readonly swaps: Array<{
@@ -194,6 +239,8 @@ export class RealLook {
     if (on) this.load();
     // The canopy's lamp is tuned for the cartoon look; here it would bleach whoever's under it.
     for (const l of this.canopyLights) l.light.intensity = on ? l.was * 0.35 : l.was;
+    // `moveRoomLights` stands in for the indoor lamps.
+    for (const l of this.lamps) l.layers.set(on ? HIDDEN_LAYER : 0);
     for (const s of this.swaps) s.mesh.material = on ? s.real : s.old;
     for (const o of this.hidden) o.layers.set(on ? HIDDEN_LAYER : 0);
     for (const o of this.extras) o.visible = on;
@@ -215,13 +262,16 @@ export class RealLook {
   }
 
   private load(): void {
-    void loadTextures().catch((e: unknown) => console.warn('Textures did not load', e));
     if (this.sky) return;
+    const textures = loadTextures().catch((e: unknown) => console.warn('Textures did not load', e));
+    const room = casinoReflections(this.renderer);
+    for (const m of this.indoors) m.envMap = room;
     this.sky = new THREE.TextureLoader().load(assetUrl('sky'), (t) => {
       const pmrem = new THREE.PMREMGenerator(this.renderer);
       this.environment = pmrem.fromEquirectangular(t).texture;
       pmrem.dispose();
       this.showSky();
+      void textures.then(() => this.warmUp());
     });
     this.sky.mapping = THREE.EquirectangularReflectionMapping;
     this.sky.colorSpace = THREE.SRGBColorSpace;
@@ -245,11 +295,12 @@ export class RealLook {
   private light(k: number): void {
     const { sun, skyGlow } = this.casino;
     const was = this.before.light;
+    const dim = this.on ? 0.88 : 1;
     sun.color.copy(was.sun).lerp(new THREE.Color('#ffb072'), k);
-    sun.intensity = THREE.MathUtils.lerp(was.sunPower, 4.2, k);
+    sun.intensity = THREE.MathUtils.lerp(was.sunPower * dim, 4.2, k);
     skyGlow.color.copy(was.sky).lerp(new THREE.Color('#d9c4e0'), k);
     skyGlow.groundColor.copy(was.ground).lerp(new THREE.Color('#5c4a5a'), k);
-    skyGlow.intensity = THREE.MathUtils.lerp(was.skyPower, 0.95, k);
+    skyGlow.intensity = THREE.MathUtils.lerp(was.skyPower * dim, 0.95, k);
   }
 
   update(dt: number, outside: boolean, camera: THREE.Vector3, you: { x: number; z: number }): void {
@@ -259,6 +310,9 @@ export class RealLook {
     this.light(this.outdoors);
     this.aim(outside);
     this.moveLamps(you);
+    this.moveRoomLights(camera);
+    // Changing floors turns the canopy's lamp off, and the number of lights mustn't change.
+    for (const l of this.canopyLights) l.light.visible = true;
   }
 
   /** Draw the frame as a picture for another effect to work on, rather than to the screen. */
@@ -273,21 +327,29 @@ export class RealLook {
 
   render(toScreen = true): void {
     const { renderer } = this;
-    if (!this.composer) {
-      const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
-      this.composer = new EffectComposer(renderer, target);
-      this.composer.setPixelRatio(1);
-      this.composer.addPass(new ScenePass(() => this.outline.render(this.scene, this.camera)));
-      this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.32, 0.55, 1));
-      this.composer.addPass(new OutputPass());
-    }
+    const composer = this.pipeline();
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
     if (!size.equals(this.size)) {
       this.size.copy(size);
-      this.composer.setSize(size.x, size.y);
+      composer.setSize(size.x, size.y);
     }
-    this.composer.renderToScreen = toScreen;
-    this.composer.render();
+    // Indoors only neon and lamps glow, not whoever's sitting under one.
+    if (this.glow) this.glow.threshold = THREE.MathUtils.lerp(1.7, 1, this.outdoors);
+    composer.renderToScreen = toScreen;
+    composer.render();
+  }
+
+  private pipeline(): EffectComposer {
+    if (!this.composer) {
+      const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+      this.composer = new EffectComposer(this.renderer, target);
+      this.composer.setPixelRatio(1);
+      this.composer.addPass(new ScenePass(() => this.outline.render(this.scene, this.camera)));
+      this.glow = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.32, 0.55, 1);
+      this.composer.addPass(this.glow);
+      this.composer.addPass(new OutputPass());
+    }
+    return this.composer;
   }
 
   // ---------------------------------------------------------------- getting the block ready
@@ -310,8 +372,20 @@ export class RealLook {
       if (o instanceof THREE.PointLight) this.canopyLights.push({ light: o, was: o.intensity });
     });
     this.dress(named('balcony'));
-    // The building's other outside walls: just the stucco, not the rooms behind it.
+    // The rooms, and the building's other outside walls.
     this.dress(root, true);
+    const rooms: THREE.Object3D[] = [];
+    root.traverse((o) => {
+      if (/^(floor|shop)-/.test(o.name)) rooms.push(o);
+    });
+    const seen = new Set<THREE.Object3D>(this.canopyLights.map((l) => l.light));
+    for (const room of rooms)
+      room.traverse((o) => {
+        if (!(o instanceof THREE.PointLight) || seen.has(o)) return;
+        seen.add(o);
+
+        this.lamps.push(o);
+      });
     const dome = named('sky');
     if (dome) this.hidden.push(dome, ...dome.children);
 
@@ -336,6 +410,21 @@ export class RealLook {
           plants.push({ kind: p.kind, x: o.position.x, y: o.position.y - p.up, z: o.position.z });
       });
     const of = (kind: Plant['kind']) => plants.filter((p) => p.kind === kind);
+    const potted: PlantSpot[] = [];
+    root.traverse((o) => {
+      const p = o.userData.plant as Plant | undefined;
+      if (p?.kind !== 'potted') return;
+      const { x, y, z } = o.getWorldPosition(new THREE.Vector3());
+      potted.push({ kind: 'potted', x, y: y - p.up, z });
+    });
+    this.extra(buildHedges(potted), root);
+    const roomLight = new THREE.Group();
+    for (let i = 0; i < ROOM_LAMPS_LIT; i++) {
+      const light = new THREE.PointLight('#ffffff', 0, 15, 1.2);
+      this.roomLights.push(light);
+      roomLight.add(light);
+    }
+    this.extra(roomLight, root);
     if (street) {
       this.extra(buildPalms(of('palm')), street);
       this.extra(buildTrees(of('tree')), street);
@@ -355,15 +444,14 @@ export class RealLook {
   }
 
   /** Find stand-ins for everything in a piece of the block. */
-  private dress(piece: THREE.Object3D | undefined, taggedOnly = false): void {
-    if (!piece) return;
-    if (piece instanceof THREE.Mesh) this.dressMesh(piece as THREE.Mesh, taggedOnly);
-    // Inside the shops (and their workers) stays as it is: only the brick outside changes.
-    const inShop = taggedOnly || piece.name.startsWith('shop-');
-    for (const child of piece.children) this.dress(child, inShop);
+  private dress(piece: THREE.Object3D | undefined, indoors = false): void {
+    if (!piece || CARTOON.test(piece.name)) return;
+    if (piece instanceof THREE.Mesh) this.dressMesh(piece as THREE.Mesh, indoors);
+    const inside = indoors || piece.name.startsWith('shop-');
+    for (const child of piece.children) this.dress(child, inside);
   }
 
-  private dressMesh(mesh: THREE.Mesh, taggedOnly: boolean): void {
+  private dressMesh(mesh: THREE.Mesh, indoors: boolean): void {
     if (this.dressed.has(mesh)) return;
     this.dressed.add(mesh);
     const old = mesh.material;
@@ -373,16 +461,65 @@ export class RealLook {
       return;
     }
     if (list.some((m) => m.userData.live)) return;
-    const real = list.map((m) => (taggedOnly && !finishOf(m) ? m : (this.standIn(m) ?? m)));
+    const real = list.map((m) => this.standIn(m, indoors) ?? m);
     if (real.every((m, i) => m === list[i])) return;
     this.swaps.push({ mesh, old, real: Array.isArray(old) ? real : real[0]! });
   }
 
-  private standIn(m: THREE.Material): THREE.Material | undefined {
+  private standIn(m: THREE.Material, indoors: boolean): THREE.Material | undefined {
     const known = realOf(m);
     if (known) return known;
-    const made = this.makeStandIn(m);
+    const made = indoors && !finishOf(m) ? this.furnish(m) : this.makeStandIn(m);
+    if (indoors && made instanceof THREE.MeshStandardMaterial) this.indoors.add(made);
     if (made) setReal(m, made);
+    return made;
+  }
+
+  /** What untagged things indoors are made of, going by their color. */
+  private furnish(m: THREE.Material): THREE.Material | undefined {
+    // Signs, screens, bulbs, and things that glow or are see-through, stay as they are.
+    if (!(m instanceof THREE.MeshToonMaterial)) return undefined;
+    if (m.map || m.transparent || m.emissive.getHex() !== 0) return undefined;
+    const color = m.color.clone();
+    const { side } = m;
+    let made: THREE.MeshStandardMaterial;
+    switch (hex(m)) {
+      case PALETTE.gold:
+      case PALETTE.goldDeep:
+        made = plain('#f0b850', 0.32, 0.85, { envMapIntensity: 1.6 });
+        break;
+      case '#c9ccd8': // chrome
+      case '#c9c9d6':
+      case '#b9bfcc':
+        made = plain('#d5d8de', 0.22, 1);
+        break;
+      case PALETTE.wood:
+      case PALETTE.woodDark:
+      case '#8a5a3c':
+      case '#4a2a1c':
+        made = surface('wood', {
+          tile: 1.4,
+          local: true,
+          blotches: 0,
+          rough: 0.7,
+          tint: color.lerp(new THREE.Color('#8a6a55'), 0.25).multiplyScalar(4.5),
+        });
+        break;
+      case PALETTE.velvet:
+      case '#d9344a': // chairs, stools and couches
+        made = surface('leather', {
+          tile: 0.5,
+          local: true,
+          bare: true,
+          blotches: 0,
+          rough: 0.8,
+          tint: color.multiplyScalar(0.7),
+        });
+        break;
+      default:
+        made = plain(color, 0.7);
+    }
+    made.side = side;
     return made;
   }
 
@@ -422,6 +559,34 @@ export class RealLook {
           tint: color.setScalar(THREE.MathUtils.clamp(l * 2.4, 0.6, 1.1)),
         });
       }
+      case 'carpet':
+        return surface('carpet', {
+          tile: 0.8,
+          blotches: 0.12,
+          bump: 1.4,
+          ...(m.map ? { print: m.map } : { bare: true }),
+          tint: color.multiplyScalar(0.85),
+        });
+      case 'wallpaper':
+        return surface('damask', {
+          tile: 1.1,
+          print: m.map,
+          blotches: 0.08,
+          bump: 1.3,
+          rough: 0.8,
+          tint: color.multiplyScalar(0.9),
+        });
+      case 'tile':
+        return plain('#b9b2aa', 0.22, 0, { map: m.map });
+      case 'cloth':
+        return surface('carpet', {
+          tile: 0.35,
+          local: true,
+          blotches: 0.05,
+          bump: 0.35,
+          ...(m.map ? { print: m.map } : { bare: true }),
+          tint: color.multiplyScalar(0.85),
+        });
       case 'siding':
         return surface('siding', {
           tile: 1.5,
@@ -683,6 +848,69 @@ export class RealLook {
       light.target.position.set(l.x + l.ax * 1.6, 0, l.z + l.az * 1.6);
       light.intensity = 70 * THREE.MathUtils.clamp((cutoff - d) / 5, 0, 1);
     });
+  }
+
+  /**
+   * Light from the indoor lamps nearest the camera. The number of lights never changes: if it
+   * did (as when each floor's own lamps go on and off), every material would have to be
+   * rebuilt for the new number, and the game would freeze while it was.
+   */
+  private moveRoomLights(camera: THREE.Vector3): void {
+    const near = this.lamps
+      .map((lamp) => {
+        const at = lamp.getWorldPosition(new THREE.Vector3());
+        return { lamp, at, d: at.distanceTo(camera) };
+      })
+      .sort((a, b) => a.d - b.d);
+    const cutoff = near[ROOM_LAMPS_LIT]?.d ?? Infinity;
+    this.roomLights.forEach((light, i) => {
+      const from = near[i];
+      if (!from) {
+        light.intensity = 0;
+        return;
+      }
+      const { lamp, at, d } = from;
+      light.position.copy(at);
+      light.color.copy(lamp.color).lerp(new THREE.Color('#ffffff'), 0.45);
+      light.distance = lamp.distance;
+      // They reach further than the cartoon's lamps and burn less right under them (or they'd
+      // bleach the dealers).
+      light.intensity = lamp.intensity * 0.21 * THREE.MathUtils.clamp((cutoff - d) / 5, 0, 1);
+    });
+  }
+
+  /**
+   * Get every material and texture ready for the graphics card up front, rather than the first
+   * time you go somewhere (which would freeze the game for a moment each time).
+   */
+  private warm = false;
+  private warmUp(): void {
+    if (this.warm || !this.on || !this.environment) return;
+    this.warm = true;
+    const { renderer, scene, camera } = this;
+    for (const t of allTextures()) renderer.initTexture(t);
+    // Made ready for the picture they'll be drawn into.
+    const before = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.pipeline().readBuffer);
+    renderer.compile(scene, camera);
+    // Walls that fade need a see-through version too.
+    for (const piece of this.casino.outside?.fadeables ?? []) {
+      const solid = new Set<THREE.Material>();
+      piece.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        for (const m of [o.material].flat() as THREE.Material[]) if (!m.transparent) solid.add(m);
+      });
+      const flip = (transparent: boolean) => {
+        for (const m of solid) {
+          m.transparent = transparent;
+          m.needsUpdate = true;
+        }
+      };
+      flip(true);
+      renderer.compile(piece, camera, scene);
+      flip(false);
+    }
+    renderer.setRenderTarget(before);
   }
 
   /** The cars in the showroom and in people's garages, merged into a few meshes. */

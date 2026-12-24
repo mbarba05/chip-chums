@@ -16,7 +16,19 @@ const files = import.meta.glob<string>('../assets/real/*.webp', {
 });
 export const assetUrl = (name: string): string => files[`../assets/real/${name}.webp`]!;
 
-type Surface = 'asphalt' | 'sidewalk' | 'brick' | 'stucco' | 'grass' | 'siding' | 'roof' | 'dirt';
+type Surface =
+  | 'asphalt'
+  | 'sidewalk'
+  | 'brick'
+  | 'stucco'
+  | 'grass'
+  | 'siding'
+  | 'roof'
+  | 'dirt'
+  | 'wood'
+  | 'carpet'
+  | 'damask'
+  | 'leather';
 
 /** Textures start empty; `loadTextures` fills them in the first time the look is switched on. */
 const pending = new Map<string, THREE.Texture>();
@@ -32,6 +44,8 @@ function texture(name: string, color: boolean): THREE.Texture {
   }
   return t;
 }
+
+export const allTextures = () => [...pending.values()];
 
 let loading: Promise<unknown> | null = null;
 export function loadTextures(): Promise<unknown> {
@@ -74,6 +88,14 @@ interface SurfaceOptions {
   blotches?: number;
   /** A cartoon road's own texture: its bright parts are the paint, laid over this surface. */
   paint?: THREE.Texture | null;
+  /** The surface's own picture (a carpet's pattern), given this surface's feel. */
+  print?: THREE.Texture | null;
+  /** No picture at all: just the color, with this surface's feel. */
+  bare?: boolean;
+  /** Laid out in the thing's own space, not the world's: for furniture, which stands any way round. */
+  local?: boolean;
+  /** Multiplies the texture's own roughness. */
+  rough?: number;
 }
 
 /** A photo-textured surface, laid out in world space. */
@@ -81,13 +103,15 @@ export function surface(name: Surface, o: SurfaceOptions): THREE.MeshStandardMat
   const arm = texture(`${name}-arm`, false);
   const m = new THREE.MeshStandardMaterial({
     color: o.tint ?? new THREE.Color(1, 1, 1),
-    map: texture(`${name}-color`, true),
+    map: o.bare ? null : (o.print ?? texture(`${name}-color`, true)),
+    roughness: o.rough ?? 1,
     normalMap: texture(`${name}-normal`, false),
     normalScale: new THREE.Vector2(o.bump ?? 1, o.bump ?? 1),
     roughnessMap: arm,
     aoMap: arm,
   });
-  const { paint } = o;
+  const { paint, local } = o;
+  const ownMap = Boolean(o.print) || o.bare;
   const wet = (o.wet ?? 0).toFixed(2);
   const blotches = (o.blotches ?? 0.3).toFixed(2);
   m.onBeforeCompile = (shader) => {
@@ -106,14 +130,14 @@ export function surface(name: Surface, o: SurfaceOptions): THREE.MeshStandardMat
       .replace(
         '#include <uv_vertex>',
         `#include <uv_vertex>
-        vRealPos = (modelMatrix * vec4(position, 1.0)).xyz;
-        vec3 realN = abs(normalize(mat3(modelMatrix) * normal));
+        vRealPos = ${local ? 'position' : '(modelMatrix * vec4(position, 1.0)).xyz'};
+        vec3 realN = abs(normalize(${local ? 'normal' : 'mat3(modelMatrix) * normal'}));
         vec2 realUv = realN.y > 0.5
           // On a slope the picture's up runs up the slope (rows of slates run along the eaves).
           ? (realN.x > 0.1 && realN.x > realN.z ? vRealPos.zx : vRealPos.xz)
           : realN.x > realN.z ? vRealPos.zy : vRealPos.xy;
         realUv /= ${o.tile.toFixed(3)};
-        vMapUv = vNormalMapUv = vRoughnessMapUv = vAoMapUv = realUv;
+        ${ownMap ? '' : 'vMapUv = '}vNormalMapUv = vRoughnessMapUv = vAoMapUv = realUv;
         ${paint ? 'vPaintUv = (uPaintMatrix * vec3(uv, 1.0)).xy;' : ''}`,
       );
     shader.fragmentShader = shader.fragmentShader
@@ -151,7 +175,8 @@ export function surface(name: Surface, o: SurfaceOptions): THREE.MeshStandardMat
       );
   };
   // Different settings make different shaders.
-  m.customProgramCacheKey = () => `real|${o.tile}|${wet}|${blotches}|${Boolean(paint)}`;
+  m.customProgramCacheKey = () =>
+    `real|${o.tile}|${wet}|${blotches}|${Boolean(paint)}|${ownMap}|${local}`;
   return noOutline(m);
 }
 

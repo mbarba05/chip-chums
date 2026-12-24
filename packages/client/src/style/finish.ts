@@ -11,6 +11,11 @@ export type Finish =
   /** Road with its paint (lanes, bays) in the cartoon texture: laid over the asphalt. */
   | 'linedRoad'
   | 'dirt'
+  /** Indoors, keeping the pattern the cartoon texture draws. */
+  | 'carpet'
+  | 'wallpaper'
+  | 'tile'
+  | 'cloth'
   | 'siding'
   | 'roof'
   | 'sidewalk'
@@ -30,7 +35,7 @@ export function finish<T extends THREE.Material>(material: T, name: Finish): T {
 
 /** A plant the realistic look grows in place of a cartoon one: on the piece at its middle. */
 export interface Plant {
-  kind: 'palm' | 'tree' | 'bush';
+  kind: 'palm' | 'tree' | 'bush' | 'potted';
   /** How far that piece's middle is above the ground. */
   up: number;
 }

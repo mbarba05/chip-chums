@@ -4,6 +4,7 @@
  */
 import { CASINO_BACK, localSeats, type TableLayout } from '@chip-chums/shared';
 import * as THREE from 'three';
+import { finish } from '../style/finish';
 import { mergeStatic } from '../style/merge';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -45,7 +46,7 @@ const rounded = (w: number, h: number, d: number, r = 0.1) => new RoundedBoxGeom
 const mat = {
   wood: toon(PALETTE.wood),
   woodDark: toon(PALETTE.woodDark),
-  felt: toon(PALETTE.felt),
+  felt: finish(toon(PALETTE.felt), 'cloth'),
   velvet: toon(PALETTE.velvet),
   gold: toon(PALETTE.gold),
 };
@@ -332,7 +333,7 @@ function buildHoldem(
   addMesh(
     g,
     new THREE.CylinderGeometry(HOLDEM_FELT_R, HOLDEM_FELT_R, 0.3, 48),
-    highStakes ? toon(HOLDEM_RED_FELT) : mat.felt,
+    highStakes ? finish(toon(HOLDEM_RED_FELT), 'cloth') : mat.felt,
     { y: 1.03 },
   ).scale.z = HOLDEM_FELT_SQUASH;
   addHoldemLayout(g, highStakes);
@@ -353,8 +354,10 @@ function buildBlackjack(g: THREE.Group, seatCount: number, seats: THREE.Vector3[
   const half = (r: number, h: number) =>
     new THREE.CylinderGeometry(r, r, h, 40, 1, false, -Math.PI / 2, Math.PI);
   addMesh(g, half(2.4, 0.28), mat.wood, { y: 1.0, z: BJ_EDGE_Z }).scale.z = 0.98;
-  addMesh(g, half(BJ_FELT_R, 0.3), toon(PALETTE.feltBlue), { y: 1.03, z: BJ_EDGE_Z }).scale.z =
-    BJ_FELT_DEPTH / BJ_FELT_R;
+  addMesh(g, half(BJ_FELT_R, 0.3), finish(toon(PALETTE.feltBlue), 'cloth'), {
+    y: 1.03,
+    z: BJ_EDGE_Z,
+  }).scale.z = BJ_FELT_DEPTH / BJ_FELT_R;
   addBlackjackLayout(g, seatCount);
   chipTray(g, 0, BLACKJACK_FELT_Y - 0.01, -0.5, 1.0);
   addPlacard(g, 1.85, -0.5, -0.35, 'PERFECT PAIRS', PALETTE.gold, [
@@ -685,7 +688,7 @@ function buildRoulette(g: THREE.Group, seatCount: number, seats: THREE.Vector3[]
   const felt = addMesh(
     g,
     new THREE.PlaneGeometry(FELT.width, FELT.depth),
-    noOutline(toon('#ffffff', { map: layoutTex })),
+    noOutline(finish(toon('#ffffff', { map: layoutTex }), 'cloth')),
     {
       x: FELT.x,
       y: ROULETTE_FELT_Y,
@@ -1138,6 +1141,7 @@ function buildSlotMachine(g: THREE.Group, color: string, seats: THREE.Vector3[])
     z: 0.1,
   });
   const lightMat = noOutline(new THREE.MeshBasicMaterial({ color: PALETTE.neonGold }));
+  lightMat.userData.live = true;
   addMesh(g, new THREE.SphereGeometry(0.3, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2), lightMat, {
     y: 2.74,
   });
@@ -1266,7 +1270,7 @@ function buildCraps(g: THREE.Group, seatCount: number, seats: THREE.Vector3[]): 
   const top = addMesh(
     g,
     new THREE.PlaneGeometry(W - 0.5, D - 0.5),
-    noOutline(toon('#ffffff', { map: felt })),
+    noOutline(finish(toon('#ffffff', { map: felt }), 'cloth')),
     { y: TOP + 0.005 },
   );
   top.rotation.x = -Math.PI / 2;

@@ -18,7 +18,7 @@ import {
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { backWallOf, buildSportsbook, type SportsbookCounter } from './sportsbookCounter';
-import { finish } from '../style/finish';
+import { finish, plant } from '../style/finish';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { ShadowFollow, trimShadows } from '../style/detail';
 import { buildBar, type BarModel } from './bar';
@@ -313,7 +313,7 @@ function addRoom(root: THREE.Group, layout: AreaLayout, bulbs: MarqueeBulbs): TH
     root,
     // Just under the walls: outside the front doors, the sidewalk takes over.
     new THREE.PlaneGeometry(W + 0.5, D + 0.5),
-    noOutline(toon('#ffffff', { map: carpet })),
+    noOutline(finish(toon('#ffffff', { map: carpet }), 'carpet')),
     {
       x: cx,
       z: cz,
@@ -322,7 +322,9 @@ function addRoom(root: THREE.Group, layout: AreaLayout, bulbs: MarqueeBulbs): TH
   floor.rotation.x = -Math.PI / 2;
 
   // Wallpaper inside, the building's stucco outside (seen from the street).
-  const wallMat = noOutline(toon('#ffffff', { map: casinoWallpaper([W / 2.4, 3]) }));
+  const wallMat = noOutline(
+    finish(toon('#ffffff', { map: casinoWallpaper([W / 2.4, 3]) }), 'wallpaper'),
+  );
   const outside = (length: number) =>
     noOutline(finish(toon('#ffffff', { map: facadeTexture([length / 6, 1]) }), 'stucco'));
   const y = WALL_HEIGHT / 2;
@@ -335,7 +337,10 @@ function addRoom(root: THREE.Group, layout: AreaLayout, bulbs: MarqueeBulbs): TH
     const w = x1 - x0;
     const h = WALL_HEIGHT - y0;
     const paper = noOutline(
-      toon('#ffffff', { map: casinoWallpaper([w / 2.4, (3 * h) / WALL_HEIGHT]) }),
+      finish(
+        toon('#ffffff', { map: casinoWallpaper([w / 2.4, (3 * h) / WALL_HEIGHT]) }),
+        'wallpaper',
+      ),
     );
     return addMesh(root, new THREE.BoxGeometry(w, h, 0.5), wallMaterials(outside(w), paper, '+z'), {
       x: (x0 + x1) / 2,
@@ -560,12 +565,16 @@ function addPlants(root: THREE.Group, layout: AreaLayout): void {
       y: 0.4,
       z,
     });
-    addMesh(root, new THREE.IcosahedronGeometry(0.75, 0), toon('#3fbf6e'), {
-      x,
-      y: 1.4,
-      z,
-    });
-    addMesh(root, new THREE.IcosahedronGeometry(0.5, 0), toon('#55d685'), {
+    plant(
+      addMesh(root, new THREE.IcosahedronGeometry(0.75, 0), finish(toon('#3fbf6e'), 'hidden'), {
+        x,
+        y: 1.4,
+        z,
+      }),
+      'potted',
+      0.65, // it grows from the top of the pot
+    );
+    addMesh(root, new THREE.IcosahedronGeometry(0.5, 0), finish(toon('#55d685'), 'hidden'), {
       x: x + 0.2,
       y: 2.0,
       z: z - 0.1,

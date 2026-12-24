@@ -82,7 +82,7 @@ export function addUpperFloor(
     },
     [W / 2.5, D / 2.5],
   );
-  const top = noOutline(toon('#ffffff', { map: carpet }));
+  const top = noOutline(finish(toon('#ffffff', { map: carpet }), 'carpet'));
   const edge = toon(PALETTE.woodDark);
   // Holes reach the back wall, so the slab doesn't cover the stairwell behind the bounds.
   const holes = floor.holes.map((h) => ({ ...h, minZ: h.minZ <= minZ ? back : h.minZ }));
@@ -131,7 +131,9 @@ export function addUpperFloor(
   }
 
   // Walls: deep teal with gold stripes.
-  const wallMat = noOutline(toon('#ffffff', { map: loungeWallpaper([W / 2.4, 2]) }));
+  const wallMat = noOutline(
+    finish(toon('#ffffff', { map: loungeWallpaper([W / 2.4, 2]) }), 'wallpaper'),
+  );
   const H = UPPER_WALL_HEIGHT;
   // The building's stucco outside, at the same scale as downstairs.
   const outside = (length: number) =>
@@ -353,7 +355,7 @@ export function addStairs(g: THREE.Group, layout: AreaLayout, s: Stairs): void {
   const acrossMax = s.axis === 'x' ? s.maxZ : s.maxX;
   const width = acrossMax - acrossMin;
   const mid = (acrossMin + acrossMax) / 2;
-  const tread = noOutline(toon(PALETTE.velvet));
+  const tread = noOutline(finish(toon(PALETTE.velvet), 'carpet'));
   const riser = toon(PALETTE.woodDark);
   const nosing = toon(PALETTE.gold);
   for (let i = 0; i < steps; i++) {

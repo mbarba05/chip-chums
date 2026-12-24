@@ -153,8 +153,23 @@ export function buildHedges(spots: PlantSpot[]): THREE.InstancedMesh {
     for (let v = 0; v < n.count; v++) n.setXYZ(v, out.x, out.y, out.z);
     cards.push(g);
   }
-  const mesh = new THREE.InstancedMesh(mergeGeometries(cards)!, leafy(leaves()), spots.length);
-  spots.forEach(({ x, y, z }, i) => mesh.setMatrixAt(i, new THREE.Matrix4().setPosition(x, y, z)));
+  // In a pot, three clumps make one full round plant; in a hedge, neighbors fill the gaps.
+  const clumps = spots.flatMap(({ kind, x, y, z }) =>
+    kind === 'potted'
+      ? [
+          [0, -0.15, 1],
+          [1.6, 0, 0.95],
+          [0.8, 0.4, 0.8],
+        ].map(([turn, up, size]) =>
+          new THREE.Matrix4()
+            .makeRotationY(turn!)
+            .scale(new THREE.Vector3(size, size, size))
+            .setPosition(x, y + up!, z),
+        )
+      : [new THREE.Matrix4().setPosition(x, y, z)],
+  );
+  const mesh = new THREE.InstancedMesh(mergeGeometries(cards)!, leafy(leaves()), clumps.length);
+  clumps.forEach((m, i) => mesh.setMatrixAt(i, m));
   mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
 }

@@ -186,9 +186,9 @@ function wingWallpaper(wing: Wing): THREE.Material {
       },
       repeat,
     );
-    return noOutline(toon('#ffffff', { map: paper }));
+    return noOutline(finish(toon('#ffffff', { map: paper }), 'wallpaper'));
   }
-  return noOutline(toon('#ffffff', { map: highRollerWallpaper(repeat) }));
+  return noOutline(finish(toon('#ffffff', { map: highRollerWallpaper(repeat) }), 'wallpaper'));
 }
 
 /**
@@ -250,7 +250,7 @@ export function buildWing(
   const floor = addMesh(
     ground,
     new THREE.PlaneGeometry(W, D),
-    noOutline(toon('#ffffff', { map: carpet })),
+    noOutline(finish(toon('#ffffff', { map: carpet }), food ? 'tile' : 'carpet')),
     { x: cx, y: 0.001, z: cz },
   );
   floor.rotation.x = -Math.PI / 2;
