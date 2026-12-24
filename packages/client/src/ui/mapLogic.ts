@@ -10,6 +10,7 @@
  */
 import {
   DEALERSHIP,
+  MOD_SHOP,
   POST_OFFICE,
   DOWNS_TRACK,
   DOWNS_WINDOW,
@@ -172,6 +173,12 @@ export const LANDMARKS: Landmark[] = [
     name: 'Chip Motors',
     x: DEALERSHIP.x,
     z: (DEALERSHIP.minZ + DEALERSHIP.maxZ) / 2,
+  },
+  {
+    icon: '🔧',
+    name: 'Chip Customs',
+    x: (MOD_SHOP.minX + MOD_SHOP.maxX) / 2,
+    z: (MOD_SHOP.minZ + MOD_SHOP.maxZ) / 2,
   },
   {
     icon: '🅿️',

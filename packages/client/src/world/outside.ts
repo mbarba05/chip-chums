@@ -13,6 +13,7 @@ import { buildShopInterior, type ShopModel } from './shopInterior';
 import {
   MAPLE_LANE,
   DEALERSHIP,
+  MOD_SHOP,
   SHOP_DEPTH,
   VALET_DRIVE,
   VALET_LOT,
@@ -1030,8 +1031,9 @@ function addHedgesAndTrees(g: THREE.Group, front: number, layout: AreaLayout): v
   const dark = finish(toon('#2f9a57'), 'hidden');
   for (const side of [-1, 1]) {
     for (let x = 20.2; x < TOWN_EDGE; x += 1.3) {
-      // A gap for the car dealership's showroom.
+      // A gap for the car dealership's showroom, and the mod shop.
       if (side === 1 && Math.abs(x - DEALERSHIP.x) < DEALERSHIP.width / 2 + 0.5) continue;
+      if (side === 1 && x > MOD_SHOP.minX - 0.8 && x < MOD_SHOP.maxX + 0.8) continue;
       // And for the valet lot's entrance.
       if (side === -1 && -x > VALET_LOT.minX - 0.5 && -x < VALET_LOT.maxX + 0.5) continue;
       const bush = addMesh(g, new THREE.IcosahedronGeometry(0.7, 0), x % 2.6 < 1.3 ? leaf : dark, {

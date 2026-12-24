@@ -40,6 +40,7 @@ import {
   RANGE_LANES,
   RANGE_ROUND_MS,
   SLAP_COOLDOWN_MS,
+  MOD_SHOP_SPOT,
   MOD_SPEED,
   SLAP_DOWN_MS,
   JOBS,
@@ -1631,6 +1632,9 @@ export class Game {
       if (this.townMap.bigOpen && this.input.wasPressed('Escape')) this.townMap.closeBig();
       // At home, you're where your house is.
       this.townMap.home = this.homes.mark;
+      const cars = this.cars.onMap();
+      this.townMap.car = cars.mine;
+      this.townMap.drivers = cars.drivers;
       this.townMap.update(
         this.homes.address ?? focus,
         this.orbit.state.yaw,
@@ -1808,10 +1812,18 @@ export class Game {
       const pose = this.cars.inWorkCar ? this.cars.drivingPose() : null;
       const stop = pose ? this.jobs.truckPoint(pose.x, pose.z) : undefined;
       const garage = stop ? undefined : this.homes.parkPoint(this.cars.myCarPose);
-      this.prompt.show(stop ?? garage);
+      const shop = this.cars.shopPoint();
+      this.prompt.show(stop ?? shop ?? garage);
+      if (shop && this.input.wasPressed('KeyF')) this.cars.getPlates();
       if (stop && this.input.wasPressed('KeyF'))
         conn.send({ type: 'deliverMail', houseId: stop.id });
-      if (garage && this.input.wasPressed('KeyF')) conn.send({ type: 'homePark' });
+      if (garage && this.input.wasPressed('KeyF')) {
+        if (garage.id === 'park') conn.send({ type: 'homePark' });
+        else {
+          this.townMap.setPin({ ...MOD_SHOP_SPOT, label: 'Chip Customs', by: 'you' });
+          toast(this.ui, '📍 Chip Customs is on your map');
+        }
+      }
       return;
     }
     const perch = this.myPerch;

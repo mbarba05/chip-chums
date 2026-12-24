@@ -327,6 +327,8 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('theftResult'), carId: z.string().max(32), ok: z.boolean() }),
   z.object({ type: z.literal('buyCar'), model: z.enum(CAR_MODEL_IDS), color: hexColor }),
   z.object({ type: z.literal('useCar'), carId: z.string().max(32) }),
+  /** New plates for the stolen car you've driven into the mod shop: it's yours. */
+  z.object({ type: z.literal('carPlates') }),
   /** Sell one of your cars: at the dealership, or at home. */
   z.object({ type: z.literal('sellCar'), carId: z.string().max(32) }),
   // Your house (see homes.ts): buy one at its door, go in and out, furnish it, and use it.
@@ -377,7 +379,7 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('homeTv'),
     channel: z.number().int().min(TV_OFF).max(MAX_CHANNEL),
   }),
-  /** Drive a car out of your garage, or put the one you're driving (bought or stolen) in it. */
+  /** Drive a car out of your garage, or put the one you're driving in it. */
   z.object({ type: z.literal('homeDrive'), carId: z.string().max(32) }),
   z.object({ type: z.literal('homePark') }),
   /** The mod menu, for testing (see mod.ts): refused unless the server knows you as a mod. */

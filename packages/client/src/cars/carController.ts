@@ -14,7 +14,10 @@ import {
   ALARM_COOLDOWN_MS,
   CAR_MODELS,
   CAR_REACH,
+  MOD_SHOP_REACH,
+  MOD_SHOP_SPOT,
   emptyGarage,
+  platesPrice,
   stepCar,
   type CarPose,
   type CarSnapshot,
@@ -210,6 +213,10 @@ export class CarController {
       // In the driver's seat, under the dash: the camera's in here with you.
       orbit.setShot(this.fleet.inside(car.id));
       this.host.toast('🔧 Hot-wire it! (E to give up and get out)');
+    } else if (car.kind === 'owned' && performance.now() - this.askedForPlates < 3000) {
+      // The same car, with its new plates on.
+      sound.play('register');
+      this.host.toast('🔧 New plates on: it’s yours!');
     } else this.host.toast(`🚗 ${DRIVE_HELP}`);
   }
 
@@ -221,7 +228,7 @@ export class CarController {
     this.host.orbit.setShot(null);
     this.host.orbit.state.yaw = this.driving.pose.rotY + Math.PI;
     sound.play('engineStart');
-    this.host.toast(`🚗 ${DRIVE_HELP}`);
+    this.host.toast('🔧 It’s running! To keep it, get new plates at Chip Customs · E get out');
   }
 
   /** A crash: a bang where it happened, and a puff of smoke off the front of the car. */
@@ -272,8 +279,52 @@ export class CarController {
     const car = d && !d.wiring ? this.fleet.get(d.carId) : undefined;
     if (!d || !car) return null;
     if (car.kind === 'owned') return d.pose;
-    // One you hot-wired: you can keep it.
+    // One you hot-wired: yours once it has new plates.
     return car.kind === 'street' ? { x: d.pose.x, z: d.pose.z, stolen: car.model } : null;
+  }
+
+  /** When you last asked the mod shop for new plates. */
+  private askedForPlates = -Infinity;
+  getPlates(): void {
+    this.askedForPlates = performance.now();
+    this.host.send({ type: 'carPlates' });
+  }
+
+  /** In the mod shop in a car you stole: new plates for it. */
+  shopPoint(): InteractionPoint | undefined {
+    const car = this.myCarPose;
+    if (!car?.stolen) return undefined;
+    const { x, z } = MOD_SHOP_SPOT;
+    if (Math.hypot(car.x - x, car.z - z) > MOD_SHOP_REACH) return undefined;
+    return {
+      id: 'plates',
+      x,
+      z,
+      radius: MOD_SHOP_REACH,
+      label: `put new plates on this ${CAR_MODELS[car.stolen].name}: it’s yours to keep`,
+      detail: `$${platesPrice(car.stolen).toLocaleString('en-US')}`,
+      kind: 'car',
+      level: 0,
+      key: 'F',
+    };
+  }
+
+  /**
+   * The cars on the map: yours, wherever it's parked (not while you're in it), and other
+   * players' own ones only while they're driving them.
+   */
+  onMap(): { mine: { x: number; z: number } | null; drivers: Array<{ x: number; z: number }> } {
+    let mine: { x: number; z: number } | null = null;
+    const drivers: Array<{ x: number; z: number }> = [];
+    for (const id of this.fleet.ids()) {
+      const car = this.fleet.get(id)!;
+      const at = this.fleet.poseOf(id);
+      if (car.kind !== 'owned' || !car.ownerId || !at) continue;
+      if (car.ownerId !== this.host.me) {
+        if (car.driver === car.ownerId) drivers.push(at);
+      } else if (id !== this.driving?.carId) mine = at;
+    }
+    return { mine, drivers };
   }
 
   drivingPose(): { carId: string; x: number; z: number; rotY: number } | null {
