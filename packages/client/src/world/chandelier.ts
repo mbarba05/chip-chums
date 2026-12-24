@@ -139,6 +139,7 @@ export function addChandelier(
       z,
     }).castShadow = false;
   const light = new THREE.PointLight('#ffd690', 46, 15, 2);
+  light.name = 'chandelier';
   light.position.set(x, y - 0.5 * size, z);
   root.add(light);
 }

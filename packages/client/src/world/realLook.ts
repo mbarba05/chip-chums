@@ -9,6 +9,7 @@
  * brass. The animals get fur, knitted clothes and bright eyes (style/critter.ts).
  */
 import {
+  CASINO_FLOOR,
   ROAD,
   STOREFRONTS,
   STOREFRONT_WIDTH,
@@ -40,6 +41,7 @@ import {
 } from '../style/finish';
 import { FUR_REACH, coatFor, critterMaterial, setCoats } from '../style/critter';
 import { mergeStatic } from '../style/merge';
+import { buildSconces } from './sconces';
 import {
   assetUrl,
   glowing,
@@ -147,7 +149,9 @@ export class RealLook {
   private glow: UnrealBloomPass | null = null;
   /** The lamps indoors, and the lights that go round them (see moveRoomLights). */
   private readonly lamps: THREE.PointLight[] = [];
-  private readonly roomLights: THREE.PointLight[] = [];
+  private readonly roomLights: THREE.SpotLight[] = [];
+  /** 0 somewhere bright (the food court, a shop) → 1 under the casino's chandeliers. */
+  private mood = 1;
   /** Stand-ins indoors: they reflect the casino, not the sunset. */
   private readonly indoors = new Set<THREE.MeshStandardMaterial>();
   private readonly canopyLights: Array<{ light: THREE.PointLight; was: number }> = [];
@@ -349,12 +353,17 @@ export class RealLook {
   private light(k: number): void {
     const { sun, skyGlow } = this.casino;
     const was = this.before.light;
-    const dim = this.on ? 0.88 : 1;
+    // The casino is dim between its pools of lamplight; the old look is bright all over.
+    const fill = this.on ? THREE.MathUtils.lerp(0.88, 0.3, this.mood) : 1;
+    const sky = this.on ? THREE.MathUtils.lerp(0.88, 0.42, this.mood) : 1;
     sun.color.copy(was.sun).lerp(new THREE.Color('#ffb072'), k);
-    sun.intensity = THREE.MathUtils.lerp(was.sunPower * dim, 4.2, k);
+    sun.intensity = THREE.MathUtils.lerp(was.sunPower * fill, 4.2, k);
     skyGlow.color.copy(was.sky).lerp(new THREE.Color('#d9c4e0'), k);
-    skyGlow.groundColor.copy(was.ground).lerp(new THREE.Color('#5c4a5a'), k);
-    skyGlow.intensity = THREE.MathUtils.lerp(was.skyPower * dim, 0.95, k);
+    skyGlow.groundColor
+      .copy(was.ground)
+      .lerp(new THREE.Color('#5a3a48'), this.on ? this.mood * 0.7 : 0)
+      .lerp(new THREE.Color('#5c4a5a'), k);
+    skyGlow.intensity = THREE.MathUtils.lerp(was.skyPower * sky, 0.95, k);
   }
 
   update(dt: number, outside: boolean, camera: THREE.Vector3, you: { x: number; z: number }): void {
@@ -364,7 +373,7 @@ export class RealLook {
     this.light(this.outdoors);
     this.aim(outside);
     this.moveLamps(you);
-    this.moveRoomLights(camera);
+    this.moveRoomLights(camera, dt);
     // Changing floors turns the canopy's lamp off, and the number of lights mustn't change.
     for (const l of this.canopyLights) l.light.visible = true;
   }
@@ -539,9 +548,9 @@ export class RealLook {
     this.extra(buildHedges(potted), root);
     const roomLight = new THREE.Group();
     for (let i = 0; i < DETAIL.high.roomLamps; i++) {
-      const light = new THREE.PointLight('#ffffff', 0, 15, 1.2);
+      const light = new THREE.SpotLight('#ffffff', 0, 15, 1, 1, 1.2);
       this.roomLights.push(light);
-      roomLight.add(light);
+      roomLight.add(light, light.target);
     }
     this.extra(roomLight, root);
     if (street) {
@@ -553,6 +562,7 @@ export class RealLook {
       this.extra(this.shopTrim(), street);
       this.extra(this.lampLight(), street);
     }
+    this.extra(buildSconces(root, CASINO_FLOOR), root);
     this.extra(this.city, root);
   }
 
@@ -977,13 +987,16 @@ export class RealLook {
    * did (as when each floor's own lamps go on and off), every material would have to be
    * rebuilt for the new number, and the game would freeze while it was.
    */
-  private moveRoomLights(camera: THREE.Vector3): void {
+  private moveRoomLights(camera: THREE.Vector3, dt: number): void {
     const near = this.lamps
       .map((lamp) => {
         const at = lamp.getWorldPosition(new THREE.Vector3());
         return { lamp, at, d: at.distanceTo(camera) };
       })
       .sort((a, b) => a.d - b.d);
+    const nearest = near.find(({ lamp }) => lamp.name === 'chandelier' || lamp.distance > 10);
+    const mood = !nearest || nearest.lamp.name === 'chandelier' ? 1 : 0;
+    this.mood += (mood - this.mood) * (1 - Math.exp(-dt * 3));
     const cutoff = near[this.detail.roomLamps]?.d ?? Infinity;
     this.roomLights.forEach((light, i) => {
       const from = near[i];
@@ -992,12 +1005,23 @@ export class RealLook {
         return;
       }
       const { lamp, at, d } = from;
+      const chandelier = lamp.name === 'chandelier';
+      const floor = Math.max(0, ...CASINO_FLOOR.floors.map((f) => f.y).filter((y) => y < at.y));
+      const hangs = at.y - floor; // the lower it hangs, the less it needs
       light.position.copy(at);
-      light.color.copy(lamp.color).lerp(new THREE.Color('#ffffff'), 0.45);
+      light.target.position.copy(at).setY(at.y - 1);
+      // A chandelier throws a warm pool, soft-edged, on the table under it.
+      light.angle = chandelier ? 0.88 : 1.45;
+      // Fading slowly with distance, it lights the table without bleaching the heads round it.
+      light.decay = chandelier ? 0.6 : 1.2;
+      light.color.copy(lamp.color).lerp(new THREE.Color('#ffffff'), chandelier ? 0.2 : 0.45);
       light.distance = lamp.distance;
       // They reach further than the cartoon's lamps and burn less right under them (or they'd
       // bleach the dealers).
-      light.intensity = lamp.intensity * 0.21 * THREE.MathUtils.clamp((cutoff - d) / 5, 0, 1);
+      light.intensity =
+        lamp.intensity *
+        (chandelier ? 0.06 * hangs : 0.3) *
+        THREE.MathUtils.clamp((cutoff - d) / 5, 0, 1);
     });
   }
 
