@@ -31,12 +31,13 @@ describe('the post office, park and shop backs in the realistic look', () => {
             v.z > r.minZ + edge &&
             v.z < r.maxZ - edge,
         );
+        if (!open) continue;
         const solid = CASINO_FLOOR.obstacles.some(
           (c) => !c.level && Math.hypot(v.x - c.x, v.z - c.z) < c.r + 0.5,
         );
         // (You could always walk through the mailbox.)
         const mailbox = Math.hypot(v.x - 8.6, v.z - 99.4) < 0.6;
-        if (open && !solid && !mailbox) inTheWay.add(`${v.x.toFixed(1)}, ${v.z.toFixed(1)}`);
+        if (!solid && !mailbox) inTheWay.add(`${v.x.toFixed(1)}, ${v.z.toFixed(1)}`);
       }
     });
     expect([...inTheWay]).toEqual([]);
