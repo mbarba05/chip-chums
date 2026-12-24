@@ -1722,6 +1722,7 @@ export class Game {
       return;
     }
     // At the range: shooting, nothing else (Esc to stop early).
+    this.paint.restingFov = this.range.fov;
     this.paint.frame(dt, this.timer.getElapsed());
     // Paintball: in first person, with shooter controls (see paintballClient.ts).
     if (this.paint.playing) {
@@ -1755,7 +1756,7 @@ export class Game {
       this.prompt.show(undefined);
       this.player.rig.root.visible = false;
       this.orbit.setShot(this.range.shot());
-      if (this.input.wasPressed('Escape')) conn.send({ type: 'rangeDone' });
+      if (this.input.wasPressed('Escape') && this.range.escape()) conn.send({ type: 'rangeDone' });
       return;
     }
     const free = this.interactions.filter(

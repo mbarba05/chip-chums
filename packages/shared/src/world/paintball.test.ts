@@ -35,6 +35,14 @@ describe('a paintball in three dimensions', () => {
     expect(paintRay(from, east, [target(6, true)], [], low).hit).toBe('them');
   });
 
+  it('reaches anyone you can see, right across the field', () => {
+    const F = PAINT_FIELD;
+    const corner = { x: F.minX + 1, z: F.minZ + 1 };
+    const far = { id: 'far', x: F.maxX - 1, z: F.maxZ - 1 };
+    const yaw = Math.atan2(far.x - corner.x, far.z - corner.z);
+    expect(paintRay(corner, yaw, [far], []).hit).toBe('far');
+  });
+
   it('counts a ball to the head, or coming down on top of it', () => {
     const atHeight = (y: number, d = 6) => Math.atan2(y - PAINT_EYE, d);
     expect(paintRay(from, east, [target(6)], [], atHeight(2.2)).hit).toBe('them');

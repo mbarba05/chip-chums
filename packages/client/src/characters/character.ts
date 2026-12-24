@@ -7,7 +7,9 @@
  */
 import type { Avatar, Emote } from '@chip-chums/shared';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE, addMesh, noOutline, toon } from '../style/toon';
+import { finish } from '../style/finish';
 import { trimShadows } from '../style/detail';
 import { SPECIES_PARTS, bellyColor, type AccessoryId, type SpeciesParts } from './parts';
 import {
@@ -18,6 +20,7 @@ import {
   addHat,
   addTopDetails,
   naturalHair,
+  shade,
   sleevesOf,
 } from './wardrobe';
 
@@ -66,16 +69,49 @@ function heartShape(): THREE.Shape {
   return s;
 }
 
+/** A paw: a palm with three stubby fingers and a thumb. */
+function pawShape(side: number): THREE.BufferGeometry {
+  const ball = (r: number, x: number, y: number, z: number) =>
+    new THREE.SphereGeometry(r, 12, 10).translate(x, y, z);
+  return mergeGeometries([
+    new THREE.SphereGeometry(0.14, 16, 12),
+    ...[-1, 0, 1].map((i) => ball(0.057, i * 0.066, -0.105 + Math.abs(i) * 0.02, 0.045)),
+    ball(0.052, -side * 0.115, -0.03, 0.06),
+  ]);
+}
+
+/** A sneaker: the shoe, and its sole. */
+const shoeShape = () => ({
+  upper: mergeGeometries([
+    new THREE.SphereGeometry(0.17, 18, 12).scale(1, 0.62, 1.4).translate(0, 0.02, 0.07),
+    new THREE.CylinderGeometry(0.135, 0.15, 0.13, 16).translate(0, 0.09, 0),
+  ]),
+  sole: new THREE.CylinderGeometry(0.18, 0.18, 0.055, 24)
+    .scale(1, 1, 1.4)
+    .translate(0, -0.05, 0.07),
+});
+
+/** Where a raccoon's mask covers the head, the head grows no fur of its own (see critter.ts). */
+function baldUnderMask(head: THREE.BufferGeometry): void {
+  const p = head.getAttribute('position');
+  const bald = new Float32Array(p.count);
+  for (let i = 0; i < p.count; i++) {
+    const across = Math.hypot(p.getX(i), p.getZ(i)) / 0.585;
+    if (Math.hypot(across, (p.getY(i) - 0.1) / 0.1755) < 1.04) bald[i] = 1;
+  }
+  head.setAttribute('bald', new THREE.BufferAttribute(bald, 1));
+}
+
 export function buildCharacter(look: CharacterLook): CharacterRig {
   const parts = SPECIES_PARTS[look.species];
   const accessories = new Set(look.accessories ?? []);
-  const fur = toon(look.fur);
-  const belly = toon(bellyColor(look.fur));
-  const outfit = toon(look.outfit);
-  const dark = toon(PALETTE.ink);
+  const fur = finish(toon(look.fur), 'fur');
+  const belly = finish(toon(bellyColor(look.fur)), 'fur');
+  const outfit = finish(toon(look.outfit), 'cloth');
+  const dark = finish(toon(PALETTE.ink), 'fur');
   const top = look.top ?? 'tee';
   const fit = FIT_SCALE[look.fit ?? 'regular'];
-  const sleeves = { top: outfit, fur, shirt: toon('#f7f4ee') }[sleevesOf(top)];
+  const sleeves = { top: outfit, fur, shirt: finish(toon('#f7f4ee'), 'cloth') }[sleevesOf(top)];
   const eyewear = look.eyewear ?? 'none';
 
   const root = new THREE.Group();
@@ -85,12 +121,16 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
   const pose = new THREE.Group();
   root.add(pose);
 
+  const trousers = finish(toon('#3a2a55'), 'cloth');
+  const shoe = toon(shade(look.outfit, 0.45));
+  const sole = toon('#f3efe6');
+
   // Legs on hip pivots.
   const legs = [-0.2, 0.2].map((x) => {
     const hip = new THREE.Group();
     hip.position.set(x, 0.55, 0);
     pose.add(hip);
-    addMesh(hip, new THREE.CapsuleGeometry(0.15, 0.3, 4, 10), toon('#3a2a55'), {
+    addMesh(hip, new THREE.CapsuleGeometry(0.15, 0.3, 4, 16), trousers, {
       y: -0.28,
     }).scale.set(parts.legs, 1, parts.legs);
     if (parts.bigFeet) {
@@ -100,6 +140,16 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
         0.5,
         1.7,
       );
+    } else {
+      const { upper, sole: under } = shoeShape();
+      for (const [shape, material] of [
+        [upper, shoe],
+        [under, sole],
+      ] as const) {
+        const piece = addMesh(hip, shape, material, { y: -0.47 });
+        piece.scale.set(parts.legs, 1, parts.legs);
+        piece.castShadow = false;
+      }
     }
     return hip;
   });
@@ -109,7 +159,7 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
   body.name = 'body';
   pose.add(body);
   const depth = 0.95 * (0.3 + 0.7 * width);
-  addMesh(body, new THREE.CapsuleGeometry(0.44, 0.42, 6, 16), outfit, {
+  addMesh(body, new THREE.CapsuleGeometry(0.44, 0.42, 8, 28), outfit, {
     y: 1.05 * height,
   }).scale.set(1.05 * width * fit, height, depth * fit);
   addTopDetails(body, top, look.outfit, {
@@ -132,10 +182,10 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
     shoulder.position.set(side * 0.48 * width, 1.3 * height, 0);
     shoulder.rotation.z = side * 0.35;
     body.add(shoulder);
-    addMesh(shoulder, new THREE.CapsuleGeometry(0.13, 0.36, 4, 10), sleeves, {
+    addMesh(shoulder, new THREE.CapsuleGeometry(0.13, 0.36, 4, 16), sleeves, {
       y: -0.25,
     }).scale.set(fit, 1, fit);
-    addMesh(shoulder, new THREE.SphereGeometry(0.15, 12, 10), fur, { y: -0.52 });
+    addMesh(shoulder, pawShape(side), fur, { y: -0.52 });
     return shoulder;
   });
   // The right paw holds things (drinks); it counter-rotates to keep them upright.
@@ -151,10 +201,12 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
   head.position.y = 1.95 * height + (parts.head - 1) * 0.5;
   head.scale.setScalar(parts.head);
   body.add(head);
-  addMesh(head, new THREE.SphereGeometry(0.58, 28, 20), fur);
-  addSnout(head, parts, belly, dark);
+  const skull = new THREE.SphereGeometry(0.58, 40, 28);
+  if (parts.marking === 'mask') baldUnderMask(skull);
+  addMesh(head, skull, fur);
+  addSnout(head, parts, belly);
   if (parts.marking === 'mask') {
-    addMesh(head, new THREE.SphereGeometry(0.585, 28, 12), dark, { y: 0.1 }).scale.set(1, 0.3, 1);
+    addMesh(head, new THREE.SphereGeometry(0.585, 40, 16), dark, { y: 0.1 }).scale.set(1, 0.3, 1);
   }
 
   for (const side of [-1, 1]) {
@@ -172,22 +224,17 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
       ).scale.setScalar(1.05);
     } else {
       eyes.push(
-        addMesh(head, new THREE.SphereGeometry(0.13, 16, 12), toon('#ffffff'), {
+        addMesh(head, new THREE.SphereGeometry(0.13, 20, 14), finish(toon('#ffffff'), 'gloss'), {
           x: side * 0.21,
           y: 0.1,
           z: 0.5,
         }),
       );
-      const pupil = addMesh(
-        head,
-        new THREE.SphereGeometry(0.07, 12, 8),
-        noOutline(new THREE.MeshBasicMaterial({ color: PALETTE.ink })),
-        {
-          x: side * 0.21,
-          y: 0.09,
-          z: 0.61,
-        },
-      );
+      const pupil = addMesh(head, new THREE.SphereGeometry(0.07, 18, 12), pupilOf(parts.iris), {
+        x: side * 0.21,
+        y: 0.09,
+        z: 0.61,
+      });
       eyes.push(pupil);
       addMesh(
         pupil,
@@ -227,9 +274,14 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
         z: 0.07 * k,
       }).castShadow = false;
       if (parts.earTips) {
-        addMesh(ear, new THREE.ConeGeometry(0.09 * k, 0.16 * k, 10), toon(parts.earTips), {
-          y: 0.13 * k,
-        }).castShadow = false;
+        addMesh(
+          ear,
+          new THREE.ConeGeometry(0.09 * k, 0.16 * k, 10),
+          finish(toon(parts.earTips), 'fur'),
+          {
+            y: 0.13 * k,
+          },
+        ).castShadow = false;
       }
     } else if (parts.ears === 'long') {
       const ear = addMesh(head, new THREE.CapsuleGeometry(0.12, 0.55, 4, 10), fur, {
@@ -482,14 +534,17 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
   };
 }
 
+/** Black in the cartoon look; an iris of this color round the pupil in the realistic one. */
+function pupilOf(iris: string): THREE.Material {
+  const m = finish(noOutline(new THREE.MeshBasicMaterial({ color: PALETTE.ink })), 'iris');
+  m.userData.iris = iris;
+  return m;
+}
+
 /** The muzzle, nose and any whiskers or teeth: the quickest way to tell species apart. */
-function addSnout(
-  head: THREE.Object3D,
-  parts: SpeciesParts,
-  belly: THREE.Material,
-  dark: THREE.Material,
-): void {
-  const pink = toon('#ff6f9a');
+function addSnout(head: THREE.Object3D, parts: SpeciesParts, belly: THREE.Material): void {
+  const pink = finish(toon('#ff6f9a'), 'gloss');
+  const dark = finish(toon(PALETTE.ink), 'gloss');
   switch (parts.snout) {
     case 'long': {
       // A fox's pointed snout, pale underneath, with a black nose on the tip.
@@ -556,7 +611,7 @@ function addSnout(
     const line = noOutline(new THREE.MeshBasicMaterial({ color: PALETTE.ink }));
     for (const side of [-1, 1]) {
       for (const tilt of [-0.18, 0, 0.18]) {
-        const w = addMesh(head, new THREE.CylinderGeometry(0.008, 0.008, 0.42, 4), line, {
+        const w = addMesh(head, new THREE.CylinderGeometry(0.005, 0.005, 0.42, 4), line, {
           x: side * 0.42,
           y: -0.15 + tilt * 0.35,
           z: 0.5,
@@ -598,13 +653,13 @@ function buildTail(
         ];
   const curve = new THREE.CatmullRomCurve3(points.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
   const radius = parts.tail === 'curl' ? 0.07 : parts.tail === 'bushy' ? 0.17 : 0.14;
-  const tail = addMesh(pose, new THREE.TubeGeometry(curve, 24, radius, 10), fur);
+  const tail = addMesh(pose, new THREE.TubeGeometry(curve, 28, radius, 14), fur);
   const end = curve.getPoint(1);
   // Round off the end (in the tip color for a fox).
   addMesh(
     tail,
     new THREE.SphereGeometry(radius * 1.15, 12, 10),
-    parts.tailTip ? toon(parts.tailTip) : fur,
+    parts.tailTip ? finish(toon(parts.tailTip), 'fur') : fur,
     {
       x: end.x,
       y: end.y,

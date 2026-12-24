@@ -21,10 +21,28 @@ export interface Detail {
   shadowSize: number;
   /** Redraw the shadows every this many frames. */
   shadowEvery: number;
+  /** Animals near you have coats of fur. */
+  fur: boolean;
 }
 export const DETAIL: Record<Exclude<Graphics, 'cartoon'>, Detail> = {
-  high: { roomLamps: 12, streetLamps: 7, glow: true, samples: 4, shadowSize: 2048, shadowEvery: 1 },
-  low: { roomLamps: 5, streetLamps: 3, glow: false, samples: 2, shadowSize: 1024, shadowEvery: 2 },
+  high: {
+    roomLamps: 12,
+    streetLamps: 7,
+    glow: true,
+    samples: 4,
+    shadowSize: 2048,
+    shadowEvery: 1,
+    fur: true,
+  },
+  low: {
+    roomLamps: 5,
+    streetLamps: 3,
+    glow: false,
+    samples: 2,
+    shadowSize: 1024,
+    shadowEvery: 2,
+    fur: false,
+  },
 };
 
 /** Pixels drawn per screen pixel (each way): low draws fewer, and stretches them. */

@@ -117,6 +117,8 @@ function seeded(text: string): () => number {
 
 export class PaintballClient {
   readonly group = new THREE.Group();
+  /** The camera's field of view when nobody's playing (the gun range zooms in with it). */
+  restingFov = FOV_NORMAL;
   private match: PaintMatchView | null = null;
   private readonly bots = new Map<string, Bot>();
   private readonly balls: Ball[] = [];
@@ -546,7 +548,7 @@ export class PaintballClient {
     this.kick = Math.max(0, this.kick - dt * 9);
     // Aiming down the sights: ease the zoom in and out.
     this.ads += ((this.aiming ? 1 : 0) - this.ads) * Math.min(1, dt * 14);
-    const fov = this.playing ? FOV_HIP + (FOV_ADS - FOV_HIP) * this.ads : FOV_NORMAL;
+    const fov = this.playing ? FOV_HIP + (FOV_ADS - FOV_HIP) * this.ads : this.restingFov;
     if (Math.abs(this.camera.fov - fov) > 0.05) {
       this.camera.fov += (fov - this.camera.fov) * Math.min(1, dt * 14);
       this.camera.updateProjectionMatrix();

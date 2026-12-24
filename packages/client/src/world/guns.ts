@@ -9,6 +9,9 @@ import { plain } from '../style/realMaterials';
 /** How high the marker's sight is above its middle: at eye height when you aim down it. */
 export const SIGHT_HEIGHT = 0.092;
 
+/** The same for the pistol: just over the top of its sights. */
+export const SIGHTS = 0.0555;
+
 /** A side view, drawn as [forward, up] points, cut out `width` thick with softened edges. */
 function cutout(points: ReadonlyArray<readonly [number, number]>, width: number, soft = 0.003) {
   const shape = new THREE.Shape(points.map(([z, y]) => new THREE.Vector2(z, y)));

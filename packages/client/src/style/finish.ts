@@ -25,6 +25,10 @@ export type Finish =
   | 'grass'
   | 'canvas'
   | 'paint'
+  /** On an animal (see critter.ts). */
+  | 'fur'
+  | 'gloss'
+  | 'iris'
   | 'hidden';
 
 /** Say what a material is made of. */

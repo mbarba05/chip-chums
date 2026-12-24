@@ -21,10 +21,10 @@ export const PAINT_MATCH_MS = 120_000;
 export const PAINT_OUT_MS = 3000;
 /** Just back in: can't be tagged yet. */
 export const PAINT_SAFE_MS = 2000;
-/** How far a paint ball flies. */
-export const PAINT_RANGE = 30;
+/** How far a paint ball flies: right across the field, corner to corner. */
+export const PAINT_RANGE = 100;
 /** How fast it flies (m/s): for drawing it; the server settles hits at once. */
-export const PAINT_SPEED = 45;
+export const PAINT_SPEED = 90;
 /** How near a ball must pass a critter's middle to splat them: as wide as they're drawn. */
 export const PAINT_HIT_RADIUS = 0.65;
 /** Fastest you can fire. */

@@ -6,7 +6,7 @@
  * of doors gets a stand-in, and the switch swaps them (and the lights, sky and extra
  * models) over, so both looks can be compared from the same spot. Nothing here
  * changes where you can walk. Indoors: carpet, damask, polished wood and
- * brass. Characters stay cartoon, with softer shading and thinner outlines.
+ * brass. The animals get fur, knitted clothes and bright eyes (style/critter.ts).
  */
 import {
   ROAD,
@@ -38,6 +38,7 @@ import {
   type Plant,
   type PlantSpot,
 } from '../style/finish';
+import { FUR_REACH, coatFor, critterMaterial, setCoats } from '../style/critter';
 import { mergeStatic } from '../style/merge';
 import {
   assetUrl,
@@ -47,13 +48,7 @@ import {
   plain,
   surface,
 } from '../style/realMaterials';
-import {
-  PALETTE,
-  canvasTexture,
-  createOutlineEffect,
-  noOutline,
-  setSoftShading,
-} from '../style/toon';
+import { PALETTE, canvasTexture, noOutline, setSoftShading } from '../style/toon';
 import { buildCarMesh } from './carFleet';
 import type { CasinoScene } from './casino';
 import { buildCityBand } from './outside';
@@ -96,10 +91,12 @@ interface Light {
   skyPower: number;
 }
 
-/** Never swapped: animals (dealers, shop workers) stay cartoon. */
-const CARTOON = /^character-/;
-/** Past this (meters), an animal's outline is too thin to see. */
-const OUTLINE_REACH = 45;
+/** Animals come and go, so they're dressed as they turn up (see dressAnimals). */
+const ANIMAL = /^character-/;
+interface Animal {
+  swaps: Map<THREE.Mesh, THREE.Material>;
+  coats: THREE.Mesh[];
+}
 
 /** What polished things indoors reflect: warm lamps overhead in a dim purple room. */
 function casinoReflections(renderer: THREE.WebGLRenderer): THREE.Texture {
@@ -132,7 +129,7 @@ const nextFrame = () => new Promise((done) => requestAnimationFrame(done));
 
 const hex = (m: THREE.MeshToonMaterial | THREE.MeshBasicMaterial) => `#${m.color.getHexString()}`;
 
-/** Draws the scene (with the outlines round characters) into the glow pipeline. */
+/** Draws the scene into the glow pipeline. */
 class ScenePass extends Pass {
   constructor(private readonly draw: () => void) {
     super();
@@ -144,7 +141,6 @@ class ScenePass extends Pass {
     read: THREE.WebGLRenderTarget,
   ): void {
     renderer.setRenderTarget(read);
-    // The outline effect doesn't clear a target it's handed: old depth would hide this frame.
     renderer.clear();
     this.draw();
   }
@@ -160,10 +156,9 @@ export class RealLook {
   private detail: Detail = DETAIL.high;
   private readonly ready = new Set<Graphics>();
   private preparing: Promise<void> | null = null;
-  private readonly outline;
   private readonly lampLights: THREE.SpotLight[] = [];
-  private readonly outlined = new THREE.Scene();
-  private animals: THREE.Object3D[] = [];
+  /** Every animal about, and what's been swapped on it. */
+  private readonly animals = new Map<THREE.Object3D, Animal>();
   private frame = 0;
   private readonly halos: THREE.Sprite[] = [];
   private glow: UnrealBloomPass | null = null;
@@ -212,7 +207,6 @@ export class RealLook {
     private readonly camera: THREE.PerspectiveCamera,
     private readonly casino: CasinoScene,
   ) {
-    this.outline = createOutlineEffect(renderer, 0.0026);
     const { sun, skyGlow } = casino;
     this.sunAtFirst = sun.position.clone().sub(sun.target.position);
     this.before = {
@@ -317,6 +311,9 @@ export class RealLook {
     shadow.bias = on ? 0 : this.before.shadowBias;
     shadow.normalBias = on ? 0.12 : 0;
     setSoftShading(on);
+    setCoats(this.detail.fur);
+    if (on) this.dressAnimals();
+    else for (const root of [...this.animals.keys()]) this.undress(root);
     this.renderer.toneMapping = on ? THREE.NeutralToneMapping : THREE.NoToneMapping;
     this.scene.fog = on ? new THREE.Fog(HAZE, 45, 150) : this.before.fog;
     this.showSky();
@@ -415,43 +412,64 @@ export class RealLook {
     const { shadowMap } = this.renderer;
     shadowMap.autoUpdate = this.detail.shadowEvery === 1;
     if (this.frame++ % this.detail.shadowEvery === 0) shadowMap.needsUpdate = true;
+    if (this.frame % 15 === 1) this.dressAnimals();
+    this.showCoats();
     this.renderer.render(this.scene, this.camera);
     shadowMap.autoUpdate = true; // as the old look has it
-    this.findAnimals();
-    this.outlined.fog = this.scene.fog;
-    this.outline.renderOutline(this.outlined, this.camera);
   }
 
-  /**
-   * Only animals have outlines in this look. The outline effect goes through everything in the
-   * scene it's given, several times a frame, which for the whole town took longer than drawing
-   * it did. So it gets a scene of its own, listing just the animals near enough to see one on.
-   */
-  private findAnimals(): void {
-    if (this.frame % 20 === 1) {
-      this.animals = [];
-      const look = (o: THREE.Object3D) => {
-        if (CARTOON.test(o.name)) this.animals.push(o);
-        else for (const child of o.children) look(child);
-      };
-      look(this.scene);
+  /** Dress any animal that's turned up (or put something on), and forget those who've gone. */
+  private dressAnimals(): void {
+    const here = new Set<THREE.Object3D>();
+    const look = (o: THREE.Object3D) => {
+      if (ANIMAL.test(o.name)) here.add(o);
+      else for (const child of o.children) look(child);
+    };
+    look(this.scene);
+    for (const root of [...this.animals.keys()]) if (!here.has(root)) this.undress(root);
+    for (const root of here) {
+      let animal = this.animals.get(root);
+      if (!animal) this.animals.set(root, (animal = { swaps: new Map(), coats: [] }));
+      const { swaps, coats } = animal;
+      const found: THREE.Mesh[] = [];
+      root.traverse((o) => {
+        if (o instanceof THREE.Mesh && !Array.isArray(o.material) && !swaps.has(o)) found.push(o);
+      });
+      for (const mesh of found) {
+        const old = mesh.material as THREE.Material;
+        const real = critterMaterial(old);
+        if (!real) continue;
+        const coat = coatFor(mesh);
+        if (coat) {
+          coat.visible = false;
+          mesh.add(coat);
+          coats.push(coat);
+        }
+        swaps.set(mesh, old);
+        mesh.material = real;
+      }
     }
+  }
+
+  private undress(root: THREE.Object3D): void {
+    const { swaps, coats } = this.animals.get(root)!;
+    for (const [mesh, old] of swaps) mesh.material = old;
+    for (const coat of coats) {
+      coat.removeFromParent();
+      coat.geometry.dispose();
+    }
+    this.animals.delete(root);
+  }
+
+  /** Only animals near enough to see it on have their coats drawn. */
+  private showCoats(): void {
     const at = new THREE.Vector3();
-    // Listed, not moved: they still belong to wherever they are in the real scene.
-    this.outlined.children = this.animals.filter(
-      (o) =>
-        at.setFromMatrixPosition(o.matrixWorld).distanceTo(this.camera.position) < OUTLINE_REACH &&
-        this.isShown(o),
-    );
-  }
-
-  /** In the scene, and nothing it's part of is hidden. */
-  private isShown(o: THREE.Object3D): boolean {
-    for (let p: THREE.Object3D | null = o; p; p = p.parent) {
-      if (!p.visible) return false;
-      if (p === this.scene) return true;
+    for (const [root, { coats }] of this.animals) {
+      const near =
+        this.detail.fur &&
+        at.setFromMatrixPosition(root.matrixWorld).distanceTo(this.camera.position) < FUR_REACH + 1;
+      for (const coat of coats) coat.visible = near;
     }
-    return false;
   }
 
   private pipeline(): EffectComposer {
@@ -560,7 +578,7 @@ export class RealLook {
 
   /** Find stand-ins for everything in a piece of the block. */
   private dress(piece: THREE.Object3D | undefined, indoors = false): void {
-    if (!piece || CARTOON.test(piece.name)) return;
+    if (!piece || ANIMAL.test(piece.name)) return;
     if (piece instanceof THREE.Mesh) this.dressMesh(piece as THREE.Mesh, indoors);
     const inside = indoors || piece.name.startsWith('shop-');
     for (const child of piece.children) this.dress(child, inside);

@@ -16,6 +16,7 @@ import type {
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { finish } from '../style/finish';
 import { PALETTE, addMesh, noOutline, toon } from '../style/toon';
 import type { SnoutStyle } from './parts';
 
@@ -86,8 +87,8 @@ function torsoSurface(t: Torso) {
 /** The details that make a top a polo, a hoodie, a suit... (the torso itself is already the top's color). */
 export function addTopDetails(body: THREE.Object3D, top: TopStyle, color: string, t: Torso): void {
   const surface = torsoSurface(t);
-  const flat = (c: string) => noOutline(toon(c));
-  const main = toon(color);
+  const flat = (c: string) => finish(noOutline(toon(c)), 'cloth');
+  const main = finish(toon(color), 'cloth');
   const dark = flat(shade(color, 0.32));
   const light = flat(tint(color, 0.45));
   const shirt = flat(SHIRT);
@@ -419,8 +420,11 @@ export function addHat(
 ): void {
   if (hat === 'none') return;
   const c = color ?? HAT_COLORS[hat];
-  const main = toon(c);
-  const band = toon(hat === 'fedora' || hat === 'topHat' ? '#d9344a' : shade(c, 0.45));
+  const main = finish(toon(c), 'cloth');
+  const band = finish(
+    toon(hat === 'fedora' || hat === 'topHat' ? '#d9344a' : shade(c, 0.45)),
+    'cloth',
+  );
   const g = new THREE.Group();
   g.position.y = (HAIR_HEIGHT[hair] ?? 0) - (HAT_SINK[hat] ?? 0);
   head.add(g);
@@ -718,9 +722,9 @@ const onHead = (theta: number, phi: number, r = 0.58) =>
 
 export function addHair(head: THREE.Object3D, hair: HairStyle, color: string): void {
   if (hair === 'none') return;
-  const mat = toon(color);
-  const mats = [mat, toon(shade(color, 0.14))];
-  const soft = noOutline(toon(color, { side: THREE.DoubleSide }));
+  const mat = finish(toon(color), 'fur');
+  const mats = [mat, finish(toon(shade(color, 0.14)), 'fur')];
+  const soft = finish(noOutline(toon(color, { side: THREE.DoubleSide })), 'fur');
   let n = 0;
   /** A tuft of hair: a soft lumpy ball, in alternating shades so the tufts read apart. */
   const chunk = (p: THREE.Vector3, size: number, sx = 1, sy = 1, sz = 1) => {
@@ -864,6 +868,7 @@ export function addFacialHair(
   const mats = blend
     ? [noOutline(toon(color)), noOutline(toon(shade(color, 0.06)))]
     : [toon(color), toon(shade(color, 0.14))];
+  for (const m of mats) finish(m, 'fur');
   const at = UNDER_NOSE[snout];
   let n = 0;
   /** One tuft: a soft lumpy ball, turned a different way each time. */
