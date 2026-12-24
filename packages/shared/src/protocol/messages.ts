@@ -18,6 +18,7 @@ import {
   type HomeListing,
   type HomeView,
 } from '../world/homes';
+import { MOD_MAX_GRANT, MOD_PLACE_IDS } from '../world/mod';
 import { SCRATCH_TICKET_IDS, type ScratchTicketId } from '../core/lottery';
 import { DRINK_IDS, type DrinkId, type DrinkStatus } from '../core/bar';
 import type { ExchangeDirection } from '../core/economy';
@@ -366,6 +367,25 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   /** Drive a car out of your garage, or put the one you're driving away in it. */
   z.object({ type: z.literal('homeDrive'), carId: z.string().max(32) }),
   z.object({ type: z.literal('homePark') }),
+  /** The mod menu, for testing (see mod.ts): refused unless the server knows you as a mod. */
+  z.object({
+    type: z.literal('mod'),
+    command: z.discriminatedUnion('op', [
+      z.object({
+        op: z.literal('give'),
+        chips: z.number().int().positive().max(MOD_MAX_GRANT).optional(),
+        cash: z.number().int().positive().max(MOD_MAX_GRANT).optional(),
+      }),
+      z.object({ op: z.literal('go'), place: z.enum([...MOD_PLACE_IDS, 'home', 'forsale']) }),
+      z.object({
+        op: z.literal('switch'),
+        speed: z.boolean().optional(),
+        sturdy: z.boolean().optional(),
+      }),
+      z.object({ op: z.literal('fixMe') }),
+      z.object({ op: z.literal('restJobs') }),
+    ]),
+  }),
   /** Buy a new fur color at the salon, or an outfit at the clothing store. */
   z.object({ type: z.literal('restyle'), part: z.enum(['fur', 'outfit']), color: hexColor }),
   /** Buy a scratch-off ticket at the Corner Mart's register (paid in cash). */
@@ -701,7 +721,18 @@ export type ServerMessage =
   /** A player's drink or drunkenness changed (sent to everyone in the lobby). */
   | { type: 'drinkStatus'; playerId: string; status: DrinkStatus }
   | { type: 'transferCode'; code: string; expiresAt: number }
-  | { type: 'profile'; name: string; stats: PlayerStats; leaderboard: LeaderboardEntry[] }
+  | {
+      type: 'profile';
+      name: string;
+      /** Your own account's id (null: not saved). It can't be used to sign in. */
+      accountId: string | null;
+      stats: PlayerStats;
+      leaderboard: LeaderboardEntry[];
+    }
+  /** You're a mod: super speed and no damage, on or off. Never sent to anyone else. */
+  | { type: 'modMenu'; speed: boolean; sturdy: boolean }
+  /** The mod menu put you here. */
+  | { type: 'modMoved'; x: number; z: number; rotY: number; level: number }
   | { type: 'pong'; t: number; serverTime: number };
 
 /** A race at the speedway, as everyone sees it. */

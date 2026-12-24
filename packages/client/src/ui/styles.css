@@ -306,9 +306,6 @@ body {
 }
 
 .wallet {
-  position: fixed;
-  top: 16px;
-  right: 160px;
   display: flex;
   gap: 8px;
 }
@@ -331,16 +328,16 @@ body {
   font-weight: 900;
 }
 
-.leave {
+.hud-right {
   position: fixed;
-  top: 20px;
+  top: 16px;
   right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .trophy {
-  position: fixed;
-  top: 20px;
-  right: 100px;
   font-size: 18px;
   padding: 2px 10px;
   background: var(--cream);
@@ -3182,6 +3179,10 @@ body {
   font-weight: 800;
   pointer-events: none;
 }
+/* In a private lobby, below the invite code. */
+.hud:has(.invite:not(:empty)) ~ .body-hud {
+  top: 192px;
+}
 .body-hud[hidden] {
   display: none;
 }
@@ -3377,4 +3378,21 @@ body {
 .home-short {
   color: #ff9d9d;
   font-weight: 800;
+}
+
+/* ------------------------------------------------------------ the mod menu */
+
+.mod-panel h3 {
+  margin: 4px 0 0;
+  font-size: 14px;
+}
+
+.mod-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mod-row .picked {
+  outline: 3px solid var(--gold);
 }

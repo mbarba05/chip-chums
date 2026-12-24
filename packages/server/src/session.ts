@@ -63,6 +63,9 @@ export class Session {
   /** Napping (passed out) until this server time, or 0. */
   asleepUntil = 0;
   lastSipAt = 0;
+  /** Switched on in the mod menu: super speed, and never getting hurt. */
+  modSpeed = false;
+  modSturdy = false;
   readonly limiter: TokenBucket;
   /**
    * Balances and stats. Starts as a temporary account; signing in (hello)

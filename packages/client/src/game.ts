@@ -38,6 +38,7 @@ import {
   RANGE_LANES,
   RANGE_ROUND_MS,
   SLAP_COOLDOWN_MS,
+  MOD_SPEED,
   SLAP_DOWN_MS,
   JOBS,
   SLAP_FLIGHT_MS,
@@ -71,6 +72,7 @@ import { RangeClient } from './world/rangeClient';
 import { PaintballClient } from './world/paintballClient';
 import { GymClient } from './world/gymClient';
 import { HomeClient } from './world/homeClient';
+import { ModPanel } from './ui/modPanel';
 import { BodyHud } from './ui/bodyHud';
 import { RemotePlayers } from './net/remotePlayers';
 import { PlayerController } from './player/playerController';
@@ -245,6 +247,7 @@ export class Game {
   private paint!: PaintballClient;
   private gym!: GymClient;
   private homes!: HomeClient;
+  private modPanel!: ModPanel;
   /** Showing paintball's first-person view. */
   private paintView = false;
   private bodyHud!: BodyHud;
@@ -317,6 +320,7 @@ export class Game {
         if (this.profilePanel.toggle()) this.conn?.send({ type: 'getProfile' });
       },
       () => this.settingsPanel.toggle(),
+      () => this.modPanel.toggle(),
     );
     this.settingsPanel = new SettingsPanel(uiEl, (graphics) => {
       // Let the keys go back to walking, not to changing the choice.
@@ -437,6 +441,11 @@ export class Game {
     this.scene.add(this.homes.group);
     this.real.roomsLamps.push(...this.homes.room.lamps);
     this.casino.cameraBlockers.push(this.homes.room.ceiling);
+    this.modPanel = new ModPanel(
+      uiEl,
+      (command) => this.conn?.send({ type: 'mod', command }),
+      (allowed) => this.hud.showMod(allowed),
+    );
     this.jobsPanel = new JobsPanel(
       uiEl,
       (job) => this.conn?.send({ type: 'startJob', job }),
@@ -733,6 +742,7 @@ export class Game {
     this.cars.reset();
     this.races.reset();
     this.homes.reset();
+    this.modPanel.reset();
     this.profilePanel.close();
     this.drinks.clear();
     this.perches.clear();
@@ -976,7 +986,8 @@ export class Game {
       this.profilePanel.showTransferCode(m.code, m.expiresAt, this.clock.now()),
     );
     conn.on('profile', (m) => {
-      if (this.profilePanel.open) this.profilePanel.render(m.name, m.stats, m.leaderboard);
+      if (this.profilePanel.open)
+        this.profilePanel.render(m.name, m.accountId, m.stats, m.leaderboard);
     });
     conn.on('chat', (m) => {
       // The NPC patrons' chatter shows over their heads, not in the chat log.
@@ -994,6 +1005,11 @@ export class Game {
       this.player.rig.root.visible = true;
     });
     conn.on('rangeFired', (m) => this.range.heard(m.lane));
+    conn.on('modMenu', (m) => this.modPanel.set(m));
+    conn.on('modMoved', (m) => {
+      this.player.teleport(m.x, m.z, m.rotY, m.level);
+      this.orbit.state.yaw = m.rotY + Math.PI; // behind you
+    });
     conn.on('body', (m) => this.bodyHud.set(m.body));
     conn.on('gymUse', (m) => this.gym.onUse(m.playerId, m.spot, this.me));
     conn.on('gymResult', (m) =>
@@ -1688,7 +1704,7 @@ export class Game {
   private drunkFrame(inLobby: boolean, time: number, dt: number): number {
     const state = inLobby && this.me ? this.drinks.state(this.me) : null;
     const level = state?.level ?? 0;
-    this.player.speedScale = state?.speed ?? 1;
+    this.player.speedScale = (state?.speed ?? 1) * (this.modPanel.speed ? MOD_SPEED : 1);
     this.player.wander = state ? wanderAngle(level, time, this.effectSetting) : 0;
     const ease = Math.min(1, dt * 2);
     const pass = this.drunkPass;
@@ -1757,6 +1773,7 @@ export class Game {
   private lobbyFrame(dt: number): void {
     const conn = this.conn;
     if (!conn) return;
+    if (this.input.wasPressed('Backquote')) this.modPanel.toggle();
     this.drinkControls(conn);
     if (this.cars.isDriving || this.cars.heist.open) {
       const pose = this.cars.inWorkCar ? this.cars.drivingPose() : null;

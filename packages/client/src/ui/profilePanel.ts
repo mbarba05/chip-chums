@@ -114,7 +114,12 @@ export class ProfilePanel {
     this.el.hidden = true;
   }
 
-  render(name: string, stats: PlayerStats, leaderboard: LeaderboardEntry[]): void {
+  render(
+    name: string,
+    accountId: string | null,
+    stats: PlayerStats,
+    leaderboard: LeaderboardEntry[],
+  ): void {
     const row = (label: string, value: string) =>
       h('tr', {}, h('td', {}, label), h('td', {}, value));
     const signed = (n: number) => (n > 0 ? `+${fmt(n)}` : fmt(n));
@@ -143,6 +148,9 @@ export class ProfilePanel {
           ),
         ),
       ),
+      ...(accountId
+        ? [h('p', { className: 'muted small account-id' }, `Account ID: ${accountId}`)]
+        : []),
     );
   }
 }

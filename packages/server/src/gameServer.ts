@@ -15,6 +15,8 @@ import {
   MAX_UNSCRATCHED,
   SCRATCH_TICKETS,
   MAX_HEALTH,
+  MOD_SPEED,
+  landing,
   offField,
   SLAP_THROW,
   slapDamage,
@@ -58,6 +60,7 @@ import { RangeKeeper } from './range';
 import { PaintballArena } from './paintball';
 import { BodyKeeper, FOOD_HEALTH_PER_CASH } from './body';
 import { HomeKeeper } from './homes';
+import { ModTools } from './mods';
 import { Lobby } from './lobby';
 import { LobbyManager } from './lobbyManager';
 import { NpcDirector } from './npc/director';
@@ -82,6 +85,8 @@ export interface GameServerOptions {
   store?: AccountStore;
   /** Where the sportsbook gets real games and odds (none: the sportsbook is closed). */
   sportsFeed?: OddsFeed | null;
+  /** The accounts that get the mod menu (nobody, unless the server's told). */
+  mods?: ReadonlySet<string>;
 }
 
 /** Jumps are only for show; this keeps a held Space bar from flooding the lobby. */
@@ -138,6 +143,7 @@ export class GameServer {
   /** Players who've looked at the sportsbook: sent the new board when the odds change. */
   private readonly sportsWatchers = new Set<Session>();
   private lastSaveAt = 0;
+  private readonly mods: ModTools;
 
   constructor(options: GameServerOptions = {}) {
     this.npcsEnabled = options.npcs ?? false;
@@ -151,6 +157,25 @@ export class GameServer {
       this.newId,
       this.startingChips,
     );
+    this.mods = new ModTools(options.mods ?? new Set(), {
+      refuse: (session, why) => this.fail(session, 'illegal_action', why),
+      log: (session, chipsDelta, cashDelta) => {
+        const id = session.account.id;
+        if (id) this.accounts.store.log(id, 'mod', chipsDelta, cashDelta, this.now());
+      },
+      stuck: (session) => this.modStuck(session),
+      landing: (session, at) => {
+        const lobby = this.lobbyOf(session);
+        return lobby ? landing(lobby.layout, at) : null;
+      },
+      moveTo: (session, at) => this.modMove(session, at),
+      heal: (session) => this.body.heal(session, MAX_HEALTH),
+      status: (session) => this.broadcastDrink(session),
+      rested: (session) => {
+        const lobby = this.lobbyOf(session);
+        if (lobby) this.carsFor(lobby).jobs.clearRests(session);
+      },
+    });
     this.lastSaveAt = this.now();
     this.sports = new Sportsbook(
       this.accounts.store,
@@ -456,7 +481,10 @@ export class GameServer {
     if (now < session.knockedUntil) return;
     const elapsed = Math.max(now - session.lastMoveAt, 1000 / SERVER_CONFIG.tickRate) / 1000;
     // Drunk critters walk slower; the client slows down by the same rule.
-    const speed = SERVER_CONFIG.maxWalkSpeed * walkSpeedFactor(session.drunkLevel(now));
+    const speed =
+      SERVER_CONFIG.maxWalkSpeed *
+      walkSpeedFactor(session.drunkLevel(now)) *
+      (session.modSpeed ? MOD_SPEED : 1);
     const maxDistance = speed * elapsed + SERVER_CONFIG.moveTolerance;
     const area = this.homesFor(lobby).areaOf(session);
     const target = clampToBounds(area, message.x, message.z, session.level);
@@ -525,6 +553,8 @@ export class GameServer {
         if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
         return this.homesFor(lobby).handle(session, message);
       }
+      case 'mod':
+        return this.mods.handle(session, message.command);
       case 'joinPublic':
         return this.joinLobby(session, this.lobbies.findPublic());
       case 'createPrivate':
@@ -618,6 +648,7 @@ export class GameServer {
         return session.send({
           type: 'profile',
           name: session.name!,
+          accountId: account.id,
           stats: account.stats,
           leaderboard: this.accounts.leaderboard(10, account.id),
         });
@@ -666,6 +697,36 @@ export class GameServer {
       default:
         return this.fail(session, 'bad_message', `Unsupported message: ${message.type}`);
     }
+  }
+
+  /** Why a mod can't be moved right now, if they can't. */
+  private modStuck(session: Session): string | null {
+    const lobby = this.lobbyOf(session);
+    if (!lobby) return 'Join a lobby first';
+    if (session.carId) return 'Get out of the car first';
+    if (session.tableId || session.perchId) return 'Stand up first';
+    if (session.asleep(this.now()) || this.now() < session.knockedUntil) return 'Get up first';
+    if (this.carsFor(lobby).jobs.carrying(session)) return 'Put down what you’re carrying first';
+    if (this.paintballs.get(lobby.id)?.playing(session)) return 'Leave the paintball match first';
+    return null;
+  }
+
+  private modMove(
+    session: Session,
+    at: { x: number; z: number; rotY: number; level: number },
+  ): void {
+    const lobby = this.lobbyOf(session);
+    if (!lobby) return;
+    if (session.homeOf) this.homesFor(lobby).takeAway(session, at);
+    session.x = at.x;
+    session.z = at.z;
+    session.rotY = at.rotY;
+    session.level = at.level;
+    session.lastMoveAt = this.now();
+    lobby.moved.add(session.id);
+    session.send({ type: 'modMoved', ...at });
+    if (this.range.awayFromLane(session)) this.range.done(session);
+    this.body.moved(session);
   }
 
   /** Is the player on the same floor as something, and within reach of it? */
@@ -1195,6 +1256,7 @@ export class GameServer {
     }
     this.carsFor(lobby).join(session);
     this.homesFor(lobby).join(session);
+    this.mods.tell(session);
     this.paintballs.get(lobby.id)?.hello(session);
     this.body.send(session, true);
     for (const use of this.body.inUse())

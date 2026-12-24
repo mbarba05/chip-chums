@@ -218,6 +218,13 @@ export class HomeKeeper {
     session.send({ type: 'homeLeft', ...at });
   }
 
+  /** Whisked from a home to somewhere in town. */
+  takeAway(session: Session, at: { x: number; z: number; rotY: number }): void {
+    session.homeOf = null;
+    this.put(session, at);
+    session.send({ type: 'homeLeft', x: at.x, z: at.z, rotY: at.rotY });
+  }
+
   private getUp(session: Session): void {
     if (!session.perchId) return;
     session.perchId = null;

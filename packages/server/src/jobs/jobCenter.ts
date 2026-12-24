@@ -26,6 +26,7 @@ import {
   CAR_MODEL_IDS,
   CAR_REACH,
   JOBS,
+  JOB_IDS,
   JOB_BOARDS,
   MAILBOX_REACH,
   MAIL_FEE,
@@ -177,6 +178,11 @@ export class JobCenter {
   }
 
   // ---------------------------------------------------------------- clocking on and off
+
+  /** Every job's open to this player again (the mod menu). */
+  clearRests(session: Session): void {
+    for (const job of JOB_IDS) this.restUntil.delete(restKey(session, job));
+  }
 
   start(session: Session, job: JobId): void {
     if (session.isNpc) return;
