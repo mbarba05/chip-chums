@@ -11,6 +11,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE, addMesh, noOutline, toon } from '../style/toon';
 import { finish } from '../style/finish';
 import { trimShadows } from '../style/detail';
+import { mergePieces } from '../style/merge';
+import { ARM_OUT, ELBOW_REST, HIP, SHIN, THIGH, cadence, strideAt } from './gait';
 import { addFacialHair, addHair, baldUnderHair } from './hair';
 import { SPECIES_PARTS, bellyColor, type AccessoryId, type SpeciesParts } from './parts';
 import {
@@ -18,6 +20,7 @@ import {
   addEyewear,
   addHat,
   addTopDetails,
+  torsoShape,
   naturalHair,
   shade,
   sleevesOf,
@@ -33,6 +36,9 @@ export interface CharacterRig {
   /** Shoulder and hip pivots (left, right), for a ragdoll to throw about. */
   arms: THREE.Group[];
   legs: THREE.Group[];
+  /** The joints below them. Elbows bend with a negative x, knees with a positive one. */
+  elbows: THREE.Group[];
+  knees: THREE.Group[];
   /** Advance the walk/idle animation. `speed` is in world units per second. */
   animate(time: number, speed: number): void;
   /** Switch between the standing and seated pose. */
@@ -56,6 +62,9 @@ export interface CharacterRig {
 }
 
 export type Gesture = 'deal' | 'spin' | 'collect' | 'slap';
+const { lerp } = THREE.MathUtils;
+const DOWN = new THREE.Vector3(0, -1, 0);
+const ACROSS = new THREE.Vector3(1, 0, 0);
 const GESTURE_SECONDS: Record<Gesture, number> = { deal: 1.1, spin: 0.9, collect: 1.0, slap: 0.45 };
 
 function heartShape(): THREE.Shape {
@@ -79,10 +88,27 @@ function pawShape(side: number): THREE.BufferGeometry {
   ]);
 }
 
+/** A limb's bone, from its joint at the origin down to the next, with a cuff at the end if any. */
+function limbShape(
+  length: number,
+  radius: number,
+  { cuff = 0, ball = radius }: { cuff?: number; ball?: number } = {},
+): THREE.BufferGeometry {
+  const pieces: THREE.BufferGeometry[] = [
+    new THREE.CapsuleGeometry(radius, length, 5, 16).translate(0, -length / 2, 0),
+  ];
+  if (ball > radius) pieces.push(new THREE.SphereGeometry(ball, 16, 12));
+  if (cuff)
+    pieces.push(
+      new THREE.CylinderGeometry(radius * 1.04, radius * 1.13, 0.08, 18).translate(0, -cuff, 0),
+    );
+  return mergeGeometries(pieces);
+}
+
 /** A sneaker: the shoe, and its sole. */
 const shoeShape = () => ({
   upper: mergeGeometries([
-    new THREE.SphereGeometry(0.17, 18, 12).scale(1, 0.62, 1.4).translate(0, 0.02, 0.07),
+    new THREE.SphereGeometry(0.17, 18, 12).scale(1, 0.62, 1.4).translate(0, 0.04, 0.07),
     new THREE.CylinderGeometry(0.135, 0.15, 0.13, 16).translate(0, 0.09, 0),
   ]),
   sole: new THREE.CylinderGeometry(0.18, 0.18, 0.055, 24)
@@ -110,7 +136,10 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
   const dark = finish(toon(PALETTE.ink), 'fur');
   const top = look.top ?? 'tee';
   const fit = FIT_SCALE[look.fit ?? 'regular'];
-  const sleeves = { top: outfit, fur, shirt: finish(toon('#f7f4ee'), 'cloth') }[sleevesOf(top)];
+  const cut = sleevesOf(top);
+  const shirt = finish(toon('#f7f4ee'), 'cloth');
+  const sleeve = { top: outfit, short: outfit, fur, shirt }[cut];
+  const bare = cut === 'short' || cut === 'fur';
   const eyewear = look.eyewear ?? 'none';
 
   const root = new THREE.Group();
@@ -125,17 +154,31 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
   const shoe = toon(shade(look.outfit, 0.45));
   const sole = toon('#f3efe6');
 
-  // Legs on hip pivots.
+  // Legs: a hip, a knee and an ankle each.
+  const knees: THREE.Group[] = [];
+  const ankles: THREE.Group[] = [];
+  const joint = (parent: THREE.Object3D, y: number) => {
+    const j = new THREE.Group();
+    j.position.y = y;
+    parent.add(j);
+    return j;
+  };
   const legs = [-0.2, 0.2].map((x) => {
-    const hip = new THREE.Group();
-    hip.position.set(x, 0.55, 0);
-    pose.add(hip);
-    addMesh(hip, new THREE.CapsuleGeometry(0.15, 0.3, 4, 16), trousers, {
-      y: -0.28,
-    }).scale.set(parts.legs, 1, parts.legs);
+    const hip = joint(pose, HIP);
+    hip.position.x = x;
+    const knee = joint(hip, -THIGH);
+    const ankle = joint(knee, -SHIN);
+    knees.push(knee);
+    ankles.push(ankle);
+    addMesh(hip, limbShape(THIGH, 0.158), trousers).scale.set(parts.legs, 1, parts.legs);
+    addMesh(knee, limbShape(SHIN - 0.08, 0.145, { cuff: SHIN - 0.1 }), trousers).scale.set(
+      parts.legs,
+      1,
+      parts.legs,
+    );
     if (parts.bigFeet) {
       // Big bunny feet, sticking out in front.
-      addMesh(hip, new THREE.SphereGeometry(0.16, 12, 10), fur, { y: -0.5, z: 0.12 }).scale.set(
+      addMesh(ankle, new THREE.SphereGeometry(0.16, 12, 10), fur, { z: 0.12 }).scale.set(
         1,
         0.5,
         1.7,
@@ -146,7 +189,7 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
         [upper, shoe],
         [under, sole],
       ] as const) {
-        const piece = addMesh(hip, shape, material, { y: -0.47 });
+        const piece = addMesh(ankle, shape, material);
         piece.scale.set(parts.legs, 1, parts.legs);
         piece.castShadow = false;
       }
@@ -159,16 +202,21 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
   body.name = 'body';
   pose.add(body);
   const depth = 0.95 * (0.3 + 0.7 * width);
-  addMesh(body, new THREE.CapsuleGeometry(0.44, 0.42, 8, 28), outfit, {
-    y: 1.05 * height,
-  }).scale.set(1.05 * width * fit, height, depth * fit);
-  addTopDetails(body, top, look.outfit, {
+  const torso = {
     y: 1.05 * height,
     top: 1.7 * height,
-    bottom: 0.4 * height,
+    bottom: 0.4 * height + HIP - 0.55,
     front: 0.44 * depth * fit,
     half: 0.44 * 1.05 * width * fit,
-  });
+  };
+  addMesh(body, torsoShape(torso), outfit);
+  addTopDetails(body, top, look.outfit, torso);
+  // The seat of the trousers, under the hem.
+  addMesh(pose, new THREE.SphereGeometry(1, 24, 14), trousers, { y: HIP - 0.02 }).scale.set(
+    torso.half * 0.84,
+    0.2,
+    torso.front * 0.84,
+  );
   // A fur bib peeks out of a tank top's neckline; any other top covers it.
   if (parts.chest && top === 'tank') {
     addMesh(body, new THREE.SphereGeometry(0.22, 14, 10), belly, {
@@ -177,21 +225,37 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
     }).scale.set(0.9, 1.2, 0.45);
   }
 
+  const elbows: THREE.Group[] = [];
+  const UPPER_ARM = 0.27;
+  const FOREARM = 0.28;
   const arms = [-1, 1].map((side) => {
-    const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.48 * width, 1.3 * height, 0);
-    shoulder.rotation.z = side * 0.35;
-    body.add(shoulder);
-    addMesh(shoulder, new THREE.CapsuleGeometry(0.13, 0.36, 4, 16), sleeves, {
-      y: -0.25,
-    }).scale.set(fit, 1, fit);
-    addMesh(shoulder, pawShape(side), fur, { y: -0.52 });
+    const shoulder = joint(body, 1.32 * height);
+    shoulder.position.x = side * 0.47 * width * (1 + (fit - 1) * 0.7);
+    shoulder.rotation.z = side * ARM_OUT;
+    const elbow = joint(shoulder, -UPPER_ARM);
+    elbow.rotation.x = ELBOW_REST;
+    elbows.push(elbow);
+    const wide = bare ? 1 : fit;
+    // A short sleeve is looser than the arm that comes out of it.
+    const upper =
+      cut === 'short'
+        ? limbShape(UPPER_ARM - 0.12, 0.14, { cuff: UPPER_ARM - 0.08, ball: 0.148 })
+        : limbShape(UPPER_ARM, 0.13, { ball: 0.142 });
+    addMesh(shoulder, upper, sleeve).scale.set(fit, 1, fit);
+    addMesh(
+      elbow,
+      bare
+        ? limbShape(FOREARM - 0.06, 0.112)
+        : limbShape(FOREARM - 0.08, 0.122, { cuff: FOREARM - 0.1 }),
+      bare ? fur : sleeve,
+    ).scale.set(wide, 1, wide);
+    addMesh(elbow, pawShape(side), fur, { y: -FOREARM });
     return shoulder;
   });
   // The right paw holds things (drinks); it counter-rotates to keep them upright.
   const hand = new THREE.Group();
-  hand.position.set(0, -0.6, 0.06);
-  arms[1]!.add(hand);
+  hand.position.set(0, -FOREARM - 0.08, 0.06);
+  elbows[1]!.add(hand);
   /** Eye whites and pupils, squashed when drowsy and closed when asleep. */
   const eyes: THREE.Object3D[] = [];
 
@@ -346,9 +410,16 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
 
   const phase = Math.random() * 10;
   let sitting = false;
+  let sitLift = 0;
+  /** Where in the stride it is, and when it last took part of one. */
+  let step = phase;
+  let steppedAt = 0;
+  const tip = new THREE.Quaternion();
+  const aim = new THREE.Vector3();
   let emote: { kind: Emote; start: number } | null = null;
   // Seated: legs forward, body raised to chair height.
   const SIT_LIFT = 0.22;
+  const SEAT_DROP = HIP - 0.55;
   const EMOTE_SECONDS = 1.6;
   const SIP_SECONDS = 0.7;
   let held: THREE.Object3D | null = null;
@@ -358,17 +429,62 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
   let gesture: { kind: Gesture; start: number } | null = null;
   const stance = { want: 0, crouch: 0, aim: false, at: 0 };
 
+  /** Lean forward from the hips. */
+  const lean = (angle: number) => {
+    body.rotation.x = angle;
+    body.position.z = -HIP * Math.sin(angle);
+  };
+  /** Knees over the edge of the seat (less so the lower it is), paws in the lap. */
+  const sit = () => {
+    const bend = THREE.MathUtils.clamp(0.6 + sitLift * 1.6, 0.6, 1.25);
+    for (const leg of legs) leg.rotation.x = -1.45;
+    for (const knee of knees) knee.rotation.x = bend;
+    for (const ankle of ankles) ankle.rotation.x = 0.1;
+    arms.forEach((arm, i) => arm.rotation.set(-0.75, 0, (i ? 1 : -1) * ARM_OUT));
+    for (const elbow of elbows) elbow.rotation.set(-0.55, 0, 0);
+    body.position.set(0, 0, 0);
+    body.rotation.set(0, 0, 0);
+  };
+
+  /** Put a paw at a spot (in the root's space), or as near as the arm can get. */
+  const reachFor = (i: 0 | 1, x: number, y: number, z: number) => {
+    const way = aim
+      .set(x, y, z)
+      .sub(body.position)
+      .applyQuaternion(tip.copy(body.quaternion).invert())
+      .sub(arms[i]!.position);
+    const bend = Math.acos(Math.min(1, way.length() / (UPPER_ARM + FOREARM)));
+    elbows[i]!.rotation.set(-2 * bend, 0, 0);
+    arms[i]!.quaternion.setFromUnitVectors(DOWN, way.normalize()).multiply(
+      tip.setFromAxisAngle(ACROSS, bend),
+    );
+  };
+
   /** Holding a drink and sipping it, drunk wobble, and napping, on top of any pose. */
   const overlay = (time: number) => {
     const sipT = (time - sipStart) / SIP_SECONDS;
     const sipping = held && sipT >= 0 && sipT < 1 ? Math.sin(sipT * Math.PI) : 0;
     if (held) {
-      const rest = sitting ? -0.9 : -1.1;
-      arms[1]!.rotation.x = rest + (-2.5 - rest) * sipping;
-      arms[1]!.rotation.z = 0.35 - 0.6 * sipping;
+      if (stance.aim && !sitting) {
+        // A blaster: side on to it, one paw on the grip and the other under the barrel.
+        body.rotation.y = 0.45;
+        head.rotation.y = -0.45;
+        const y = 1.2 * height;
+        const front = torso.front;
+        reachFor(1, 0.17, y, front + 0.04);
+        reachFor(0, 0.13, y - 0.02, front + 0.3);
+      } else {
+        // Held in front with the elbow bent.
+        arms[1]!.rotation.set(lerp(-0.4, -2.2, sipping), 0, lerp(ARM_OUT, -0.3, sipping));
+        elbows[1]!.rotation.set(lerp(-0.95, -0.45, sipping), 0, 0);
+      }
       // Keep the glass upright, then tip it toward the mouth mid-sip.
-      hand.rotation.x = -arms[1]!.rotation.x - 1.3 * sipping;
-      hand.rotation.z = -arms[1]!.rotation.z;
+      hand.quaternion
+        .copy(body.quaternion)
+        .multiply(arms[1]!.quaternion)
+        .multiply(elbows[1]!.quaternion)
+        .invert()
+        .multiply(tip.setFromAxisAngle(ACROSS, -1.3 * sipping));
       head.rotation.x -= 0.25 * sipping;
     }
     const k = Math.min(1, drunk / 100);
@@ -391,17 +507,28 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
   };
 
   trimShadows(root);
+  mergePieces(body);
+  mergePieces(head, eyes);
   return {
     root,
     head,
     arms,
     legs,
+    elbows,
+    knees,
     setSitting(value, lift = SIT_LIFT) {
-      pose.position.y = value ? lift : 0;
+      // Sat down, the body's as low on the seat as its legs are short.
+      pose.position.y = value ? lift - SEAT_DROP : 0;
+      if (value) sitLift = lift;
       if (value === sitting) return;
       sitting = value;
-      for (const leg of legs) leg.rotation.x = value ? -Math.PI / 2 : 0;
-      for (const arm of arms) arm.rotation.x = value ? -0.9 : 0;
+      head.rotation.y = 0;
+      if (value) sit();
+      else {
+        for (const joint of [...legs, ...knees, ...ankles]) joint.rotation.x = 0;
+        for (const arm of arms) arm.rotation.x = 0;
+        for (const elbow of elbows) elbow.rotation.x = ELBOW_REST;
+      }
     },
     playEmote(kind, time) {
       emote = { kind, start: time };
@@ -412,7 +539,7 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
       if (item) hand.add(item);
       if (!item) {
         hand.rotation.set(0, 0, 0);
-        arms[1]!.rotation.z = 0.35;
+        arms[1]!.rotation.z = ARM_OUT;
       }
     },
     sip(time) {
@@ -435,54 +562,71 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
       const e = emote && time - emote.start < EMOTE_SECONDS ? emote : null;
       if (!e) emote = null;
       if (sitting) {
+        sit();
         head.rotation.z = Math.sin(time * 1.5 + phase) * 0.05;
         head.rotation.x = 0;
-        arms[1]!.rotation.x = e ? -2.4 + Math.sin(time * 14) * 0.25 : -0.9;
+        if (e) {
+          arms[1]!.rotation.x = -2.5;
+          elbows[1]!.rotation.set(-0.35, 0, Math.sin(time * 14) * 0.45);
+        }
         overlay(time);
         return;
       }
-      const walk = Math.min(speed / 6, 1);
-      // Past walking speed: a run, with faster, bigger strides and a lean forward.
-      const run = Math.min(Math.max((speed - 6) / 3.5, 0), 1);
-      const s = Math.sin(time * (11 + run * 5) + phase);
-      const stride = 0.7 + run * 0.35;
-      legs[0]!.rotation.x = s * stride * walk;
-      legs[1]!.rotation.x = -s * stride * walk;
-      arms[0]!.rotation.x = -s * (0.6 + run * 0.4) * walk;
-      arms[1]!.rotation.x = s * (0.6 + run * 0.4) * walk;
-      body.position.y =
-        Math.abs(s) * (0.09 + run * 0.05) * walk + Math.sin(time * 2 + phase) * 0.025 * (1 - walk);
-      pose.rotation.x = run * 0.18;
+      if (speed > 0.05) {
+        // Only moving uses up time here, as some callers pose the body twice in a frame.
+        step += cadence(speed) * Math.min(0.1, Math.max(0, time - steppedAt));
+        steppedAt = time;
+      }
+      const stride = strideAt(step, speed);
+      stride.legs.forEach((l, i) => {
+        legs[i]!.rotation.x = l.hip;
+        knees[i]!.rotation.x = l.knee;
+        ankles[i]!.rotation.x = l.ankle;
+      });
+      // Standing about: breathing, and shifting from foot to foot.
+      const idle = 1 - Math.min(speed, 1);
+      const breath = Math.sin(time * 2 + phase) * idle;
+      arms.forEach((arm, i) => {
+        const side = i ? 1 : -1;
+        arm.rotation.set(stride.arms[i]! + 0.03 * breath, 0, side * (ARM_OUT + 0.015 * breath));
+        elbows[i]!.rotation.set(stride.elbows[i]!, 0, 0);
+      });
+      body.position.set(stride.sway, 0.012 * breath, 0);
+      body.rotation.set(0, stride.twist, Math.sin(time * 0.7 + phase) * 0.02 * idle);
+      lean(stride.lean);
 
       // Emotes play on top of the walk/idle pose, then everything resets.
-      pose.position.y = 0;
-      head.rotation.set(0, 0, 0);
-      arms[0]!.rotation.z = -0.35;
-      arms[1]!.rotation.z = 0.35;
+      pose.position.y = stride.lift;
+      // Looking where it's going, whatever the shoulders are doing.
+      head.rotation.set(0 - stride.lean * 0.6, 0 - stride.twist, 0);
       const g = gesture && time - gesture.start < GESTURE_SECONDS[gesture.kind] ? gesture : null;
       if (g) {
         const t = (time - g.start) / GESTURE_SECONDS[g.kind];
         const ease = Math.sin(t * Math.PI); // in and back out
         if (g.kind === 'deal') {
           // Three quick flicks of the right paw toward the players.
-          arms[1]!.rotation.x = -1.2 * ease - Math.abs(Math.sin(t * Math.PI * 3)) * 0.5;
-          arms[1]!.rotation.z = 0.35 - 0.5 * Math.sin(t * Math.PI * 3) * ease;
+          const flick = Math.abs(Math.sin(t * Math.PI * 3));
+          arms[1]!.rotation.x = -0.95 * ease - flick * 0.4;
+          arms[1]!.rotation.z = ARM_OUT - 0.4 * Math.sin(t * Math.PI * 3) * ease;
+          elbows[1]!.rotation.x = ELBOW_REST - 0.9 * ease * (1 - flick);
         } else if (g.kind === 'slap') {
           // Wind up, then a big open-paw swipe across, the whole body turning into it.
           const swing = t < 0.35 ? -t / 0.35 : (t - 0.35) / 0.65;
           arms[1]!.rotation.x = -1.5 * ease;
-          arms[1]!.rotation.z = 0.35 + 1.4 * swing * ease;
+          arms[1]!.rotation.z = ARM_OUT + 1.4 * swing * ease;
           pose.rotation.y = -0.6 * swing * ease;
         } else if (g.kind === 'spin') {
           // One big sweep, as if setting the wheel going.
           arms[1]!.rotation.x = -1.3 * ease;
-          arms[1]!.rotation.z = 0.35 - 1.2 * Math.sin(t * Math.PI * 2) * ease;
+          arms[1]!.rotation.z = ARM_OUT - 1.2 * Math.sin(t * Math.PI * 2) * ease;
           head.rotation.y = -0.4 * ease;
         } else {
           // Both paws reach out and rake the chips in.
           arms[0]!.rotation.x = arms[1]!.rotation.x = -1.4 * ease;
-          arms[0]!.rotation.z = -0.35 - 0.6 * Math.sin(t * Math.PI) * (1 - t);
-          arms[1]!.rotation.z = 0.35 + 0.6 * Math.sin(t * Math.PI) * (1 - t);
+          arms[0]!.rotation.z = -ARM_OUT - 0.6 * ease * (1 - t);
+          arms[1]!.rotation.z = ARM_OUT + 0.6 * ease * (1 - t);
+          // Reaching out straight, then drawing the paws back.
+          for (const elbow of elbows) elbow.rotation.x = ELBOW_REST - 0.9 * ease * t;
           pose.rotation.x = 0.12 * ease;
         }
       } else gesture = null;
@@ -493,29 +637,43 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
       const c = stance.crouch;
       if (c > 0.01) {
         // The front leg out ahead, the back knee down, a lean forward; a shuffle if moving.
-        const shuffle = s * 0.25 * walk;
-        legs[0]!.rotation.x = legs[0]!.rotation.x * (1 - c) + (-1.25 + shuffle) * c;
-        legs[1]!.rotation.x = legs[1]!.rotation.x * (1 - c) + (1.1 - shuffle) * c;
-        pose.position.y = -0.3 * c;
-        pose.rotation.x = Math.max(pose.rotation.x, 0.22 * c);
-        body.position.y *= 1 - c;
+        const shuffle = Math.sin(step) * 0.2 * Math.min(speed / 2, 1);
+        const kneel = [
+          { hip: -1.35 + shuffle, knee: 1.35 - shuffle, ankle: 0 },
+          { hip: 0.12 - shuffle, knee: 1.4, ankle: 0.1 },
+        ];
+        for (const [i, k] of kneel.entries()) {
+          for (const [joint, angle] of [
+            [legs[i]!, k.hip],
+            [knees[i]!, k.knee],
+            [ankles[i]!, k.ankle],
+          ] as const)
+            joint.rotation.x = lerp(joint.rotation.x, angle, c);
+        }
+        pose.position.y = lerp(pose.position.y, -0.25, c);
+        lean(Math.max(stride.lean, 0.2 * c));
       }
       if (stance.aim && !g) {
         // Both paws on the blaster, held out in front.
-        arms[0]!.rotation.set(-1.35, 0, 0.45);
-        arms[1]!.rotation.set(-1.45, 0, -0.1);
+        arms[0]!.rotation.set(-1.2, 0, 0.5);
+        arms[1]!.rotation.set(-1.3, 0, -0.1);
+        for (const elbow of elbows) elbow.rotation.x = -0.25;
       }
       if (!e) return overlay(time);
       const t = (time - e.start) / EMOTE_SECONDS; // 0 → 1
       switch (e.kind) {
         case 'wave':
           arms[1]!.rotation.x = -2.6;
-          arms[1]!.rotation.z = 0.35 + Math.sin(time * 14) * 0.4;
+          arms[1]!.rotation.z = 0.35;
+          elbows[1]!.rotation.set(-0.3, 0, Math.sin(time * 14) * 0.55);
           break;
         case 'cheer':
         case 'heart':
           // Two happy hops with both arms up.
           pose.position.y = Math.abs(Math.sin(t * Math.PI * 2)) * 0.45;
+          // Legs tucked up at the top of each hop.
+          legs.forEach((l) => (l.rotation.x = -pose.position.y * 1.1));
+          knees.forEach((k) => (k.rotation.x = pose.position.y * 2.4));
           arms[0]!.rotation.x = arms[1]!.rotation.x = -2.8;
           break;
         case 'laugh':
@@ -524,12 +682,18 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
           break;
         case 'cry':
           head.rotation.x = 0.35;
-          arms[0]!.rotation.x = arms[1]!.rotation.x = -2.0;
+          // Paws up to the eyes.
+          arms[0]!.rotation.set(-2.05, 0, 0.1);
+          arms[1]!.rotation.set(-2.05, 0, -0.1);
+          for (const elbow of elbows) elbow.rotation.x = -0.6 + Math.sin(time * 12) * 0.08;
           break;
         case 'angry':
           pose.position.y = Math.abs(Math.sin(time * 25)) * 0.08;
           arms[0]!.rotation.z = -1.1;
           arms[1]!.rotation.z = 1.1;
+          // Fists on hips.
+          elbows[0]!.rotation.set(-0.3, 0, 1.6);
+          elbows[1]!.rotation.set(-0.3, 0, -1.6);
           break;
       }
       overlay(time);

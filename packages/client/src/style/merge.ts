@@ -41,6 +41,43 @@ function lookOf(mesh: THREE.Mesh): string {
   ].join('|');
 }
 
+/**
+ * Join the plain pieces sitting directly on one part of something that moves (the buttons on a
+ * shirt, the whiskers on a face), so each look is drawn once. Fur, and anything named, with
+ * pieces of its own or in `keep`, is left alone.
+ */
+export function mergePieces(part: THREE.Object3D, keep: readonly THREE.Object3D[] = []): void {
+  const looks = new Map<string, THREE.Mesh[]>();
+  for (const o of part.children) {
+    if (!(o instanceof THREE.Mesh) || o.name || o.children.length || keep.includes(o)) continue;
+    const m = o.material as THREE.MeshToonMaterial;
+    if (Array.isArray(o.material) || m.map || m.userData.finish === 'fur') continue;
+    if (Object.keys(o.userData).length || o.renderOrder) continue;
+    const key = `${lookOf(o as THREE.Mesh)}|${m.userData.iris ?? ''}`;
+    looks.set(key, [...(looks.get(key) ?? []), o as THREE.Mesh]);
+  }
+  for (const pieces of looks.values()) {
+    if (pieces.length < 2) continue;
+    const joined = mergeGeometries(
+      pieces.map((p) => {
+        p.updateMatrix();
+        const g = p.geometry.index ? p.geometry.toNonIndexed() : p.geometry.clone();
+        for (const name of Object.keys(g.attributes))
+          if (name !== 'position' && name !== 'normal') g.deleteAttribute(name);
+        g.clearGroups();
+        return g.applyMatrix4(p.matrix);
+      }),
+    );
+    if (!joined) continue;
+    const [first] = pieces as [THREE.Mesh];
+    const mesh = new THREE.Mesh(joined, first.material);
+    mesh.castShadow = first.castShadow;
+    mesh.receiveShadow = first.receiveShadow;
+    for (const p of pieces) p.removeFromParent();
+    part.add(mesh);
+  }
+}
+
 /** Merge `root`'s static meshes in place. Returns the merged blockers. */
 export function mergeStatic(root: THREE.Object3D): THREE.Mesh[] {
   root.updateMatrixWorld(true);

@@ -33,9 +33,13 @@ export function tint(color: string, amount: number): string {
 /** Hair that hasn't been dyed: a deeper shade of the fur. */
 export const naturalHair = (fur: string) => shade(fur, 0.35);
 
-/** What sleeves are made of for each top: the top itself, bare fur, or a white shirt. */
-export function sleevesOf(top: TopStyle): 'top' | 'fur' | 'shirt' {
+/**
+ * What sleeves are made of for each top: the top itself (down to the wrist, or short of the
+ * elbow), bare fur, or a white shirt.
+ */
+export function sleevesOf(top: TopStyle): 'top' | 'short' | 'fur' | 'shirt' {
   if (top === 'tank') return 'fur';
+  if (top === 'tee' || top === 'polo') return 'short';
   if (top === 'vest') return 'shirt';
   return 'top';
 }
@@ -54,16 +58,20 @@ export interface Torso {
   half: number;
 }
 
+const CHEST = 0.45; // how far up the torso its shoulders start
+
 /**
- * The torso's front surface, so details can lie on it: the body is a capsule, straight in the
- * middle and rounding off toward the hips and the shoulders.
+ * The torso's front surface, so details can lie on it: widest at the chest, a little narrower
+ * at the hem, and rounding off over the shoulders.
  */
 function torsoSurface(t: Torso) {
-  const h = t.y / 1.05;
   /** How far out the body is at a height, as a share of its middle (1 there, 0 at the ends). */
   const round = (y: number) => {
-    const over = Math.max(0, Math.abs((y - t.y) / h) - 0.21) / 0.44;
-    return over >= 1 ? 0 : Math.sqrt(1 - over * over);
+    const k = (y - t.bottom) / (t.top - t.bottom);
+    if (k < 0 || k >= 1) return 0;
+    if (k < CHEST) return 1 - 0.1 * (1 - k / CHEST) ** 2;
+    // Squarer than a circle: shoulders.
+    return (1 - ((k - CHEST) / (1 - CHEST)) ** 2.1) ** (1 / 2.1);
   };
   /** The front surface's z at (x, y), lifted a little so a detail sits on it, not in it. */
   const zAt = (x: number, y: number, lift: number) => {
@@ -73,6 +81,19 @@ function torsoSurface(t: Torso) {
     return t.front * k * f + lift;
   };
   return { round, zAt };
+}
+
+/** The torso itself: a shirt, open at the hem. */
+export function torsoShape(t: Torso): THREE.BufferGeometry {
+  const { round } = torsoSurface(t);
+  const at = (k: number) => t.bottom + (t.top - t.bottom) * k;
+  const points = [new THREE.Vector2(0.001, at(0.06)), new THREE.Vector2(t.half * 0.82, at(0.01))];
+  // Closer together toward the top, where it curves the most.
+  for (let i = 0; i <= 22; i++) {
+    const y = at(1 - (1 - i / 22) ** 1.6);
+    points.push(new THREE.Vector2(Math.max(0.001, t.half * round(y)), y));
+  }
+  return new THREE.LatheGeometry(points, 32).scale(1, 1, t.front / t.half);
 }
 
 /** The details that make a top a polo, a hoodie, a suit... (the torso itself is already the top's color). */
@@ -88,7 +109,7 @@ export function addTopDetails(body: THREE.Object3D, top: TopStyle, color: string
   const neckY = t.top - 0.12;
   const chestY = t.y + 0.14;
   const bellyY = t.y - 0.22;
-  const hemY = t.bottom + 0.2;
+  const hemY = t.bottom + 0.08;
 
   /**
    * A piece lying on the front of the body between two heights, its left and right edges
@@ -301,7 +322,7 @@ export function addTopDetails(body: THREE.Object3D, top: TopStyle, color: string
       // Shirt in a deep V, buttons down to the hem, and two welt pockets.
       const tip = bellyY + 0.05;
       vFront(tip, 0.2);
-      for (let k = 0; k < 4; k++) button(0, tip - 0.03 - k * 0.1, gold);
+      for (let k = 0; k < 4; k++) button(0, tip - 0.03 - k * 0.08, gold);
       for (const side of [-1, 1])
         patch(
           bellyY - 0.03,

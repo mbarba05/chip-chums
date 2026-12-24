@@ -7,6 +7,7 @@
 import { SLAP_DOWN_MS, SLAP_FLIGHT_MS } from '@chip-chums/shared';
 import type * as THREE from 'three';
 import type { CharacterRig } from '../characters/character';
+import { ARM_OUT, ELBOW_REST } from '../characters/gait';
 
 interface Knockout {
   from: { x: number; z: number };
@@ -120,8 +121,8 @@ export class Knockouts {
     // Limbs: thrown out wide plus a wild, damped flail, each its own way.
     const flail = (speed: number, phase: number) => Math.sin(since * speed + phase * 6.28) * wobble;
     const [left, right] = rig.arms as [THREE.Group, THREE.Group];
-    left.rotation.z = -(0.35 + (1.6 + 0.4 * a) * fling) + 0.5 * flail(17, a);
-    right.rotation.z = 0.35 + (1.6 + 0.4 * b) * fling + 0.5 * flail(15, b);
+    left.rotation.z = -(ARM_OUT + (1.6 + 0.4 * a) * fling) + 0.5 * flail(17, a);
+    right.rotation.z = ARM_OUT + (1.6 + 0.4 * b) * fling + 0.5 * flail(15, b);
     left.rotation.x = -0.6 * fling * c + 0.7 * flail(13, c);
     right.rotation.x = -0.6 * fling * d + 0.7 * flail(19, d);
     const [hipL, hipR] = rig.legs as [THREE.Group, THREE.Group];
@@ -129,6 +130,13 @@ export class Knockouts {
     hipR.rotation.z = (0.45 + 0.2 * f) * fling + 0.2 * flail(16, f);
     hipL.rotation.x = -0.5 * fling + 0.5 * flail(12, f);
     hipR.rotation.x = -0.3 * fling + 0.5 * flail(18, e);
+    // Elbows and knees flop about too, each only the way it bends.
+    rig.elbows.forEach((elbow, i) => {
+      elbow.rotation.x = ELBOW_REST - (0.35 + 0.5 * Math.abs(flail(15 + i * 3, a + i))) * fling;
+    });
+    rig.knees.forEach((knee, i) => {
+      knee.rotation.x = ((i ? 0.25 : 0.7) + 0.7 * Math.abs(flail(11 + i * 3, d + i))) * fling;
+    });
     return true;
   }
 }
