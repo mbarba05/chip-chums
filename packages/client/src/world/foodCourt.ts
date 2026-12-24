@@ -12,6 +12,7 @@ import {
   type FoodStall,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
+import { cafeChair } from './seating';
 import { markDynamic, mergeStatic } from '../style/merge';
 import { buildCharacter, type CharacterRig } from '../characters/character';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
@@ -246,23 +247,8 @@ function addTable(g: THREE.Object3D, x: number, z: number, i: number): void {
 
 /** A café chair; `rotY` is the way a seated critter faces (toward the table). */
 function addChair(g: THREE.Object3D, x: number, z: number, rotY: number): void {
-  const chair = new THREE.Group();
+  const chair = cafeChair();
   chair.position.set(x, 0, z);
   chair.rotation.y = rotY;
   g.add(chair);
-  const seat = toon('#d9344a');
-  const metal = toon('#c9ccd8');
-  addMesh(chair, new THREE.BoxGeometry(0.6, 0.08, 0.6), seat, { y: 0.5 });
-  addMesh(chair, new THREE.BoxGeometry(0.6, 0.6, 0.08), seat, { y: 0.85, z: -0.28 });
-  for (const [lx, lz] of [
-    [-0.25, -0.25],
-    [0.25, -0.25],
-    [-0.25, 0.25],
-    [0.25, 0.25],
-  ] as const)
-    addMesh(chair, new THREE.CylinderGeometry(0.03, 0.03, 0.5, 6), metal, {
-      x: lx,
-      y: 0.25,
-      z: lz,
-    });
 }

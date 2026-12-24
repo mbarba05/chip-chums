@@ -24,28 +24,35 @@ import {
   PAINT_SPEED,
   lookFor,
   type PaintMatchView,
+  PAINTBALL_LOT,
+  PAINT_BUNKERS,
+  PAINT_COLORS,
+  PAINT_DECK,
+  PAINT_EYE,
+  PAINT_EYE_CROUCHED,
+  PAINT_FIELD,
 } from '@chip-chums/shared';
 import { sound } from '../audio/sound';
 import { showBubble } from '../characters/bubble';
 import { buildCharacter, type CharacterRig } from '../characters/character';
 import { h } from '../ui/dom';
-import { noOutline, toon } from '../style/toon';
+import { noOutline } from '../style/toon';
 import type { InteractionPoint } from './interactions';
-import { buildBlaster } from './rangeClient';
+import { bunkerTargets } from './bunkers';
+import { PaintDrops, firstHit, groundSplat, pieceOf, splatMaterial, splatOn } from './paintSplat';
+import { SIGHT_HEIGHT, buildMarker, paintMarker } from './guns';
 import type { CameraShot } from '../engine/orbitCamera';
 
 /** Balls in the hopper, and how long a reload takes. */
 const MAG = 20;
 const RELOAD_MS = 1500;
 /** How far off a ball can go fired from the hip (radians either way); aimed, it goes true. */
-const HIP_SPREAD = 0.045;
+const HIP_SPREAD = 0.022;
 /** The field of view (degrees): first person, aiming down the sights, and the usual camera. */
 const FOV_HIP = 72;
 const FOV_ADS = 46;
 const FOV_NORMAL = 50;
-/** How high your eyes are, standing and crouched. */
-const EYE_STANDING = 1.55;
-const EYE_CROUCHED = 0.95;
+const UP = new THREE.Vector3(0, 1, 0);
 
 /** The most splats left lying about (the oldest go first). */
 const MAX_SPLATS = 80;
@@ -57,10 +64,14 @@ interface Ball {
   t: number;
   seconds: number;
   hit: string | null;
+  /** Burst on someone just back in, who can't be tagged yet. */
+  safe: string | null;
   color: string;
   ground: boolean;
   /** Ran out of range in the air: it falls to the ground on the way. */
   drops: boolean;
+  /** The bunker it lands on, and which way the surface there faces. */
+  on: { mesh: THREE.Mesh; normal: THREE.Vector3 } | null;
 }
 
 interface Bot {
@@ -83,13 +94,20 @@ export interface PaintHost {
   now(): number;
   /** Which way we're looking (rotY: 0 is +z) and up/down (radians, up is positive). */
   look(): { yaw: number; pitch: number };
+  /** Tell the server where we stand right now (before a shot, so it's fired from there). */
+  tellPosition(): void;
   /** Where we stand. */
   feet(): THREE.Vector3;
   send(
     message:
       | { type: 'paintJoin' }
       | { type: 'paintLeave' }
-      | { type: 'paintShot'; yaw: number; pitch: number }
+      | {
+          type: 'paintShot';
+          yaw: number;
+          pitch: number;
+          seen: Array<{ id: string; x: number; z: number }>;
+        }
       | { type: 'paintCrouch'; on: boolean },
   ): void;
 }
@@ -108,19 +126,23 @@ function seeded(text: string): () => number {
 
 export class PaintballClient {
   readonly group = new THREE.Group();
+  /** The camera's field of view when nobody's playing (the gun range zooms in with it). */
+  restingFov = FOV_NORMAL;
   private match: PaintMatchView | null = null;
   private readonly bots = new Map<string, Bot>();
   private readonly balls: Ball[] = [];
   private readonly splats: THREE.Mesh[] = [];
+  private splatted = 0;
   private readonly ballGeo = new THREE.SphereGeometry(0.09, 8, 6);
-  private readonly splatGeo = new THREE.CircleGeometry(0.32, 9);
   private readonly materials = new Map<string, THREE.Material>();
-  private readonly gun = buildBlaster();
+  private readonly drops = new PaintDrops();
+  private readonly targets = bunkerTargets(PAINT_BUNKERS);
+  private readonly gun = buildMarker();
   /** We're out (tagged) until then (performance.now ms). */
   private outUntil = 0;
   private lastFire = 0;
   /** The blaster in your view (first person), and its kick after a shot. */
-  private readonly viewGun = buildBlaster();
+  private readonly viewGun = buildMarker();
   private kick = 0;
   private crouched = false;
   /** Holding the fire and aim buttons; how far into aiming (0–1, eased). */
@@ -171,7 +193,11 @@ export class PaintballClient {
     this.gun.scale.setScalar(2.6);
     this.gun.traverse((o) => (o.renderOrder = 0));
     this.viewGun.visible = false;
-    this.group.add(this.viewGun);
+    this.group.add(this.viewGun, this.drops.mesh);
+    // Out of sight, so the graphics card has paint ready before the first splat.
+    const ready = new THREE.Mesh(groundSplat(1), splatMaterial(PAINT_COLORS[0]));
+    ready.visible = false;
+    this.group.add(ready);
     // Click to grab the mouse for looking round; once it's grabbed, left fires and right aims.
     // (Mouse events, not pointer events: pressing a second button while one's held down gives
     // no new pointerdown, so firing while aiming down the sights would do nothing.)
@@ -220,6 +246,8 @@ export class PaintballClient {
     const now = this.playing;
     if (now && !was) {
       this.host.rigOf(this.host.me()!)?.hold(this.gun);
+      const color = this.colorOf(this.host.me()!);
+      for (const gun of [this.gun, this.viewGun]) paintMarker(gun, color);
       this.ammo = MAG;
       this.reloadUntil = 0;
       sound.play('countdown');
@@ -311,7 +339,7 @@ export class PaintballClient {
     const eye = this.host
       .feet()
       .clone()
-      .add(new THREE.Vector3(0, EYE_STANDING - (EYE_STANDING - EYE_CROUCHED) * this.dip, 0));
+      .add(new THREE.Vector3(0, PAINT_EYE - (PAINT_EYE - PAINT_EYE_CROUCHED) * this.dip, 0));
     const dir = new THREE.Vector3(
       Math.sin(yaw) * Math.cos(pitch),
       Math.sin(pitch) + this.kick * 0.03,
@@ -329,9 +357,9 @@ export class PaintballClient {
     const at = cam.position
       .clone()
       // From the hip (low on the right) up to the eye to aim down the sights; lowered running.
-      .addScaledVector(forward, 0.75 - this.kick * 0.08 - this.ads * 0.15)
-      .addScaledVector(right, 0.3 * (1 - this.ads))
-      .addScaledVector(down, 0.26 - this.ads * 0.09 + (this.sprinting ? 0.12 : 0));
+      .addScaledVector(forward, 0.6 - this.kick * 0.05 - this.ads * 0.12)
+      .addScaledVector(right, 0.24 * (1 - this.ads))
+      .addScaledVector(down, 0.24 + (SIGHT_HEIGHT - 0.24) * this.ads + (this.sprinting ? 0.12 : 0));
     // Reloading: the blaster dips and tips over, a new hopper goes on, and it comes back up.
     const r = this.reloadUntil
       ? Math.sin(Math.min(1, (performance.now() - this.reloadStart) / RELOAD_MS) * Math.PI)
@@ -339,7 +367,7 @@ export class PaintballClient {
     at.addScaledVector(down, 0.14 * r).addScaledVector(right, -0.05 * r);
     this.viewGun.position.copy(at);
     this.viewGun.lookAt(at.clone().addScaledVector(forward, 10));
-    this.viewGun.rotateX(this.kick * 0.25 - 0.35 * r);
+    this.viewGun.rotateX(-this.kick * 0.1 * (1 - this.ads) + 0.35 * r);
     this.viewGun.rotateZ(0.9 * r);
   }
 
@@ -350,7 +378,7 @@ export class PaintballClient {
       let bot = this.bots.get(b.id);
       if (!bot) {
         const rig = buildCharacter(lookFor(seeded(b.id)));
-        rig.hold(this.botGun());
+        rig.hold(this.botGun(this.colorOf(b.id)));
         this.group.add(rig.root);
         bot = {
           rig,
@@ -372,8 +400,8 @@ export class PaintballClient {
     }
   }
 
-  private botGun(): THREE.Group {
-    const g = buildBlaster();
+  private botGun(color: string): THREE.Group {
+    const g = buildMarker(color);
     g.scale.setScalar(2.6);
     g.traverse((o) => (o.renderOrder = 0));
     return g;
@@ -386,7 +414,7 @@ export class PaintballClient {
   private material(color: string): THREE.Material {
     let m = this.materials.get(color);
     if (!m) {
-      m = noOutline(toon(color));
+      m = noOutline(new THREE.MeshStandardMaterial({ color, roughness: 0.2 }));
       this.materials.set(color, m);
     }
     return m;
@@ -405,14 +433,22 @@ export class PaintballClient {
     fromY: number;
     toY: number;
     hit: string | null;
+    safe?: string | null;
   }): void {
     const color = this.colorOf(m.by);
     // From just under the shooter's eyes (out of the muzzle), to where it stopped.
     const from = new THREE.Vector3(m.from.x, m.fromY - 0.2, m.from.z);
-    const to = new THREE.Vector3(m.to.x, m.toY, m.to.z);
+    let to = new THREE.Vector3(m.to.x, m.toY, m.to.z);
+    const drops = !m.hit && !m.safe && m.toY >= 0.1 && from.distanceTo(to) >= PAINT_RANGE - 0.25;
+    let on: Ball['on'] = null;
+    let ground = drops;
+    if (!m.hit && !m.safe && !drops) ({ to, on, ground } = this.landing(m, to));
     const length = from.distanceTo(to);
     const mesh = new THREE.Mesh(this.ballGeo, this.material(color));
     mesh.position.copy(from);
+    // Stretched along the way it's going, as something that fast looks.
+    mesh.lookAt(to);
+    mesh.scale.set(0.8, 0.8, 3.5);
     this.group.add(mesh);
     this.balls.push({
       mesh,
@@ -421,10 +457,11 @@ export class PaintballClient {
       t: 0,
       seconds: Math.max(0.05, length / PAINT_SPEED),
       hit: m.hit,
+      safe: m.safe ?? null,
       color,
-      // Aimed into the ground, or flew its full range and dropped there.
-      ground: !m.hit && (m.toY < 0.1 || length >= PAINT_RANGE - 0.05),
-      drops: !m.hit && m.toY >= 0.1 && length >= PAINT_RANGE - 0.05,
+      ground,
+      drops,
+      on,
     });
     const at = { x: m.from.x, z: m.from.z, level: 0 };
     if (m.by !== this.host.me()) sound.play('pop', { at });
@@ -441,6 +478,32 @@ export class PaintballClient {
       const by = this.match?.fighters.find((f) => f.id === m.by)?.name ?? 'Someone';
       this.host.toast(`🎨 Splat! ${by} got you. Back in ${PAINT_OUT_MS / 1000}s…`);
     }
+  }
+
+  /**
+   * Where a ball that hit nobody lands, on what's drawn: the server stops it by simpler shapes
+   * than you see (and at the field's edge, short of the fence).
+   */
+  private landing(
+    m: { from: { x: number; z: number }; fromY: number },
+    stop: THREE.Vector3,
+  ): { to: THREE.Vector3; on: Ball['on']; ground: boolean } {
+    const eye = new THREE.Vector3(m.from.x, m.fromY, m.from.z);
+    const dir = stop.clone().sub(eye).normalize();
+    if (!dir.lengthSq()) return { to: stop, on: null, ground: false };
+    // As far as the fence, or the ground if that's nearer.
+    const lot = PAINTBALL_LOT;
+    const net = (PAINT_FIELD.maxZ + PAINT_DECK.minZ) / 2;
+    const edge = Math.min(
+      dir.x ? ((dir.x > 0 ? lot.maxX : lot.minX) - eye.x) / dir.x : Infinity,
+      dir.z ? ((dir.z > 0 ? net : lot.minZ) - eye.z) / dir.z : Infinity,
+      PAINT_RANGE,
+    );
+    const down = dir.y < 0 ? -eye.y / dir.y : Infinity;
+    const far = Math.max(0, Math.min(edge, down));
+    const hit = firstHit(this.targets, eye, dir, far);
+    if (hit) return { to: hit.point, on: { mesh: hit.mesh, normal: hit.normal }, ground: false };
+    return { to: eye.addScaledVector(dir, far), on: null, ground: down <= edge };
   }
 
   /** Back in after a tag (or put on the field on joining). */
@@ -514,8 +577,18 @@ export class PaintballClient {
     const me = this.host.rigOf(this.host.me() ?? '');
     if (me) me.root.rotation.y = yaw;
     this.kick = 1;
-    this.host.send({ type: 'paintShot', yaw, pitch });
+    this.host.tellPosition();
+    this.host.send({ type: 'paintShot', yaw, pitch, seen: this.seen() });
     sound.play('pop');
+  }
+
+  /** Where everyone else is on our screen: a hit counts if it's true to that. */
+  private seen(): Array<{ id: string; x: number; z: number }> {
+    const me = this.host.me();
+    return (this.match?.fighters ?? []).flatMap(({ id }) => {
+      const at = id === me ? undefined : this.rigFor(id)?.root.position;
+      return at ? [{ id, x: at.x, z: at.z }] : [];
+    });
   }
 
   /** Every frame: balls, splats, bots, the HUD. */
@@ -523,7 +596,7 @@ export class PaintballClient {
     this.kick = Math.max(0, this.kick - dt * 9);
     // Aiming down the sights: ease the zoom in and out.
     this.ads += ((this.aiming ? 1 : 0) - this.ads) * Math.min(1, dt * 14);
-    const fov = this.playing ? FOV_HIP + (FOV_ADS - FOV_HIP) * this.ads : FOV_NORMAL;
+    const fov = this.playing ? FOV_HIP + (FOV_ADS - FOV_HIP) * this.ads : this.restingFov;
     if (Math.abs(this.camera.fov - fov) > 0.05) {
       this.camera.fov += (fov - this.camera.fov) * Math.min(1, dt * 14);
       this.camera.updateProjectionMatrix();
@@ -536,6 +609,7 @@ export class PaintballClient {
     this.dip += ((this.crouched ? 1 : 0) - this.dip) * Math.min(1, dt * 12);
     this.viewGun.visible = this.playing && !this.out;
     if (this.viewGun.visible) this.placeViewGun();
+    this.drops.update(Math.min(dt, 0.05));
     // Balls in flight.
     for (let i = this.balls.length - 1; i >= 0; i--) {
       const b = this.balls[i]!;
@@ -593,6 +667,10 @@ export class PaintballClient {
   private burst(b: Ball): void {
     const at = { x: b.to.x, z: b.to.z, level: 0 };
     sound.play('splat', { at });
+    const back = b.from.clone().sub(b.to).normalize();
+    const out = b.on?.normal ?? (b.ground ? UP : back);
+    this.drops.burst(b.to.clone().addScaledVector(out, 0.05), out, b.color, b.hit ? 24 : 14);
+    if (b.hit) this.paintOn(b, back);
     if (b.hit) {
       const rig = this.rigFor(b.hit);
       if (rig) showBubble(rig.root, { text: '🎨 SPLAT!' });
@@ -606,24 +684,66 @@ export class PaintballClient {
       }
       return;
     }
-    const splat = new THREE.Mesh(this.splatGeo, this.material(b.color));
-    splat.castShadow = false;
-    if (b.ground) {
-      splat.position.set(b.to.x, 0.03, b.to.z);
-      splat.rotation.x = -Math.PI / 2;
-    } else if (b.to.y > 3) {
-      // Up over the netting: nothing to stick to.
+    if (b.safe) {
+      const rig = this.rigFor(b.safe);
+      if (rig) showBubble(rig.root, { text: '🛡️ Just back in' });
       return;
-    } else {
-      // On whatever stopped it, facing back the way it came.
-      const back = b.from.clone().sub(b.to).setY(0).normalize();
-      splat.position.copy(b.to).addScaledVector(back, 0.05);
-      splat.rotation.y = Math.atan2(back.x, back.z);
     }
-    splat.rotation.z = Math.random() * Math.PI;
+    // Against the fence it just bursts: there's nothing solid to stick to.
+    const size = 0.75 + Math.random() * 0.4;
+    let geometry: THREE.BufferGeometry | null = null;
+    if (b.ground) geometry = groundSplat(size).translate(b.to.x, 0.012, b.to.z);
+    else if (b.on) geometry = splatOn(pieceOf(b.on.mesh), b.to, b.on.normal, size);
+    if (!geometry) return;
+    const splat = new THREE.Mesh(geometry, splatMaterial(b.color));
+    splat.receiveShadow = true;
+    splat.renderOrder = ++this.splatted; // newer paint goes over older
     this.group.add(splat);
     this.splats.push(splat);
-    if (this.splats.length > MAX_SPLATS) this.group.remove(this.splats.shift()!);
+    if (this.splats.length > MAX_SPLATS) {
+      const oldest = this.splats.shift()!;
+      this.group.remove(oldest);
+      oldest.geometry.dispose();
+    }
+  }
+
+  /** Paint on whoever was hit, till they're back in. */
+  private paintOn(b: Ball, back: THREE.Vector3): void {
+    const rig = b.hit ? this.rigFor(b.hit) : undefined;
+    if (!rig) return;
+    rig.root.updateMatrixWorld(true);
+    const body: THREE.Mesh[] = [];
+    rig.root.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.name !== 'coat' && !this.gunPart(o, rig.root)) body.push(o);
+    });
+    const from = b.to.clone().addScaledVector(back, 0.5);
+    const hit = firstHit(body, from, back.clone().negate(), 2);
+    const geometry = hit && splatOn(pieceOf(hit.mesh), hit.point, hit.normal, 0.7);
+    if (!hit || !geometry) return;
+    // Clear of the fur, and moving with the part it's on.
+    const p = geometry.getAttribute('position');
+    const n = geometry.getAttribute('normal');
+    for (let i = 0; i < p.count; i++)
+      p.setXYZ(
+        i,
+        p.getX(i) + n.getX(i) * 0.03,
+        p.getY(i) + n.getY(i) * 0.03,
+        p.getZ(i) + n.getZ(i) * 0.03,
+      );
+    geometry.applyMatrix4(hit.mesh.matrixWorld.clone().invert());
+    const splat = new THREE.Mesh(geometry, splatMaterial(b.color));
+    hit.mesh.add(splat);
+    window.setTimeout(() => {
+      splat.removeFromParent();
+      geometry.dispose();
+    }, PAINT_OUT_MS);
+  }
+
+  /** Whether a piece is part of the blaster in someone's paws. */
+  private gunPart(o: THREE.Object3D, root: THREE.Object3D): boolean {
+    for (let p: THREE.Object3D | null = o; p && p !== root; p = p.parent)
+      if (p.userData.marker) return true;
+    return false;
   }
 
   /** Quit the match (Esc). */

@@ -24,6 +24,8 @@ export interface SpeciesParts {
   snout: SnoutStyle;
   /** Inner-ear / blush tint. */
   accent: string;
+  /** Eye color (the realistic look's: cartoon eyes are all pupil). */
+  iris: string;
   /** Torso proportions: wider for a bear, slimmer for a fox. */
   build: { width: number; height: number };
   /** Head size (1 = normal). */
@@ -54,6 +56,7 @@ export const SPECIES_PARTS: Readonly<Record<Species, SpeciesParts>> = {
     tail: 'curl',
     marking: 'none',
     snout: 'button',
+    iris: '#8fb83a',
     accent: '#ff8fae',
     build: { width: 0.95, height: 1 },
     head: 1,
@@ -66,6 +69,7 @@ export const SPECIES_PARTS: Readonly<Record<Species, SpeciesParts>> = {
     tail: 'bushy',
     marking: 'none',
     snout: 'long',
+    iris: '#d08a24',
     accent: '#ffd0b0',
     build: { width: 0.88, height: 1.04 },
     head: 0.95,
@@ -80,6 +84,7 @@ export const SPECIES_PARTS: Readonly<Record<Species, SpeciesParts>> = {
     tail: 'puff',
     marking: 'none',
     snout: 'bunny',
+    iris: '#8a5230',
     accent: '#ffd3e6',
     build: { width: 0.9, height: 0.88 },
     head: 1.04,
@@ -93,6 +98,7 @@ export const SPECIES_PARTS: Readonly<Record<Species, SpeciesParts>> = {
     tail: 'ringed',
     marking: 'mask',
     snout: 'pointed',
+    iris: '#9a7434',
     accent: '#ff9ec7',
     build: { width: 1.05, height: 0.98 },
     head: 1,
@@ -104,6 +110,7 @@ export const SPECIES_PARTS: Readonly<Record<Species, SpeciesParts>> = {
     tail: 'stub',
     marking: 'none',
     snout: 'round',
+    iris: '#6e4222',
     accent: '#e8a0a0',
     build: { width: 1.3, height: 1.06 },
     head: 1.14,

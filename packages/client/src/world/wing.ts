@@ -7,6 +7,7 @@
  */
 import { WALL_GAP, type AreaLayout, type Wing } from '@chip-chums/shared';
 import * as THREE from 'three';
+import { finish } from '../style/finish';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { ceilingMaterial, facadeTexture, highRollerWallpaper, wallMaterials } from './wallpaper';
 
@@ -19,7 +20,7 @@ const DOOR_POST = 0.3;
 const DOOR_HEIGHT = 5.4;
 
 const stucco = (length: number) =>
-  noOutline(toon('#ffffff', { map: facadeTexture([length / 6, 1]) }));
+  noOutline(finish(toon('#ffffff', { map: facadeTexture([length / 6, 1]) }), 'stucco'));
 
 const sideOf = (w: Wing) => w.side ?? 1;
 
@@ -185,9 +186,9 @@ function wingWallpaper(wing: Wing): THREE.Material {
       },
       repeat,
     );
-    return noOutline(toon('#ffffff', { map: paper }));
+    return noOutline(finish(toon('#ffffff', { map: paper }), 'wallpaper'));
   }
-  return noOutline(toon('#ffffff', { map: highRollerWallpaper(repeat) }));
+  return noOutline(finish(toon('#ffffff', { map: highRollerWallpaper(repeat) }), 'wallpaper'));
 }
 
 /**
@@ -249,7 +250,7 @@ export function buildWing(
   const floor = addMesh(
     ground,
     new THREE.PlaneGeometry(W, D),
-    noOutline(toon('#ffffff', { map: carpet })),
+    noOutline(finish(toon('#ffffff', { map: carpet }), food ? 'tile' : 'carpet')),
     { x: cx, y: 0.001, z: cz },
   );
   floor.rotation.x = -Math.PI / 2;

@@ -31,6 +31,7 @@ import { setOnGround } from './onGround';
 import { h } from '../ui/dom';
 import { buildCharacter } from '../characters/character';
 import { buildCarMesh } from '../world/carFleet';
+import { dressCar, type CarDress } from '../world/realCars';
 import { formatRaceTime, type SpeedwayScene } from '../world/speedway';
 
 export interface RaceClientHost {
@@ -67,6 +68,8 @@ function prizeLine(track: TrackId): string {
 export class RaceClient {
   private readonly races = new Map<TrackId, LocalRace>();
   private readonly rivals = new Map<string, THREE.Group>();
+  private readonly dresses = new Map<THREE.Object3D, CarDress>();
+  private real = false;
   private readonly hud: HTMLElement;
   private readonly big: HTMLElement;
 
@@ -93,6 +96,8 @@ export class RaceClient {
       for (const [key, mesh] of this.rivals)
         if (key.startsWith(`${track}:`)) {
           this.scene.remove(mesh);
+          this.dresses.get(mesh)?.dispose();
+          this.dresses.delete(mesh);
           this.rivals.delete(key);
         }
       this.speedway?.setLights(track, 0);
@@ -115,6 +120,10 @@ export class RaceClient {
         const rival = TRACKS[track].rivals[r.index]!;
         const parts = buildCarMesh(rival.model, rival.color);
         const mesh = parts.root;
+        // Before the driver gets in: the realistic body hides the cartoon car's parts, not theirs.
+        const dress = dressCar(parts, rival.model, rival.color);
+        dress.show(this.real);
+        this.dresses.set(mesh, dress);
         // Someone at the wheel: the same critter every race (their look comes from their name).
         if (parts.seat) {
           const driver = buildCharacter(lookFor(createRng(`rival:${rival.name}`).next));
@@ -126,6 +135,13 @@ export class RaceClient {
         this.scene.add(mesh);
         this.rivals.set(key, mesh);
       });
+  }
+
+  /** Switch the rivals' cars to the realistic look, or back. */
+  setReal(on: boolean): void {
+    if (on === this.real) return;
+    this.real = on;
+    for (const d of this.dresses.values()) d.show(on);
   }
 
   /** The race we're in (not out of), if any. */

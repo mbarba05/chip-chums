@@ -1,23 +1,15 @@
 /**
  * What a critter wears from the shops in town, built from simple shapes like
  * the rest of the body: the details that make a top a hoodie or a suit,
- * hats, glasses, hairstyles and facial hair.
+ * hats and glasses. (Hair is in hair.ts.)
  *
  * Head parts are placed in the head's own space (a ball of radius 0.58 at the
  * origin, eyes at y 0.1, the face toward +z), so they scale with the head.
  */
-import type {
-  EyewearStyle,
-  FacialHair,
-  Fit,
-  HairStyle,
-  HatStyle,
-  TopStyle,
-} from '@chip-chums/shared';
+import type { EyewearStyle, Fit, HairStyle, HatStyle, TopStyle } from '@chip-chums/shared';
 import * as THREE from 'three';
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { finish } from '../style/finish';
 import { PALETTE, addMesh, noOutline, toon } from '../style/toon';
-import type { SnoutStyle } from './parts';
 
 const TAU = Math.PI * 2;
 
@@ -41,9 +33,13 @@ export function tint(color: string, amount: number): string {
 /** Hair that hasn't been dyed: a deeper shade of the fur. */
 export const naturalHair = (fur: string) => shade(fur, 0.35);
 
-/** What sleeves are made of for each top: the top itself, bare fur, or a white shirt. */
-export function sleevesOf(top: TopStyle): 'top' | 'fur' | 'shirt' {
+/**
+ * What sleeves are made of for each top: the top itself (down to the wrist, or short of the
+ * elbow), bare fur, or a white shirt.
+ */
+export function sleevesOf(top: TopStyle): 'top' | 'short' | 'fur' | 'shirt' {
   if (top === 'tank') return 'fur';
+  if (top === 'tee' || top === 'polo') return 'short';
   if (top === 'vest') return 'shirt';
   return 'top';
 }
@@ -62,16 +58,20 @@ export interface Torso {
   half: number;
 }
 
+const CHEST = 0.45; // how far up the torso its shoulders start
+
 /**
- * The torso's front surface, so details can lie on it: the body is a capsule, straight in the
- * middle and rounding off toward the hips and the shoulders.
+ * The torso's front surface, so details can lie on it: widest at the chest, a little narrower
+ * at the hem, and rounding off over the shoulders.
  */
 function torsoSurface(t: Torso) {
-  const h = t.y / 1.05;
   /** How far out the body is at a height, as a share of its middle (1 there, 0 at the ends). */
   const round = (y: number) => {
-    const over = Math.max(0, Math.abs((y - t.y) / h) - 0.21) / 0.44;
-    return over >= 1 ? 0 : Math.sqrt(1 - over * over);
+    const k = (y - t.bottom) / (t.top - t.bottom);
+    if (k < 0 || k >= 1) return 0;
+    if (k < CHEST) return 1 - 0.1 * (1 - k / CHEST) ** 2;
+    // Squarer than a circle: shoulders.
+    return (1 - ((k - CHEST) / (1 - CHEST)) ** 2.1) ** (1 / 2.1);
   };
   /** The front surface's z at (x, y), lifted a little so a detail sits on it, not in it. */
   const zAt = (x: number, y: number, lift: number) => {
@@ -83,11 +83,24 @@ function torsoSurface(t: Torso) {
   return { round, zAt };
 }
 
+/** The torso itself: a shirt, open at the hem. */
+export function torsoShape(t: Torso): THREE.BufferGeometry {
+  const { round } = torsoSurface(t);
+  const at = (k: number) => t.bottom + (t.top - t.bottom) * k;
+  const points = [new THREE.Vector2(0.001, at(0.06)), new THREE.Vector2(t.half * 0.82, at(0.01))];
+  // Closer together toward the top, where it curves the most.
+  for (let i = 0; i <= 22; i++) {
+    const y = at(1 - (1 - i / 22) ** 1.6);
+    points.push(new THREE.Vector2(Math.max(0.001, t.half * round(y)), y));
+  }
+  return new THREE.LatheGeometry(points, 32).scale(1, 1, t.front / t.half);
+}
+
 /** The details that make a top a polo, a hoodie, a suit... (the torso itself is already the top's color). */
 export function addTopDetails(body: THREE.Object3D, top: TopStyle, color: string, t: Torso): void {
   const surface = torsoSurface(t);
-  const flat = (c: string) => noOutline(toon(c));
-  const main = toon(color);
+  const flat = (c: string) => finish(noOutline(toon(c)), 'cloth');
+  const main = finish(toon(color), 'cloth');
   const dark = flat(shade(color, 0.32));
   const light = flat(tint(color, 0.45));
   const shirt = flat(SHIRT);
@@ -96,7 +109,7 @@ export function addTopDetails(body: THREE.Object3D, top: TopStyle, color: string
   const neckY = t.top - 0.12;
   const chestY = t.y + 0.14;
   const bellyY = t.y - 0.22;
-  const hemY = t.bottom + 0.2;
+  const hemY = t.bottom + 0.08;
 
   /**
    * A piece lying on the front of the body between two heights, its left and right edges
@@ -309,7 +322,7 @@ export function addTopDetails(body: THREE.Object3D, top: TopStyle, color: string
       // Shirt in a deep V, buttons down to the hem, and two welt pockets.
       const tip = bellyY + 0.05;
       vFront(tip, 0.2);
-      for (let k = 0; k < 4; k++) button(0, tip - 0.03 - k * 0.1, gold);
+      for (let k = 0; k < 4; k++) button(0, tip - 0.03 - k * 0.08, gold);
       for (const side of [-1, 1])
         patch(
           bellyY - 0.03,
@@ -372,16 +385,6 @@ export function addTopDetails(body: THREE.Object3D, top: TopStyle, color: string
   }
 }
 
-/** Where a hat sits: higher over tall hair. */
-const HAIR_HEIGHT: Partial<Record<HairStyle, number>> = {
-  afro: 0.32,
-  mohawk: 0.14,
-  pompadour: 0.12,
-  bun: 0.1,
-  spikes: 0.1,
-  curls: 0.05,
-};
-
 /**
  * How far down each hat sits from where it's drawn. A straight-sided crown is wider than the
  * top of the head where it's drawn, so it'd hover with a gap all round; this brings its rim
@@ -419,10 +422,13 @@ export function addHat(
 ): void {
   if (hat === 'none') return;
   const c = color ?? HAT_COLORS[hat];
-  const main = toon(c);
-  const band = toon(hat === 'fedora' || hat === 'topHat' ? '#d9344a' : shade(c, 0.45));
+  const main = finish(toon(c), 'cloth');
+  const band = finish(
+    toon(hat === 'fedora' || hat === 'topHat' ? '#d9344a' : shade(c, 0.45)),
+    'cloth',
+  );
   const g = new THREE.Group();
-  g.position.y = (HAIR_HEIGHT[hair] ?? 0) - (HAT_SINK[hat] ?? 0);
+  g.position.y = (hair === 'none' ? 0 : 0.03) - (HAT_SINK[hat] ?? 0);
   head.add(g);
   switch (hat) {
     case 'cap': {
@@ -673,273 +679,5 @@ export function addEyewear(
       chain.rotation.z = 0.35;
       break;
     }
-  }
-}
-
-/**
- * A smooth ball, gently lumpy (a unit radius, scaled to size): `lumps` how bumpy, `freq`
- * how many bumps round it, `detail` how finely it's made. Hair is made of these, soft
- * tufts and curls, not faceted rocks. Shared and cached, so a crowd of hair costs nothing
- * extra on the GPU.
- */
-const blobs = new Map<string, THREE.BufferGeometry>();
-function softBall(variant: number, lumps = 0.08, freq = 5, detail = 2): THREE.BufferGeometry {
-  const key = `${variant}|${lumps}|${freq}|${detail}`;
-  let geometry = blobs.get(key);
-  if (geometry) return geometry;
-  const ball = new THREE.IcosahedronGeometry(1, detail);
-  ball.deleteAttribute('normal');
-  ball.deleteAttribute('uv');
-  // Joined up, so the normals come out smooth across the faces.
-  geometry = mergeVertices(ball);
-  const p = geometry.attributes.position!;
-  const v = new THREE.Vector3();
-  const s = variant * 1.7;
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i).normalize();
-    const bump =
-      Math.sin(v.x * freq + s) * Math.sin(v.y * (freq + 1) + s * 2) * Math.sin(v.z * freq + s * 3) +
-      0.5 * Math.sin(v.x * freq * 2.1 - s) * Math.sin(v.z * freq * 1.9 + s);
-    v.multiplyScalar(1 + lumps * bump);
-    p.setXYZ(i, v.x, v.y, v.z);
-  }
-  geometry.computeVertexNormals();
-  blobs.set(key, geometry);
-  return geometry;
-}
-
-/** Points on the top of the head, for spikes and curls. */
-const onHead = (theta: number, phi: number, r = 0.58) =>
-  new THREE.Vector3(
-    Math.sin(theta) * Math.sin(phi) * r,
-    Math.cos(theta) * r,
-    Math.sin(theta) * Math.cos(phi) * r,
-  );
-
-export function addHair(head: THREE.Object3D, hair: HairStyle, color: string): void {
-  if (hair === 'none') return;
-  const mat = toon(color);
-  const mats = [mat, toon(shade(color, 0.14))];
-  const soft = noOutline(toon(color, { side: THREE.DoubleSide }));
-  let n = 0;
-  /** A tuft of hair: a soft lumpy ball, in alternating shades so the tufts read apart. */
-  const chunk = (p: THREE.Vector3, size: number, sx = 1, sy = 1, sz = 1) => {
-    const m = addMesh(head, softBall(n % 3), mats[n % 2]!, {});
-    m.position.copy(p);
-    m.scale.set(sx * size, sy * size, sz * size);
-    m.rotation.set(n * 1.31, n * 0.77, n * 2.03);
-    n++;
-    return m;
-  };
-  /** A cone standing out of the head at a point, pointing away from the centre. */
-  const spike = (p: THREE.Vector3, r: number, len: number, sides = 8) => {
-    const m = addMesh(head, new THREE.ConeGeometry(r, len, sides), mats[n++ % 2]!, {});
-    const dir = p.clone().normalize();
-    m.position.copy(p.clone().add(dir.clone().multiplyScalar(len * 0.35)));
-    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-  };
-  /** Hair over the top of the head, open at the face. */
-  const cap = (thetaLength: number, r = 0.6) =>
-    addMesh(
-      head,
-      new THREE.SphereGeometry(r, 24, 14, Math.PI / 2 + 0.8, TAU - 1.6, 0, thetaLength),
-      soft,
-    );
-  /** A fringe of chunks across the forehead, from one temple to the other. */
-  const fringe = (lat: number, size: number, count = 5) => {
-    for (let i = 0; i < count; i++) {
-      const phi = -0.85 + (1.7 * i) / (count - 1);
-      chunk(onHead(lat, phi, 0.6), size, 1.1, 0.8, 0.8);
-    }
-  };
-  switch (hair) {
-    case 'tuft':
-      // A cowlick: a few fat flicks of hair on top.
-      for (const phi of [-0.5, 0, 0.5, 3.1]) spike(onHead(0.28, phi), 0.085, 0.3);
-      break;
-    case 'spikes':
-      spike(onHead(0, 0), 0.12, 0.38);
-      for (let i = 0; i < 8; i++) spike(onHead(0.5, (i / 8) * TAU), 0.11, 0.36);
-      for (let i = 0; i < 6; i++) spike(onHead(0.95, (i / 6) * TAU + 0.5 + Math.PI / 6), 0.1, 0.3);
-      break;
-    case 'mohawk':
-      for (let i = 0; i < 7; i++) {
-        const theta = -0.95 + i * 0.32;
-        const p = new THREE.Vector3(0, Math.cos(theta) * 0.58, Math.sin(theta) * 0.58);
-        const m = addMesh(head, new THREE.ConeGeometry(0.07, 0.44, 8), mats[i % 2]!, {});
-        m.scale.z = 2.2;
-        const dir = p.clone().normalize();
-        m.position.copy(p.clone().add(dir.clone().multiplyScalar(0.16)));
-        m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-      }
-      break;
-    case 'bun': {
-      cap(0.8);
-      // A big bun on top, chunks piled up, with a scrunchie round its base.
-      chunk(new THREE.Vector3(0, 0.74, -0.1), 0.2);
-      chunk(new THREE.Vector3(0.09, 0.8, -0.04), 0.14);
-      chunk(new THREE.Vector3(-0.08, 0.82, -0.14), 0.14);
-      const tie = addMesh(head, new THREE.TorusGeometry(0.15, 0.04, 6, 14), toon('#ff7aa8'), {
-        y: 0.62,
-        z: -0.1,
-      });
-      tie.rotation.x = Math.PI / 2;
-      fringe(0.75, 0.09);
-      break;
-    }
-    case 'ponytail': {
-      cap(1.0);
-      addMesh(head, new THREE.SphereGeometry(0.1, 10, 8), toon('#ff7aa8'), { y: 0.3, z: -0.58 });
-      // The tail: chunks swinging down the back, getting smaller.
-      [0.15, 0.14, 0.12, 0.1].forEach((size, i) =>
-        chunk(new THREE.Vector3(0, 0.18 - i * 0.17, -0.7 - i * 0.05), size, 1, 1.2, 1),
-      );
-      fringe(0.8, 0.09);
-      break;
-    }
-    case 'bob': {
-      cap(1.75, 0.63);
-      // A heavy fringe, and chunks falling past the cheeks.
-      fringe(0.62, 0.12, 6);
-      for (const side of [-1, 1])
-        for (const lat of [1.25, 1.6, 1.95])
-          chunk(onHead(lat, side * 1.25, 0.62), 0.13, 0.8, 1.2, 1);
-      break;
-    }
-    case 'curls':
-      // Ringlets all over: chunky little balls, leaving the face clear.
-      for (const [theta, count] of [
-        [0, 1],
-        [0.42, 6],
-        [0.85, 10],
-        [1.25, 10],
-      ] as const)
-        for (let i = 0; i < count; i++) {
-          const phi = (i / count) * TAU + theta;
-          if (theta > 0.8 && Math.cos(phi) > 0.45) continue;
-          chunk(onHead(theta, phi, 0.6), 0.15);
-        }
-      break;
-    case 'pompadour': {
-      cap(0.9);
-      // A tall roll swept up off the forehead.
-      const roll = addMesh(head, new THREE.CapsuleGeometry(0.2, 0.34, 6, 12), mat, {
-        y: 0.64,
-        z: 0.24,
-      });
-      roll.rotation.z = Math.PI / 2;
-      roll.rotation.y = 0.1;
-      chunk(new THREE.Vector3(0.05, 0.84, 0.3), 0.13, 1.2, 0.9, 1);
-      break;
-    }
-    case 'afro': {
-      // A big round cloud of tight curls: one soft ball, bumpy all over.
-      const cloud = addMesh(head, softBall(7, 0.11, 9, 4), mat, { y: 0.4, z: -0.2 });
-      cloud.scale.set(0.74, 0.7, 0.72);
-      break;
-    }
-  }
-}
-
-/** Just under the nose, for each kind of snout. */
-const UNDER_NOSE: Record<SnoutStyle, { y: number; z: number }> = {
-  button: { y: -0.16, z: 0.64 },
-  bunny: { y: -0.16, z: 0.64 },
-  long: { y: -0.22, z: 0.84 },
-  pointed: { y: -0.23, z: 0.75 },
-  round: { y: -0.19, z: 0.72 },
-};
-
-export function addFacialHair(
-  head: THREE.Object3D,
-  facial: FacialHair,
-  color: string,
-  snout: SnoutStyle,
-): void {
-  if (facial === 'none') return;
-  // Soft lumpy tufts packed together, in two shades so they read as separate tufts.
-  // A full beard's many tufts blend into one soft mass: no outline between them, and
-  // only a touch of shading apart.
-  const blend = facial === 'beard';
-  const mats = blend
-    ? [noOutline(toon(color)), noOutline(toon(shade(color, 0.06)))]
-    : [toon(color), toon(shade(color, 0.14))];
-  const at = UNDER_NOSE[snout];
-  let n = 0;
-  /** One tuft: a soft lumpy ball, turned a different way each time. */
-  const chunk = (x: number, y: number, z: number, size: number, sx = 1, sy = 1, sz = 1) => {
-    const m = addMesh(head, softBall(n % 3, blend ? 0.04 : 0.06, 5, blend ? 3 : 2), mats[n % 2]!, {
-      x,
-      y,
-      z,
-    });
-    m.scale.set(sx * size, sy * size, sz * size);
-    m.rotation.set(n * 1.31, n * 0.77, n * 2.03);
-    n++;
-    return m;
-  };
-  /** A point on the face, `lat` below the eyes and `around` from the middle, just off the skin. */
-  const onFace = (lat: number, around: number, r = 0.6) =>
-    [
-      Math.sin(around) * Math.cos(lat) * r,
-      Math.sin(lat) * r,
-      Math.cos(around) * Math.cos(lat) * r,
-    ] as const;
-  const mustache = (big = 1) => {
-    for (const side of [-1, 1]) {
-      chunk(side * 0.09, at.y, at.z - 0.02, 0.085 * big, 1.5, 0.8, 0.9);
-      chunk(side * 0.19, at.y - 0.03, at.z - 0.08, 0.07 * big, 1.3, 0.8, 0.9);
-    }
-  };
-  const sideburns = () => {
-    for (const side of [-1, 1])
-      for (const [lat, size] of [
-        [0.0, 0.1],
-        [-0.22, 0.11],
-      ] as const)
-        chunk(...onFace(lat, side * 1.25, 0.58), size, 0.8, 1.4, 1);
-  };
-  switch (facial) {
-    case 'soulPatch':
-      chunk(0, at.y - 0.2, at.z - 0.14, 0.065, 0.9, 1.3, 0.7);
-      break;
-    case 'mustache':
-      mustache(1.15);
-      break;
-    case 'handlebar':
-      mustache();
-      // Tips waxed up into curls.
-      for (const side of [-1, 1]) {
-        chunk(side * 0.29, at.y + 0.02, at.z - 0.14, 0.05, 1, 1.3, 1);
-        const curl = addMesh(
-          head,
-          new THREE.TorusGeometry(0.06, 0.026, 6, 10, Math.PI * 1.3),
-          mats[0]!,
-          { x: side * 0.31, y: at.y + 0.08, z: at.z - 0.15 },
-        );
-        curl.rotation.z = side > 0 ? -0.6 : Math.PI + 0.6;
-      }
-      break;
-    case 'sideburns':
-      sideburns();
-      break;
-    case 'goatee':
-      mustache();
-      // A pointed chin tuft, three chunks tapering down.
-      chunk(0, -0.42, 0.42, 0.11, 1.2, 1, 0.9);
-      chunk(0, -0.54, 0.39, 0.09, 1, 1.1, 0.9);
-      chunk(0, -0.64, 0.34, 0.06, 0.9, 1.2, 0.9);
-      break;
-    case 'beard':
-      // A full beard, not smooth but chunks packed along the jaw from ear to ear, a fuller
-      // row under the chin, and a mustache on top.
-      sideburns();
-      for (const around of [-1.05, -0.62, -0.2, 0.2, 0.62, 1.05])
-        chunk(...onFace(-0.55, around, 0.6), 0.15, 1, 1, 0.8);
-      for (const around of [-0.75, -0.25, 0.25, 0.75])
-        chunk(...onFace(-0.85, around, 0.58), 0.17, 1.05, 1, 0.85);
-      chunk(0, -0.66, 0.34, 0.16, 1.15, 0.95, 0.9);
-      mustache();
-      break;
   }
 }

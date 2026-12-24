@@ -124,6 +124,7 @@ export function addChandelier(
   }
   // A soft glow round it, so it reads as lit from across the room.
   const halo = new THREE.Sprite(p.halo);
+  halo.name = 'halo';
   halo.scale.setScalar(3.4);
   halo.position.y = 0.1;
   g.add(halo);
@@ -138,6 +139,7 @@ export function addChandelier(
       z,
     }).castShadow = false;
   const light = new THREE.PointLight('#ffd690', 46, 15, 2);
+  light.name = 'chandelier';
   light.position.set(x, y - 0.5 * size, z);
   root.add(light);
 }

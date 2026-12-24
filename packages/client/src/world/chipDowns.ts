@@ -32,6 +32,7 @@ import {
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { sound } from '../audio/sound';
+import { finish } from '../style/finish';
 import { mergeStatic } from '../style/merge';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { drawRace, raceFeed } from '../ui/horsesLogic';
@@ -63,6 +64,7 @@ export function buildChipDowns(): ChipDownsScene {
   const root = new THREE.Group();
   root.name = 'chip-downs';
   const still = new THREE.Group();
+  still.name = 'downs-ground';
   root.add(still);
   addGround(still);
   addTrack(still);
@@ -412,7 +414,7 @@ function addGround(g: THREE.Group): void {
     g,
     maxX - minX,
     maxZ - minZ,
-    noOutline(toon('#ffffff', { map: lawn })),
+    noOutline(finish(toon('#ffffff', { map: lawn }), 'grass')),
     LOT_MIDDLE.x,
     LOT_MIDDLE.z,
     0.004,
@@ -477,7 +479,7 @@ function addTrack(g: THREE.Group): void {
   const mesh = addMesh(
     g,
     geometry,
-    noOutline(toon('#ffffff', { map: dirt, side: THREE.DoubleSide })),
+    noOutline(finish(toon('#ffffff', { map: dirt, side: THREE.DoubleSide }), 'dirt')),
     {
       y: 0.01,
     },

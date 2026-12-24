@@ -7,6 +7,7 @@
  * while it's in the way, and comes back once it isn't.
  */
 import * as THREE from 'three';
+import { realOf } from '../style/finish';
 
 /**
  * How see-through a wall in the way gets (0 is invisible). All the way: a wall
@@ -61,7 +62,13 @@ export class WallFader {
     const materials = new Set<THREE.Material>();
     object.traverse((o) => {
       const m = (o as THREE.Mesh | THREE.Sprite).material;
-      if (m) for (const x of Array.isArray(m) ? m : [m]) materials.add(x);
+      if (m)
+        for (const x of Array.isArray(m) ? m : [m]) {
+          materials.add(x);
+          // Its realistic stand-in fades with it (see realLook).
+          const real = realOf(x);
+          if (real) materials.add(real);
+        }
     });
     this.items.push({
       object,

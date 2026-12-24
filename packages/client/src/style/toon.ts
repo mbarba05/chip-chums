@@ -30,16 +30,32 @@ export const PALETTE = {
   teal: '#3cc6c0',
 } as const;
 
+const SHADES = 63;
+/** The light bands: three hard steps, or (for the realistic look) one soft ramp. */
+function shades(soft: boolean): Uint8Array {
+  const data = new Uint8Array(SHADES * 4).fill(255);
+  for (let i = 0; i < SHADES; i++) {
+    const t = i / (SHADES - 1);
+    const v = soft
+      ? 95 + 160 * t * t * (3 - 2 * t)
+      : [110, 190, 255][Math.floor((i * 3) / SHADES)]!;
+    data.fill(v, i * 4, i * 4 + 3);
+  }
+  return data;
+}
+
 const gradientMap = (() => {
-  const tex = new THREE.DataTexture(
-    new Uint8Array([110, 110, 110, 255, 190, 190, 190, 255, 255, 255, 255, 255]),
-    3,
-    1,
-  );
+  const tex = new THREE.DataTexture(shades(false), SHADES, 1);
   tex.minFilter = tex.magFilter = THREE.NearestFilter;
   tex.needsUpdate = true;
   return tex;
 })();
+
+/** Shade every cartoon material softly, or in bands. */
+export function setSoftShading(soft: boolean): void {
+  (gradientMap.image.data as Uint8Array).set(shades(soft));
+  gradientMap.needsUpdate = true;
+}
 
 export function toon(
   color: THREE.ColorRepresentation,
@@ -97,9 +113,12 @@ export function canvasTexture(
 
 export const FONT = '"Arial Rounded MT Bold", "Nunito", "Segoe UI", sans-serif';
 
-export function createOutlineEffect(renderer: THREE.WebGLRenderer): OutlineEffect {
+export function createOutlineEffect(
+  renderer: THREE.WebGLRenderer,
+  thickness = 0.0045,
+): OutlineEffect {
   return new OutlineEffect(renderer, {
-    defaultThickness: 0.0045,
+    defaultThickness: thickness,
     defaultColor: [0.12, 0.07, 0.17],
   });
 }

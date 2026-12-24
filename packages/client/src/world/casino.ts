@@ -18,6 +18,7 @@ import {
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { backWallOf, buildSportsbook, type SportsbookCounter } from './sportsbookCounter';
+import { finish, plant } from '../style/finish';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { ShadowFollow, trimShadows } from '../style/detail';
 import { buildBar, type BarModel } from './bar';
@@ -62,6 +63,11 @@ export interface CasinoScene {
   setViewLevel(level: number): void;
   /** Keep the sun's shadows round you (the focus), where they can be seen. */
   followShadow(focus: { x: number; y: number; z: number }): void;
+  /** The sun and the sky's glow (their colors and strength can be changed). */
+  sun: THREE.DirectionalLight;
+  skyGlow: THREE.HemisphereLight;
+  /** Move the sun: `toward` points at it. */
+  aimSun(toward: THREE.Vector3): void;
   update(time: number, dt: number): void;
 }
 
@@ -75,7 +81,8 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
   root.name = layout.id;
   const cameraBlockers: THREE.Object3D[] = [];
 
-  const shadow = new ShadowFollow(addLights(root));
+  const { sun, skyGlow } = addLights(root);
+  const shadow = new ShadowFollow(sun);
   // One group per floor, raised to its height. Everything on a floor goes in its group.
   const floors = new Map<number, THREE.Group>();
   for (const floor of layout.floors.length ? layout.floors : [{ level: 0, y: 0 }]) {
@@ -225,6 +232,9 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
     tvs,
     food,
     followShadow: (focus) => shadow.update(focus),
+    sun,
+    skyGlow,
+    aimSun: (toward) => shadow.aim(toward),
     setViewLevel(level) {
       for (const [l, lights] of lamps)
         for (const light of lights)
@@ -243,16 +253,20 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
   };
 }
 
-/** The lights over everything: sky glow, and a sun that casts the shadows. Returns the sun. */
-function addLights(root: THREE.Group): THREE.DirectionalLight {
-  root.add(new THREE.HemisphereLight('#ffe9c7', '#5a2f7a', 1.6));
+/** The lights over everything: sky glow, and a sun that casts the shadows. */
+function addLights(root: THREE.Group): {
+  sun: THREE.DirectionalLight;
+  skyGlow: THREE.HemisphereLight;
+} {
+  const skyGlow = new THREE.HemisphereLight('#ffe9c7', '#5a2f7a', 1.6);
+  root.add(skyGlow);
   const sun = new THREE.DirectionalLight('#fff1d6', 1.6);
   sun.position.set(8, 20, 12);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.bias = -0.0005;
   root.add(sun, sun.target);
-  return sun;
+  return { sun, skyGlow };
 }
 
 function addRoom(root: THREE.Group, layout: AreaLayout, bulbs: MarqueeBulbs): THREE.Object3D[] {
@@ -299,7 +313,7 @@ function addRoom(root: THREE.Group, layout: AreaLayout, bulbs: MarqueeBulbs): TH
     root,
     // Just under the walls: outside the front doors, the sidewalk takes over.
     new THREE.PlaneGeometry(W + 0.5, D + 0.5),
-    noOutline(toon('#ffffff', { map: carpet })),
+    noOutline(finish(toon('#ffffff', { map: carpet }), 'carpet')),
     {
       x: cx,
       z: cz,
@@ -308,9 +322,11 @@ function addRoom(root: THREE.Group, layout: AreaLayout, bulbs: MarqueeBulbs): TH
   floor.rotation.x = -Math.PI / 2;
 
   // Wallpaper inside, the building's stucco outside (seen from the street).
-  const wallMat = noOutline(toon('#ffffff', { map: casinoWallpaper([W / 2.4, 3]) }));
+  const wallMat = noOutline(
+    finish(toon('#ffffff', { map: casinoWallpaper([W / 2.4, 3]) }), 'wallpaper'),
+  );
   const outside = (length: number) =>
-    noOutline(toon('#ffffff', { map: facadeTexture([length / 6, 1]) }));
+    noOutline(finish(toon('#ffffff', { map: facadeTexture([length / 6, 1]) }), 'stucco'));
   const y = WALL_HEIGHT / 2;
   // The back wall: in one piece, or (out of doors, where Chip Downs is behind it) in pieces
   // round the back door, each with its own wallpaper so the pattern keeps its size.
@@ -321,7 +337,10 @@ function addRoom(root: THREE.Group, layout: AreaLayout, bulbs: MarqueeBulbs): TH
     const w = x1 - x0;
     const h = WALL_HEIGHT - y0;
     const paper = noOutline(
-      toon('#ffffff', { map: casinoWallpaper([w / 2.4, (3 * h) / WALL_HEIGHT]) }),
+      finish(
+        toon('#ffffff', { map: casinoWallpaper([w / 2.4, (3 * h) / WALL_HEIGHT]) }),
+        'wallpaper',
+      ),
     );
     return addMesh(root, new THREE.BoxGeometry(w, h, 0.5), wallMaterials(outside(w), paper, '+z'), {
       x: (x0 + x1) / 2,
@@ -527,6 +546,17 @@ function tableLabel(
   const sprite = new THREE.Sprite(noOutline(new THREE.SpriteMaterial({ map: tex })));
   sprite.scale.set(3.8 * scale, 1.19 * scale, 1);
   sprite.position.set(x, y, z);
+  // Nearer than this it shrinks, to look no bigger than it does from here: it'd fill the view.
+  const nearest = 12;
+  const from = new THREE.Vector3();
+  const at = new THREE.Vector3();
+  sprite.onBeforeRender = (_renderer, _scene, camera) => {
+    from.setFromMatrixPosition(camera.matrixWorld);
+    at.setFromMatrixPosition(sprite.matrixWorld); // upstairs, its floor is raised
+    const k = scale * THREE.MathUtils.clamp(from.distanceTo(at) / nearest, 0.25, 1);
+    sprite.scale.set(3.8 * k, 1.19 * k, 1);
+    sprite.updateMatrixWorld();
+  };
   return sprite;
 }
 
@@ -546,12 +576,16 @@ function addPlants(root: THREE.Group, layout: AreaLayout): void {
       y: 0.4,
       z,
     });
-    addMesh(root, new THREE.IcosahedronGeometry(0.75, 0), toon('#3fbf6e'), {
-      x,
-      y: 1.4,
-      z,
-    });
-    addMesh(root, new THREE.IcosahedronGeometry(0.5, 0), toon('#55d685'), {
+    plant(
+      addMesh(root, new THREE.IcosahedronGeometry(0.75, 0), finish(toon('#3fbf6e'), 'hidden'), {
+        x,
+        y: 1.4,
+        z,
+      }),
+      'potted',
+      0.65, // it grows from the top of the pot
+    );
+    addMesh(root, new THREE.IcosahedronGeometry(0.5, 0), finish(toon('#55d685'), 'hidden'), {
       x: x + 0.2,
       y: 2.0,
       z: z - 0.1,

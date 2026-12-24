@@ -15,6 +15,7 @@ import {
   type Stairs,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
+import { finish } from '../style/finish';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { ceilingMaterial, facadeTexture, loungeWallpaper, wallMaterials } from './wallpaper';
 
@@ -81,7 +82,7 @@ export function addUpperFloor(
     },
     [W / 2.5, D / 2.5],
   );
-  const top = noOutline(toon('#ffffff', { map: carpet }));
+  const top = noOutline(finish(toon('#ffffff', { map: carpet }), 'carpet'));
   const edge = toon(PALETTE.woodDark);
   // Holes reach the back wall, so the slab doesn't cover the stairwell behind the bounds.
   const holes = floor.holes.map((h) => ({ ...h, minZ: h.minZ <= minZ ? back : h.minZ }));
@@ -130,11 +131,15 @@ export function addUpperFloor(
   }
 
   // Walls: deep teal with gold stripes.
-  const wallMat = noOutline(toon('#ffffff', { map: loungeWallpaper([W / 2.4, 2]) }));
+  const wallMat = noOutline(
+    finish(toon('#ffffff', { map: loungeWallpaper([W / 2.4, 2]) }), 'wallpaper'),
+  );
   const H = UPPER_WALL_HEIGHT;
   // The building's stucco outside, at the same scale as downstairs.
   const outside = (length: number) =>
-    noOutline(toon('#ffffff', { map: facadeTexture([length / 6, H / STOREY_HEIGHT]) }));
+    noOutline(
+      finish(toon('#ffffff', { map: facadeTexture([length / 6, H / STOREY_HEIGHT]) }), 'stucco'),
+    );
   const walls = [
     addMesh(g, new THREE.BoxGeometry(W + 0.5, H, 0.5), wallMaterials(outside(W), wallMat, '+z'), {
       x: cx,
@@ -229,7 +234,10 @@ export function addUpperFloor(
  * gaps in the front wall, out over the sidewalk; a railing round its three open
  * sides, and potted palms at the ends.
  */
-function addBalcony(g: THREE.Group, b: Balcony, slabFront: number): void {
+function addBalcony(floor: THREE.Group, b: Balcony, slabFront: number): void {
+  const g = new THREE.Group();
+  g.name = 'balcony';
+  floor.add(g);
   const x0 = b.minX - 0.6;
   const x1 = b.maxX + 0.6;
   const z0 = slabFront;
@@ -347,7 +355,7 @@ export function addStairs(g: THREE.Group, layout: AreaLayout, s: Stairs): void {
   const acrossMax = s.axis === 'x' ? s.maxZ : s.maxX;
   const width = acrossMax - acrossMin;
   const mid = (acrossMin + acrossMax) / 2;
-  const tread = noOutline(toon(PALETTE.velvet));
+  const tread = noOutline(finish(toon(PALETTE.velvet), 'carpet'));
   const riser = toon(PALETTE.woodDark);
   const nosing = toon(PALETTE.gold);
   for (let i = 0; i < steps; i++) {

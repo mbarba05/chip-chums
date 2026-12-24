@@ -49,6 +49,8 @@ import { Input } from './engine/input';
 import { OrbitCamera, reachInBox, type CameraShot } from './engine/orbitCamera';
 import { DrunkPass } from './engine/drunkPass';
 import { createRenderer } from './engine/renderer';
+import { RealLook } from './world/realLook';
+import { SlowWatch, pickedHigh, savePicked } from './engine/graphicsLogic';
 import { WallFader } from './engine/wallFader';
 import { DrinkHud } from './drinks/drinkHud';
 import {
@@ -117,9 +119,12 @@ const SEND_RATE = 15;
 const sitLift = (height: number) => height - 0.53;
 /** The casino's front wall: past it, you're out on the street. */
 const CASINO_FLOOR_EDGE = 14.2;
+/** Out of doors: in front of the casino, behind it (Chip Downs), or past either wing. */
+const underTheSky = (at: { x: number; z: number }) =>
+  at.z > CASINO_FLOOR_EDGE || at.z < CASINO_BACK || at.x < -47.5 || at.x > 41.5;
 
 const HINT =
-  'WASD walk · Shift sprint · Space jump · drag to look · scroll to zoom · E interact · F slap · M map · Enter chat · 1–6 emotes';
+  'WASD walk · Shift sprint · Space jump · drag to look · scroll to zoom · E interact · F slap · M map · G old/new look · Enter chat · 1–6 emotes';
 const PERCHED_HINT = 'Esc or WASD to stand up · drag to look · Enter chat · 1–6 emotes';
 /** How often to re-sync the server clock while in a lobby. */
 const PING_INTERVAL_MS = 10_000;
@@ -164,6 +169,8 @@ export class Game {
   private readonly orbit: OrbitCamera;
   /** Fades the front wall while it's between the camera and you. */
   private readonly fader = new WallFader();
+  private readonly slowWatch = new SlowWatch();
+  private lastFrameAt = 0;
   private readonly player: PlayerController;
   private readonly remotes: RemotePlayers;
   private readonly townsfolk: Townsfolk;
@@ -188,6 +195,8 @@ export class Game {
   private readonly drinks: Drinks;
   private readonly drinkHud: DrinkHud;
   private readonly drunkPass: DrunkPass;
+  /** The realistic look being tried out on the casino's block (G switches it). */
+  private readonly real: RealLook;
   private effectSetting: EffectSetting = loadEffectSetting();
   /** Was the player at the cashier last frame (so the attendant waves once per visit)? */
   private atCashier = false;
@@ -272,7 +281,10 @@ export class Game {
     this.scene.fog = new THREE.Fog('#1a1026', 35, 70);
     this.casino = buildCasino(CASINO_FLOOR);
     this.scene.add(this.casino.root);
+    // Before the fader, so the new look's walls fade too.
+    this.real = new RealLook(this.renderer, this.scene, this.camera, this.casino);
     for (const piece of this.casino.outside?.fadeables ?? []) this.fader.add(piece);
+    this.real.start();
 
     this.input = new Input(this.renderer.domElement);
     this.orbit = new OrbitCamera(this.camera, this.casino.cameraBlockers);
@@ -299,7 +311,15 @@ export class Game {
       },
       () => this.settingsPanel.toggle(),
     );
-    this.settingsPanel = new SettingsPanel(uiEl);
+    this.settingsPanel = new SettingsPanel(uiEl, (graphics) => {
+      // Let the keys go back to walking, not to changing the choice.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      savePicked(graphics);
+      void this.real.choose(graphics);
+    });
+    const showGraphics = () => this.settingsPanel.showGraphics(this.real.chosen, this.real.waiting);
+    this.real.onChange = showGraphics;
+    showGraphics();
     this.townMap = new TownMap(uiEl);
     sound.install();
     this.cashierPanel = new CashierPanel(
@@ -371,6 +391,7 @@ export class Game {
       now: () => this.clock.now(),
       // The orbit camera sits behind, looking forward: we look the opposite way it sits.
       look: () => ({ yaw: this.orbit.state.yaw + Math.PI, pitch: -this.orbit.state.pitch }),
+      tellPosition: () => this.sendPosition(),
       feet: () => this.player.rig.root.position,
       send: (message) => this.conn?.send(message),
     });
@@ -1427,7 +1448,20 @@ export class Game {
 
   // ---------------------------------------------------------------- per frame
 
+  /** Running slowly on High? Go down to Low, unless they picked High themselves. */
+  private watchSpeed(timestamp: number): void {
+    const ms = timestamp - this.lastFrameAt;
+    this.lastFrameAt = timestamp;
+    const { real } = this;
+    if (!this.lobby || !real.on || real.waiting || real.chosen !== 'high')
+      return this.slowWatch.reset();
+    if (!this.slowWatch.add(ms) || pickedHigh()) return;
+    void real.choose('low');
+    toast(this.ui, 'Running slowly, so graphics are now on Low · change it in ⚙️ Settings', 6000);
+  }
+
   private frame(timestamp: number): void {
+    this.watchSpeed(timestamp);
     this.timer.update(timestamp);
     const dt = Math.min(this.timer.getDelta(), 0.05);
     const time = this.timer.getElapsed();
@@ -1551,6 +1585,20 @@ export class Game {
       const rig = this.townsfolk.find(id)?.rig;
       if (rig) this.knockouts.apply(id, rig, time);
     }
+    if (inLobby && this.input.wasPressed('KeyG')) {
+      this.real.toggle();
+      toast(
+        this.ui,
+        this.real.chosen === 'cartoon'
+          ? 'Old look · G for the new one'
+          : this.real.waiting
+            ? 'New look coming up…'
+            : 'New look on · G for the old one',
+      );
+    }
+    this.cars.fleet.setRealIfChanged(this.real.on);
+    this.races.setReal(this.real.on);
+    this.real.update(dt, underTheSky(focus), this.camera.position, focus);
     this.casino.followShadow(focus);
     this.casino.update(time, dt);
     this.drinks.update(time);
@@ -1569,7 +1617,12 @@ export class Game {
       { x: focus.x, z: focus.z, level: this.player.level },
       inLobby && focus.z > CASINO_FLOOR_EDGE,
     );
-    this.drunkPass.render(() => this.outline.render(this.scene, this.camera), time);
+    if (this.real.on && !this.drunkPass.active) this.real.render();
+    else
+      this.drunkPass.render(
+        () => (this.real.on ? this.real.picture() : this.outline.render(this.scene, this.camera)),
+        time,
+      );
     this.input.endFrame();
   }
 
@@ -1669,6 +1722,7 @@ export class Game {
       return;
     }
     // At the range: shooting, nothing else (Esc to stop early).
+    this.paint.restingFov = this.range.fov;
     this.paint.frame(dt, this.timer.getElapsed());
     // Paintball: in first person, with shooter controls (see paintballClient.ts).
     if (this.paint.playing) {
@@ -1702,7 +1756,7 @@ export class Game {
       this.prompt.show(undefined);
       this.player.rig.root.visible = false;
       this.orbit.setShot(this.range.shot());
-      if (this.input.wasPressed('Escape')) conn.send({ type: 'rangeDone' });
+      if (this.input.wasPressed('Escape') && this.range.escape()) conn.send({ type: 'rangeDone' });
       return;
     }
     const free = this.interactions.filter(
@@ -1845,13 +1899,17 @@ export class Game {
     this.sendTimer += dt;
     if (this.sendTimer >= 1 / SEND_RATE) {
       this.sendTimer = 0;
-      const { x, z, rotY } = this.player;
-      const last = this.lastSent;
-      if (x !== last.x || z !== last.z || Math.abs(rotY - last.rotY) > 0.01) {
-        conn.send({ type: 'move', x, z, rotY, seq: ++this.seq });
-        this.lastSent = { x, z, rotY };
-      }
+      this.sendPosition();
     }
+  }
+
+  /** Tell the server where we are, if that's changed. */
+  private sendPosition(): void {
+    const { x, z, rotY } = this.player;
+    const last = this.lastSent;
+    if (x === last.x && z === last.z && Math.abs(rotY - last.rotY) <= 0.01) return;
+    this.conn?.send({ type: 'move', x, z, rotY, seq: ++this.seq });
+    this.lastSent = { x, z, rotY };
   }
 }
 

@@ -148,6 +148,62 @@ describe('paintball', () => {
     expect(a.received('paintSplat')).toHaveLength(0);
   });
 
+  it('counts a ball aimed where you saw them, if they were just there', () => {
+    const a = player('Ann');
+    const b = player('Ben');
+    noBots();
+    unsafe();
+    const id = b.session.id;
+    const [x, z] = [PAINT_FIELD.minX + 2, PAINT_FIELD.minZ + 2];
+    Object.assign(a.session, { x, z });
+    // Ben runs across, 8 m off, and is 1.2 m past where Ann's screen has him.
+    for (let i = 0; i <= 6; i++) {
+      Object.assign(b.session, { x: x + i * 0.4, z: z + 8 });
+      time += 66;
+      server.tick();
+    }
+    const saw = { x: x + 1.2, z: z + 8 };
+    const yaw = Math.atan2(saw.x - x, 8);
+    a.send({ type: 'paintShot', yaw: Math.atan2(0.4, 8) });
+    expect(a.last('paintSplat')!.hit).toBeNull();
+    // Somewhere he never was isn't believed.
+    time += PAINT_FIRE_MS;
+    a.send({ type: 'paintShot', yaw: -0.3, seen: [{ id, x: x - 2.5, z: z + 8 }] });
+    expect(a.last('paintSplat')!.hit).toBeNull();
+    time += PAINT_FIRE_MS;
+    a.send({ type: 'paintShot', yaw, seen: [{ id, ...saw }] });
+    expect(a.last('paintSplat')!.hit).toBe(id);
+  });
+
+  it('takes every shot of a held trigger, though some arrive a little early', () => {
+    const a = player('Ann');
+    noBots();
+    a.clear();
+    for (const late of [0, 60, -40, 30, 0, 50, -50, 0]) {
+      time += PAINT_FIRE_MS + late - 30 * Number(late > 50);
+      a.send({ type: 'paintShot', yaw: 0 });
+    }
+    expect(a.received('paintSplat')).toHaveLength(8);
+    // But no faster than that for long.
+    a.clear();
+    for (let t = 0; t < 2800; t += 100) {
+      time += 100;
+      a.send({ type: 'paintShot', yaw: 0 });
+    }
+    expect(a.received('paintSplat').length).toBeLessThanOrEqual(11);
+  });
+
+  it('says so when a ball bursts on someone who is still safe', () => {
+    const a = player('Ann');
+    const b = player('Ben');
+    noBots();
+    Object.assign(a.session, { x: PAINT_FIELD.minX + 2, z: PAINT_FIELD.minZ + 2 });
+    Object.assign(b.session, { x: PAINT_FIELD.minX + 2, z: PAINT_FIELD.minZ + 8 });
+    a.send({ type: 'paintShot', yaw: 0 });
+    expect(a.last('paintSplat')).toMatchObject({ hit: null, safe: b.session.id });
+    expect(fighters().get(a.session.id)!.score).toBe(0);
+  });
+
   it('pays for tags, and a bonus to the winner, when time runs out', () => {
     const a = player('Ann');
     const b = player('Ben');

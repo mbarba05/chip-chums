@@ -11,7 +11,7 @@
  *
  * Tags pay a little cash each; the match's top scorer gets a bonus on top.
  */
-import { PAINT_COVER, PAINT_DESK, PAINT_FIELD, type Circle } from './layout';
+import { PAINT_COVER, PAINT_DESK, PAINT_FIELD, type Circle, type PaintCover } from './layout';
 
 /** What signing up costs. */
 export const PAINT_FEE = 10;
@@ -21,14 +21,16 @@ export const PAINT_MATCH_MS = 120_000;
 export const PAINT_OUT_MS = 3000;
 /** Just back in: can't be tagged yet. */
 export const PAINT_SAFE_MS = 2000;
-/** How far a paint ball flies. */
-export const PAINT_RANGE = 30;
+/** How far a paint ball flies: right across the field, corner to corner. */
+export const PAINT_RANGE = 100;
 /** How fast it flies (m/s): for drawing it; the server settles hits at once. */
-export const PAINT_SPEED = 45;
-/** How near a ball must pass a critter's middle to splat them. */
-export const PAINT_HIT_RADIUS = 0.6;
+export const PAINT_SPEED = 90;
+/** How near a ball must pass a critter's middle to splat them: as wide as they're drawn. */
+export const PAINT_HIT_RADIUS = 0.65;
 /** Fastest you can fire. */
 export const PAINT_FIRE_MS = 280;
+/** A shot may reach the server this much early: they don't all take as long to get there. */
+export const PAINT_FIRE_EARLY_MS = 120;
 /** Fighters on the field: bots make up the numbers. */
 export const PAINT_FIGHTERS = 6;
 /** Cash for each tag, and the match winner's bonus. */
@@ -103,14 +105,56 @@ function rayCircle(from: Point, dir: Point, c: Circle, r = c.r): number | null {
   return t >= 0 ? t : along >= 0 ? 0 : null;
 }
 
+/**
+ * How far along a ball first touches an upright post `tall` high: its side, or its top on the
+ * way down. The ball starts `eye` up and climbs `climb` for each meter across.
+ */
+function rayPost(
+  from: Point,
+  dir: Point,
+  c: Circle,
+  tall: number,
+  eye: number,
+  climb: number,
+): number | null {
+  const near = rayCircle(from, dir, c);
+  if (near === null) return null;
+  if (eye + climb * near <= tall) return near;
+  if (climb >= 0) return null;
+  // Too high as it gets there, but coming down: does it land on top before it's past?
+  const along = (c.x - from.x) * dir.x + (c.z - from.z) * dir.z;
+  const down = (tall - eye) / climb;
+  return down <= 2 * along - near ? down : null;
+}
+
+/** The same for a cone narrowing to a point `tip` up: stepped along, a few cm at a time. */
+function rayCone(
+  from: Point,
+  dir: Point,
+  c: Circle,
+  tip: number,
+  yAt: (t: number) => number,
+): number | null {
+  const near = rayCircle(from, dir, c);
+  if (near === null) return null;
+  for (let t = near; t <= near + 2 * c.r; t += 0.04) {
+    const r = c.r * (1 - yAt(t) / tip);
+    if (r > 0 && Math.hypot(from.x + dir.x * t - c.x, from.z + dir.z * t - c.z) <= r) return t;
+  }
+  return null;
+}
+
 /** Crouched, you're a smaller target. */
-export const PAINT_CROUCH_RADIUS = 0.4;
-/** Where a ball leaves from (your eyes: the crosshair), standing and crouched. */
-export const PAINT_EYE = 1.55;
-export const PAINT_EYE_CROUCHED = 0.95;
-/** How tall a player is to a ball, standing and crouched (and the middle, to aim at). */
-export const PAINT_BODY = 1.85;
-export const PAINT_BODY_CROUCHED = 1.2;
+export const PAINT_CROUCH_RADIUS = 0.6;
+/**
+ * Where a ball leaves from (your eyes: the crosshair), standing and crouched: as high as a
+ * critter's eyes are drawn, and crouched, just over the low walls.
+ */
+export const PAINT_EYE = 2.05;
+export const PAINT_EYE_CROUCHED = 1.6;
+/** How tall a player is to a ball, standing and crouched: the top of the head, ears not counted. */
+export const PAINT_BODY = 2.35;
+export const PAINT_BODY_CROUCHED = 2;
 /** How far up or down you can fire (radians). */
 export const PAINT_MAX_PITCH = 1.45;
 
@@ -128,7 +172,7 @@ export function paintRay(
   from: Point,
   yaw: number,
   targets: ReadonlyArray<Point & { id: string; crouched?: boolean }>,
-  cover: ReadonlyArray<Circle & { h?: number }> = PAINT_COVER,
+  cover: ReadonlyArray<Circle & Partial<PaintCover>> = PAINT_COVER,
   pitch = 0,
   eye = PAINT_EYE,
 ): { hit: string | null; end: Point; endY: number } {
@@ -151,16 +195,17 @@ export function paintRay(
   for (const e of edges) if (e >= 0) best = Math.min(best, e);
   // Bunkers, unless it's high enough to clear them where it gets there.
   for (const c of cover) {
-    const t = rayCircle(from, dir, c);
-    if (t !== null && t < best && yAt(t) <= (c.h ?? Infinity)) best = t;
+    const t = c.tip
+      ? rayCone(from, dir, c, c.tip, yAt)
+      : rayPost(from, dir, c, c.h ?? Infinity, eye, climb);
+    if (t !== null && t < best) best = t;
   }
   let hit: string | null = null;
   for (const target of targets) {
     const r = target.crouched ? PAINT_CROUCH_RADIUS : PAINT_HIT_RADIUS;
-    const t = rayCircle(from, dir, { x: target.x, z: target.z, r });
+    const tall = target.crouched ? PAINT_BODY_CROUCHED : PAINT_BODY;
+    const t = rayPost(from, dir, { x: target.x, z: target.z, r }, tall, eye, climb);
     if (t === null || t >= best) continue;
-    const y = yAt(t);
-    if (y < 0 || y > (target.crouched ? PAINT_BODY_CROUCHED : PAINT_BODY)) continue;
     best = t;
     hit = target.id;
   }

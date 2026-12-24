@@ -311,7 +311,9 @@ export class GymClient {
     // On our back along the bench, head at the rack, shoulders under the bar.
     rig.root.position.set(e.x, BENCH_BACK_Y, e.z - 0.45 + SHOULDER_HEIGHT);
     rig.root.rotation.set(-Math.PI / 2, 0, 0);
-    for (const leg of rig.legs) leg.rotation.set(-0.4, 0, 0);
+    // Feet down either side of the end of the bench.
+    rig.legs.forEach((leg, i) => leg.rotation.set(0.1, 0, (i ? 1 : -1) * 0.25));
+    for (const knee of rig.knees) knee.rotation.x = 1.2;
     // How far the arms are bent (0 locked out, 1 bar on the chest).
     let bend = 0;
     const m = this.motion.get(e.id);
@@ -328,8 +330,10 @@ export class GymClient {
     }
     bend = Math.min(1, Math.max(0, bend));
     for (const [i, arm] of rig.arms.entries()) {
-      arm.rotation.set(-Math.PI / 2, 0, (i ? 1 : -1) * 0.12);
-      arm.scale.y = 1 - bend * 0.5;
+      // The elbow drops as the bar comes down, so the paw stays under it.
+      const drop = Math.acos(1 - bend * 0.5);
+      arm.rotation.set(-Math.PI / 2 + drop, 0, (i ? 1 : -1) * 0.12);
+      rig.elbows[i]!.rotation.x = -2 * drop;
     }
     const reach = ARM_REACH * (1 - bend * 0.5);
     this.barbell.position.set(e.x, BENCH_BACK_Y + reach + 0.05, e.z - 0.45);
@@ -346,15 +350,18 @@ export class GymClient {
     }
     for (const [i, arm] of rig.arms.entries()) {
       // The guard: paws up in front of the chin.
-      let x = -1.25;
+      let x = -0.75;
+      let elbow = -1.5;
       let z = (i ? -1 : 1) * 0.35;
       if (m && m.paw === i && time - m.at < PUNCH_SECONDS) {
         // Straight out and back.
         const k = Math.sin(((time - m.at) / PUNCH_SECONDS) * Math.PI);
-        x = -1.25 - 0.4 * k;
+        x = -0.75 - 0.85 * k;
+        elbow = -1.5 * (1 - k);
         z *= 1 - k;
       }
       arm.rotation.set(x, 0, z);
+      rig.elbows[i]!.rotation.x = elbow;
     }
   }
 
@@ -364,7 +371,6 @@ export class GymClient {
     this.posed.delete(spotId);
     if (!rig) return;
     rig.root.rotation.x = 0;
-    for (const arm of rig.arms) arm.scale.y = 1;
     for (const leg of rig.legs) leg.rotation.set(0, 0, 0);
     if (GYM_EQUIPMENT.find((e) => e.id === spotId)?.station === 'bench') this.rackBar();
   }

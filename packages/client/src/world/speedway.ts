@@ -38,6 +38,7 @@ import {
   onSpeedwayRoad,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
+import { finish, plant } from '../style/finish';
 import { mergeStatic } from '../style/merge';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 
@@ -324,7 +325,7 @@ function addTrack(g: THREE.Group, track: RaceTrack): void {
       track,
       -track.width / 2,
       track.width / 2,
-      noOutline(toon('#ffffff', { map: tex })),
+      noOutline(finish(toon('#ffffff', { map: tex }), asphalt ? 'road' : 'dirt')),
       0.06,
       1 / 6,
     ),
@@ -583,8 +584,8 @@ function addBank(g: THREE.Group, stand: Grandstand): void {
   const bark = toon('#7a4a2a');
   const cut = toon('#e0b77a');
   const stone = toon('#9c97ad');
-  const leaf = toon('#3fbf6e');
-  const dark = toon('#2f9a57');
+  const leaf = finish(toon('#3fbf6e'), 'hidden');
+  const dark = finish(toon('#2f9a57'), 'hidden');
   const turn = stand.faces === 'east' ? Math.PI / 2 : 0;
   const length = stand.to - stand.from;
   // A box laid along the stand: `along` x `back` in the stand's terms.
@@ -684,10 +685,13 @@ function addBank(g: THREE.Group, stand: Grandstand): void {
     for (let row = 0; row < stand.rows; row++) {
       const at = standWorld(stand, end, (row + 0.5) * run);
       if (crownOnRoad(at, 0.9)) continue;
-      addMesh(g, new THREE.IcosahedronGeometry(0.8 + 0.15 * (row % 2), 0), row % 2 ? dark : leaf, {
-        ...at,
-        y: terrainHeight(at.x, at.z) + (row + 1) * rise * 0.6,
-      });
+      const bush = addMesh(
+        g,
+        new THREE.IcosahedronGeometry(0.8 + 0.15 * (row % 2), 0),
+        row % 2 ? dark : leaf,
+        { ...at, y: terrainHeight(at.x, at.z) + (row + 1) * rise * 0.6 },
+      );
+      plant(bush, 'bush', 0.6);
     }
   const backAt = stand.rows * run + BANK_SLOPE + 1.2;
   for (let a = stand.from + 1.5; a <= stand.to - 1; a += 5.5) {
@@ -695,10 +699,13 @@ function addBank(g: THREE.Group, stand: Grandstand): void {
     // Not where a road runs behind the stand: keep the whole crown off it.
     if (crownOnRoad(at, 2.6)) continue;
     const y0 = terrainHeight(at.x, at.z);
-    addMesh(g, new THREE.CylinderGeometry(0.3, 0.42, 3.4, 8), toon(PALETTE.woodDark), {
-      ...at,
-      y: y0 + 1.7,
-    });
+    const trunk = addMesh(
+      g,
+      new THREE.CylinderGeometry(0.3, 0.42, 3.4, 8),
+      finish(toon(PALETTE.woodDark), 'hidden'),
+      { ...at, y: y0 + 1.7 },
+    );
+    plant(trunk, 'tree', 1.7);
     addMesh(g, new THREE.IcosahedronGeometry(2.3, 0), leaf, { ...at, y: y0 + 4.4 });
     addMesh(g, new THREE.IcosahedronGeometry(1.4, 0), dark, {
       x: at.x + 0.6,
@@ -734,6 +741,7 @@ function addGantry(g: THREE.Group, track: RaceTrack): Gantry {
   const reds: THREE.MeshBasicMaterial[] = [];
   for (let i = 0; i < 3; i++) {
     const m = new THREE.MeshBasicMaterial({ color: '#3a1010' });
+    m.userData.live = true;
     reds.push(m);
     for (const face of [-0.31, 0.31])
       addMesh(gantry, new THREE.CircleGeometry(0.28, 16), noOutline(m), {
@@ -743,6 +751,7 @@ function addGantry(g: THREE.Group, track: RaceTrack): Gantry {
       }).rotation.y = face < 0 ? Math.PI : 0;
   }
   const green = new THREE.MeshBasicMaterial({ color: '#103a18' });
+  green.userData.live = true;
   for (const face of [-0.31, 0.31])
     addMesh(gantry, new THREE.CircleGeometry(0.28, 16), noOutline(green), {
       x: 1.6,

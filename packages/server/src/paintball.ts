@@ -14,6 +14,7 @@ import {
   PAINT_FEE,
   PAINT_FIELD,
   PAINT_FIGHTERS,
+  PAINT_FIRE_EARLY_MS,
   PAINT_FIRE_MS,
   PAINT_HIT_RADIUS,
   PAINT_EYE,
@@ -54,6 +55,13 @@ const BOT_SIGHT = 26;
 const WALK_CLEAR = 0.7;
 const WALK_COVER = PAINT_COVER.map((c) => ({ ...c, r: c.r + WALK_CLEAR }));
 
+/**
+ * How far back (ms) a shooter's screen may be, and how far (m) from where someone really was
+ * they may have been drawn (moves are smoothed): any more and it's not believed.
+ */
+const SEEN_MS = 700;
+const SEEN_SLACK = 0.4;
+
 const random = () => randomInt(1_000_000) / 1_000_000;
 
 interface Fighter {
@@ -68,7 +76,10 @@ interface Fighter {
   safeUntil: number;
   /** Not yet put back on the field after being out. */
   waiting: boolean;
-  lastShotAt: number;
+  /** Players only: when the next shot is due. */
+  shotDueAt: number;
+  /** Where they've been lately. */
+  trail: Array<{ at: number; x: number; z: number }>;
   /** Bots only: where they are and are heading, and when they next think of firing. */
   x: number;
   z: number;
@@ -181,13 +192,19 @@ export class PaintballArena {
   }
 
   /** A player fires. */
-  shoot(session: Session, yaw: number, pitch = 0): void {
+  shoot(
+    session: Session,
+    yaw: number,
+    pitch = 0,
+    seen: ReadonlyArray<{ id: string; x: number; z: number }> = [],
+  ): void {
     const m = this.match;
     const f = m?.fighters.get(session.id);
     const now = this.host.now();
-    if (!m || !f || now < f.outUntil || now - f.lastShotAt < PAINT_FIRE_MS) return;
-    f.lastShotAt = now;
-    this.fire(f, { x: session.x, z: session.z }, yaw, now, pitch);
+    if (!m || !f || now < f.outUntil || now < f.shotDueAt - PAINT_FIRE_EARLY_MS) return;
+    // The next is due a full wait after this one was, so arriving early gains nothing.
+    f.shotDueAt = Math.max(now, f.shotDueAt) + PAINT_FIRE_MS;
+    this.fire(f, { x: session.x, z: session.z }, yaw, now, pitch, seen);
   }
 
   tick(now: number): void {
@@ -202,6 +219,8 @@ export class PaintballArena {
       }
       if (f.waiting && now >= f.outUntil) this.respawn(f, session, now, null);
       if (f.bot && !f.waiting) this.thinkBot(f, now);
+      f.trail.push({ at: now, ...this.where(f) });
+      while (now - f.trail[0]!.at > SEEN_MS) f.trail.shift();
     }
     // The bots' places, every other tick.
     if (++this.ticks % 2 === 0) {
@@ -233,7 +252,8 @@ export class PaintballArena {
       outUntil: 0,
       safeUntil: 0,
       waiting: false,
-      lastShotAt: 0,
+      shotDueAt: 0,
+      trail: [],
       x: 0,
       z: 0,
       rotY: 0,
@@ -276,6 +296,7 @@ export class PaintballArena {
         : Math.min(99, ...others.map((o) => Math.hypot(p.x - o.x, p.z - o.z)));
     const spot = [...PAINT_SPAWNS].sort((a, b) => score(b) - score(a))[random() < 0.7 ? 0 : 1]!;
     f.waiting = false;
+    f.trail = [];
     f.safeUntil = now + PAINT_SAFE_MS;
     f.goal = null;
     f.pauseUntil = now + 400;
@@ -298,6 +319,22 @@ export class PaintballArena {
     return s ? { x: s.x, z: s.z } : { x: f.x, z: f.z };
   }
 
+  /**
+   * Where a shooter saw them, if they really were about there a moment ago: what you see on
+   * screen is always slightly out of date, and aiming true at that should count.
+   */
+  private seenAt(
+    f: Fighter,
+    seen: ReadonlyArray<{ id: string; x: number; z: number }>,
+  ): { x: number; z: number } {
+    const now = this.where(f);
+    const said = seen.find((s) => s.id === f.id);
+    if (!said) return now;
+    const path = [...f.trail, now];
+    const near = path.some((p, i) => offPath(said, path[i - 1] ?? p, p) <= SEEN_SLACK);
+    return near ? { x: said.x, z: said.z } : now;
+  }
+
   /** A ball from `from` heading `yaw`: who (if anyone) it tags. */
   private fire(
     f: Fighter,
@@ -305,13 +342,17 @@ export class PaintballArena {
     yaw: number,
     now: number,
     pitch: number,
+    seen: ReadonlyArray<{ id: string; x: number; z: number }> = [],
   ): void {
     const m = this.match!;
     const targets = [...m.fighters.values()]
-      .filter((o) => o !== f && !o.waiting && now >= o.safeUntil)
-      .map((o) => ({ id: o.id, crouched: o.crouched, ...this.where(o) }));
+      .filter((o) => o !== f && !o.waiting)
+      .map((o) => ({ id: o.id, crouched: o.crouched, ...this.seenAt(o, seen) }));
     const eye = f.crouched ? PAINT_EYE_CROUCHED : PAINT_EYE;
-    const { hit, end, endY } = paintRay(from, yaw, targets, undefined, pitch, eye);
+    const { hit: struck, end, endY } = paintRay(from, yaw, targets, undefined, pitch, eye);
+    // Just back in, they can't be tagged yet: it bursts on them, but doesn't count.
+    const safe = struck !== null && now < m.fighters.get(struck)!.safeUntil;
+    const hit = safe ? null : struck;
     this.lobby.broadcast({
       type: 'paintSplat',
       by: f.id,
@@ -320,6 +361,7 @@ export class PaintballArena {
       fromY: eye,
       toY: endY,
       hit,
+      ...(safe ? { safe: struck } : {}),
     });
     const victim = hit ? m.fighters.get(hit) : undefined;
     if (!victim) return;
@@ -407,7 +449,6 @@ export class PaintballArena {
         const wide = Math.atan2(PAINT_HIT_RADIUS + 0.5, d) + random() * 0.12;
         const wobble = onTarget ? 0 : wide * (random() < 0.5 ? -1 : 1);
         f.rotY = exact + wobble;
-        f.lastShotAt = now;
         // Aimed at their middle (standing up to fire, from a bot's own eyes).
         const pitch = pitchAt(d, PAINT_EYE, !!seen.o.crouched);
         this.fire(f, { x: f.x, z: f.z }, f.rotY, now, pitch);
@@ -465,6 +506,19 @@ export class PaintballArena {
     }
     return null;
   }
+}
+
+/** How far a point is from the straight line between two others. */
+function offPath(
+  p: { x: number; z: number },
+  a: { x: number; z: number },
+  b: { x: number; z: number },
+): number {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const long = dx * dx + dz * dz;
+  const t = long ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / long)) : 0;
+  return Math.hypot(p.x - a.x - dx * t, p.z - a.z - dz * t);
 }
 
 const round = (n: number) => Math.round(n * 100) / 100;

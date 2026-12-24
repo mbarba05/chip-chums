@@ -223,6 +223,11 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
     yaw: z.number().min(-20).max(20),
     /** Up (+) or down (−) the ball goes, in radians (level when left out). */
     pitch: z.number().min(-1.6).max(1.6).optional(),
+    /** Where the others were on the shooter's screen: a little behind where they are by now. */
+    seen: z
+      .array(z.object({ id: z.string().max(64), x: finite, z: finite }))
+      .max(16)
+      .optional(),
   }),
   /** Crouching down (behind a bunker), or standing back up. */
   z.object({ type: z.literal('paintCrouch'), on: z.boolean() }),
@@ -572,6 +577,8 @@ export type ServerMessage =
       fromY: number;
       toY: number;
       hit: string | null;
+      /** Who it burst on without counting: just back in, and safe for a moment. */
+      safe?: string | null;
     }
   /** Back in after a tag, here (or, joining, put on the field). */
   | { type: 'paintRespawn'; id: string; x: number; z: number }

@@ -1,8 +1,9 @@
 /**
- * Shooting a round at Chip Range (see the shared range.ts). The camera stands behind your
- * lane looking downrange; a crosshair follows the mouse and a click fires. Targets flip up
+ * Shooting a round at Chip Range (see the shared range.ts). You stand at your lane looking
+ * downrange, with paintball's controls: the mouse looks round, left fires, and holding right
+ * aims down the sights (zoomed in, with a steadier hand). Targets flip up
  * and down on the round's schedule (from its seed, the same one the server checks hits
- * against), some sliding side to side. A toy blaster sits in the corner of the view and
+ * against), some sliding side to side. A pistol sits in the corner of the view and
  * kicks with every shot.
  */
 import * as THREE from 'three';
@@ -23,10 +24,18 @@ import {
 import { canvasTexture, noOutline, toon } from '../style/toon';
 import { sound } from '../audio/sound';
 import { h } from '../ui/dom';
+import { SIGHTS, buildPistol } from './guns';
 import type { CameraShot } from '../engine/orbitCamera';
 
 /** How high a target's middle stands. */
 const TARGET_HEIGHT = 1.45;
+/** The field of view (degrees), from the hip and aiming down the sights. */
+const FOV_HIP = 50;
+const FOV_ADS = 24;
+/** How far you turn for each pixel the mouse moves (radians), from the hip. */
+const TURN = 0.0021;
+/** How far round, down and up you can look (radians). */
+const LOOK = { side: 0.5, down: -0.2, up: 0.3 };
 /** Your eye, behind the counter. */
 const EYE = { y: 2.05, back: 1.9 };
 
@@ -72,12 +81,19 @@ export class RangeClient {
   } | null = null;
   private readonly face = noOutline(toon('#ffffff', { map: bullseye() }));
   private readonly post = toon('#6b4a2f');
-  private readonly blaster = buildBlaster();
+  private readonly pistol = buildPistol();
+  private readonly blaster = this.pistol.group;
   private readonly ray = new THREE.Raycaster();
-  private aim = { x: 0, y: 0 };
+  /** Which way you're looking: round to the right, and up (radians). */
+  private look = { side: 0, up: 0 };
+  /** Holding the aim button, and how far into aiming (0–1, eased). */
+  private aimHeld = false;
+  private ads = 0;
+  /** When Esc last let go of the mouse (so that same Esc doesn't end the round too). */
+  private unlockedAt = 0;
   private kick = 0;
   private readonly hud = h('div', { className: 'range-hud', hidden: true });
-  private readonly cross = h('div', { className: 'range-cross', hidden: true });
+  private readonly cross = h('div', { className: 'range-cross paint-cross', hidden: true });
   private readonly card = h('div', { className: 'range-card', hidden: true });
   private cardUntil = 0;
 
@@ -91,13 +107,57 @@ export class RangeClient {
     ui.append(this.hud, this.cross, this.card);
     this.group.add(this.blaster);
     this.blaster.visible = false;
-    canvas.addEventListener('pointermove', (e) => {
-      this.aim = { x: e.clientX, y: e.clientY };
-      this.cross.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
+    canvas.addEventListener('mousemove', (e) => {
+      if (!this.active || !this.locked) return;
+      const turn = TURN * (this.fov / FOV_HIP);
+      const { clamp } = THREE.MathUtils;
+      this.look.side = clamp(this.look.side + e.movementX * turn, -LOOK.side, LOOK.side);
+      this.look.up = clamp(this.look.up - e.movementY * turn, LOOK.down, LOOK.up);
     });
-    canvas.addEventListener('pointerdown', (e) => {
-      if (e.button === 0 && this.active) this.fire(e.clientX, e.clientY);
+    // Mouse events, not pointer events: those don't report a second button going down.
+    canvas.addEventListener('mousedown', (e) => {
+      if (!this.active) return;
+      if (!this.locked) {
+        if (e.button === 0) this.grabMouse();
+        return;
+      }
+      if (e.button === 0) this.fire();
+      if (e.button === 2) this.aimHeld = true;
     });
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 2) this.aimHeld = false;
+    });
+    canvas.addEventListener('contextmenu', (e) => {
+      if (this.busy) e.preventDefault();
+    });
+    document.addEventListener('pointerlockchange', () => {
+      if (this.locked) return;
+      this.unlockedAt = performance.now();
+      this.aimHeld = false;
+    });
+  }
+
+  private get locked(): boolean {
+    return document.pointerLockElement === this.canvas;
+  }
+
+  private grabMouse(): void {
+    // Refused if you haven't just clicked or pressed something: then a click does it.
+    void Promise.resolve(this.canvas.requestPointerLock?.()).catch(() => {});
+  }
+
+  /** Esc: lets go of the mouse first; with it already free, true to end the round. */
+  escape(): boolean {
+    if (this.locked) {
+      document.exitPointerLock();
+      return false;
+    }
+    return performance.now() - this.unlockedAt > 400;
+  }
+
+  /** The camera's field of view, zoomed in while aiming. */
+  get fov(): number {
+    return FOV_HIP + (FOV_ADS - FOV_HIP) * this.ads;
   }
 
   get active(): boolean {
@@ -113,11 +173,16 @@ export class RangeClient {
   shot(): CameraShot | null {
     const r = this.round;
     if (!r) return null;
-    const k = this.kick;
-    return {
-      position: new THREE.Vector3(r.lane.x, EYE.y + k * 0.05, RANGE_LINE_Z + EYE.back),
-      lookAt: new THREE.Vector3(r.lane.x, 1.3 + k * 0.12, RANGE_LINE_Z - 20),
-    };
+    const { side, up } = this.look;
+    // Each shot throws your view up a touch, less when you're aiming.
+    const pitch = up + this.kick * 0.012 * (1 - this.ads * 0.6);
+    const position = new THREE.Vector3(r.lane.x, EYE.y, RANGE_LINE_Z + EYE.back);
+    const ahead = new THREE.Vector3(
+      Math.sin(side) * Math.cos(pitch),
+      Math.sin(pitch),
+      -Math.cos(side) * Math.cos(pitch),
+    );
+    return { position, lookAt: position.clone().add(ahead) };
   }
 
   start(lane: number, seed: number): void {
@@ -142,7 +207,8 @@ export class RangeClient {
     this.hud.hidden = false;
     this.cross.hidden = false;
     this.card.hidden = true;
-    this.canvas.style.cursor = 'none';
+    this.look = { side: 0, up: -0.03 };
+    this.grabMouse();
     sound.play('countdown');
   }
 
@@ -150,19 +216,15 @@ export class RangeClient {
     return this.round ? performance.now() - this.round.start : 0;
   }
 
-  private fire(px: number, py: number): void {
+  /** Fire through the crosshair, in the middle of the view. */
+  private fire(): void {
     const r = this.round!;
     if (r.shots >= RANGE_AMMO) return;
     const ms = this.ms;
     r.shots++;
     this.kick = 1;
     sound.play('shot');
-    const rect = this.canvas.getBoundingClientRect();
-    const ndc = new THREE.Vector2(
-      ((px - rect.left) / rect.width) * 2 - 1,
-      -((py - rect.top) / rect.height) * 2 + 1,
-    );
-    this.ray.setFromCamera(ndc, this.camera);
+    this.ray.setFromCamera(new THREE.Vector2(0, 0), this.camera);
     const live = r.targets.filter((s) => s.hitAt === null && targetUp(s.target, ms));
     const [hit] = this.ray.intersectObjects(
       live.map((s) => s.face),
@@ -181,7 +243,8 @@ export class RangeClient {
     r.score += points;
     this.send(ms, { id: shown.target.id, u, v });
     sound.play(points >= 10 ? 'go' : 'yourTurn');
-    this.popup(px, py, points);
+    const rect = this.canvas.getBoundingClientRect();
+    this.popup(rect.left + rect.width / 2, rect.top + rect.height / 2, points);
   }
 
   private popup(x: number, y: number, points: number): void {
@@ -200,6 +263,8 @@ export class RangeClient {
   frame(dt: number): boolean {
     const r = this.round;
     this.kick = Math.max(0, this.kick - dt * 9);
+    this.ads += ((this.active && this.aimHeld ? 1 : 0) - this.ads) * Math.min(1, dt * 14);
+    this.cross.classList.toggle('ads', this.ads > 0.5);
     if (!r) {
       if (!this.card.hidden && performance.now() > this.cardUntil) this.card.hidden = true;
       return false;
@@ -217,32 +282,30 @@ export class RangeClient {
     }
     this.placeBlaster();
     const left = Math.max(0, Math.ceil((RANGE_ROUND_MS - ms) / 1000));
-    this.hud.textContent = `⏱ ${left}s   ·   🔫 ${RANGE_AMMO - r.shots}   ·   ⭐ ${r.score}`;
+    this.hud.textContent = `⏱ ${left}s   ·   🔫 ${RANGE_AMMO - r.shots}   ·   ⭐ ${r.score}${
+      this.locked ? '' : '\nClick to play · Left fire · Right aim · Esc again to stop'
+    }`;
     const over = !r.over && (ms >= RANGE_ROUND_MS || r.shots >= RANGE_AMMO);
     if (over) r.over = true;
     return over;
   }
 
-  /** The toy blaster: low on the right of the view, pointing where you aim. */
+  /** The pistol: low on the right of the view, or up at your eye to aim down its sights. */
   private placeBlaster(): void {
     const cam = this.camera;
-    const rect = this.canvas.getBoundingClientRect();
-    const ndc = new THREE.Vector2(
-      ((this.aim.x - rect.left) / rect.width) * 2 - 1,
-      -((this.aim.y - rect.top) / rect.height) * 2 + 1,
-    );
-    this.ray.setFromCamera(ndc, cam);
     const forward = cam.getWorldDirection(new THREE.Vector3());
     const right = new THREE.Vector3().crossVectors(forward, cam.up).normalize();
     const down = new THREE.Vector3().crossVectors(right, forward).normalize().negate();
     const at = cam.position
       .clone()
-      .addScaledVector(forward, 0.75 - this.kick * 0.08)
-      .addScaledVector(right, 0.32)
-      .addScaledVector(down, 0.28);
+      .addScaledVector(forward, 0.5 - this.kick * 0.04)
+      .addScaledVector(right, 0.14 * (1 - this.ads))
+      .addScaledVector(down, 0.13 + (SIGHTS - 0.13) * this.ads);
     this.blaster.position.copy(at);
-    this.blaster.lookAt(at.clone().add(this.ray.ray.direction));
-    this.blaster.rotateX(this.kick * 0.25);
+    this.blaster.lookAt(at.clone().add(forward));
+    // The muzzle jumps, and the slide snaps back.
+    this.blaster.rotateX(-this.kick * (0.3 - 0.22 * this.ads));
+    this.pistol.slide.position.z = -0.045 * Math.max(0, this.kick * 2 - 1);
   }
 
   /** The server's settled up: show how it went, and put everything away. */
@@ -271,7 +334,8 @@ export class RangeClient {
     this.blaster.visible = false;
     this.hud.hidden = true;
     this.cross.hidden = true;
-    this.canvas.style.cursor = '';
+    this.aimHeld = false;
+    if (this.locked) document.exitPointerLock();
   }
 
   /** Someone else fired at the range: a bang from their lane. */
@@ -279,29 +343,4 @@ export class RangeClient {
     const at = RANGE_LANES[lane];
     if (at) sound.play('shot', { at: { x: at.x, z: at.z, level: 0 } });
   }
-}
-
-/** A chunky toy blaster: orange body, teal barrel, a little sight on top. */
-export function buildBlaster(): THREE.Group {
-  const g = new THREE.Group();
-  const body = toon('#ff8a3d');
-  const trim = toon('#3cc6c0');
-  const dark = toon('#2a1f3d');
-  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(x, y, z);
-    m.castShadow = false;
-    g.add(m);
-    return m;
-  };
-  // lookAt points -z at the target... the group's +z faces where it looks, so build along +z.
-  add(new THREE.BoxGeometry(0.09, 0.1, 0.26), body, 0, 0, 0);
-  const barrel = add(new THREE.CylinderGeometry(0.03, 0.035, 0.22, 12), trim, 0, 0.015, 0.22);
-  barrel.rotation.x = Math.PI / 2;
-  add(new THREE.BoxGeometry(0.06, 0.14, 0.07), dark, 0, -0.1, -0.07).rotation.x = -0.35;
-  add(new THREE.BoxGeometry(0.02, 0.03, 0.05), trim, 0, 0.065, 0.06);
-  g.traverse((o) => {
-    o.renderOrder = 10;
-  });
-  return g;
 }
