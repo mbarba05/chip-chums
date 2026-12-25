@@ -570,7 +570,8 @@ export class GameServer {
       case 'leaveAircraft':
       case 'crashAircraft':
       case 'chute':
-      case 'chuteDown': {
+      case 'chuteDown':
+      case 'jumpOff': {
         const lobby = this.lobbyOf(session);
         if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
         return this.airfieldFor(lobby).handle(session, message);

@@ -7,11 +7,12 @@
  * shops), your car, and the other players (in their cars, if they're driving one of their
  * own; nobody sees where yours is parked). A pin marks where you're headed: click the big
  * map to drop one (it clears when you get there), or a job can set one for you
- * (see setPin). Off the minimap's edge, the pin sits on the rim, pointing the way.
+ * (see setPin). The way there glows along the streets, and off the minimap's edge the waypoint
+ * waits on the rim, on the side it's on.
  */
 import { h } from './dom';
 import { MAP_COLORS, drawTownPicture, streetLabels } from './mapArt';
-import { badge, pinMark, viewCone, youMark } from './mapIcons';
+import { badge, viewCone, waypointMark, wayLine, youMark } from './mapIcons';
 import {
   BIG_ZOOM,
   LANDMARKS,
@@ -32,6 +33,7 @@ import {
   type Landmark,
   type Point,
 } from './mapLogic';
+import { routeTo } from './route';
 
 /** The minimap's size on screen (CSS pixels). */
 const MINI_SIZE = 212;
@@ -47,6 +49,8 @@ const HOVER_PX = 14;
 const REDRAW = 1 / 30;
 /** A pin you dropped yourself clears once you're this close to it (meters). */
 const ARRIVED = 6;
+/** Work out the way there again once you've gone this far (meters). */
+const REROUTE = 3;
 const FONT = '"Arial Rounded MT Bold", "Nunito", "Segoe UI", sans-serif';
 
 export interface MapPin extends Point {
@@ -168,9 +172,29 @@ export class TownMap {
     ];
   }
 
+  /** Up in the air: the way there is straight. */
+  flying = false;
+  private way: { points: Point[]; from: Point; flying: boolean } | null = null;
+
+  /** The way to the waypoint, from where you are. */
+  private route(): Point[] {
+    const { you } = this.last;
+    if (!this.pin) return [];
+    if (
+      !this.way ||
+      this.way.flying !== this.flying ||
+      Math.hypot(this.way.from.x - you.x, this.way.from.z - you.z) > REROUTE
+    ) {
+      const points = this.flying ? [you, this.pin] : routeTo(you, this.pin);
+      this.way = { points, from: you, flying: this.flying };
+    }
+    return [you, ...this.way.points.slice(1)];
+  }
+
   /** Mark where to go (a job's next stop), or clear it. */
   setPin(pin: MapPin | null): void {
     this.pin = pin;
+    this.way = null;
     this.sinceDraw = REDRAW;
     if (this.bigOpen) this.drawBig();
   }
@@ -239,6 +263,8 @@ export class TownMap {
     c.translate(-at.px, -at.py);
     c.imageSmoothingQuality = 'high';
     c.drawImage(this.townPicture(), 0, 0);
+    // The way to the waypoint, along the streets.
+    wayLine(c, this.route().map(toPicture), (5.5 * MAP_SCALE) / zoom);
     c.restore();
     viewCone(c, R, R, -Math.PI / 2, edge * 0.8);
     const spot = (p: Point) => {
@@ -277,14 +303,13 @@ export class TownMap {
       const rim = onRim(onMinimap(this.car, you, yaw, zoom), edge - 13);
       if (rim.clipped) badge(c, '🚙', R + rim.sx, R + rim.sy, 10);
     }
-    // The pin, or an arrow on the rim pointing at it.
+    // The waypoint: where it is, or on the rim, on the side it's on.
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     if (this.pin) {
       const s = onMinimap(this.pin, you, yaw, zoom);
-      const rim = onRim(s, edge - 9);
-      if (rim.clipped) arrow(c, R + rim.sx, R + rim.sy, Math.atan2(rim.sy, rim.sx), '#ffd02e');
-      else pinMark(c, { x: R + rim.sx, y: R + rim.sy });
+      const rim = onRim(s, edge - 7);
+      waypointMark(c, R + rim.sx, R + rim.sy, rim.clipped ? 11 : 10, performance.now() / 1000);
     }
     // North, on the rim.
     const n = onRim(onMinimap({ x: you.x, z: you.z + 1e4 }, you, yaw, zoom), edge - 1);
@@ -411,6 +436,14 @@ export class TownMap {
       label(c, this.hover.name, { x: p.x - wd / 2, y: p.y - 34, w: wd, h: 18 }, true);
     }
     const { you, yaw, others } = this.last;
+    wayLine(
+      c,
+      this.route().map((p) => {
+        const { x, y } = spot(p);
+        return { px: x, py: y };
+      }),
+      5,
+    );
     for (const o of others) {
       const p = spot(o);
       dot(c, p.x, p.y, 4.5, '#4fd8ff');
@@ -422,7 +455,7 @@ export class TownMap {
       }
     if (this.pin) {
       const p = spot(this.pin);
-      pinMark(c, p);
+      waypointMark(c, p.x, p.y, 12, performance.now() / 1000);
     }
     // You, pointing the way the camera looks: (−sin yaw, −cos yaw) in the world, which is
     // (sin yaw, cos yaw) on screen (+x runs left, +z up).
@@ -519,29 +552,4 @@ function dot(c: CanvasRenderingContext2D, x: number, y: number, r: number, color
   c.lineWidth = 1.8;
   c.strokeStyle = '#ffffff';
   c.stroke();
-}
-
-/** An arrowhead at (x, y), pointing at `angle` (radians, screen space). */
-function arrow(
-  c: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  angle: number,
-  color: string,
-): void {
-  c.save();
-  c.translate(x, y);
-  c.rotate(angle);
-  c.beginPath();
-  c.moveTo(9, 0);
-  c.lineTo(-7, -7);
-  c.lineTo(-3, 0);
-  c.lineTo(-7, 7);
-  c.closePath();
-  c.fillStyle = color;
-  c.fill();
-  c.lineWidth = 2;
-  c.strokeStyle = '#ffffff';
-  c.stroke();
-  c.restore();
 }

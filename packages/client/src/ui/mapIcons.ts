@@ -369,27 +369,54 @@ export function viewCone(c: Ctx, x: number, y: number, angle: number, reach: num
   c.fill();
 }
 
-/** A map pin: a gold drop with its point at (x, y). */
-export function pinMark(c: Ctx, { x, y }: { x: number; y: number }): void {
+/** The waypoint's color, and its way's. */
+const WAY = '#a855ff';
+
+/** The way to the waypoint, through these points: a bright line in a dark casing. */
+export function wayLine(
+  c: Ctx,
+  points: ReadonlyArray<{ px: number; py: number }>,
+  width: number,
+): void {
+  if (points.length < 2) return;
+  c.save();
+  c.lineJoin = c.lineCap = 'round';
+  for (const [color, wide] of [
+    ['rgba(30, 10, 54, 0.75)', width * 1.6],
+    [WAY, width],
+    ['rgba(233, 208, 255, 0.55)', width * 0.3],
+  ] as const) {
+    c.beginPath();
+    for (const { px, py } of points) c.lineTo(px, py);
+    c.lineWidth = wide;
+    c.strokeStyle = color;
+    c.stroke();
+  }
+  c.restore();
+}
+
+/** Where you're headed: a bright diamond on a disc, with a slow ripple out from it. */
+export function waypointMark(c: Ctx, x: number, y: number, r: number, time: number): void {
   c.save();
   c.translate(x, y);
-  c.beginPath();
-  c.ellipse(0, 0, 5, 2, 0, 0, Math.PI * 2);
-  c.fillStyle = 'rgba(0, 0, 0, 0.4)';
-  c.fill();
-  c.beginPath();
-  c.moveTo(0, 0);
-  c.bezierCurveTo(-2, -7, -9, -9, -9, -16);
-  c.arc(0, -16, 9, Math.PI, 0);
-  c.bezierCurveTo(9, -9, 2, -7, 0, 0);
-  c.closePath();
-  c.fillStyle = '#ffd02e';
-  c.fill();
+  const k = (time * 0.7) % 1;
+  disc(c, 0, 0, r * (1 + k * 0.9));
   c.lineWidth = 2;
-  c.strokeStyle = '#ffffff';
+  c.strokeStyle = `rgba(200, 140, 255, ${0.8 * (1 - k)})`;
   c.stroke();
-  disc(c, 0, -16, 3.6);
-  c.fillStyle = '#2a1838';
+  c.shadowColor = 'rgba(0, 0, 0, 0.5)';
+  c.shadowBlur = 5;
+  disc(c, 0, 0, r);
+  c.fillStyle = '#ffffff';
+  c.fill();
+  c.shadowColor = 'transparent';
+  disc(c, 0, 0, r * 0.82);
+  c.fillStyle = WAY;
+  c.fill();
+  const d = r * 0.46;
+  line(c, 0, -d, d, 0, 0, d, -d, 0);
+  c.closePath();
+  c.fillStyle = '#ffffff';
   c.fill();
   c.restore();
 }

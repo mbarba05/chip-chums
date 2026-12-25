@@ -40,6 +40,7 @@ export interface InteractionPoint {
     | 'sportsbook'
     | 'car'
     | 'aircraft'
+    | 'edge'
     | 'seat'
     | 'tv'
     | 'heart'

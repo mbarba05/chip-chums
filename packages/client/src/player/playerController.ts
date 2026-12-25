@@ -7,6 +7,7 @@
  * same rules.
  */
 import {
+  ROOF_LEVEL,
   SPRINT_SPEED,
   WALK_SPEED,
   floorHeight,
@@ -62,12 +63,26 @@ export class PlayerController {
   /** Up in the air (flying, or under a parachute): how high. */
   aloft: number | null = null;
 
+  /** Stepping down off a taller roof: still this far up, on the way down. */
+  private dropping = 0;
+  private wasY = 0;
+
   /** Height of the floor (or step) under us. */
   private groundY(): number {
     if (this.aloft !== null) return this.aloft;
     return this.seat
       ? floorHeight(this.area, this.level)
-      : heightAt(this.area, this.x, this.z, this.level);
+      : heightAt(this.area, this.x, this.z, this.level) + this.dropping;
+  }
+
+  /** Fall from one roof to the next, rather than being there at once. */
+  private drop(dt: number): void {
+    const up = this.level === ROOF_LEVEL && this.aloft === null;
+    const y = up ? heightAt(this.area, this.x, this.z, this.level) : 0;
+    if (!up) this.dropping = 0;
+    else if (this.wasY - y > 0.8) this.dropping += this.wasY - y;
+    this.dropping = Math.max(0, this.dropping - 11 * dt);
+    this.wasY = y;
   }
 
   /** Start a hop. False if we can't right now (seated, mid-air, frozen). */
@@ -141,6 +156,7 @@ export class PlayerController {
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
       this.rotY += diff * Math.min(1, dt * 12);
     }
+    this.drop(dt);
     const target = moving ? this.pace(input) : 0;
     this.speed = THREE.MathUtils.lerp(this.speed, target, Math.min(1, dt * 10));
     if (this.glide) {

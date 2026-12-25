@@ -15,6 +15,8 @@ import {
   STOREFRONTS,
   STOREFRONT_WIDTH,
   STOREFRONT_Z,
+  ROOF_COOLERS,
+  shopHeight,
   storefrontAt,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
@@ -33,7 +35,7 @@ const IRON = '#1d1f22';
 const STEEL = '#8d9298';
 
 /** Seconds, for what moves by itself. Whatever's being drawn keeps it going. */
-const clock = { value: 0 };
+export const clock = { value: 0 };
 const ticking = <T extends THREE.Mesh>(mesh: T): T => {
   mesh.onBeforeRender = () => {
     clock.value = performance.now() / 1000;
@@ -313,15 +315,14 @@ function addPostOffice(root: THREE.Group, panes: Pane[], materials: Materials): 
   colors.rotation.y = -Math.PI / 2;
   colors.castShadow = true;
   g.add(colors);
-  roofThings(k, cx, H + 0.6, cz, 2);
+  roofThings(k, ROOF_COOLERS.at(-1)!);
   k.build(g, materials, true);
   root.add(g);
 }
 
 /** Air conditioners and vents, on a flat roof. */
-function roofThings(k: Kit, x: number, y: number, z: number, many: number): void {
-  for (let i = 0; i < many; i++) {
-    const at = x + (i - (many - 1) / 2) * 3.4;
+function roofThings(k: Kit, { y, coolers, vent }: (typeof ROOF_COOLERS)[number]): void {
+  for (const { x: at, z } of coolers) {
     k.box('gloss', '#a9a9a6', [1.7, 1, 1.3], [at, y + 0.6, z], 0.04);
     for (const s of [-1, 1]) k.box('metal', STEEL, [0.1, 0.14, 1.3], [at + s * 0.7, y + 0.07, z]);
     for (let n = 0; n < 6; n++)
@@ -330,14 +331,14 @@ function roofThings(k: Kit, x: number, y: number, z: number, many: number): void
     k.box('metal', STEEL, [0.95, 0.02, 0.05], [at, y + 1.15, z]);
     k.box('metal', STEEL, [0.05, 0.02, 0.95], [at, y + 1.15, z]);
   }
-  k.post('metal', STEEL, [0.12, 0.12, 0.8], [x + 1.2, y + 0.4, z - 2.4]);
-  k.post('metal', STEEL, [0.06, 0.22, 0.14], [x + 1.2, y + 0.85, z - 2.4]);
+  k.post('metal', STEEL, [0.12, 0.12, 0.8], [vent.x, y + 0.4, vent.z]);
+  k.post('metal', STEEL, [0.06, 0.22, 0.14], [vent.x, y + 0.85, vent.z]);
 }
 
 // ------------------------------------------------------------------ Chip Park
 
 /** Water: the sky in it, broken up by small waves. */
-function water(color: string, chop: number): THREE.MeshStandardMaterial {
+export function water(color: string, chop: number): THREE.MeshStandardMaterial {
   const m = plain(color, 0.26, 0.1);
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = clock;
@@ -861,7 +862,7 @@ function addShopBacks(root: THREE.Group, panes: Pane[], materials: Materials): v
   const doors = ['#4a5a52', '#5a4a44', '#3f4c5e', '#6a4038'];
   STOREFRONTS.forEach((shop, i) => {
     const { x } = storefrontAt(i);
-    const height = 7 + ((i * 37) % 5); // as outside.ts builds it
+    const height = shopHeight(i); // as outside.ts builds it
     const at = wall(x, back, 0);
     if (SHOP_INTERIORS.some((s) => 'station' in shop && s.kind === shop.station)) {
       // Its walls are the room's color below and the shop's above; make them one.
@@ -979,7 +980,7 @@ function addShopBacks(root: THREE.Group, panes: Pane[], materials: Materials): v
       k.box('cloth', '#b8925c', [0.5, 0.35, 0.42], [out - 0.92, 0.64, 0.5]);
     }
     k.at = null;
-    roofThings(k, x, height + 0.5, back - 4.6, 1 + (i % 2));
+    roofThings(k, ROOF_COOLERS[i]!);
   });
   // The two ends of the row, seen from Maple Lane and the park.
   const ends = [
@@ -996,7 +997,7 @@ function addShopBacks(root: THREE.Group, panes: Pane[], materials: Materials): v
   ];
   for (const { i, turn, ad } of ends) {
     const { x } = storefrontAt(i);
-    const height = 7 + ((i * 37) % 5);
+    const height = shopHeight(i);
     const at = wall(x + Math.sin(turn) * half, back - SHOP_DEPTH / 2, turn);
     k.at = at;
     k.box('matte', '#7d766c', [SHOP_DEPTH, 0.5, 0.1], [0, 0.25, 0.05]);

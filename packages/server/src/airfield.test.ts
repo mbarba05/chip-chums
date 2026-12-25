@@ -3,6 +3,8 @@ import {
   AIRCRAFT_RETURN_MS,
   AIRCRAFT_STANDS,
   CHUTE_OPENS,
+  HOUSES,
+  ROOF_LEVEL,
   TOWERS,
   isWalkable,
   CASINO_FLOOR,
@@ -177,7 +179,7 @@ describe('the airfield', () => {
     expect(Math.hypot(a.session.x, a.session.z - 300)).toBeLessThan(15);
   });
 
-  it('gets you off a roof by parachute', () => {
+  it('puts you out on a roof, and back in, or off the edge of it', () => {
     const a = joined();
     const s = stand('heli');
     const t = TOWERS[7]!;
@@ -188,9 +190,49 @@ describe('the airfield', () => {
     flyTo(a, { ...roof, y: 60 });
     flyTo(a, roof);
     a.send({ type: 'leaveAircraft' });
-    expect(a.last('chuteOpen')!.at.y).toBe(t.height + CHUTE_OPENS);
+    expect(a.session).toMatchObject({ carId: null, level: ROOF_LEVEL });
+    expect(a.last('correction')!.level).toBe(ROOF_LEVEL);
+    expect(isWalkable(CASINO_FLOOR, a.session.x, a.session.z, ROOF_LEVEL)).toBe(true);
+    // A stroll, and back in.
+    time += 100;
+    a.send({ type: 'move', seq: 1, x: a.session.x + 0.2, z: a.session.z, rotY: 0 });
+    expect(a.session.level).toBe(ROOF_LEVEL);
+    a.send({ type: 'boardAircraft', id: s.id });
+    expect(a.session.carId).toBe(s.id);
+    a.send({ type: 'leaveAircraft' });
+    // Off the edge: not from the middle.
+    a.send({ type: 'jumpOff' });
+    expect(a.last('error')?.message).toMatch(/edge/);
+    Object.assign(a.session, { x: t.maxX - 0.8, z: roof.z, rotY: Math.PI / 2 });
+    a.send({ type: 'jumpOff' });
+    expect(a.last('chuteOpen')!.at.x).toBeGreaterThan(t.maxX);
+    for (let y = t.height; y > 0; y -= 0.3) {
+      time += 70;
+      a.send({ type: 'chute', x: t.maxX + 1, y, z: roof.z });
+    }
     a.send({ type: 'chuteDown' });
+    expect(a.session).toMatchObject({ carId: null, level: 0 });
     expect(isWalkable(CASINO_FLOOR, a.session.x, a.session.z)).toBe(true);
+    a.send({ type: 'jumpOff' });
+    expect(a.last('error')?.message).toMatch(/not on a roof/);
+  });
+
+  it('lands a parachute on a house', () => {
+    const a = joined();
+    const s = stand('heli');
+    const h = HOUSES[0]!;
+    beside(a, s);
+    a.send({ type: 'boardAircraft', id: s.id });
+    flyTo(a, { x: s.x, y: 60, z: s.z });
+    flyTo(a, { x: h.x, y: 60, z: h.z });
+    a.send({ type: 'leaveAircraft' });
+    for (let y = 60; y > 7.4; y -= 0.3) {
+      time += 70;
+      a.send({ type: 'chute', x: h.x, y, z: h.z });
+    }
+    a.send({ type: 'chuteDown' });
+    expect(a.session.level).toBe(ROOF_LEVEL);
+    expect(Math.hypot(a.session.x - h.x, a.session.z - h.z)).toBeLessThan(3);
   });
 
   it('throws you clear of a crash, and takes one left lying about back', () => {

@@ -374,6 +374,8 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   /** Where your parachute's got to, and that you're down. */
   z.object({ type: z.literal('chute'), x: finite, y: finite, z: finite }),
   z.object({ type: z.literal('chuteDown') }),
+  /** Jump off the edge of a roof, with a parachute. */
+  z.object({ type: z.literal('jumpOff') }),
   // Your house (see homes.ts): buy one at its door, go in and out, furnish it, and use it.
   z.object({ type: z.literal('homeBuy'), houseId: z.string().max(32) }),
   z.object({

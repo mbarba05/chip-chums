@@ -5,6 +5,7 @@
  * concerns live in the world/ and characters/ modules; this file is the glue.
  */
 import {
+  ROOF_LEVEL,
   BAR,
   DOWNS_TRACK,
   GRANDSTANDS,
@@ -1678,13 +1679,16 @@ export class Game {
     this.loveTree.update(dt);
     const focus = this.player.focus;
     const head = new THREE.Vector3(focus.x, focus.y + (inLobby ? 2.2 : 1.6), focus.z);
-    this.orbit.reach = inLobby ? (this.homes.reach(focus) ?? shopReach(focus)) : null;
+    this.orbit.reach =
+      inLobby && !this.onRoof && !this.air.busy
+        ? (this.homes.reach(focus) ?? shopReach(focus))
+        : null;
     this.orbit.update(head, dt);
     if (this.homes.inside && !this.player.seated)
       this.player.rig.root.visible = !this.homes.hidesYou(this.camera.position);
     this.fader.update(this.camera.position, head, dt);
     // Light the floor we're on.
-    this.casino.setViewLevel(this.player.level);
+    this.casino.setViewLevel(this.onRoof ? 0 : this.player.level);
     this.casino.outside?.downs.update(this.clock.now(), dt, focus);
     this.casino.outside?.update(time, dt, this.camera.position, [
       focus,
@@ -1705,6 +1709,7 @@ export class Game {
       this.townMap.car = cars.mine;
       this.townMap.drivers = cars.drivers;
       this.townMap.pilots = this.air.pilots();
+      this.townMap.flying = this.air.busy;
       this.townMap.update(
         this.homes.address ?? focus,
         this.orbit.state.yaw,
@@ -1734,7 +1739,7 @@ export class Game {
     const fleet = this.cars.fleet;
     fleet.viewer = this.camera.position;
     this.clearTheAir();
-    this.fineDetail.update(time, this.air.height > 12, this.camera.position);
+    this.fineDetail.update(time, this.lookout > 12, this.camera.position);
     this.cars.update(performance.now(), time, dt);
     this.air.update(performance.now(), time, dt);
     this.townsfolk.update(
@@ -1766,7 +1771,7 @@ export class Game {
     this.cars.fleet.setRealIfChanged(this.real.on);
     this.races.setReal(this.real.on);
     this.homes.update(time, this.camera.position, this.real.on);
-    const outside = underTheSky(focus) || this.air.height > 9;
+    const outside = underTheSky(focus) || this.onRoof || this.air.height > 9;
     this.real.update(dt, outside, this.camera.position, focus);
     this.casino.followShadow(focus);
     this.casino.update(time, dt);
@@ -1877,13 +1882,22 @@ export class Game {
     }
   }
 
+  private get onRoof(): boolean {
+    return this.player.level === ROOF_LEVEL;
+  }
+
+  /** How high up we are: flying, or on a rooftop (0 on the ground, or indoors). */
+  private get lookout(): number {
+    return this.onRoof ? this.player.focus.y : this.air.height;
+  }
+
   /** Up in the air the haze draws back, so there's a town to look down on. */
   private clearTheAir(): void {
     const fog = this.scene.fog as THREE.Fog;
     // (Each look has its own fog: how it is on the ground, kept on it.)
     const ground = this.groundHaze.get(fog) ?? { near: fog.near, far: fog.far };
     this.groundHaze.set(fog, ground);
-    const clear = clearAir(this.air.height);
+    const clear = clearAir(this.lookout);
     Object.assign(fog, haze(ground.near, ground.far, clear));
     this.cars.fleet.farther = 1 + clear * 2;
     this.fans.farther = 1 + clear * 2;
@@ -2121,7 +2135,8 @@ export class Game {
           }
         } else if (near.kind === 'car') {
           this.cars.interact(near);
-        } else if (near.kind === 'aircraft') {
+        } else if (near.kind === 'aircraft' || near.kind === 'edge') {
+          if (near.kind === 'edge') this.sendPosition();
           this.air.interact(near);
         } else if (near.kind === 'tv') {
           this.casino.tvs.flip(near.id); // just on your screen
