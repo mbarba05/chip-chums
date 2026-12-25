@@ -39,6 +39,7 @@ export interface InteractionPoint {
     | 'jobs'
     | 'sportsbook'
     | 'car'
+    | 'aircraft'
     | 'seat'
     | 'tv'
     | 'heart'

@@ -56,7 +56,7 @@ export interface ChipDownsScene {
   /** The grandstand's roof and back wall: they fade while they're between the camera and you. */
   fadeables: THREE.Object3D[];
   /** Per frame: `now` on the server's clock; `viewer` is you, for the sounds and culling. */
-  update(now: number, dt: number, viewer: { x: number; z: number }): void;
+  update(now: number, dt: number, viewer: { x: number; y?: number; z: number }): void;
   /** Whether a race is being run here now (the crowd in the stand cheers it). */
   racing(now: number): boolean;
 }
@@ -97,9 +97,12 @@ export function buildChipDowns(): ChipDownsScene {
     fadeables: [roof],
     racing: (now) => downsRacing(horses.raceAt(now).race, now),
     update(now, dt, viewer) {
-      const near = Math.hypot(viewer.x - LOT_MIDDLE.x, viewer.z - LOT_MIDDLE.z) < SEEN_FROM;
+      // (From up in the air, there's nothing in the way.)
+      const aloft = (viewer.y ?? 0) > 9;
+      const away = Math.hypot(viewer.x - LOT_MIDDLE.x, viewer.z - LOT_MIDDLE.z);
+      const near = away < (aloft ? SEEN_FROM * 3 : SEEN_FROM);
       // Drawn only from out back (the casino hides it from the front); heard from nearer.
-      root.visible = near && viewer.z < CASINO_BACK + 4;
+      root.visible = near && (aloft || viewer.z < CASINO_BACK + 4);
       if (!near) return;
       shown += dt;
       // The tote board: about ten pictures a second.

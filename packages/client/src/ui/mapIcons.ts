@@ -116,6 +116,38 @@ const BADGES: Record<string, { color: string; draw: Picture }> = {
       }
     },
   },
+  // The airfield, and anyone flying: a plane from above.
+  '✈️': {
+    color: '#2f7fc4',
+    draw(c) {
+      c.rotate(0.6);
+      box(c, -1.7, -10, 3.4, 19, 1.7);
+      c.fill();
+      line(c, -10, 2, 0, -4.5, 10, 2, 10, 4, 0, 1, -10, 4);
+      c.fill();
+      line(c, -4.2, 9, 0, 5.4, 4.2, 9);
+      c.fill();
+    },
+  },
+  // Downtown: three towers.
+  '🏙️': {
+    color: '#5a62a8',
+    draw(c, cut) {
+      c.fillRect(-9.5, -2, 5.6, 10.5);
+      c.fillRect(-3, -9.5, 6, 18);
+      c.fillRect(3.9, -5, 5.6, 13.5);
+      c.fillStyle = cut;
+      for (const [x, y] of [
+        [-1.6, -7],
+        [-1.6, -3],
+        [-1.6, 1],
+        [-7.6, 1],
+        [5.8, -2],
+        [5.8, 2],
+      ] as const)
+        c.fillRect(x, y, 1.8, 2);
+    },
+  },
   '🎯': {
     color: '#d9522b',
     draw(c) {

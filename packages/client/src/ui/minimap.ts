@@ -152,6 +152,14 @@ export class TownMap {
   car: Point | null = null;
   /** Other players driving their own cars. */
   drivers: Point[] = [];
+  /** Other players up in the air. */
+  pilots: Point[] = [];
+  private get riders(): Array<[icon: string, Point[]]> {
+    return [
+      ['🚘', this.drivers],
+      ['✈️', this.pilots],
+    ];
+  }
   private get places(): Landmark[] {
     return [
       ...LANDMARKS,
@@ -250,10 +258,11 @@ export class TownMap {
       const s = spot(o);
       if (s.d < edge - 5) dot(c, s.x, s.y, 4, '#4fd8ff');
     }
-    for (const o of this.drivers) {
-      const s = spot(o);
-      if (s.d < edge - 9) badge(c, '🚘', s.x, s.y, 9);
-    }
+    for (const [icon, list] of this.riders)
+      for (const o of list) {
+        const s = spot(o);
+        if (s.d < edge - 9) badge(c, icon, s.x, s.y, 9);
+      }
     // Darker toward the rim, like looking down through glass.
     const shade = c.createRadialGradient(R, R, edge * 0.62, R, R, edge);
     shade.addColorStop(0, 'rgba(16, 10, 30, 0)');
@@ -406,10 +415,11 @@ export class TownMap {
       const p = spot(o);
       dot(c, p.x, p.y, 4.5, '#4fd8ff');
     }
-    for (const o of this.drivers) {
-      const p = spot(o);
-      badge(c, '🚘', p.x, p.y, 10);
-    }
+    for (const [icon, list] of this.riders)
+      for (const o of list) {
+        const p = spot(o);
+        badge(c, icon, p.x, p.y, 10);
+      }
     if (this.pin) {
       const p = spot(this.pin);
       pinMark(c, p);

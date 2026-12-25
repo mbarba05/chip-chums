@@ -31,6 +31,7 @@ import {
   tunedModel,
   type CarPose,
   type CarSnapshot,
+  type Circle,
   type ClientMessage,
   type CarModelId,
   type Garage,
@@ -93,6 +94,8 @@ export class CarController {
   private driving: { carId: string; pose: CarPose; wiring: boolean } | null = null;
   /** The speedway's rivals, to run into. */
   racers: () => Array<MovingCar & { target: { track: TrackId; index: number } }> = () => [];
+  /** Aircraft on the ground, to keep out of. */
+  aircraft: () => Circle[][] = () => [];
   private lastBump = 0;
   /** Spun out: how long ago (s), which way round, and when the tires last smoked. */
   private spinning: { seconds: number; turn: 1 | -1; puff: number } | null = null;
@@ -453,7 +456,7 @@ export class CarController {
       { throttle: axes.y, steer: -axes.x, boost: input.sprinting },
       model,
       dt,
-      this.fleet.hulls(d.carId, true),
+      [...this.fleet.hulls(d.carId, true), ...this.aircraft()],
     );
     d.pose = { x: step.x, z: step.z, rotY: step.rotY, speed: step.speed };
     if (spin) this.spinOn(spin, d.pose, dt);
@@ -520,7 +523,7 @@ export class CarController {
   keepOut(): void {
     const { player } = this.host;
     if (this.driving || player.level !== 0 || player.seated) return;
-    for (const hull of this.fleet.hulls())
+    for (const hull of [...this.fleet.hulls(), ...this.aircraft()])
       for (const c of hull) {
         const dx = player.x - c.x;
         const dz = player.z - c.z;

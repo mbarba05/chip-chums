@@ -44,6 +44,9 @@ const STREET_NAMES: Record<string, string> = {
   willow: 'Willow Ln',
   pine: 'Pine Ln',
   ash: 'Ash St',
+  sunset: 'Sunset Blvd',
+  juniper: 'Juniper Ln',
+  spruce: 'Spruce Ln',
 };
 
 /**

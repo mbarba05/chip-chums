@@ -32,6 +32,7 @@ import { SPORTS_LIMITS, type SportsBet, type SportsBoard } from '../sports/sport
 import { COOKED } from '../core/homeFood';
 import { GLOW_IDS, RIM_IDS, type CarMods } from '../world/carMods';
 import { CAR_MODEL_IDS, type CarModelId, type Garage, type TheftStage } from '../world/cars';
+import { AIRCRAFT_IDS, type AircraftId, type ChutePose } from '../world/aircraft';
 import {
   JOB_IDS,
   type JobId,
@@ -351,6 +352,28 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   }),
   /** Sell one of your cars: at the dealership, or at home. */
   z.object({ type: z.literal('sellCar'), carId: z.string().max(32) }),
+  // Aircraft at Chip Field (see aircraft.ts): climb in, fly (checked like driving), and down
+  // again: out on the ground, or out in the air under a parachute.
+  z.object({ type: z.literal('boardAircraft'), id: z.string().max(16) }),
+  z.object({ type: z.literal('buyAircraft'), model: z.enum(AIRCRAFT_IDS) }),
+  z.object({
+    type: z.literal('fly'),
+    seq: z.number().int().nonnegative(),
+    x: finite,
+    y: finite,
+    z: finite,
+    rotY: finite,
+    pitch: finite,
+    roll: finite,
+    speed: finite,
+  }),
+  /** Get out: beside it on the ground, or into thin air. */
+  z.object({ type: z.literal('leaveAircraft') }),
+  /** Flew it into something. */
+  z.object({ type: z.literal('crashAircraft') }),
+  /** Where your parachute's got to, and that you're down. */
+  z.object({ type: z.literal('chute'), x: finite, y: finite, z: finite }),
+  z.object({ type: z.literal('chuteDown') }),
   // Your house (see homes.ts): buy one at its door, go in and out, furnish it, and use it.
   z.object({ type: z.literal('homeBuy'), houseId: z.string().max(32) }),
   z.object({
@@ -475,6 +498,25 @@ export function parseClientMessage(raw: string): ParseResult {
 
 // ---------------------------------------------------------------------------
 // server → client
+
+/** Where an aircraft is, and which way up. */
+export interface AirMove {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+  pitch: number;
+  roll: number;
+  speed: number;
+}
+
+export interface AircraftView extends AirMove {
+  model: AircraftId;
+  /** Who's flying it, and who's hired it (theirs till it's back on its stand). */
+  pilot: string | null;
+  hirer: string | null;
+}
 
 /** A car in the lobby, as everyone sees it. */
 export interface CarSnapshot extends CarMods {
@@ -723,6 +765,16 @@ export type ServerMessage =
   | { type: 'finished'; playerId: string; stall: string; item: string }
   | { type: 'cars'; cars: CarSnapshot[] }
   | { type: 'carUpdate'; car: CarSnapshot }
+  /** The aircraft, on arrival; then one that's changed hands or gone back to its stand. */
+  | { type: 'aircraft'; aircraft: AircraftView[] }
+  | { type: 'aircraftUpdate'; aircraft: AircraftView }
+  /** Whatever's in the air (or taxiing), several times a second. */
+  | { type: 'airMoves'; aircraft: AirMove[]; chutes: Array<ChutePose & { id: string }> }
+  /** Yours isn't where you said: it's here. */
+  | { type: 'airCorrection'; id: string; at: AirMove }
+  /** Someone's under a parachute, from here (and whether they were thrown clear of a crash). */
+  | { type: 'chuteOpen'; playerId: string; at: ChutePose; crash: ChutePose | null }
+  | { type: 'chuteGone'; playerId: string }
   | { type: 'carGone'; carId: string }
   | { type: 'carMoves'; cars: Array<{ id: string; x: number; z: number; rotY: number }> }
   | { type: 'carCorrection'; seq: number; carId: string; x: number; z: number; rotY: number }

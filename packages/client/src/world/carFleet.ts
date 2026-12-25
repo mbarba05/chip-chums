@@ -629,6 +629,8 @@ export class CarFleet {
 
   /** Where the camera is: cars far past the fog aren't drawn. */
   viewer: { x: number; z: number } | null = null;
+  /** Further than usual from up in an aircraft: this many times. */
+  farther = 1;
 
   update(nowMs: number, time: number, dt: number): void {
     for (const [id, e] of this.cars) {
@@ -637,7 +639,7 @@ export class CarFleet {
       root.visible =
         !v ||
         this.mine?.id === id ||
-        Math.hypot(root.position.x - v.x, root.position.z - v.z) < CAR_DRAWN_WITHIN;
+        Math.hypot(root.position.x - v.x, root.position.z - v.z) < CAR_DRAWN_WITHIN * this.farther;
       if (this.mine?.id === id) {
         setOnGround(root, this.mine.x, this.mine.z, this.mine.rotY);
       } else {

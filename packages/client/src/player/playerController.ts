@@ -59,8 +59,12 @@ export class PlayerController {
     return { x: at.x, y: this.groundY(), z: at.z };
   }
 
+  /** Up in the air (flying, or under a parachute): how high. */
+  aloft: number | null = null;
+
   /** Height of the floor (or step) under us. */
   private groundY(): number {
+    if (this.aloft !== null) return this.aloft;
     return this.seat
       ? floorHeight(this.area, this.level)
       : heightAt(this.area, this.x, this.z, this.level);

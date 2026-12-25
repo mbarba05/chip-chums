@@ -50,6 +50,8 @@ import {
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { CarController } from './cars/carController';
+import { AircraftClient } from './cars/aircraftClient';
+import { clearAir, haze } from './cars/airLogic';
 import { showBubble } from './characters/bubble';
 import { buildCharacter, type CharacterRig } from './characters/character';
 import { Input } from './engine/input';
@@ -135,6 +137,11 @@ const underTheSky = (at: { x: number; z: number }) =>
   at.x < HOMES_FROM &&
   (at.z > CASINO_FLOOR_EDGE || at.z < CASINO_BACK || at.x < -47.5 || at.x > 41.5);
 
+interface FogRange {
+  near: number;
+  far: number;
+}
+
 const HINT =
   'WASD walk · Shift sprint · Space jump · drag to look · scroll to zoom · E interact · F slap · M map · G old/new look · Enter chat · 1–6 emotes';
 const HOME_HINT =
@@ -209,6 +216,7 @@ export class Game {
   /** Trying things on at a shop: on a spot, facing the camera, on your own. */
   private readonly fitting: FittingRoom;
   private readonly cars: CarController;
+  private readonly air: AircraftClient;
   private readonly races: RaceClient;
   private readonly drinks: Drinks;
   private readonly drinkHud: DrinkHud;
@@ -411,6 +419,28 @@ export class Game {
       smoke: (x, y, z, strength) => this.cars.puff(x, y, z, strength),
     });
     this.cars.racers = () => this.races.cars();
+    this.air = new AircraftClient(this.scene, uiEl, {
+      get me() {
+        return game.me;
+      },
+      get cash() {
+        return game.cash;
+      },
+      get garage() {
+        return game.cars.garage;
+      },
+      get player() {
+        return game.player;
+      },
+      input: this.input,
+      orbit: this.orbit,
+      remotes: this.remotes,
+      send: (message) => this.conn?.send(message),
+      toast: (text) => toast(uiEl, text),
+      puff: (x, y, z, strength) => this.cars.puff(x, y, z, strength),
+      cars: () => this.cars.fleet.hulls(),
+    });
+    this.cars.aircraft = () => this.air.hulls();
     // Fans in the grandstands (out of doors only: the speedway's in the town).
     if (this.casino.outside?.speedway) this.scene.add(this.fans.group);
     this.range = new RangeClient(this.camera, this.renderer.domElement, uiEl, (t, hit) =>
@@ -771,6 +801,7 @@ export class Game {
     this.clockOff();
     this.scratchCard.reset();
     this.cars.reset();
+    this.air.reset();
     this.races.reset();
     this.homes.reset();
     this.leaveDecorView();
@@ -793,6 +824,8 @@ export class Game {
     this.conn = conn;
     this.homes.listen(conn);
     this.cars.listen(conn);
+    this.air.listen(conn);
+    conn.on('garage', () => this.air.fillShelf());
     conn.on('race', (m) => this.races.onRace(m.track, m.race));
     conn.on('racerMoves', (m) => this.races.onMoves(m.track, m.racers));
     conn.on('raceRecords', (m) => this.races.onRecords(m.track, m.records));
@@ -916,6 +949,7 @@ export class Game {
       if (this.myAvatar) this.shopPanel.update(this.myAvatar, m.cash);
       this.cars.dealer.update(m.cash);
       this.cars.customs.update(m.cash);
+      this.air.fillShelf();
       this.homes.setCash(m.cash);
       const view = this.myTable && this.tableViews.get(this.myTable.id);
       if (view) this.renderScreen(view); // re-enable chips the player can now afford
@@ -1581,7 +1615,8 @@ export class Game {
     const drunkAmount = this.drunkFrame(inLobby, time, dt);
     // Behind the wheel the car moves you; during a break-in you stay put.
     // Holding the mouse down to look round: the car camera stays where you point it.
-    const driving = inLobby && this.cars.driveFrame(dt, this.input.looking);
+    const flying = inLobby && this.air.frame(dt, this.input.looking);
+    const driving = flying || (inLobby && this.cars.driveFrame(dt, this.input.looking));
     if (inLobby) {
       this.races.frame(this.input);
       this.fans.update(
@@ -1633,7 +1668,7 @@ export class Game {
       const turn = key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft');
       this.fitting.update(this.player.rig.root, look.dx, turn, dt);
     }
-    if (inLobby) this.cars.keepOut();
+    if (inLobby && !flying) this.cars.keepOut();
     // Walked off (or sat down, been bowled over, or left) while looking at the heart in the tree.
     if (!inLobby || knocked || this.player.seated || this.loveTree.gone(this.player))
       this.leaveHeart();
@@ -1666,6 +1701,7 @@ export class Game {
       const cars = this.cars.onMap();
       this.townMap.car = cars.mine;
       this.townMap.drivers = cars.drivers;
+      this.townMap.pilots = this.air.pilots();
       this.townMap.update(
         this.homes.address ?? focus,
         this.orbit.state.yaw,
@@ -1694,7 +1730,9 @@ export class Game {
     if (inLobby) this.gym.pose(time, dt, this.me);
     const fleet = this.cars.fleet;
     fleet.viewer = this.camera.position;
+    this.clearTheAir();
     this.cars.update(performance.now(), time, dt);
+    this.air.update(performance.now(), time, dt);
     this.townsfolk.update(
       // The server's clock, so everyone (and the server, for slaps) sees each one in one spot.
       this.clock.now() / 1000,
@@ -1724,7 +1762,8 @@ export class Game {
     this.cars.fleet.setRealIfChanged(this.real.on);
     this.races.setReal(this.real.on);
     this.homes.update(time, this.camera.position, this.real.on);
-    this.real.update(dt, underTheSky(focus), this.camera.position, focus);
+    const outside = underTheSky(focus) || this.air.height > 9;
+    this.real.update(dt, outside, this.camera.position, focus);
     this.casino.followShadow(focus);
     this.casino.update(time, dt);
     this.drinks.update(time);
@@ -1834,11 +1873,28 @@ export class Game {
     }
   }
 
+  /** Up in the air the haze draws back, so there's a town to look down on. */
+  private clearTheAir(): void {
+    const fog = this.scene.fog as THREE.Fog;
+    // (Each look has its own fog: how it is on the ground, kept on it.)
+    const ground = this.groundHaze.get(fog) ?? { near: fog.near, far: fog.far };
+    this.groundHaze.set(fog, ground);
+    const clear = clearAir(this.air.height);
+    Object.assign(fog, haze(ground.near, ground.far, clear));
+    this.cars.fleet.farther = 1 + clear * 2;
+    const far = Math.max(200, clear ? fog.far + 40 : 0);
+    if (Math.abs(this.camera.far - far) < 0.5) return;
+    this.camera.far = far;
+    this.camera.updateProjectionMatrix();
+  }
+  private readonly groundHaze = new WeakMap<THREE.Fog, FogRange>();
+
   private lobbyFrame(dt: number): void {
     const conn = this.conn;
     if (!conn) return;
     if (this.input.wasPressed('Backquote')) this.modPanel.toggle();
     this.drinkControls(conn);
+    if (this.air.busy) return this.prompt.show(undefined);
     if (this.cars.isDriving || this.cars.heist.open) {
       const pose = this.cars.inWorkCar ? this.cars.drivingPose() : null;
       const stop = pose ? this.jobs.truckPoint(pose.x, pose.z) : undefined;
@@ -1938,8 +1994,12 @@ export class Game {
         this.player.x,
         this.player.z,
         this.player.level,
-      ) ?? this.cars.nearbyCar();
+      ) ??
+      this.cars.nearbyCar() ??
+      this.air.nearby();
     if (this.input.wasPressed('Space') && this.player.jump()) conn.send({ type: 'jump' });
+    // F by an aircraft is for buying one, unless there's someone there to slap.
+    if (near?.kind === 'aircraft' && this.input.wasPressed('KeyF')) this.air.toggleShop();
     if (this.input.wasPressed('KeyF')) this.trySlap(conn);
     // Playing paintball: Esc quits the match (walking off the field does too).
     if (this.paint.playing && this.input.wasPressed('Escape')) this.paint.escape();
@@ -1969,6 +2029,9 @@ export class Game {
     } else if (this.cars.dealer.open) {
       this.prompt.show(undefined);
       if (near?.kind !== 'dealership' || this.input.wasPressed('Escape')) this.cars.dealer.close();
+    } else if (this.air.shopOpen) {
+      this.prompt.show(undefined);
+      if (this.input.wasPressed('Escape')) this.air.closeShop();
     } else if (this.jobsPanel.open) {
       this.prompt.show(undefined);
       if (near?.kind !== 'jobs' || this.input.wasPressed('Escape')) this.jobsPanel.close();
@@ -2045,6 +2108,8 @@ export class Game {
           }
         } else if (near.kind === 'car') {
           this.cars.interact(near);
+        } else if (near.kind === 'aircraft') {
+          this.air.interact(near);
         } else if (near.kind === 'tv') {
           this.casino.tvs.flip(near.id); // just on your screen
           sound.play('tv');

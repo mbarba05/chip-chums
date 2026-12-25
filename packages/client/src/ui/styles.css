@@ -109,6 +109,11 @@ body:has(.race-hud:not([hidden]) .race-results) .toast {
   top: 280px;
 }
 
+/* Flying: under the dials. */
+body:has(.flight-hud:not([hidden])) .toast {
+  top: 150px;
+}
+
 .toast.out {
   opacity: 0;
 }
@@ -3678,4 +3683,55 @@ body:has(.race-hud:not([hidden]) .race-results) .toast {
   margin-left: -2px;
   background: var(--ink);
   box-shadow: 0 0 0 2px #fff;
+}
+
+/* ---- flying ---- */
+.flight-hud {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  translate: -50% 0;
+  padding: 8px 20px;
+  max-width: 92vw;
+  text-align: center;
+  color: #fff6e0;
+  background: rgba(35, 21, 58, 0.88);
+  border: 3px solid #ffc83d;
+  border-radius: 18px;
+}
+
+.flight-hud.warn {
+  border-color: #ff5a5a;
+}
+
+.flight-dials {
+  font-weight: 900;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.flight-note {
+  font-size: 13px;
+  opacity: 0.85;
+}
+
+.hangar-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.hangar-icon {
+  font-size: 30px;
+}
+
+.hangar-words {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.hangar-words small {
+  opacity: 0.8;
 }

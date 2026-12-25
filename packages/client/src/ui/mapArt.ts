@@ -34,6 +34,14 @@ import {
   STOREFRONT_Z,
   STREET,
   TOWN_EDGE,
+  AIRFIELD,
+  AIRFIELD_WAY,
+  CONTROL_TOWER,
+  HANGAR,
+  LAKE,
+  LIGHTHOUSE,
+  RUNWAY,
+  TOWERS,
   TRACKS,
   SPEEDWAY_ROUTES,
   roadLine,
@@ -327,7 +335,24 @@ export function drawTownPicture(): HTMLCanvasElement {
     VALET_LOT,
     POST_OFFICE,
     POST_OFFICE_YARD,
+    { ...AIRFIELD, minZ: HANGAR.minZ },
+    ...TOWERS,
+    grown({ minX: LAKE.x, maxX: LAKE.x, minZ: LAKE.z, maxZ: LAKE.z }, LAKE.r + 4),
   ]);
+
+  // Chip Field: mown grass, the apron and its way in, and the runway. And the lake.
+  rect(c, AIRFIELD, MAP_COLORS.lawn, 3);
+  rect(c, { minX: -150, maxX: 30, minZ: AIRFIELD.minZ, maxZ: 390 }, '#a5a0b2');
+  rect(c, AIRFIELD_WAY, '#a5a0b2');
+  for (const x of [-140, 20])
+    rect(c, { minX: x - 7, maxX: x + 7, minZ: 390, maxZ: RUNWAY.minZ }, MAP_COLORS.road);
+  rect(c, RUNWAY, MAP_COLORS.road);
+  const mid = (RUNWAY.minZ + RUNWAY.maxZ) / 2;
+  for (let x = RUNWAY.minX + 20; x < RUNWAY.maxX - 20; x += 14)
+    rect(c, { minX: x, maxX: x + 7, minZ: mid - 0.6, maxZ: mid + 0.6 }, '#ffffff');
+  circle(c, LAKE, LAKE.r + 3, '#c9b48a');
+  circle(c, LAKE, LAKE.r, MAP_COLORS.water);
+  circle(c, LIGHTHOUSE, 10, '#5d9a5a');
 
   // The speedway's grounds, its roads between the gate and the tracks, and the tracks: each
   // with a pale edge.
@@ -439,6 +464,12 @@ export function drawTownPicture(): HTMLCanvasElement {
   rect(c, POST_OFFICE_BAY, MAP_COLORS.asphalt);
   building(c, POST_OFFICE, '#c25a41', 6);
   for (const h of homes) house(c, h.at, h.roof);
+  for (const t of TOWERS) building(c, t, t.color, t.height * 0.6);
+  building(c, HANGAR, '#c0395b', 8);
+  circle(c, CONTROL_TOWER, CONTROL_TOWER.r + 0.6, '#f1ecf7');
+  circle(c, CONTROL_TOWER, CONTROL_TOWER.r - 0.8, '#e8414b');
+  circle(c, LIGHTHOUSE, LIGHTHOUSE.r + 0.6, '#f3f0ff');
+  circle(c, LIGHTHOUSE, LIGHTHOUSE.r - 0.8, '#e8414b');
   for (const t of PARK_TREES) tree(c, t, 2.3, '#4a9652');
   return canvas;
 }
