@@ -118,6 +118,9 @@ export function overGlow(root: THREE.Object3D): void {
 export const lookKey = (model: CarModelId, look: CarLook): string =>
   [model, look.color, look.rims, look.glow].join();
 
+/** This much higher or lower (m), a car's on another road: over the bridge, or under it. */
+export const OTHER_ROAD = 2.5;
+
 interface Entry {
   /** What it was built as (see lookKey). */
   key: string;
@@ -592,17 +595,27 @@ export class CarFleet {
         rotY: rotation.y,
         speed: e.speed,
         length: CAR_MODELS[e.snap.model].length,
+        y: position.y,
       });
     }
     return out;
   }
 
-  /** The body outline of every car except one (or only the parked ones, for driving into). */
-  hulls(except?: string, parked = false): Circle[][] {
+  /** How high a car is (up on a hill, or the Pretzel's bridge). */
+  heightOf(id: string): number {
+    return this.cars.get(id)?.parts.root.position.y ?? 0;
+  }
+
+  /**
+   * The body outline of every car except one (or only the parked ones, for driving into),
+   * about as high up as `y`: not the ones over or under a bridge from it.
+   */
+  hulls(y: number, except?: string, parked = false): Circle[][] {
     const out: Circle[][] = [];
     for (const [id, e] of this.cars) {
       if (id === except || (parked && e.snap.driver)) continue;
       const p = e.parts.root.position;
+      if (Math.abs(p.y - y) > OTHER_ROAD) continue;
       out.push(
         carHull({ x: p.x, z: p.z, rotY: e.parts.root.rotation.y }, CAR_MODELS[e.snap.model].length),
       );
@@ -641,11 +654,11 @@ export class CarFleet {
         this.mine?.id === id ||
         Math.hypot(root.position.x - v.x, root.position.z - v.z) < CAR_DRAWN_WITHIN * this.farther;
       if (this.mine?.id === id) {
-        setOnGround(root, this.mine.x, this.mine.z, this.mine.rotY);
+        setOnGround(root, this.mine.x, this.mine.z, this.mine.rotY, dt);
       } else {
         const s = e.buffer.sample(nowMs);
         if (s) {
-          setOnGround(root, s.x, s.z, s.rotY);
+          setOnGround(root, s.x, s.z, s.rotY, dt);
         }
       }
       // Spin the wheels by how far it rolled (backwards in reverse).

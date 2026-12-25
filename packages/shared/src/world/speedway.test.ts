@@ -26,10 +26,14 @@ import {
   terrainHeight,
   trackHeight,
   trackPoint,
+  BRIDGE,
+  bridgeStops,
+  groundUnder,
+  overBridge,
 } from './speedway';
 
 describe('Chip Speedway', () => {
-  it('fits both tracks inside the fence, clear of each other', () => {
+  it('fits every track inside the fence, the oval and Mud Run clear of each other', () => {
     for (const id of TRACK_IDS) {
       const t = TRACKS[id];
       for (let s = 0; s < t.length; s += 1)
@@ -72,7 +76,8 @@ describe('Chip Speedway', () => {
   });
 
   it('never runs a track back across itself', () => {
-    for (const id of TRACK_IDS) {
+    // (The Pretzel is meant to, on its bridge.)
+    for (const id of TRACK_IDS.filter((t) => t !== 'pretzel')) {
       const t = TRACKS[id];
       const pts = t.line.filter((_, i) => i % 4 === 0);
       const gap = (i: number, j: number) => {
@@ -302,5 +307,88 @@ describe('Chip Speedway', () => {
     }
     // And a way to the oval's stands from the gate, without crossing the track.
     for (const z of [101, 104, 116, 119]) expect(isWalkable(CASINO_FLOOR, 50, z, 0)).toBe(true);
+  });
+});
+
+describe('the Pretzel', () => {
+  const { pretzel } = TRACKS;
+  const { x, z, way, height, reach } = BRIDGE;
+  /** Which way each road runs at the crossing. */
+  const over = Math.atan2(way.x, way.z);
+  const under = Math.atan2(-way.x, way.z);
+
+  it('crosses itself once, on a bridge high enough to drive under', () => {
+    const at = pretzel.line.flatMap((p, i) =>
+      Math.hypot(p.x - x, p.z - z) < 0.4 ? [Math.round(pretzel.heights[i]!)] : [],
+    );
+    expect(new Set(at)).toEqual(new Set([0, height]));
+    expect(height - 0.6).toBeGreaterThan(
+      Math.max(...Object.values(CAR_MODELS).map((m) => m.height)) + 1,
+    );
+  });
+
+  it('keeps the road under the bridge flat and clear, right across', () => {
+    for (let d = -20; d <= 20; d += 0.5)
+      for (const off of [-5.8, -3, 0, 3, 5.8]) {
+        const px = x + Math.sin(under) * d + Math.cos(under) * off;
+        const pz = z + Math.cos(under) * d - Math.sin(under) * off;
+        expect(terrainHeight(px, pz), `${d}, ${off}`).toBeLessThan(0.15);
+      }
+  });
+
+  it('carries the road over it: the ground meets the deck at both ends', () => {
+    let y = 0;
+    for (let s = 30; s < 125; s += 0.5) {
+      for (const off of [-4, 4]) {
+        const p = trackPoint(pretzel, s, off);
+        const ground = groundUnder(p.x, p.z, trackHeight(pretzel, s));
+        expect(Math.abs(ground - trackHeight(pretzel, s)), `at ${s}`).toBeLessThan(0.25);
+      }
+      // And driving it, you never drop through.
+      const p = trackPoint(pretzel, s, 0);
+      const next = groundUnder(p.x, p.z, y);
+      expect(Math.abs(next - y)).toBeLessThan(0.35);
+      y = next;
+    }
+    // Going under it, you stay under it.
+    expect(overBridge(x, z)).toBe(true);
+    expect(groundUnder(x, z, 0)).toBe(0);
+  });
+
+  it('has parapets up top, and walls down below, but lets you by where there’s road', () => {
+    const pose = (along: number, across: number, rotY: number) => ({
+      x: x + way.x * along + way.z * across,
+      z: z + way.z * along - way.x * across,
+      rotY,
+    });
+    const L = 4.4;
+    const mid = pose(0, 0, over);
+    expect(bridgeStops(mid, pose(0, 3, over), height, L)).toBe(false);
+    expect(bridgeStops(pose(0, 4, over), pose(0, 4.6, over), height, L)).toBe(true);
+    expect(bridgeStops(pose(0, 4.6, over), pose(0, 4.4, over), height, L)).toBe(false); // back in
+    // Below: through on the road, not into the end of a ramp.
+    for (const d of [-14, -7, 0, 7, 14]) {
+      const p = { x: x + Math.sin(under) * d, z: z + Math.cos(under) * d, rotY: under };
+      expect(bridgeStops(p, p, 0, L)).toBe(false);
+    }
+    expect(bridgeStops(mid, pose(reach - 1, 0, over), 0, L)).toBe(true);
+  });
+
+  it('knows which road you’re on at the crossing by the way you’re going', () => {
+    for (const back of [0, Math.PI]) {
+      const top = locateOnTrack(pretzel, x, z, over + back).along;
+      const low = locateOnTrack(pretzel, x, z, under + back).along;
+      expect(trackHeight(pretzel, top)).toBe(height);
+      expect(trackHeight(pretzel, low)).toBe(0);
+    }
+  });
+
+  it('starts flat, clear of the bridge, with its bumps between the bends', () => {
+    for (const slot of pretzel.grid) expect(terrainHeight(slot.x, slot.z)).toBe(0);
+    expect(trackHeight(pretzel, 0)).toBe(0);
+    const { x: sx, z: sz } = pretzel.line[0]!;
+    expect(overBridge(sx, sz)).toBe(false);
+    for (let s = 0; s < pretzel.length; s += 1)
+      expect(Math.abs(trackHeight(pretzel, s + 1) - trackHeight(pretzel, s))).toBeLessThan(0.32);
   });
 });

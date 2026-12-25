@@ -2,6 +2,13 @@ import {
   RACE_COUNTDOWN_MS,
   RACE_GATHER_MS,
   MAX_RACERS,
+  CUP_BREAK_MS,
+  CUP_ENTRY,
+  CUP_GRID_MS,
+  CUP_PRIZES,
+  CUP_RIVALS,
+  CUP_ROUNDS,
+  cupPoints,
   STREET_CARS,
   THEFT_MIN_MS,
   TRACKS,
@@ -55,10 +62,10 @@ function atTheTrack(c: FakeClient, i: number, track: TrackId = 'oval'): string {
   return car.id;
 }
 
-const race = (c: FakeClient): RaceView | null =>
+const race = (c: FakeClient, track: TrackId = 'oval'): RaceView | null =>
   c
     .received('race')
-    .filter((m) => m.track === 'oval')
+    .filter((m) => m.track === track)
     .at(-1)?.race ?? null;
 
 function advance(ms: number): void {
@@ -67,11 +74,18 @@ function advance(ms: number): void {
 }
 
 let seq = 0;
-/** Drive along the oval from `from` to `to` meters round, in short legal hops. */
-function drive(c: FakeClient, from: number, to: number, lane = 0): void {
+/** Drive along a track from `from` to `to` meters round, in short legal hops. */
+function drive(
+  c: FakeClient,
+  from: number,
+  to: number,
+  lane = 0,
+  track: TrackId = 'oval',
+  hop = 250,
+): void {
   for (let s = from; s <= to; s += 4) {
-    time += 250;
-    const p = trackPoint(TRACKS.oval, s, lane);
+    time += hop;
+    const p = trackPoint(TRACKS[track], s, lane);
     c.send({ type: 'drive', seq: ++seq, x: p.x, z: p.z, rotY: p.rotY, speed: 16 });
   }
   server.tick();
@@ -325,5 +339,203 @@ describe('the speedway', () => {
     const walker = joined('Cy');
     walker.send({ type: 'joinRace', track: 'dirt' });
     expect(walker.last('error')?.message).toMatch(/Drive a car/);
+  });
+});
+
+describe('the Chip Cup', () => {
+  /** Race the cup's race on this track to the finish, at a hop every `hop` ms. */
+  const finish = (c: FakeClient, track: TrackId, hop: number) => {
+    const { length, laps } = TRACKS[track];
+    for (let lap = 0; lap < laps; lap++)
+      drive(c, lap * length + 4, (lap + 1) * length + 3, 0, track, hop);
+    advance(100);
+  };
+  const toGreen = (gather: number) => {
+    advance(gather);
+    advance(RACE_COUNTDOWN_MS);
+  };
+  const me = (c: FakeClient, track: TrackId) =>
+    race(c, track)!.cup!.table.find((e) => e.id === c.session.id)!;
+
+  it('takes you round every track, adds up the points, and pays the winner a trophy', () => {
+    const a = joined('Ann');
+    atTheTrack(a, 0, 'dirt'); // from any start line
+    a.session.account.cash = 1000;
+    a.send({ type: 'joinCup' });
+    expect(a.session.account.cash).toBe(1000 - CUP_ENTRY);
+    CUP_ROUNDS.forEach((track, round) => {
+      expect(a.last('carCorrection')).toMatchObject(TRACKS[track].grid[0]!);
+      expect(race(a, track)).toMatchObject({ phase: 'gathering', cup: { round } });
+      toGreen(round ? CUP_GRID_MS : RACE_GATHER_MS);
+      // The same rivals every time.
+      expect(race(a, track)!.rivals.map((r) => r.index)).toEqual(CUP_RIVALS.map((_, i) => i));
+      finish(a, track, 165); // flat out
+      const view = race(a, track)!;
+      expect(view.phase).toBe('done');
+      expect(view.racers[0]).toMatchObject({ place: 1, prize: 0 });
+      expect(me(a, track).points).toBe(cupPoints(1) * (round + 1));
+      const rivals = view.cup!.table.filter((e) => e.rival !== null);
+      expect(rivals).toHaveLength(CUP_RIVALS.length);
+      for (const r of rivals)
+        expect(r.points).toBe(r.places.reduce<number>((sum, p) => sum + cupPoints(p), 0));
+      const last = round === CUP_ROUNDS.length - 1;
+      expect(view.cup!.over).toBe(last);
+      if (!last) expect(a.session.account.stats.cupsWon).toBeUndefined();
+      advance(last ? 20_000 : CUP_BREAK_MS);
+      expect(race(a, track)).toBeNull();
+    });
+    expect(a.session.account.cash).toBe(1000 - CUP_ENTRY + CUP_PRIZES[0]!);
+    expect(a.session.account.stats.cupsWon).toBe(1);
+    expect(a.last('cupsWon')).toMatchObject({ won: 1 });
+  });
+
+  it('gives nothing for not finishing, but you go on to the next race', () => {
+    const [a, b] = [joined('Ann'), joined('Bo')];
+    for (const [i, c] of [a, b].entries()) {
+      atTheTrack(c, i);
+      c.send({ type: 'joinCup' });
+    }
+    toGreen(RACE_GATHER_MS);
+    finish(a, 'oval', 165);
+    for (let i = 0; i < 60 && race(a)!.phase !== 'done'; i++) advance(1000);
+    expect(me(a, 'oval')).toMatchObject({ points: cupPoints(1), places: [1] });
+    expect(me(a, 'oval')).toEqual(race(a)!.cup!.table[0]);
+    expect(me(b, 'oval')).toMatchObject({ points: 0, places: [null] });
+    advance(CUP_BREAK_MS);
+    expect(race(b, CUP_ROUNDS[1])!.racers.map((r) => r.name)).toEqual(['Ann', 'Bo']);
+  });
+
+  it('drops you when you leave your car, and ends when nobody is left', () => {
+    const [a, b] = [joined('Ann'), joined('Bo')];
+    for (const [i, c] of [a, b].entries()) {
+      atTheTrack(c, i);
+      c.send({ type: 'joinCup' });
+    }
+    toGreen(RACE_GATHER_MS);
+    finish(a, 'oval', 165);
+    b.send({ type: 'leaveRace' });
+    advance(100);
+    expect(race(a)!.phase).toBe('done');
+    expect(race(a)!.cup!.table.some((e) => e.name === 'Bo')).toBe(false);
+    a.send({ type: 'exitCar' }); // between races
+    expect(race(b)!.cup!.table.every((e) => e.rival !== null)).toBe(true);
+    advance(CUP_BREAK_MS);
+    expect(race(b)).toBeNull();
+    expect(race(b, CUP_ROUNDS[1])).toBeNull();
+    // And the next cup can start.
+    atTheTrack(b, 2);
+    b.send({ type: 'joinCup' });
+    expect(race(b)).toMatchObject({ cup: { round: 0 } });
+  });
+
+  it('gives the entry back if you pull out before the start', () => {
+    const a = joined('Ann');
+    atTheTrack(a, 0);
+    const before = a.session.account.cash;
+    a.send({ type: 'joinCup' });
+    a.send({ type: 'leaveRace' });
+    expect(a.session.account.cash).toBe(before);
+    expect(race(a)).toBeNull();
+  });
+
+  it('keeps its next tracks for itself, but lets a race already there finish', () => {
+    const [a, b, c] = [joined('Ann'), joined('Bo'), joined('Cy')];
+    const second = CUP_ROUNDS[1]!;
+    atTheTrack(b, 1, second);
+    b.send({ type: 'joinRace', track: second });
+    atTheTrack(a, 0);
+    a.send({ type: 'joinCup' });
+    atTheTrack(c, 2, CUP_ROUNDS[2]);
+    c.send({ type: 'joinRace', track: CUP_ROUNDS[2]! });
+    expect(c.last('error')?.message).toMatch(/Chip Cup has this track/);
+    advance(RACE_COUNTDOWN_MS);
+    advance(RACE_COUNTDOWN_MS);
+    finish(a, 'oval', 165);
+    advance(CUP_BREAK_MS);
+    // Bo's still going: the table stays up.
+    expect(race(a)).toMatchObject({ phase: 'done', cup: { round: 0 } });
+    expect(race(a, second)!.cup).toBeUndefined();
+    b.send({ type: 'leaveRace' });
+    advance(100);
+    advance(20_000);
+    advance(100);
+    expect(race(a, second)).toMatchObject({ phase: 'gathering', cup: { round: 1 } });
+  });
+
+  it('is not for walkers, the broke, or anyone late', () => {
+    const [a, b] = [joined('Ann'), joined('Bo')];
+    a.send({ type: 'joinCup' });
+    expect(a.last('error')?.message).toMatch(/Drive a car/);
+    atTheTrack(a, 0);
+    a.session.account.cash = CUP_ENTRY - 1;
+    a.send({ type: 'joinCup' });
+    expect(a.last('error')?.message).toMatch(/costs 100 cash/);
+    expect(race(a)).toBeNull();
+    a.session.account.cash = CUP_ENTRY;
+    a.send({ type: 'joinCup' });
+    toGreen(RACE_GATHER_MS);
+    atTheTrack(b, 1);
+    b.send({ type: 'joinCup' });
+    expect(b.last('error')?.message).toMatch(/already under way/);
+  });
+});
+
+describe('time trials', () => {
+  const L = TRACKS.oval.length;
+  const last = <T extends 'trial' | 'trialLap' | 'trialBests'>(c: FakeClient, type: T) =>
+    c.received(type).at(-1);
+
+  it('times your laps for free, and keeps the best with its medal', () => {
+    const c = joined('Ann');
+    atTheTrack(c, 0);
+    const { cash } = c.session.account;
+    c.send({ type: 'joinTrial', track: 'oval' });
+    expect(last(c, 'trial')).toMatchObject({ track: 'oval' });
+    expect(c.session.account.cash).toBe(cash);
+    drive(c, L - 12, 2 * L + 4, 0, 'oval', 400);
+    const slow = last(c, 'trialLap')!;
+    expect(slow).toMatchObject({ track: 'oval', best: true });
+    expect(slow.ms / ((L / 4) * 400)).toBeCloseTo(1, 1);
+    drive(c, 8, L + 4, 0, 'oval', 250);
+    const quick = last(c, 'trialLap')!;
+    expect(quick.best).toBe(true);
+    expect(quick.ms).toBeLessThan(slow.ms);
+    drive(c, 8, L + 4, 0, 'oval', 400);
+    expect(last(c, 'trialLap')!.best).toBe(false);
+    expect(c.session.account.stats.trials!.oval!.ms).toBe(quick.ms);
+    expect(last(c, 'trialBests')!.bests.oval!.ms).toBe(quick.ms);
+    // It's no race: the board's for those.
+    expect(race(c)).toBeNull();
+  });
+
+  it('doesn’t hold the track: a race starting there ends it', () => {
+    const [ann, bob] = [joined('Ann'), joined('Bob')];
+    atTheTrack(ann, 0);
+    atTheTrack(bob, 1);
+    ann.send({ type: 'joinTrial', track: 'oval' });
+    bob.send({ type: 'joinRace', track: 'oval' });
+    expect(race(bob)).toMatchObject({ phase: 'gathering' });
+    expect(last(ann, 'trial')).toMatchObject({ track: null });
+    expect(last(ann, 'trial')!.why).toMatch(/race/);
+    const laps = ann.received('trialLap').length;
+    drive(ann, L - 12, 2 * L + 4, 0, 'oval', 400);
+    expect(ann.received('trialLap')).toHaveLength(laps);
+    // And there's none to be had till it's over.
+    ann.send({ type: 'joinTrial', track: 'oval' });
+    expect(last(ann, 'trial')).toMatchObject({ track: null });
+  });
+
+  it('ends when you stop, get out, or line up for a race yourself', () => {
+    const c = joined('Ann');
+    atTheTrack(c, 0);
+    for (const end of ['leaveRace', 'exitCar'] as const) {
+      c.send({ type: 'joinTrial', track: 'oval' });
+      expect(last(c, 'trial')).toMatchObject({ track: 'oval' });
+      c.send({ type: end });
+      expect(last(c, 'trial')).toMatchObject({ track: null });
+    }
+    // Not on foot.
+    c.send({ type: 'joinTrial', track: 'oval' });
+    expect(last(c, 'trial')).toMatchObject({ track: null });
   });
 });

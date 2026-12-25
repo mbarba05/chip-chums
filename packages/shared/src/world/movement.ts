@@ -20,7 +20,7 @@ import {
 } from './layout';
 import { onDownsRail } from './downs';
 import { onRoof, roofAt, roofStep } from './roofs';
-import { standHeight, terrainHeight } from './speedway';
+import { BRIDGE, groundUnder, standHeight, terrainHeight } from './speedway';
 
 /** Walking speed in world units per second. Below the server's limit, with headroom for jitter. */
 export const WALK_SPEED = 6;
@@ -75,6 +75,22 @@ export function heightAt(area: AreaLayout, x: number, z: number, level: number):
   }
   const bottom = floorHeight(area, on.stairs.from);
   return bottom + (floorHeight(area, on.stairs.to) - bottom) * on.progress;
+}
+
+/**
+ * How high someone's feet are, given how high they were a moment ago: that's what says
+ * whether they're on the Pretzel's bridge or under it.
+ */
+export function feetAt(
+  area: AreaLayout,
+  x: number,
+  z: number,
+  level: number,
+  wasY: number,
+): number {
+  return level === 0 && area.outdoors && groundUnder(x, z, wasY) === BRIDGE.height
+    ? BRIDGE.height
+    : heightAt(area, x, z, level);
 }
 
 /** Inside one of a floor's regions (the bounds included), or within `slack` of one. */

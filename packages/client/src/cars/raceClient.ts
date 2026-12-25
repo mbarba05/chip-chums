@@ -10,10 +10,14 @@
  */
 import {
   CAR_MODELS,
+  CUP_ENTRY,
+  CUP_PRIZES,
+  CUP_ROUNDS,
   RACE_JOIN_RANGE,
   TRACKS,
   TRACK_IDS,
   createRng,
+  raceTrack,
   locateOnTrack,
   lookFor,
   gridAlong,
@@ -23,12 +27,15 @@ import {
   type MovingCar,
   type RacerMove,
   type ClientMessage,
+  type CarModelId,
+  type CupView,
   type RaceView,
   type TrackId,
 } from '@chip-chums/shared';
 import type * as THREE from 'three';
 import { sound } from '../audio/sound';
 import { setOnGround } from './onGround';
+import { TrialClient } from './trialClient';
 import { h } from '../ui/dom';
 import { buildCharacter } from '../characters/character';
 import { buildCarMesh } from '../world/carFleet';
@@ -41,6 +48,8 @@ export interface RaceClientHost {
   me(): string | null;
   /** The car we're driving, and where it is (null on foot). */
   driving(): { carId: string; x: number; z: number; rotY: number } | null;
+  /** What kind of car it is. */
+  model(): CarModelId;
   /** Tires sliding: a puff of smoke off them. */
   smoke(x: number, y: number, z: number, strength: number): void;
 }
@@ -75,8 +84,8 @@ function ordinal(n: number): string {
 }
 
 /** What a track's podium pays, for the start-line hint. */
-function prizeLine(track: TrackId): string {
-  const [first, second, third] = TRACKS[track].prizes;
+function prizeLine(prizes: readonly number[]): string {
+  const [first, second, third] = prizes;
   return `🥇 ${first} · 🥈 ${second} · 🥉 ${third}`;
 }
 
@@ -89,6 +98,7 @@ export class RaceClient {
   private tint = { tint: '', until: 0 };
   private readonly dresses = new Map<THREE.Object3D, CarDress>();
   private real = false;
+  readonly trials: TrialClient;
   private readonly hud: HTMLElement;
   private readonly big: HTMLElement;
 
@@ -101,6 +111,7 @@ export class RaceClient {
     this.hud = h('div', { className: 'race-hud', hidden: true });
     this.big = h('div', { className: 'race-big', hidden: true });
     parent.append(this.hud, this.big);
+    this.trials = new TrialClient(scene);
   }
 
   /** A track's board of best times. */
@@ -136,7 +147,7 @@ export class RaceClient {
       view.rivals.forEach((r) => {
         const key = `${track}:${r.index}`;
         if (this.rivals.has(key)) return;
-        const rival = TRACKS[track].rivals[r.index]!;
+        const rival = raceTrack(track, !!view.cup).rivals[r.index]!;
         const parts = buildCarMesh(rival.model, rival.color);
         const mesh = parts.root;
         // Before the driver gets in: the realistic body hides the cartoon car's parts, not theirs.
@@ -221,7 +232,8 @@ export class RaceClient {
           z: car.mesh.position.z,
           rotY: car.mesh.rotation.y,
           speed: car.shown.speed,
-          length: CAR_MODELS[TRACKS[track].rivals[r.index]!.model].length,
+          length: CAR_MODELS[raceTrack(track, !!race.view.cup).rivals[r.index]!.model].length,
+          y: car.mesh.position.y,
         });
       }
     return out;
@@ -249,6 +261,11 @@ export class RaceClient {
         this.host.send({ type: 'leaveRace' });
       return this.showRacing(mine.track, mine.race, mine.me, car, now);
     }
+    if (this.trials.on && car) {
+      this.big.hidden = true;
+      if (input.wasPressed('Escape')) this.host.send({ type: 'leaveRace' });
+      return this.trials.frame(car, this.host.model(), this.hud, now);
+    }
     // Results of a race we were in (or are watching from close by).
     const done = [...this.races.entries()].find(([, r]) => r.view.phase === 'done');
     if (
@@ -272,7 +289,7 @@ export class RaceClient {
       });
     if (near) {
       const race = this.races.get(near);
-      const open = !race || race.view.phase === 'gathering';
+      const open = (!race || race.view.phase === 'gathering') && !this.cupHas(near);
       this.hud.hidden = false;
       const t = TRACKS[near];
       this.hud.replaceChildren(
@@ -284,11 +301,17 @@ export class RaceClient {
             ? race
               ? `A race is lining up: press R to join it (${t.entry})`
               : `Press R to race (${t.laps} laps) · ${t.entry} to enter`
-            : 'A race is on: wait for the next one',
+            : this.cupHas(near)
+              ? 'The Chip Cup has this track for now'
+              : 'A race is on: wait for the next one',
         ),
-        h('span', { className: 'race-prizes' }, prizeLine(near)),
+        h('span', { className: 'race-prizes' }, prizeLine(t.prizes)),
+        ...(race ? [] : [this.trials.offer(near)]),
+        ...this.cupOffer(),
       );
+      if (!race && input.wasPressed('KeyT')) this.host.send({ type: 'joinTrial', track: near });
       if (open && input.wasPressed('KeyR')) this.host.send({ type: 'joinRace', track: near });
+      if (this.cupOpen() && input.wasPressed('KeyC')) this.host.send({ type: 'joinCup' });
       return;
     }
     this.hud.hidden = true;
@@ -323,7 +346,7 @@ export class RaceClient {
           if (spinning >= SPIN_SECONDS) car.spunAt = null;
           else p.rotY += spinAngle(spinning, car.turn);
         }
-        setOnGround(mesh, p.x, p.z, p.rotY);
+        setOnGround(mesh, p.x, p.z, p.rotY, dt);
         if (told.slip && told.slip !== 'wobble' && mesh.visible && now > car.puffAt) {
           car.puffAt = now + 220;
           this.host.smoke(
@@ -351,7 +374,7 @@ export class RaceClient {
     track: TrackId,
     race: LocalRace,
     me: RaceView['racers'][number],
-    car: { x: number; z: number },
+    car: { x: number; z: number; rotY: number },
     now: number,
   ): void {
     const t = TRACKS[track];
@@ -362,8 +385,18 @@ export class RaceClient {
       const left = Math.max(0, Math.ceil((race.gatherEnds - now) / 1000));
       this.big.hidden = true;
       this.hud.replaceChildren(
-        h('strong', {}, `🏁 ${t.name}: on the grid`),
-        h('span', {}, `Starting in ${left}s: others can pull up and join · Esc to pull out`),
+        h(
+          'strong',
+          {},
+          `🏁 ${view.cup ? `Chip Cup, race ${view.cup.round + 1} of ${CUP_ROUNDS.length}: ` : ''}${t.name}${view.cup ? '' : ': on the grid'}`,
+        ),
+        h(
+          'span',
+          {},
+          `Starting in ${left}s${view.cup?.round ? '' : ': others can pull up and join'} · Esc to ${
+            view.cup?.round ? 'drop out of the cup' : 'pull out'
+          }`,
+        ),
       );
       return;
     }
@@ -383,7 +416,11 @@ export class RaceClient {
       this.hud.replaceChildren(
         h('strong', {}, `🏁 Finished in ${formatRaceTime(me.finishMs)}`),
         h('span', {}, me.place ? `${ordinal(me.place)} place${won}` : 'Over the line!'),
-        h('span', {}, 'Waiting for the others…'),
+        h(
+          'span',
+          {},
+          view.cup ? 'Waiting for the others… stay in your car' : 'Waiting for the others…',
+        ),
       );
       this.payday(race, me);
       return;
@@ -399,6 +436,7 @@ export class RaceClient {
     }
     const tint = now < this.tint.until ? this.tint.tint : '';
     this.hud.replaceChildren(
+      ...(view.cup ? [h('span', {}, `🏆 Race ${view.cup.round + 1}/${CUP_ROUNDS.length}`)] : []),
       h('strong', {}, `Lap ${lap}/${view.laps}`),
       h('span', { className: 'race-time' }, formatRaceTime(Math.max(0, clock))),
       h('span', { className: `race-place ${tint}` }, `${ordinal(place)} of ${of}`),
@@ -410,14 +448,14 @@ export class RaceClient {
     track: TrackId,
     race: LocalRace,
     me: RaceView['racers'][number],
-    car: { x: number; z: number },
+    car: { x: number; z: number; rotY: number },
   ): { place: number; of: number } {
     const t = TRACKS[track];
     const L = t.length;
     // How far round, in meters: finished racers are ahead of everyone still going (by time).
     const score = (finishMs: number | null, progress: number) =>
       finishMs !== null ? 1e9 - finishMs : progress;
-    const along = locateOnTrack(t, car.x, car.z).along;
+    const along = locateOnTrack(t, car.x, car.z, car.rotY).along;
     const mine = score(
       me.finishMs,
       me.lap * L + (me.checkpoint === 0 && along > L / 2 ? along - L : along),
@@ -436,12 +474,14 @@ export class RaceClient {
 
   /** On the podium: a fanfare, once. */
   private payday(race: LocalRace, me: RaceView['racers'][number] | undefined): void {
-    if (!me?.prize || race.paidSound) return;
+    const cupPrize = race.view.cup?.table.find((e) => e.id === this.host.me())?.prize;
+    if (!(me?.prize || cupPrize) || race.paidSound) return;
     race.paidSound = true;
     sound.play('win');
   }
 
   private showResults(track: TrackId, view: RaceView): void {
+    if (view.cup) return this.showCup(view.cup, track);
     const t = TRACKS[track];
     const rows = [
       ...view.racers.map((r) => ({
@@ -479,8 +519,92 @@ export class RaceClient {
     );
   }
 
+  /** The cup that's on: which race it's at, and whether it's still lining up for the first. */
+  private cup(): { view: RaceView; cup: CupView } | null {
+    for (const { view } of this.races.values()) if (view.cup) return { view, cup: view.cup };
+    return null;
+  }
+
+  /** Is the cup on this track, or on its way there? */
+  private cupHas(track: TrackId): boolean {
+    const on = this.cup();
+    return !!on && !on.cup.over && CUP_ROUNDS.indexOf(track) >= on.cup.round;
+  }
+
+  /** Can you enter the cup just now? */
+  private cupOpen(): boolean {
+    const on = this.cup();
+    if (on) return on.cup.round === 0 && on.view.phase === 'gathering';
+    return !this.races.has(CUP_ROUNDS[0]!);
+  }
+
+  private cupOffer(): HTMLElement[] {
+    const on = this.cup();
+    const text = this.cupOpen()
+      ? `🏆 ${on ? 'The Chip Cup is lining up: press C to join it' : `Press C for the Chip Cup (all ${CUP_ROUNDS.length} tracks)`} · ${CUP_ENTRY} to enter`
+      : on
+        ? '🏆 A Chip Cup is under way'
+        : `🏆 The Chip Cup starts at ${TRACKS[CUP_ROUNDS[0]!].name}, once the race there is over`;
+    return [
+      h('span', { className: 'cup-offer' }, text),
+      h(
+        'span',
+        { className: 'race-prizes' },
+        `${prizeLine(CUP_PRIZES)} · the winner gets a trophy`,
+      ),
+    ];
+  }
+
+  /** Between the cup's races: the table so far, and what's next. */
+  private showCup(cup: CupView, track: TrackId): void {
+    const you = cup.table.findIndex((e) => e.id === this.host.me());
+    const next = CUP_ROUNDS[cup.round + 1];
+    const mine = cup.table[you];
+    const foot = cup.over
+      ? you === 0
+        ? '🏆 You won the Chip Cup! There’s a trophy for you in your home’s furniture catalogue.'
+        : mine?.prize
+          ? `You came ${ordinal(you + 1)}: won ${mine.prize}!`
+          : mine
+            ? `You came ${ordinal(you + 1)}`
+            : ''
+      : next
+        ? `Next: ${TRACKS[next].name}${mine ? ', in a moment · stay in your car, you’ll be taken there' : ''}`
+        : '';
+    this.hud.hidden = false;
+    this.hud.replaceChildren(
+      h(
+        'strong',
+        {},
+        cup.over
+          ? '🏆 Chip Cup: final table'
+          : `🏆 Chip Cup after race ${cup.round + 1} of ${CUP_ROUNDS.length} (${TRACKS[track].name})`,
+      ),
+      h(
+        'ol',
+        { className: 'race-results' },
+        ...cup.table.map((e) =>
+          h(
+            'li',
+            { className: e.id !== null && e.id === this.host.me() ? 'you' : '' },
+            h('span', {}, e.rival === null ? e.name : `${e.name} 🤖`),
+            h(
+              'span',
+              {},
+              `${e.places.map((p) => (p === null ? '–' : ordinal(p))).join(' ')} · ${e.points} pts${
+                e.prize ? ` · +${e.prize}` : ''
+              }`,
+            ),
+          ),
+        ),
+      ),
+      h('span', {}, foot),
+    );
+  }
+
   /** Left the lobby: forget every race. */
   reset(): void {
+    this.trials.reset();
     for (const t of TRACK_IDS) this.onRace(t, null);
     this.hud.hidden = true;
     this.big.hidden = true;

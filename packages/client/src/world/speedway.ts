@@ -32,7 +32,9 @@ import {
   roadLine,
   roadWidth,
   type Rect,
+  trackHeight,
   trackPoint,
+  BRIDGE,
   type RaceTrack,
   type TrackId,
   onSpeedwayRoad,
@@ -44,6 +46,8 @@ import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style
 
 export interface SpeedwayScene {
   root: THREE.Group;
+  /** The Pretzel's bridge, for the camera to keep under when you do. */
+  bridge: THREE.Mesh;
   /** Show a track's best times on its board. */
   setRecords(track: TrackId, records: Array<{ name: string; ms: number }>): void;
   /** The start lights over a track: how many reds are lit (0–3), or green. */
@@ -67,7 +71,7 @@ function ribbon(
     const s = (i % n) * (track.length / n);
     for (const [k, off] of [from, to].entries()) {
       const p = trackPoint(track, s, off);
-      positions.push(p.x, y + (hilly(track) ? terrainHeight(p.x, p.z) : 0), p.z);
+      positions.push(p.x, y + roadHeight(track, s, p), p.z);
       uvs.push(k, (i * track.length * vPerMeter) / n);
     }
     if (i < n) {
@@ -90,6 +94,10 @@ function ribbon(
   mesh.receiveShadow = true;
   return mesh;
 }
+
+/** How high a track's road is there. (The Pretzel's goes over a bridge, where the ground doesn't.) */
+const roadHeight = (track: RaceTrack, s: number, p: { x: number; z: number }) =>
+  !hilly(track) ? 0 : track.id === 'pretzel' ? trackHeight(track, s) : terrainHeight(p.x, p.z);
 
 const hilly = (track: RaceTrack) => track.heights.some((h) => h > 0);
 
@@ -273,7 +281,8 @@ function addGround(g: THREE.Group): void {
   for (let i = 0; i < pos.count; i++) {
     const x = cx + pos.getX(i);
     const z = cz + pos.getZ(i);
-    pos.setY(i, terrainHeight(x, z));
+    // The Pretzel's ramps end in walls (addBridge's), too sheer for this grid: it stops short.
+    pos.setY(i, byBridge(x, z) ? 0 : terrainHeight(x, z));
     if (
       TRACK_IDS.some((id) => {
         const t = TRACKS[id];
@@ -285,7 +294,13 @@ function addGround(g: THREE.Group): void {
   // Lit as the hills are, then tucked a little under the roads and their curbs (or the grass
   // shows through them in patches: the road is laid in long strips, the grass in a finer grid).
   geometry.computeVertexNormals();
-  for (const i of under) pos.setY(i, pos.getY(i) - 0.04);
+  // (Deeper on the Pretzel, whose bumps are sharp for a grid this size.)
+  for (const i of under) {
+    const x = cx + pos.getX(i);
+    const z = cz + pos.getZ(i);
+    const sharp = pos.getY(i) > 0 && locateOnTrack(TRACKS.pretzel, x, z).off < 10;
+    pos.setY(i, pos.getY(i) - (sharp ? 0.2 : 0.04));
+  }
   const lawn = addMesh(g, geometry, noOutline(toon('#2c6b40')), { x: cx, y: 0.008, z: cz });
   lawn.castShadow = false;
   lawn.receiveShadow = true;
@@ -299,6 +314,70 @@ function addGround(g: THREE.Group): void {
   );
   outer.rotation.x = -Math.PI / 2;
   outer.castShadow = false;
+}
+
+/** Just past the ends of the Pretzel's bridge, where its walls stand in for the ground. */
+function byBridge(x: number, z: number): boolean {
+  const { way, reach } = BRIDGE;
+  const along = Math.abs((x - BRIDGE.x) * way.x + (z - BRIDGE.z) * way.z);
+  const across = Math.abs((x - BRIDGE.x) * way.z - (z - BRIDGE.z) * way.x);
+  return along < reach + WALL_DEEP - 0.6 && across < TRACKS.pretzel.width / 2 + 1.5;
+}
+/** How far back into the ramps the bridge's end walls go: past the grid's last square. */
+const WALL_DEEP = 3.4;
+
+/**
+ * The Pretzel's bridge: a deck with parapets, on the walls its ramps end in. Returns the
+ * deck, a ceiling for the camera when you're driving under it.
+ */
+function addBridge(g: THREE.Group): THREE.Mesh {
+  const { x, z, way, height, reach } = BRIDGE;
+  const width = TRACKS.pretzel.width + 2;
+  const bridge = new THREE.Group();
+  bridge.position.set(x, 0, z);
+  // Its length runs along z, turned the way the road goes.
+  bridge.rotation.y = Math.atan2(way.x, way.z);
+  const stone = toon('#cfc6e0');
+  const pink = toon('#ff6fb5');
+  const deck = addMesh(
+    bridge,
+    new THREE.BoxGeometry(width, 0.6, reach * 2 + 0.2),
+    toon('#7b4bd1'),
+    { y: height - 0.32 },
+  );
+  deck.userData.dynamic = true;
+  deck.userData.ceiling = true;
+  for (const end of [-1, 1])
+    addMesh(bridge, new THREE.BoxGeometry(width + 0.4, height - 0.3, WALL_DEEP), stone, {
+      // (Under the road, which has begun to drop by the far side of it.)
+      y: (height - 0.3) / 2,
+      z: end * (reach + WALL_DEEP / 2),
+    });
+  const long = (reach + WALL_DEEP) * 2;
+  for (const side of [-1, 1]) {
+    const px = side * (width / 2 + 0.02);
+    addMesh(bridge, new THREE.BoxGeometry(0.3, 1.3, long), stone, { x: px, y: height + 0.2 });
+    addMesh(bridge, new THREE.BoxGeometry(0.44, 0.16, long + 0.1), pink, {
+      x: px,
+      y: height + 0.9,
+    });
+    // Its name along the side, for the cars going under.
+    const name = addMesh(
+      bridge,
+      new THREE.PlaneGeometry(7, 1.2),
+      noOutline(
+        new THREE.MeshBasicMaterial({
+          map: sign('🥨 THE PRETZEL', '#7b4bd1', 768, 132),
+          transparent: true,
+        }),
+      ),
+      { x: side * (width / 2 + 0.26), y: height + 0.12 },
+    );
+    name.rotation.y = (side * Math.PI) / 2;
+    name.castShadow = false;
+  }
+  g.add(bridge);
+  return deck;
 }
 
 const surfaceTexture = (base: string, speck: string) =>
@@ -830,12 +909,12 @@ function addBoard(g: THREE.Group, track: RaceTrack, x: number, z: number, turn: 
   return draw;
 }
 
-/** A race time as m:ss.t. */
-export function formatRaceTime(ms: number): string {
+/** A race time as m:ss.t (or finer). */
+export function formatRaceTime(ms: number, digits = 1): string {
   const total = Math.max(0, ms) / 1000;
   const m = Math.floor(total / 60);
   const s = total - m * 60;
-  return `${m}:${s.toFixed(1).padStart(4, '0')}`;
+  return `${m}:${s.toFixed(digits).padStart(3 + digits, '0')}`;
 }
 
 export function buildSpeedway(): SpeedwayScene {
@@ -857,9 +936,10 @@ export function buildSpeedway(): SpeedwayScene {
   apron.castShadow = false;
   addRoads(g);
   for (const id of TRACK_IDS) addTrack(g, TRACKS[id]);
+  const bridge = addBridge(g);
   addTireWall(g);
   addGateArch(g, SPEEDWAY_GATE, '🏁 CHIP SPEEDWAY');
-  addGateArch(g, SPEEDWAY_NORTH_GATE, '🏁 MUD RUN · RIDGE RUN');
+  addGateArch(g, SPEEDWAY_NORTH_GATE, '🏁 MUD · RIDGE · PRETZEL');
   addGrandstands(g);
   const gantries = Object.fromEntries(
     TRACK_IDS.map((id) => [id, addGantry(g, TRACKS[id])]),
@@ -874,10 +954,12 @@ export function buildSpeedway(): SpeedwayScene {
     oval: board('oval'),
     dirt: board('dirt'),
     ridge: board('ridge'),
+    pretzel: board('pretzel'),
   };
   mergeStatic(g);
   return {
     root: g,
+    bridge,
     setRecords: (track, records) => boards[track](records),
     setLights(track, lights) {
       const { reds, green } = gantries[track];

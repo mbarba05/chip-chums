@@ -27,6 +27,7 @@ const CROWDS: Record<Watched, { crowd: number; regulars: number }> = {
   downs: { crowd: 44, regulars: 16 },
   dirt: { crowd: 12, regulars: 3 },
   ridge: { crowd: 12, regulars: 3 },
+  pretzel: { crowd: 14, regulars: 3 },
 };
 /** Close enough to see them (the fog hides them past this). */
 const SEEN_FROM = 110;
