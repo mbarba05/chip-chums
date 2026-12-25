@@ -174,6 +174,8 @@ export class RealLook {
   private readonly hidden: THREE.Object3D[] = [];
   /** Things only this look has. */
   private readonly extras: THREE.Object3D[] = [];
+  /** How far below eye level the far-off city stands (see horizonDip). */
+  cityDip = 0;
   private readonly city = buildCityBand({
     far: '#94809a',
     farWindows: ['#a993a5', '#c9a99a'],
@@ -378,6 +380,7 @@ export class RealLook {
   update(dt: number, outside: boolean, camera: THREE.Vector3, you: { x: number; z: number }): void {
     if (!this.on) return;
     this.city.position.copy(camera);
+    this.city.position.y -= this.cityDip;
     this.outdoors += ((outside ? 1 : 0) - this.outdoors) * (1 - Math.exp(-dt * 5));
     this.light(this.outdoors);
     this.aim(outside);

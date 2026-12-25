@@ -94,6 +94,9 @@ export class SpeedwayFans {
     }
   }
 
+  /** Further than usual from up in an aircraft (and over the roofs): this many times. */
+  farther = 1;
+
   /**
    * Per frame. `race`: what's on at a track (cheering while they race, a wave now and
    * then while the grid fills). `taken`: seats players are sitting on.
@@ -106,7 +109,10 @@ export class SpeedwayFans {
   ): void {
     const near = new Set<Watched>();
     for (const [track, c] of this.centers)
-      if (Math.hypot(viewer.x - c.x, viewer.z - c.z) < SEEN_FROM && inSight(track, viewer))
+      if (
+        Math.hypot(viewer.x - c.x, viewer.z - c.z) < SEEN_FROM * this.farther &&
+        (this.farther > 1 || inSight(track, viewer))
+      )
         near.add(track);
     this.group.visible = near.size > 0;
     if (!near.size) return;

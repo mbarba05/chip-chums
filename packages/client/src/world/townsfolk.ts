@@ -101,6 +101,9 @@ export class Townsfolk {
     }
   }
 
+  /** Further than usual from up in an aircraft: this many times. */
+  farther = 1;
+
   /**
    * Move everyone to where they are at `clock` (seconds, the shared wall
    * clock). `time` drives the animations; `cars` are the cars in town now.
@@ -146,7 +149,7 @@ export class Townsfolk {
         }
         t.knocked = null;
       }
-      const near = Math.hypot(pose.x - camera.x, pose.z - camera.z) < SHOW_WITHIN;
+      const near = Math.hypot(pose.x - camera.x, pose.z - camera.z) < SHOW_WITHIN * this.farther;
       root.visible = near && pose.activity !== 'inside';
       if (!root.visible) {
         t.dodge = null;

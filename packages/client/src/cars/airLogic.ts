@@ -28,6 +28,13 @@ export function clearAir(height: number): number {
   return k * k * (3 - 2 * k);
 }
 
+/**
+ * How far below eye level to stand the far-off city (`radius` away), so that its feet are
+ * where the ground disappears into the haze rather than hanging in the air above it.
+ */
+export const horizonDip = (eye: number, hazeFar: number, clear: number, radius: number) =>
+  (Math.max(0, eye) / hazeFar) * radius * clear;
+
 /** How far off the haze starts and ends, that far up. */
 export const haze = (near: number, far: number, clear: number) => ({
   near: near + (170 - near) * clear,
