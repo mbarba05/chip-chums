@@ -779,7 +779,11 @@ export class CarLot {
     account.cash -= model.price;
     this.host.log(session, 'buyCar', -model.price);
     const owned: OwnedCar = { id: randomHex(4), model: modelId, color: paint };
-    account.garage = { cars: [...account.garage.cars, owned], active: owned.id };
+    account.garage = {
+      ...account.garage,
+      cars: [...account.garage.cars, owned],
+      active: owned.id,
+    };
     account.markDirty();
     session.send({ type: 'garage', garage: account.garage });
     this.parkOwned(session, owned);
@@ -837,7 +841,11 @@ export class CarLot {
     account.cash -= price;
     this.host.log(session, 'buyCar', -price);
     const owned: OwnedCar = { id: randomHex(4), model: car.model, color: car.color, stolen: true };
-    account.garage = { cars: [...account.garage.cars, owned], active: owned.id };
+    account.garage = {
+      ...account.garage,
+      cars: [...account.garage.cars, owned],
+      active: owned.id,
+    };
     account.markDirty();
     this.raceway.leave(session);
     this.hornOff(car);
@@ -913,7 +921,11 @@ export class CarLot {
     if (out) this.remove(out);
     const cars = account.garage.cars.filter((c) => c.id !== carId);
     const { active } = account.garage;
-    account.garage = { cars, active: active === carId ? (cars[0]?.id ?? null) : active };
+    account.garage = {
+      ...account.garage,
+      cars,
+      active: active === carId ? (cars[0]?.id ?? null) : active,
+    };
     const price = carResale(owned);
     account.cash += price;
     this.host.log(session, 'sellCar', price);

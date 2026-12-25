@@ -55,6 +55,7 @@ import { randomHex, randomInt, randomUUID } from './random';
 import { MemoryAccountStore } from './accounts/memoryStore';
 import type { AccountStore } from './accounts/types';
 import { SERVER_CONFIG } from './config';
+import { Airfield } from './cars/airfield';
 import { CarLot } from './cars/carLot';
 import { RangeKeeper } from './range';
 import { PaintballArena } from './paintball';
@@ -276,6 +277,7 @@ export class GameServer {
       for (const table of lobby.tables.values()) table.update(now);
       if (this.npcsEnabled) this.directorFor(lobby).tick(now);
       this.carsFor(lobby).tick(now);
+      this.airfields.get(lobby.id)?.tick(now);
       this.paintballs.get(lobby.id)?.tick(now);
       if (this.tickCount % SERVER_CONFIG.tickRate === 0) {
         this.body.tick(lobby.members.values());
@@ -352,6 +354,25 @@ export class GameServer {
       this.homes.set(lobby.id, homes);
     }
     return homes;
+  }
+
+  /** The aircraft at each lobby's airfield. */
+  private readonly airfields = new Map<string, Airfield>();
+  private airfieldFor(lobby: Lobby): Airfield {
+    let field = this.airfields.get(lobby.id);
+    if (!field) {
+      field = new Airfield(lobby, {
+        now: () => this.now(),
+        fail: (session, code, message) => this.fail(session, code, message),
+        log: (session, cashDelta) => {
+          const id = session.account.id;
+          if (id) this.accounts.store.log(id, 'aircraft', 0, cashDelta, this.now());
+        },
+        cars: this.carsFor(lobby),
+      });
+      this.airfields.set(lobby.id, field);
+    }
+    return field;
   }
 
   /** The cars in a lobby (made the first time someone needs them). */
@@ -542,6 +563,17 @@ export class GameServer {
         // A crash knocks the driver about a bit.
         if (message.type === 'carCrash' && session.carId) this.body.crashed(session);
         return this.carsFor(lobby).handle(session, message);
+      }
+      case 'boardAircraft':
+      case 'buyAircraft':
+      case 'fly':
+      case 'leaveAircraft':
+      case 'crashAircraft':
+      case 'chute':
+      case 'chuteDown': {
+        const lobby = this.lobbyOf(session);
+        if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
+        return this.airfieldFor(lobby).handle(session, message);
       }
       case 'homeBuy':
       case 'homeEnter':
@@ -1269,6 +1301,7 @@ export class GameServer {
       session.send({ type: 'tableState', tableId: table.id, ...table.viewFor(session.id) });
     }
     this.carsFor(lobby).join(session);
+    this.airfieldFor(lobby).join(session);
     this.homesFor(lobby).join(session);
     this.mods.tell(session);
     this.paintballs.get(lobby.id)?.hello(session);
@@ -1285,6 +1318,7 @@ export class GameServer {
     session.lobbyId = null;
     this.range.leave(session);
     if (!lobby) return;
+    this.airfieldFor(lobby).leave(session);
     this.carsFor(lobby).leave(session);
     this.paintballs.get(lobby.id)?.leave(session);
     this.body.leave(session);
@@ -1297,6 +1331,7 @@ export class GameServer {
       this.npcDirectors.get(lobby.id)?.dispose();
       this.npcDirectors.delete(lobby.id);
       this.carLots.delete(lobby.id);
+      this.airfields.delete(lobby.id);
       this.homes.delete(lobby.id);
       this.paintballs.delete(lobby.id);
     }

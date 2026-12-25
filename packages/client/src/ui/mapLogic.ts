@@ -9,7 +9,10 @@
  * it round you, turned so that the way the camera looks is up.
  */
 import {
+  AIRFIELD,
   DEALERSHIP,
+  HANGAR,
+  TOWERS,
   MOD_SHOP,
   SHOWROOM,
   POST_OFFICE,
@@ -35,7 +38,7 @@ import {
 } from '@chip-chums/shared';
 
 /** The world area the map covers (x and z, in meters): the whole town, with a margin. */
-export const MAP_BOUNDS = { minX: WEST_END - 14, maxX: 270, minZ: -78, maxZ: 268 };
+export const MAP_BOUNDS = { minX: WEST_END - 14, maxX: 270, minZ: -78, maxZ: 470 };
 /** Picture pixels per meter. */
 export const MAP_SCALE = 5;
 
@@ -97,6 +100,14 @@ export function onRim(
 const within = (r: Rect, p: Point) =>
   p.x >= r.minX && p.x <= r.maxX && p.z >= r.minZ && p.z <= r.maxZ;
 
+/** Among the towers. */
+const DOWNTOWN: Rect = {
+  minX: Math.min(...TOWERS.map((t) => t.minX)) - 2,
+  maxX: Math.max(...TOWERS.map((t) => t.maxX)) + 2,
+  minZ: Math.min(...TOWERS.map((t) => t.minZ)),
+  maxZ: Math.max(...TOWERS.map((t) => t.maxZ)),
+};
+
 /** Where you are, in a word or two: the place, or else the street (null out in between). */
 export function placeName(p: Point): string | null {
   const shop = SHOP_INTERIORS.find((s) => within(s.room, p));
@@ -111,6 +122,8 @@ export function placeName(p: Point): string | null {
     [RANGE_LOT, 'Chip Range'],
     [PAINTBALL_LOT, 'Paintball'],
     [VALET_LOT, 'Valet lot'],
+    [{ ...AIRFIELD, minZ: HANGAR.minZ }, 'Chip Field'],
+    [DOWNTOWN, 'Downtown'],
     [{ ...STREET, minX: -TOWN_EDGE, maxX: TOWN_EDGE }, 'Main Street'],
   ];
   const place = places.find(([r]) => within(r, p));
@@ -151,6 +164,18 @@ export const LANDMARKS: Landmark[] = [
     name: 'Chip Speedway',
     x: (SPEEDWAY.minX + SPEEDWAY.maxX) / 2,
     z: (SPEEDWAY.minZ + SPEEDWAY.maxZ) / 2,
+  },
+  {
+    icon: '✈️',
+    name: 'Chip Field',
+    x: (HANGAR.minX + HANGAR.maxX) / 2 + 20,
+    z: 372,
+  },
+  {
+    icon: '🏙️',
+    name: 'Downtown',
+    x: (DOWNTOWN.minX + DOWNTOWN.maxX) / 2,
+    z: (DOWNTOWN.minZ + DOWNTOWN.maxZ) / 2,
   },
   { icon: '🌳', name: 'Chip Park', x: FOUNTAIN.x, z: FOUNTAIN.z },
   {

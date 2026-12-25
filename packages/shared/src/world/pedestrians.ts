@@ -137,6 +137,13 @@ function sidewalkLines(): Line[] {
       { x, z: ash.at - WALK_OFFSET },
       { x, z: ash.at + WALK_OFFSET },
     ]);
+  // And Sunset Boulevard, at the tops of Spruce and Juniper Lanes and by Airport Road.
+  const sunset = sideOf('sunset');
+  for (const id of ['spruce', 'juniper', 'airport'])
+    lines.push([
+      { x: sideOf(id).at, z: sunset.at - WALK_OFFSET },
+      { x: sideOf(id).at, z: sunset.at + WALK_OFFSET },
+    ]);
   return lines;
 }
 

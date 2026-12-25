@@ -8,6 +8,8 @@
  * A car points along (sin rotY, cos rotY), like a critter does.
  */
 import {
+  AIRFIELD,
+  AIRFIELD_WAY,
   BIRCH_STREET,
   HOUSES,
   LANE_ROAD,
@@ -41,6 +43,7 @@ import {
   surfaceAt,
 } from './speedway';
 
+import type { AircraftId } from './aircraft';
 import type { CarMods } from './carMods';
 
 /** The cars the dealership sells. */
@@ -167,6 +170,8 @@ export const DRIVE_AREAS: Rect[] = [
   POST_OFFICE_YARD,
   POST_OFFICE_DRIVE,
   POST_OFFICE_MOUTH,
+  AIRFIELD_WAY,
+  AIRFIELD,
 ];
 
 /** Things a car can't drive through: it crashes into them instead. */
@@ -492,6 +497,8 @@ export interface OwnedCar extends CarMods {
 export interface Garage {
   cars: OwnedCar[];
   active: string | null;
+  /** The kinds of aircraft you own, for the airfield: yours to fly for nothing. */
+  aircraft?: AircraftId[];
 }
 
 export const emptyGarage = (): Garage => ({ cars: [], active: null });

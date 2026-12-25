@@ -62,6 +62,7 @@ import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style
 import { buildDisplayCar } from './carFleet';
 import { HEART_SPAN, HEART_TREE, buildCarving } from './carving';
 import { addModShop } from './modShop';
+import { addNorthSide } from './northSide';
 import { parkPaths, pathEdges } from './parkPaths';
 import { addJobBoard } from './valetLot';
 
@@ -81,6 +82,7 @@ export function buildTown(layout: AreaLayout): Town {
   addPostOffice(g);
   addPaintball(g);
   addRange(g);
+  addNorthSide(g);
   const blockers = mergeStatic(g);
   return { root: g, blockers };
 }

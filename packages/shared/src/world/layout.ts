@@ -741,6 +741,91 @@ export const PINE_STREET: SideStreet = {
   to: ASH_STREET_Z - LANE_ROAD / 2,
   joins: { from: true, to: true },
 };
+/** Sunset Boulevard: across the new north side, past the airfield and through downtown. */
+export const SUNSET_STREET: SideStreet = {
+  id: 'sunset',
+  name: 'SUNSET BLVD',
+  along: 'x',
+  at: 310,
+  from: WEST_END,
+  to: 214,
+  joins: { from: false, to: false },
+};
+/** Juniper and Spruce Lanes: Birch and Pine Lanes carried on across Ash Street, up to Sunset. */
+export const JUNIPER_STREET: SideStreet = {
+  id: 'juniper',
+  name: 'JUNIPER LN',
+  along: 'z',
+  at: BIRCH_STREET.at,
+  from: ASH_STREET_Z + LANE_ROAD / 2,
+  to: SUNSET_STREET.at - LANE_ROAD / 2,
+  joins: { from: true, to: true },
+};
+export const SPRUCE_STREET: SideStreet = {
+  id: 'spruce',
+  name: 'SPRUCE LN',
+  along: 'z',
+  at: PINE_STREET.at,
+  from: ASH_STREET_Z + LANE_ROAD / 2,
+  to: SUNSET_STREET.at - LANE_ROAD / 2,
+  joins: { from: true, to: true },
+};
+/**
+ * Chip Field, the airfield: a runway (east–west) and the apron in front of it where the
+ * aircraft stand (see aircraft.ts), in off Sunset Boulevard up Airport Road. Its hangar and
+ * tower stand either side of the way in.
+ */
+export const AIRFIELD: Rect = { minX: -200, maxX: 80, minZ: 358, maxZ: 440 };
+export const AIRPORT_STREET: SideStreet = {
+  id: 'airport',
+  name: 'AIRPORT RD',
+  along: 'z',
+  at: -60,
+  from: SUNSET_STREET.at + LANE_ROAD / 2,
+  to: 340,
+  joins: { from: true, to: false },
+  openEnd: true,
+};
+/** From the end of the road onto the apron, between the buildings. */
+export const AIRFIELD_WAY: Rect = { minX: -72, maxX: -48, minZ: 334, maxZ: 364 };
+export const RUNWAY: Rect = { minX: -190, maxX: 70, minZ: 407, maxZ: 429 };
+export const HANGAR: Rect = { minX: -116, maxX: -80, minZ: 338, maxZ: 356 };
+export const CONTROL_TOWER = { x: -38, z: 348, r: 3, height: 19 };
+/** Chip Lake, past the end of the runway, with a lighthouse on its island. */
+export const LAKE = { x: 158, z: 412, r: 46 };
+export const LIGHTHOUSE = { x: 164, z: 418, r: 2.4, height: 17 };
+
+/** Downtown: office towers either side of Sunset Boulevard's east end. */
+export interface Tower extends Rect {
+  height: number;
+  color: string;
+}
+export const TOWERS: Tower[] = (
+  [
+    [62, -1, 16, 16, 18, '#c77b58'],
+    [84, -1, 18, 18, 30, '#5b7fa6'],
+    [107, -1, 18, 16, 22, '#d9b37a'],
+    [131, -1, 20, 18, 44, '#6a6f8f'],
+    [156, -1, 18, 18, 27, '#a65f6d'],
+    [179, -1, 18, 16, 36, '#4f8a8b'],
+    [201, -1, 16, 16, 16, '#c9a08a'],
+    [92, 1, 18, 16, 24, '#8a6fa3'],
+    [115, 1, 18, 18, 38, '#7a93a8'],
+    [139, 1, 20, 18, 20, '#c98a5a'],
+    [163, 1, 18, 18, 32, '#5f7d6e'],
+    [187, 1, 20, 16, 23, '#b56a5a'],
+  ] as const
+).map(([x, side, w, d, height, color]) => {
+  const front = SUNSET_STREET.at + side * (LANE_HALF + 1);
+  return {
+    minX: x - w / 2,
+    maxX: x + w / 2,
+    minZ: side > 0 ? front : front - d,
+    maxZ: side > 0 ? front + d : front,
+    height,
+    color,
+  };
+});
 export const SIDE_STREETS: SideStreet[] = [
   MAPLE_STREET,
   OAK_STREET,
@@ -751,6 +836,10 @@ export const SIDE_STREETS: SideStreet[] = [
   WILLOW_STREET,
   ASH_STREET,
   PINE_STREET,
+  SUNSET_STREET,
+  JUNIPER_STREET,
+  SPRUCE_STREET,
+  AIRPORT_STREET,
 ];
 
 /**
@@ -1004,9 +1093,22 @@ const TOWNSFOLK_PLOTS: typeof HOUSE_PLOTS = [
   [BIRCH_STREET, -1, [190]],
   [SPEEDWAY_DRIVE, 1, [40]],
   [ASH_STREET, -1, [-59]],
-  [ASH_STREET, 1, [-148]],
+  [ASH_STREET, 1, [-116]],
 ];
-export const HOUSES: House[] = [...HOUSE_PLOTS, ...TOWNSFOLK_PLOTS]
+/** The north side's houses: last, for the same reason. */
+const NORTH_PLOTS: typeof HOUSE_PLOTS = [
+  [
+    SUNSET_STREET,
+    -1,
+    [-226, -212, -198, -184, -170, -130, -116, -102, -88, -74, -60, -46, -32, 42],
+  ],
+  [SUNSET_STREET, 1, [-226, -212, -198, -184, -170, -156, -142, -26, -12, 2, 16, 30, 44, 58]],
+  [JUNIPER_STREET, -1, [272]],
+  [JUNIPER_STREET, 1, [270]],
+  [SPRUCE_STREET, -1, [275]],
+  [SPRUCE_STREET, 1, [275]],
+];
+export const HOUSES: House[] = [...HOUSE_PLOTS, ...TOWNSFOLK_PLOTS, ...NORTH_PLOTS]
   .flatMap((row) => {
     const [street, side, spots] = row;
     return spots.map((along) => {
@@ -1603,6 +1705,10 @@ export const SIGN_POSTS: Circle[] = (
     [-140.5, 120.5],
     [15.5, 230.5],
     [-140.5, 180.5],
+    [17.5, 250.5],
+    [-140.5, 250.5],
+    [-50.5, 320.5],
+    [15.5, 300.5],
     [-50.5, 42.2],
     [-17.55, 36.75],
     [53.5, 126],
@@ -1890,6 +1996,8 @@ export const CASINO_FLOOR: AreaLayout = {
         PAINT_GATE,
         PARK,
         PARK_GATE,
+        AIRFIELD,
+        AIRFIELD_WAY,
         CHIP_DOWNS,
         DOWNS_PATH,
         ...SHOP_INTERIORS.flatMap((s) => [s.room, s.door]),
