@@ -141,6 +141,7 @@ export class HomeClient {
     this.crossName,
   );
   /** Choosing things by looking at them, in first person. */
+  private cupsWon = 0;
   decorating = false;
   /** What the mouse did since the last frame. */
   private clicked: 'use' | 'back' | 'escape' | null = null;
@@ -179,6 +180,7 @@ export class HomeClient {
       visit: (ownerId) => send({ type: 'homeEnter', ownerId, by: 'door' }),
     });
     this.shelf = new DecoratePanel(ui, {
+      cupsWon: () => this.cupsWon,
       picture: (item) => furniturePictures().get(item),
       sell: (item) => {
         if (this.held?.item === item) this.hold(null);
@@ -249,6 +251,10 @@ export class HomeClient {
   // ---------------------------------------------------------------- what the server says
 
   listen(conn: Connection): void {
+    conn.on('cupsWon', (m) => {
+      this.cupsWon = m.won;
+      if (this.mine) this.shelf.update(this.mine);
+    });
     conn.on('myHome', (m) => {
       const before = this.mine;
       this.mine = m.home;
@@ -667,14 +673,15 @@ export class HomeClient {
             ? 'You’re standing there'
             : cantPlace(spot, rest);
       const short = buying ? price - host.cash() : 0;
+      const free = buying && price === 0;
       this.highlight.show(null);
       this.ghost.show(spot, view.slot, !no);
-      this.point(!no, buying ? `${name} · ${money(price)}` : name);
+      this.point(!no, buying && !free ? `${name} · ${money(price)}` : name);
       if (use) {
         if (no) host.toast(no);
         else if (short > 0) host.toast(`You need ${money(short)} more cash for that`);
         else {
-          sound.play(buying ? 'register' : 'knock');
+          sound.play(buying && !free ? 'register' : 'knock');
           if (buying) host.send({ type: 'homeItem', op: 'buy', item: held.item });
           this.arrange([...rest, spot]);
         }
@@ -685,7 +692,7 @@ export class HomeClient {
         // Not that one, then: back to choosing.
         if (back && trying) this.openShelf();
       }
-      const put = buying ? `buy it for ${money(price)} and put it here` : 'put it here';
+      const put = buying && !free ? `buy it for ${money(price)} and put it here` : 'put it here';
       return {
         busy: true,
         prompt: say(

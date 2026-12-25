@@ -211,6 +211,8 @@ export class DecoratePanel extends SidePanel {
     private readonly host: {
       /** What a piece looks like (a picture's address), if there's one. */
       picture(item: FurnitureId): string | undefined;
+      /** How many Chip Cups you've won (one trophy each). */
+      cupsWon(): number;
       sell(item: FurnitureId): void;
       /** Take one in hand: one you have put away, or to try before buying it. */
       place(item: FurnitureId): void;
@@ -297,6 +299,8 @@ export class DecoratePanel extends SidePanel {
         const spare = putAway(home, id);
         const have = home.owned[id] ?? 0;
         const picture = this.host.picture(id);
+        // One for each cup won.
+        const toWin = f.won === true && have >= this.host.cupsWon();
         return h(
           'div',
           { className: 'home-item' },
@@ -310,10 +314,17 @@ export class DecoratePanel extends SidePanel {
             h(
               'small',
               {},
-              have ? `${have - spare} in the room · ${spare} put away` : 'You don’t have one',
+              have
+                ? `${have - spare} in the room · ${spare} put away`
+                : toWin
+                  ? 'Win the Chip Cup at the speedway to get one'
+                  : f.won
+                    ? 'You won this!'
+                    : 'You don’t have one',
             ),
           ),
           spare > 0 &&
+            !f.won &&
             h(
               'button',
               {
@@ -329,11 +340,13 @@ export class DecoratePanel extends SidePanel {
                 'button',
                 {
                   className: 'btn small',
-                  disabled: have >= MAX_OF_ONE,
-                  title: 'See it in the room before you buy it',
+                  disabled: have >= MAX_OF_ONE || toWin,
+                  title: f.won
+                    ? 'One for each Chip Cup you win'
+                    : 'See it in the room before you buy it',
                   onclick: () => this.host.place(id),
                 },
-                `Try it · ${money(f.price)}`,
+                f.won ? (toWin ? 'Win it' : 'Place') : `Try it · ${money(f.price)}`,
               ),
         );
       }),

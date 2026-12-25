@@ -339,10 +339,12 @@ export class HomeKeeper {
     if (!home || session.homeOf !== session.id) return no('You have to be at home for that');
     switch (m.type) {
       case 'homeItem': {
-        const { price, name } = furniture(m.item);
+        const { price, name, won } = furniture(m.item);
         const have = home.owned[m.item] ?? 0;
         if (m.op === 'buy') {
           if (have >= MAX_OF_ONE) return no(`${MAX_OF_ONE} of those is plenty`);
+          if (won && have >= (account.stats.cupsWon ?? 0))
+            return no(`Win ${have ? 'another' : 'a'} Chip Cup at the speedway to get one`);
           if (account.cash < price) return no(`${name} costs ${price} cash`, 'insufficient_chips');
           account.cash -= price;
           this.host.log(session, -price);

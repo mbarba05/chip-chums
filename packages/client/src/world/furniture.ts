@@ -363,6 +363,35 @@ export function drawFurniture(k: Kit, item: FurnitureId): void {
         cup(k, [x, y, 0], big, x === 0.42 ? '#d3d7e0' : '#f2b93b');
       box('glow', '#fff0c4', [1.1, 0.02, 0.06], [0, 1.93, 0.1]);
       return;
+    case 'chipcup':
+      // The big one: on a plinth, with a checkered band and a chip on the front.
+      box('wood', WALNUT, [0.7, 0.5, 0.7], [0, 0.25, 0], 0.04);
+      box('gloss', BRASS, [0.4, 0.13, 0.02], [0, 0.27, 0.355]);
+      for (let i = 0; i < 8; i++)
+        for (const row of [0, 1])
+          for (const s of [-1, 1])
+            box(
+              'gloss',
+              (i + row) % 2 ? '#f5f2ea' : DARK,
+              [0.0875, 0.04, 0.01],
+              [-0.306 + i * 0.0875, 0.43 + row * 0.04, s * 0.352],
+            );
+      cup(k, [0, 0.5, 0], 2.7, '#f2b93b');
+      k.add(
+        'gloss',
+        new THREE.CylinderGeometry(0.13, 0.13, 0.03, 24)
+          .rotateX(Math.PI / 2)
+          .translate(0, 1.24, 0.45),
+        '#d9344a',
+      );
+      k.add(
+        'gloss',
+        new THREE.CylinderGeometry(0.085, 0.085, 0.034, 24)
+          .rotateX(Math.PI / 2)
+          .translate(0, 1.24, 0.45),
+        '#f5f2ea',
+      );
+      return;
     case 'rug':
       for (const [r, y, c] of [
         [1.4, 0.012, '#5b3a8c'],
