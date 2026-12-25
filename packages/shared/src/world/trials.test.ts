@@ -14,15 +14,19 @@ const CARS = [
 /** Drive two laps well (boosting all the way, a car's length ahead of the bends). */
 function lap(id: TrackId, car: (typeof CARS)[number]): number {
   const track = TRACKS[id];
-  const DT = 1 / 60;
+  const DT = 1 / 30;
   let best = Infinity;
   for (const cut of [0, 0.5]) {
     const clock = new TrialClock(track);
     let pose = { ...trackPoint(track, track.length - 10, 0), speed: 0 };
-    for (let at = 0; at < 80; at += DT) {
+    let laps = 0;
+    for (let at = 0; at < 80 && laps < 2; at += DT) {
       const here = locateOnTrack(track, pose.x, pose.z, pose.rotY);
       const ms = clock.step(here, at * 1000);
-      if (ms !== null) best = Math.min(best, ms);
+      if (ms !== null) {
+        laps++;
+        best = Math.min(best, ms);
+      }
       const a = trackPoint(track, here.along + 9, 0);
       const b = trackPoint(track, here.along + 15, 0);
       const turn = (r: number) => Math.atan2(Math.sin(r), Math.cos(r));
@@ -38,8 +42,9 @@ function lap(id: TrackId, car: (typeof CARS)[number]): number {
 }
 
 describe('time trials', () => {
-  it('sets gold where a very good lap wins it, in any car on any track, but not by much', () => {
-    for (const id of TRACK_IDS)
+  it.each(TRACK_IDS)(
+    'sets gold on %s where a very good lap wins it, in any car, but not by much',
+    (id) => {
       for (const car of CARS) {
         const [bronze, silver, gold] = trialGoals(id, car);
         const best = lap(id, car);
@@ -49,7 +54,8 @@ describe('time trials', () => {
         expect(silver).toBeGreaterThan(gold);
         expect(bronze).toBeGreaterThan(silver);
       }
-  });
+    },
+  );
 
   it('gives the best medal a time earns', () => {
     const goals: [number, number, number] = [9000, 8000, 7000];
