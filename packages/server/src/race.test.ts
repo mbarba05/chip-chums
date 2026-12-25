@@ -189,6 +189,69 @@ describe('the speedway', () => {
     expect(Math.min(...times)).toBeGreaterThan(10_000);
   });
 
+  it('spins out a rival you catch by the corner, if you’re really there', () => {
+    const a = joined('Ann');
+    const carId = atTheTrack(a, 0);
+    a.send({ type: 'joinRace', track: 'oval' });
+    advance(RACE_GATHER_MS);
+    const bump = () => a.send({ type: 'carBump', target: { track: 'oval', index: 0 }, turn: -1 });
+    bump(); // on the grid: no
+    advance(RACE_COUNTDOWN_MS);
+    advance(5000);
+    bump(); // still on the grid, and they're long gone
+    expect(a.received('spunOut')).toHaveLength(0);
+    advance(600);
+    const them = a.last('racerMoves')!.racers.find((r) => r.index === 0)!;
+    Object.assign(serverCar(carId), trackPoint(TRACKS.oval, them.dist - 3, them.off));
+    bump();
+    expect(a.last('spunOut')).toMatchObject({
+      by: { name: 'Ann' },
+      who: { name: TRACKS.oval.rivals[0]!.name },
+    });
+    advance(100);
+    expect(a.last('racerMoves')!.racers.find((r) => r.index === 0)).toMatchObject({
+      slip: 'spin',
+      turn: -1,
+    });
+  });
+
+  it('spins out another player’s car anywhere in town, but not over and over', () => {
+    const a = joined('Ann');
+    const b = joined('Bo');
+    atTheTrack(a, 0);
+    const carB = atTheTrack(b, 1);
+    const [near, far] = [
+      { x: 0, z: 29, rotY: 0 },
+      { x: 60, z: 29, rotY: 0 },
+    ];
+    Object.assign(serverCar(STREET_CARS[0]!.id), near);
+    const bump = () => a.send({ type: 'carBump', target: { carId: carB }, turn: 1 });
+    Object.assign(serverCar(carB), far);
+    time += 1000;
+    bump(); // nowhere near
+    expect(b.received('spunOut')).toHaveLength(0);
+    Object.assign(serverCar(carB), { ...near, x: 3 });
+    time += 1000;
+    bump();
+    expect(b.last('spunOut')).toMatchObject({
+      carId: carB,
+      turn: 1,
+      by: { name: 'Ann' },
+      who: { name: 'Bo' },
+    });
+    time += 1000;
+    bump(); // still spinning
+    expect(b.received('spunOut')).toHaveLength(1);
+    time += 4000;
+    bump();
+    expect(b.received('spunOut')).toHaveLength(2);
+    // Nobody in it: a parked car just sits there.
+    b.send({ type: 'exitCar' });
+    time += 5000;
+    bump();
+    expect(b.received('spunOut')).toHaveLength(2);
+  });
+
   it('keeps each racer’s best time on the board: faster replaces it, slower doesn’t', () => {
     const a = joined('Ann');
     const carId = atTheTrack(a, 0);

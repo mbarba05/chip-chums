@@ -308,6 +308,16 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('honk'), on: z.boolean().default(true) }),
   /** Your car just hit something: everyone hears the bang and sees the smoke. */
   z.object({ type: z.literal('carCrash') }),
+  /** Caught a moving car by the corner: another player's, or one of a race's rivals. */
+  z.object({
+    type: z.literal('carBump'),
+    target: z.union([
+      z.object({ carId: z.string().max(32) }),
+      z.object({ track: z.enum(['oval', 'dirt', 'ridge']), index: z.number().int().min(0).max(9) }),
+    ]),
+    /** Which way it sends them round (1: to their left). */
+    turn: z.union([z.literal(1), z.literal(-1)]),
+  }),
   /** Line up on a speedway track's grid (driving, near its start line). */
   z.object({ type: z.literal('joinRace'), track: z.enum(['oval', 'dirt', 'ridge']) }),
   /** Pull out of the race you're in. */
@@ -720,6 +730,17 @@ export type ServerMessage =
   | { type: 'carAlarm'; carId: string }
   | { type: 'honk'; carId: string; on: boolean }
   | { type: 'carCrashed'; carId: string }
+  /**
+   * Somebody spun somebody out: `by` and `who` are their names, with player ids if they're
+   * players. `carId` is the spun car, if it's a player's (a rival's spin comes in racerMoves).
+   */
+  | {
+      type: 'spunOut';
+      carId?: string;
+      turn: 1 | -1;
+      by: { name: string; id?: string };
+      who: { name: string; id?: string };
+    }
   /** A race at the speedway started, moved on or ended (null: no race there now). */
   | { type: 'race'; track: TrackId; race: RaceView | null }
   /**
@@ -771,8 +792,9 @@ export interface RacerMove {
   off: number;
   drift: number;
   speed: number;
-  /** What they're getting wrong just now, if anything. */
+  /** What they're getting wrong just now, if anything (and which way round, in a spin). */
   slip?: Slip;
+  turn?: 1 | -1;
 }
 
 /** A race at the speedway, as everyone sees it. */

@@ -12,6 +12,8 @@
 import {
   ALARM_COOLDOWN_MS,
   BOOST,
+  SPIN_SAFE_SECONDS,
+  SPIN_SECONDS,
   CAR_MODELS,
   CAR_REACH,
   MAX_GARAGE,
@@ -52,7 +54,7 @@ import type { Lobby } from '../lobby';
 import { randomHex } from '../random';
 import type { Session } from '../session';
 import { JobCenter } from '../jobs/jobCenter';
-import { Raceway } from './raceway';
+import { BUMP_REACH, Raceway } from './raceway';
 
 interface Pose {
   x: number;
@@ -80,6 +82,9 @@ export interface Car extends Pose, CarMods {
   /** The horn's held down right now. */
   honking?: boolean;
   lastCrashAt?: number;
+  /** When it last hit another car's corner, and when it was last spun out itself. */
+  lastBumpAt?: number;
+  spunAt?: number;
   /** A valet guest's car: the guest beside it, or waiting at the stand for it. */
   guest?: ValetGuestView | null;
 }
@@ -103,6 +108,7 @@ type CarMessage = Extract<
       | 'drive'
       | 'honk'
       | 'carCrash'
+      | 'carBump'
       | 'stealCar'
       | 'theftResult'
       | 'buyCar'
@@ -146,6 +152,11 @@ export class CarLot {
       fail: (s, code, message) => host.fail(s, code, message),
       place: (session, pose) => this.place(session, pose),
       log: (session, kind, cashDelta) => host.log(session, kind, cashDelta),
+      spun: (playerId, turn, by) => {
+        const session = lobby.members.get(playerId);
+        const car = session && this.drivenBy(session);
+        if (car) this.spin(car, session, turn, { name: by });
+      },
       recordTime: (session, track, ms) => host.recordTime(session, track, ms),
       bests: (track, limit) => host.bests(track, limit),
     });
@@ -443,6 +454,8 @@ export class CarLot {
         return this.onHonk(session, message.on);
       case 'carCrash':
         return this.onCrash(session);
+      case 'carBump':
+        return this.onBump(session, message);
       case 'stealCar':
         return this.onSteal(session, message.carId);
       case 'theftResult':
@@ -633,6 +646,42 @@ export class CarLot {
     car.lastCrashAt = now;
     this.jobs.crashed(session, car);
     this.lobby.broadcast({ type: 'carCrashed', carId: car.id });
+  }
+
+  /** Caught a moving car by the corner: if it was really there, it spins out. */
+  private onBump(session: Session, m: Extract<CarMessage, { type: 'carBump' }>): void {
+    const car = this.drivenBy(session);
+    const now = this.host.now();
+    if (!car || car.theft || now - (car.lastBumpAt ?? 0) < 500) return;
+    // Not from the grid, and not anyone on it.
+    if (this.raceway.heldAt(session)) return;
+    car.lastBumpAt = now;
+    const by = { name: session.name ?? 'Someone', id: session.id };
+    if ('track' in m.target) {
+      const name = this.raceway.knock(session, car, m.target.track, m.target.index, m.turn);
+      if (name) this.lobby.broadcast({ type: 'spunOut', turn: m.turn, by, who: { name } });
+      return;
+    }
+    const other = this.cars.get(m.target.carId);
+    const driver = other?.driver ? this.lobby.members.get(other.driver) : undefined;
+    if (!other || other === car || !driver || other.theft) return;
+    if (this.raceway.heldAt(driver)) return;
+    if (Math.hypot(other.x - car.x, other.z - car.z) > BUMP_REACH) return;
+    this.spin(other, driver, m.turn, by);
+  }
+
+  /** Send a player's car into a spin, unless it's only just come out of one. */
+  private spin(car: Car, driver: Session, turn: 1 | -1, by: { name: string; id?: string }): void {
+    const now = this.host.now();
+    if (now - (car.spunAt ?? -Infinity) < (SPIN_SECONDS + SPIN_SAFE_SECONDS) * 1000) return;
+    car.spunAt = now;
+    this.lobby.broadcast({
+      type: 'spunOut',
+      carId: car.id,
+      turn,
+      by,
+      who: { name: driver.name ?? 'Someone', id: driver.id },
+    });
   }
 
   private onHonk(session: Session, on: boolean): void {

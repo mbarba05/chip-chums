@@ -33,6 +33,8 @@ import {
   racePrize,
   tunedModel,
   racePace,
+  knockRacer,
+  racerPose,
   stepRacers,
   type CarModelId,
   type ErrorCode,
@@ -91,6 +93,8 @@ export interface RaceHost {
   fail(session: Session, code: ErrorCode, message: string): void;
   /** Put this player's car on a spot (and tell them). False if something's in the way. */
   place(session: Session, pose: Pose): boolean;
+  /** One of the rivals knocked this player's car into a spin. */
+  spun(playerId: string, turn: 1 | -1, by: string): void;
   /** Write a cash change to the account's ledger. */
   log(session: Session, kind: LedgerKind, cashDelta: number): void;
   /** Save a finishing time (kept only if it's this racer's best on the track). */
@@ -103,6 +107,8 @@ export interface RaceHost {
 const RESULTS_MS = 15000;
 /** How many best times a track's board shows. */
 const BOARD_SIZE = 5;
+/** How far apart two cars' middles can be when one hits the other (m): touching, and some lag. */
+export const BUMP_REACH = 9;
 /** The rivals are driven in steps of this (ms), however often we tick. */
 const STEP_MS = 1000 / 30;
 /** A player's car that's been this long without moving (ms) is standing still. */
@@ -308,11 +314,13 @@ export class Raceway {
     const t = TRACKS[race.track];
     const upTo = now - race.greenAt;
     const players = race.racers.flatMap((r) =>
-      r.out || !r.seen ? [] : [{ ...r.seen, speed: now - r.seen.at > STILL_MS ? 0 : r.seen.speed }],
+      r.out || !r.seen
+        ? []
+        : [{ ...r.seen, id: r.id, speed: now - r.seen.at > STILL_MS ? 0 : r.seen.speed }],
     );
     while (race.drivenTo + STEP_MS <= upTo) {
       race.drivenTo += STEP_MS;
-      stepRacers(
+      const hits = stepRacers(
         t,
         race.rivals,
         players,
@@ -321,7 +329,20 @@ export class Raceway {
         STEP_MS / 1000,
         race.random,
       );
+      for (const h of hits) this.host.spun(h.id, h.turn, t.rivals[h.racer]!.name);
     }
+  }
+
+  /** A player caught a rival by the corner. Their name, if it spun them. */
+  knock(session: Session, car: Pose, track: TrackId, index: number, turn: 1 | -1): string | null {
+    const race = this.races.get(track);
+    const r = race?.rivals.find((o) => o.index === index);
+    if (!race || !r || race.phase !== 'racing') return null;
+    const t = TRACKS[track];
+    const at = racerPose(t, r);
+    if (Math.hypot(at.x - car.x, at.z - car.z) > BUMP_REACH) return null;
+    if (!knockRacer(r, turn, race.drivenTo / 1000, session.id)) return null;
+    return t.rivals[index]!.name;
   }
 
   private tellRivals(race: Race): void {
@@ -336,6 +357,7 @@ export class Raceway {
         drift: round(r.drift),
         speed: round(r.speed),
         ...(r.slip && { slip: r.slip }),
+        ...(r.slip === 'spin' && { turn: r.turn }),
       })),
     });
   }

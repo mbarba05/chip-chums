@@ -100,6 +100,15 @@ body {
   pointer-events: none;
 }
 
+/* At the speedway: under the race box, or the results. */
+body:has(.race-hud:not([hidden])) .toast {
+  top: 150px;
+}
+
+body:has(.race-hud:not([hidden]) .race-results) .toast {
+  top: 280px;
+}
+
 .toast.out {
   opacity: 0;
 }

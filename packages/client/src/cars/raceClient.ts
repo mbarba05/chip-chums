@@ -18,6 +18,9 @@ import {
   lookFor,
   gridAlong,
   racerPose,
+  spinAngle,
+  SPIN_SECONDS,
+  type MovingCar,
   type RacerMove,
   type ClientMessage,
   type RaceView,
@@ -50,10 +53,9 @@ interface RivalCar {
   toldAt: number;
   /** When it began to spin (performance.now()), if it is. */
   spunAt: number | null;
+  turn: 1 | -1;
   puffAt: number;
 }
-/** How long a spin takes to come round (ms). */
-const SPIN_MS = 1400;
 
 interface LocalRace {
   view: RaceView;
@@ -163,6 +165,7 @@ export class RaceClient {
           told: start,
           toldAt: now,
           spunAt: null,
+          turn: 1,
           puffAt: 0,
         });
       });
@@ -175,7 +178,10 @@ export class RaceClient {
       const car = this.rivals.get(`${track}:${told.index}`);
       if (!car) continue;
       if (told.slip && told.slip !== car.told.slip && car.mesh.visible) {
-        if (told.slip === 'spin') car.spunAt = now;
+        if (told.slip === 'spin') {
+          car.spunAt = now;
+          car.turn = told.turn ?? 1;
+        }
         if (told.slip !== 'wobble')
           sound.play('skid', { at: { x: car.mesh.position.x, z: car.mesh.position.z, level: 0 } });
       }
@@ -202,14 +208,15 @@ export class RaceClient {
     return null;
   }
 
-  /** The rivals' cars on the road, to rub against (see rubRacers). */
-  cars(): Array<{ x: number; z: number; rotY: number; speed: number; length: number }> {
+  /** The rivals' cars on the road, to run into (see bumpCars). */
+  cars(): Array<MovingCar & { target: { track: TrackId; index: number } }> {
     const out = [];
     for (const [track, race] of this.races)
       for (const r of race.view.rivals) {
         const car = this.rivals.get(`${track}:${r.index}`);
         if (!car?.mesh.visible) continue;
         out.push({
+          target: { track, index: r.index },
           x: car.mesh.position.x,
           z: car.mesh.position.z,
           rotY: car.mesh.rotation.y,
@@ -312,9 +319,9 @@ export class RaceClient {
         shown.off += (told.off + told.drift * late - shown.off) * ease;
         const p = racerPose(t, shown);
         if (car.spunAt !== null) {
-          const k = (now - car.spunAt) / SPIN_MS;
-          if (k >= 1) car.spunAt = null;
-          else p.rotY += Math.PI * 2 * k * k * (3 - 2 * k);
+          const spinning = (now - car.spunAt) / 1000;
+          if (spinning >= SPIN_SECONDS) car.spunAt = null;
+          else p.rotY += spinAngle(spinning, car.turn);
         }
         setOnGround(mesh, p.x, p.z, p.rotY);
         if (told.slip && told.slip !== 'wobble' && mesh.visible && now > car.puffAt) {
