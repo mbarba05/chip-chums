@@ -2607,6 +2607,18 @@ body {
   font-size: 22px;
 }
 
+.race-place {
+  transition: color 0.3s;
+}
+
+.race-place.up {
+  color: #7dffa1;
+}
+
+.race-place.down {
+  color: #ff8a7a;
+}
+
 .race-results {
   width: 100%;
   margin: 4px 0 0;

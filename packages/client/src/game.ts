@@ -408,8 +408,9 @@ export class Game {
       send: (message) => this.conn?.send(message),
       me: () => this.me,
       driving: () => this.cars.drivingPose(),
+      smoke: (x, y, z, strength) => this.cars.puff(x, y, z, strength),
     });
-    this.cars.extraHulls = () => this.races.hulls();
+    this.cars.racers = () => this.races.cars();
     // Fans in the grandstands (out of doors only: the speedway's in the town).
     if (this.casino.outside?.speedway) this.scene.add(this.fans.group);
     this.range = new RangeClient(this.camera, this.renderer.domElement, uiEl, (t, hit) =>
@@ -793,6 +794,7 @@ export class Game {
     this.homes.listen(conn);
     this.cars.listen(conn);
     conn.on('race', (m) => this.races.onRace(m.track, m.race));
+    conn.on('racerMoves', (m) => this.races.onMoves(m.track, m.racers));
     conn.on('raceRecords', (m) => this.races.onRecords(m.track, m.records));
     conn.on('sportsBoard', (m) => {
       this.sportsPanel.update(m.board);

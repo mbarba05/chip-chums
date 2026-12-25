@@ -12,9 +12,8 @@
  * It costs the track's entry fee (back if you pull out before the countdown), and
  * the podium is paid the moment they cross the line: places count the rivals too.
  *
- * Rivals aren't simulated here: they drive a fixed line from the green light
- * (shared rivalPose), so everyone draws them in the same place, and when they
- * finish is a sum (rivalFinish).
+ * The rivals are driven here too (shared racers.ts), a step at a time, with an eye on the
+ * players' cars; everyone's told where they are on every tick.
  */
 import {
   CHECKPOINT_REACH,
@@ -26,14 +25,19 @@ import {
   SPEEDWAY,
   TRACKS,
   TRACK_IDS,
+  createRng,
+  dueHome,
+  lineUp,
   locateOnTrack,
+  offOnTrack,
   racePrize,
   tunedModel,
   racePace,
-  rivalFinish,
+  stepRacers,
   type CarModelId,
   type ErrorCode,
   type RaceView,
+  type RacerState,
   type ServerMessage,
   type TrackId,
 } from '@chip-chums/shared';
@@ -61,6 +65,8 @@ interface Racer {
   paid: number;
   place: number | null;
   prize: number;
+  /** Where they are on the track, for the rivals to see. */
+  seen: { along: number; off: number; speed: number; x: number; z: number; at: number } | null;
 }
 
 interface Race {
@@ -72,8 +78,11 @@ interface Race {
   callAt: number;
   clearAt: number;
   racers: Racer[];
-  rivals: Array<{ index: number; slot: number }>;
+  rivals: RacerState[];
   pace: number;
+  /** How far the rivals have been driven (ms since the green light), and their luck. */
+  drivenTo: number;
+  random: () => number;
 }
 
 export interface RaceHost {
@@ -94,6 +103,10 @@ export interface RaceHost {
 const RESULTS_MS = 15000;
 /** How many best times a track's board shows. */
 const BOARD_SIZE = 5;
+/** The rivals are driven in steps of this (ms), however often we tick. */
+const STEP_MS = 1000 / 30;
+/** A player's car that's been this long without moving (ms) is standing still. */
+const STILL_MS = 400;
 
 export class Raceway {
   private readonly races = new Map<TrackId, Race>();
@@ -133,6 +146,8 @@ export class Raceway {
         racers: [],
         rivals: [],
         pace: 1,
+        drivenTo: 0,
+        random: createRng(`race:${track}:${now}`).next,
       };
       this.races.set(track, race);
     }
@@ -163,6 +178,7 @@ export class Raceway {
       paid: t.entry,
       place: null,
       prize: 0,
+      seen: null,
     });
     // A full grid doesn't wait.
     if (race.racers.filter((r) => !r.out).length >= MAX_RACERS) this.countdown(race, now);
@@ -211,6 +227,21 @@ export class Raceway {
       return this.leave(session);
     const t = TRACKS[race.track];
     const here = locateOnTrack(t, car.x, car.z);
+    const { seen } = racer;
+    const now = this.host.now();
+    const took = seen ? (now - seen.at) / 1000 : 0;
+    racer.seen = {
+      along: here.along,
+      off: offOnTrack(t, here.along, car.x, car.z),
+      speed: seen
+        ? took > 0.02
+          ? Math.min(60, Math.hypot(car.x - seen.x, car.z - seen.z) / took)
+          : seen.speed
+        : 0,
+      x: car.x,
+      z: car.z,
+      at: now,
+    };
     if (here.off > t.width / 2 + 3) return;
     // The next thing to pass: the checkpoints in turn, then the finish line (at 0).
     const target = racer.checkpoint < t.checkpoints.length ? t.checkpoints[racer.checkpoint]! : 0;
@@ -230,10 +261,11 @@ export class Raceway {
     const now = this.host.now();
     const ms = now - race.greenAt;
     racer.finishMs = ms;
+    this.driveRivals(race, now);
     // Your place: behind everyone (players and rivals) already home.
     const ahead =
       race.racers.filter((r) => r !== racer && r.finishMs !== null && r.finishMs <= ms).length +
-      race.rivals.filter((r) => rivalTime(race.track, r, race.pace) < ms).length;
+      race.rivals.filter((r) => r.finishMs !== null && r.finishMs < ms).length;
     racer.place = ahead + 1;
     racer.prize = racePrize(TRACKS[race.track], racer.place);
     if (racer.prize > 0) {
@@ -261,14 +293,61 @@ export class Raceway {
     const live = race.racers.filter((r) => !r.out);
     const used = Math.max(...live.map((r) => r.slot)) + 1;
     race.pace = Math.max(...live.map((r) => racePace(t, r.car)));
-    race.rivals = t.rivals
-      .map((_, index) => ({ index, slot: used + index }))
-      .filter((r) => r.slot < t.grid.length);
+    race.rivals = lineUp(
+      t,
+      t.rivals
+        .map((_, index) => ({ index, slot: used + index }))
+        .filter((r) => r.slot < t.grid.length),
+      race.random,
+    );
+  }
+
+  /** Drive the rivals on, up to now. */
+  private driveRivals(race: Race, now: number): void {
+    if (race.phase !== 'racing' && race.phase !== 'done') return;
+    const t = TRACKS[race.track];
+    const upTo = now - race.greenAt;
+    const players = race.racers.flatMap((r) =>
+      r.out || !r.seen ? [] : [{ ...r.seen, speed: now - r.seen.at > STILL_MS ? 0 : r.seen.speed }],
+    );
+    while (race.drivenTo + STEP_MS <= upTo) {
+      race.drivenTo += STEP_MS;
+      stepRacers(
+        t,
+        race.rivals,
+        players,
+        race.pace,
+        race.drivenTo / 1000,
+        STEP_MS / 1000,
+        race.random,
+      );
+    }
+  }
+
+  private tellRivals(race: Race): void {
+    const round = (n: number) => Math.round(n * 100) / 100;
+    this.host.broadcast({
+      type: 'racerMoves',
+      track: race.track,
+      racers: race.rivals.map((r) => ({
+        index: r.index,
+        dist: round(r.dist),
+        off: round(r.off),
+        drift: round(r.drift),
+        speed: round(r.speed),
+        ...(r.slip && { slip: r.slip }),
+      })),
+    });
   }
 
   tick(now: number): void {
     for (const race of [...this.races.values()]) {
       const live = race.racers.filter((r) => !r.out);
+      const home = race.rivals.filter((r) => r.finishMs !== null).length;
+      this.driveRivals(race, now);
+      if (race.phase === 'racing' || race.phase === 'done') this.tellRivals(race);
+      // Another rival's home: their time's in.
+      if (race.rivals.filter((r) => r.finishMs !== null).length > home) this.publish(race);
       if (race.phase === 'gathering' && now >= race.gatherUntil) {
         this.countdown(race, now);
         this.publish(race);
@@ -281,6 +360,9 @@ export class Raceway {
       ) {
         for (const r of live) if (r.finishMs === null) r.out = true;
         race.phase = 'done';
+        // Whoever's still out there gets the time they were heading for.
+        for (const r of race.rivals)
+          r.finishMs ??= dueHome(TRACKS[race.track], r, race.pace, race.drivenTo / 1000);
         race.clearAt = now + RESULTS_MS;
         this.publish(race);
       } else if (race.phase === 'done' && now >= race.clearAt) {
@@ -325,7 +407,11 @@ export class Raceway {
         place: r.place,
         prize: r.prize,
       })),
-      rivals: race.rivals,
+      rivals: race.rivals.map((r) => ({
+        index: r.index,
+        slot: r.slot,
+        finishMs: r.finishMs,
+      })),
       pace: race.pace,
       records: this.records(race.track),
     };
@@ -337,14 +423,4 @@ export class Raceway {
     if (!Number.isFinite(view.clockMs)) view.clockMs = -RACE_COUNTDOWN_MS;
     this.host.broadcast({ type: 'race', track: race.track, race: view });
   }
-}
-
-/** When a rival in this race crosses the line (ms after the green light). */
-export function rivalTime(
-  track: TrackId,
-  rival: { index: number; slot: number },
-  pace = 1,
-): number {
-  const t = TRACKS[track];
-  return rivalFinish(t, t.rivals[rival.index]!, rival.slot, pace) * 1000;
 }

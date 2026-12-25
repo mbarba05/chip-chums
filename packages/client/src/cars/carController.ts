@@ -18,6 +18,7 @@ import {
   MOD_SHOP_SPOT,
   emptyGarage,
   platesPrice,
+  rubRacers,
   stepCar,
   tunedModel,
   type CarPose,
@@ -25,7 +26,6 @@ import {
   type ClientMessage,
   type CarModelId,
   type Garage,
-  type Circle,
 } from '@chip-chums/shared';
 import type * as THREE from 'three';
 import { sound } from '../audio/sound';
@@ -83,8 +83,9 @@ export class CarController {
   garage: Garage = emptyGarage();
   /** `wiring`: in the driver's seat, hot-wiring it (it won't go yet). */
   private driving: { carId: string; pose: CarPose; wiring: boolean } | null = null;
-  /** More cars to crash into than the fleet's own (the speedway's rivals). */
-  extraHulls: () => Circle[][] = () => [];
+  /** The speedway's rivals, to rub against. */
+  racers: () => Parameters<typeof rubRacers>[2] = () => [];
+  private lastRub = 0;
   private readonly smoke: Smoke;
   /** Valet guests: at the wheel, beside their cars, waiting at the stand, or strolling inside. */
   readonly guests: ValetGuests;
@@ -267,6 +268,11 @@ export class CarController {
     this.host.toast('🔧 It’s running! To keep it, get new plates at Chip Customs · E get out');
   }
 
+  /** A puff of smoke. */
+  puff(x: number, y: number, z: number, strength: number): void {
+    this.smoke.burst(x, y, z, strength);
+  }
+
   /** A crash: a bang where it happened, and a puff of smoke off the front of the car. */
   private crashed(carId: string, strength: number): void {
     const pose = this.fleet.poseOf(carId);
@@ -408,9 +414,19 @@ export class CarController {
       { throttle: axes.y, steer: -axes.x, boost: input.sprinting },
       model,
       dt,
-      [...this.fleet.hulls(d.carId), ...this.extraHulls()],
+      this.fleet.hulls(d.carId),
     );
     d.pose = { x: step.x, z: step.z, rotY: step.rotY, speed: step.speed };
+    const rub = rubRacers(d.pose, model.length, this.racers());
+    if (rub) {
+      d.pose = { ...d.pose, x: rub.x, z: rub.z, speed: rub.speed };
+      const now = performance.now();
+      if (rub.bump > 3 && now - this.lastRub > 600) {
+        this.lastRub = now;
+        sound.play('thud', { at: { x: rub.x, z: rub.z, level: 0 } });
+        this.puff(rub.x + Math.sin(d.pose.rotY) * 2, 0.8, rub.z + Math.cos(d.pose.rotY) * 2, 0);
+      }
+    }
     this.fleet.drive(d.carId, d.pose);
     if (step.crash) {
       this.fleet.update(performance.now(), this.host.time(), 0); // draw it where it stopped first
