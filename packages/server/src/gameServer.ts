@@ -933,6 +933,7 @@ export class GameServer {
       from: at,
       to: { x: to.x, z: to.z },
     });
+    this.carsFor(lobby).police.crime(session, 'slap');
   }
 
   private unperch(session: Session): void {

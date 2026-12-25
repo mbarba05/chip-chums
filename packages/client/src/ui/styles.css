@@ -100,6 +100,65 @@ body {
   pointer-events: none;
 }
 
+/* Wanted by the police: stars under the money. */
+.wanted {
+  position: fixed;
+  top: 76px;
+  right: 18px;
+  display: flex;
+  gap: 2px;
+  padding: 2px 14px 6px;
+  border-radius: 16px;
+  background: rgba(26, 16, 38, 0.85);
+  border: 3px solid var(--gold);
+  font-size: 28px;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.18);
+  pointer-events: none;
+}
+
+.wanted .on {
+  color: var(--gold);
+}
+
+.wanted.searching .on {
+  animation: searching 0.8s steps(2, jump-none) infinite;
+}
+
+@keyframes searching {
+  to {
+    color: #a8842c;
+  }
+}
+
+.busted {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgba(12, 10, 24, 0.62);
+  font-size: 22px;
+  font-weight: 700;
+  pointer-events: none;
+  z-index: 40;
+}
+
+.busted[hidden],
+.wanted[hidden] {
+  display: none;
+}
+
+.busted strong {
+  font-size: clamp(64px, 14vw, 150px);
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #6fa8ff;
+  text-shadow: 0 6px 0 #1b2a5c;
+}
+
 /* At the speedway: under the race box, or the results. */
 body:has(.race-hud:not([hidden])) .toast {
   top: 150px;

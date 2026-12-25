@@ -1,9 +1,14 @@
 /**
- * The way along the streets from where you are to a waypoint, for the map to draw: onto the
+ * The way along the streets from where you are to a waypoint, for the map to draw (and the
+ * police to drive): onto the
  * nearest street, along whichever streets are shortest, and off at the nearest point to it.
  */
-import { LANE_ROAD, ROAD, SIDE_STREETS, TOWN_EDGE } from '@chip-chums/shared';
-import type { Point } from './mapLogic';
+import { LANE_ROAD, ROAD, SIDE_STREETS, TOWN_EDGE } from './layout';
+
+interface Point {
+  x: number;
+  z: number;
+}
 
 /** The middle of a street, from one end to the other. */
 interface Line {
@@ -87,6 +92,15 @@ export function routeTo(from: Point, to: Point): Point[] {
     if (!a || !b) return true;
     return gap(a, p) + gap(p, b) - gap(a, b) > 0.05;
   });
+}
+
+let spots: Point[] | null = null;
+/** Spots along the middle of every street, a car's length or few apart. */
+export function streetSpots(): readonly Point[] {
+  return (spots ??= LINES.flatMap((l) => {
+    const n = Math.floor((l.to - l.from) / 12);
+    return Array.from({ length: n }, (_, i) => on(l, l.from + 6 + i * 12));
+  }));
 }
 
 /** How long a way is. */

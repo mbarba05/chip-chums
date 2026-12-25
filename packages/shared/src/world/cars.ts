@@ -50,7 +50,7 @@ import type { CarMods } from './carMods';
 export const CAR_MODEL_IDS = ['bubble', 'sedan', 'pickup', 'roadster'] as const;
 /** Every kind of car, including ones that come with a job (not for sale). */
 export type SaleModelId = (typeof CAR_MODEL_IDS)[number];
-export type CarModelId = SaleModelId | 'mailtruck' | 'movingtruck';
+export type CarModelId = SaleModelId | 'mailtruck' | 'movingtruck' | 'policecar';
 
 export interface CarModel {
   id: CarModelId;
@@ -143,6 +143,19 @@ export const CAR_MODELS: Record<CarModelId, CarModel> = {
     height: 3,
     colors: ['#ff9f3a'],
     blurb: 'Comes with the movers job',
+  },
+  // (How fast it's driven depends on how badly they want you: see police.ts.)
+  policecar: {
+    id: 'policecar',
+    name: 'Police Car',
+    price: 0,
+    maxSpeed: 20,
+    accel: 13,
+    turn: 2.5,
+    length: 4.4,
+    height: 2.1,
+    colors: ['#f4f1fa'],
+    blurb: 'Not for you',
   },
 };
 

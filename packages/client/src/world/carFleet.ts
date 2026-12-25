@@ -19,9 +19,13 @@ import {
   type CarSnapshot,
   type Circle,
   type MovingCar,
+  createRng,
+  lookFor,
+  type Avatar,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { setOnGround } from '../cars/onGround';
+import { buildCharacter } from '../characters/character';
 import { dressCar, type CarDress } from './realCars';
 import { finish, type DisplayCar } from '../style/finish';
 import { SnapshotBuffer } from '../net/interpolation';
@@ -107,6 +111,60 @@ function addGlow(root: THREE.Group, glow: GlowId, W: number, L: number) {
   return [tube, light];
 }
 
+/** The markings and light bar of a police car. The bar's two halves are named, to flash. */
+function addPolice(root: THREE.Group, W: number, L: number, height: number, top: number): void {
+  const add = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
+    const mesh = addMesh(root, g, m, { x, y, z });
+    mesh.castShadow = false;
+    mesh.userData.always = true; // in either look
+    return mesh;
+  };
+  const side = noOutline(
+    new THREE.MeshBasicMaterial({
+      map: canvasTexture(512, 128, (c, w, h) => {
+        c.fillStyle = '#1b2a5c';
+        c.beginPath();
+        c.roundRect(0, 14, w, h - 28, 18);
+        c.fill();
+        c.fillStyle = PALETTE.gold;
+        c.fillRect(24, h - 34, w - 48, 6);
+        c.fillStyle = '#ffffff';
+        c.font = `900 66px ${FONT}`;
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText('🐾 POLICE', w / 2, h / 2);
+      }),
+      transparent: true,
+    }),
+  );
+  for (const sx of [-1, 1])
+    add(
+      new THREE.PlaneGeometry(L * 0.46, 0.5),
+      side,
+      sx * (W / 2 + 0.06),
+      top - 0.36,
+      0,
+    ).rotation.y = (sx * Math.PI) / 2;
+  add(new THREE.BoxGeometry(1.3, 0.08, 0.34), toon('#1e1628'), 0, height + 0.05, -L * 0.04);
+  for (const [name, sx, color] of [
+    ['siren-red', 1, '#ff2a2a'],
+    ['siren-blue', -1, '#2a5bff'],
+  ] as const)
+    add(
+      new THREE.BoxGeometry(0.56, 0.18, 0.3),
+      noOutline(new THREE.MeshBasicMaterial({ color })),
+      sx * 0.32,
+      height + 0.18,
+      -L * 0.04,
+    ).name = name;
+}
+
+/** The officer at the wheel: the same few faces, by the car. */
+function officer(id: string): Avatar {
+  const { species, fur } = lookFor(createRng(id).next);
+  return { species, fur, outfit: '#1b2a5c', top: 'polo', hat: 'cap', hatColor: '#1b2a5c' };
+}
+
 /** Draw a car after its own underglow. */
 export function overGlow(root: THREE.Object3D): void {
   root.traverse((o) => {
@@ -117,6 +175,33 @@ export function overGlow(root: THREE.Object3D): void {
 /** Everything about how a car's drawn, to tell when it needs building again. */
 export const lookKey = (model: CarModelId, look: CarLook): string =>
   [model, look.color, look.rims, look.glow].join();
+
+const SIREN = {
+  'siren-red': [new THREE.Color('#ff2a2a'), new THREE.Color('#5a1010')],
+  'siren-blue': [new THREE.Color('#3a7bff'), new THREE.Color('#101c5a')],
+} as const;
+/** Red and blue by turns, each a quick double blink. (Only bright paint: no real lamps.) */
+function flashSiren(root: THREE.Object3D, time: number, on: boolean): void {
+  const beat = (time * 2.4) % 1;
+  for (const [name, half] of [
+    ['siren-red', 0],
+    ['siren-blue', 0.5],
+  ] as const) {
+    const lamp = root.getObjectByName(name) as THREE.Mesh | undefined;
+    const t = (beat + half) % 1;
+    const lit = on && t < 0.42 && (t < 0.16 || t > 0.24);
+    (lamp?.material as THREE.MeshBasicMaterial | undefined)?.color.copy(SIREN[name][lit ? 0 : 1]);
+  }
+}
+
+/** Sit a critter at a car's wheel, for good. */
+function driverAt(parts: CarParts, look: Avatar): void {
+  const rig = buildCharacter(look);
+  rig.setSitting(true, 0);
+  if (parts.seat) rig.root.position.copy(parts.seat);
+  rig.root.scale.setScalar(parts.seatScale);
+  parts.root.add(rig.root);
+}
 
 /** This much higher or lower (m), a car's on another road: over the bridge, or under it. */
 export const OTHER_ROAD = 2.5;
@@ -364,6 +449,7 @@ export function buildCarMesh(modelId: CarModelId, color: string, mods: CarMods =
   const seat = low
     ? new THREE.Vector3(driverX, top - 0.55, front - 1.15)
     : new THREE.Vector3(driverX, top + sideH * 0.52 - 1.95 * seatScale, front - 0.9);
+  if (modelId === 'policecar') addPolice(root, W, L, model.height, top);
   const glow = mods.glow ? addGlow(root, mods.glow, W, L) : [];
   if (mods.glow) overGlow(root);
   return {
@@ -469,6 +555,7 @@ export class CarFleet {
       this.cars.set(snap.id, e);
       this.group.add(parts.root);
       if (this.real) this.dress(e);
+      if (snap.kind === 'police') driverAt(parts, officer(snap.id));
       parts.root.position.set(snap.x, 0, snap.z);
       parts.root.rotation.y = snap.rotY;
     } else if (snap.x !== e.snap.x || snap.z !== e.snap.z || snap.rotY !== e.snap.rotY) {
@@ -601,6 +688,13 @@ export class CarFleet {
     return out;
   }
 
+  /** Police cars with their sirens on, for the sound of them and the map. */
+  sirens(): Array<{ x: number; z: number }> {
+    return [...this.cars.values()]
+      .filter((e) => e.snap.siren)
+      .map(({ parts }) => ({ x: parts.root.position.x, z: parts.root.position.z }));
+  }
+
   /** How high a car is (up on a hill, or the Pretzel's bridge). */
   heightOf(id: string): number {
     return this.cars.get(id)?.parts.root.position.y ?? 0;
@@ -684,6 +778,7 @@ export class CarFleet {
       // The door swings open during a break-in.
       const want = e.snap.breakIn ? -1.1 : 0;
       e.parts.door.rotation.y += (want - e.parts.door.rotation.y) * Math.min(1, dt * 6);
+      if (e.snap.kind === 'police') flashSiren(root, time, e.snap.siren === true);
       // Alarm: the lights flash.
       const flashing = time < e.alarmUntil && Math.floor(time * 6) % 2 === 0;
       e.parts.lights[0]!.color.set(

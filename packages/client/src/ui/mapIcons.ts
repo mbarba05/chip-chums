@@ -195,6 +195,9 @@ const BADGES: Record<string, { color: string; draw: Picture }> = {
   // Your own car, and someone else out driving theirs.
   '🚙': { color: '#d98a00', draw: car },
   '🚘': { color: '#4a55d8', draw: car },
+  // Police after somebody: red, then blue (see minimap.ts).
+  '🚓': { color: '#1f4be0', draw: car },
+  '🚨': { color: '#e0202c', draw: car },
   // The mod shop: a wrench.
   '🔧': {
     color: '#5b4a8a',

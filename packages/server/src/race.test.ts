@@ -19,6 +19,7 @@ import {
 } from '@chip-chums/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MemoryAccountStore } from './accounts/memoryStore';
+import type { CarLot } from './cars/carLot';
 import { GameServer } from './gameServer';
 import { FakeClient } from './testUtils';
 
@@ -56,6 +57,9 @@ function atTheTrack(c: FakeClient, i: number, track: TrackId = 'oval'): string {
   c.send({ type: 'theftResult', carId: car.id, ok: true });
   time += THEFT_MIN_MS.wire + 500;
   c.send({ type: 'theftResult', carId: car.id, ok: true });
+  // (And lose the police: nobody races with them behind.)
+  const lots = (server as unknown as { carLots: Map<string, CarLot> }).carLots;
+  for (const lot of lots.values()) lot.police.clear(c.session.id);
   const start = trackPoint(TRACKS[track], -12, 4);
   Object.assign(serverCar(car.id), start);
   Object.assign(c.session, { x: start.x, z: start.z });

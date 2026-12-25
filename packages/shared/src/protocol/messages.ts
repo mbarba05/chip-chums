@@ -539,7 +539,9 @@ export interface CarSnapshot extends CarMods {
    * a valet is looking after (ownerId is the valet: only they can drive it), or one that
    * comes with a job (the mail truck: ownerId is the carrier).
    */
-  kind: 'street' | 'owned' | 'valet' | 'work';
+  kind: 'street' | 'owned' | 'valet' | 'work' | 'police';
+  /** A police car with its siren going. */
+  siren?: boolean;
   /** A valet guest's car: the guest beside it, or waiting at the valet stand for it. */
   guest?: ValetGuestView | null;
   /** The owner's name, for owned cars. */
@@ -788,6 +790,10 @@ export type ServerMessage =
   | { type: 'chuteOpen'; playerId: string; at: ChutePose; crash: ChutePose | null }
   | { type: 'chuteGone'; playerId: string }
   | { type: 'carGone'; carId: string }
+  /** How wanted you are, and whether the police can see you. `why`: what's just happened. */
+  | { type: 'wanted'; stars: number; seen: boolean; why?: string }
+  /** The police got you: what it cost, and whether they took the car. */
+  | { type: 'busted'; stars: number; fine: number; impounded: boolean }
   | { type: 'carMoves'; cars: Array<{ id: string; x: number; z: number; rotY: number }> }
   | { type: 'carCorrection'; seq: number; carId: string; x: number; z: number; rotY: number }
   | { type: 'theftStage'; carId: string; stage: TheftStage; timeLimitMs: number }

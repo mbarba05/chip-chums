@@ -118,6 +118,10 @@ describe('big map labels', () => {
 });
 
 describe('badges and place names', () => {
+  it('has drawn badges for police cars, both colors', () => {
+    expect(hasBadge('🚓') && hasBadge('🚨')).toBe(true);
+  });
+
   it('has a drawn badge for every place on the map', () => {
     for (const l of LANDMARKS) expect(hasBadge(l.icon), l.name).toBe(true);
   });

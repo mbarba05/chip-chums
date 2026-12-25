@@ -43,6 +43,7 @@ import type { OrbitCamera } from '../engine/orbitCamera';
 import type { Connection } from '../net/connection';
 import type { RemotePlayers } from '../net/remotePlayers';
 import type { PlayerController } from '../player/playerController';
+import { WantedPanel } from './wantedPanel';
 import { DealershipPanel } from '../ui/dealershipPanel';
 import { HeistPanel } from '../ui/heist';
 import { ModShopPanel } from '../ui/modShopPanel';
@@ -89,6 +90,7 @@ export class CarController {
   readonly heist: HeistPanel;
   readonly dealer: DealershipPanel;
   readonly customs: ModShopPanel;
+  private readonly wanted: WantedPanel;
   garage: Garage = emptyGarage();
   /** `wiring`: in the driver's seat, hot-wiring it (it won't go yet). */
   private driving: { carId: string; pose: CarPose; wiring: boolean } | null = null;
@@ -116,6 +118,7 @@ export class CarController {
     this.smoke = new Smoke(scene);
     this.guests = new ValetGuests(scene);
     this.heist = new HeistPanel(ui, (carId, ok) => host.send({ type: 'theftResult', carId, ok }));
+    this.wanted = new WantedPanel(ui, (text) => host.toast(text));
     this.dealer = new DealershipPanel(
       ui,
       (model, color) => host.send({ type: 'buyCar', model, color }),
@@ -207,6 +210,8 @@ export class CarController {
     conn.on('carCrashed', (m) => {
       if (this.driving?.carId !== m.carId) this.crashed(m.carId, 1);
     });
+    conn.on('wanted', (m) => this.wanted.onWanted(m));
+    conn.on('busted', (m) => this.wanted.onBusted(m));
     conn.on('honk', (m) => {
       this.horns.get(m.carId)?.();
       this.horns.delete(m.carId);
@@ -237,6 +242,8 @@ export class CarController {
   /** Left the lobby: no cars, no driving. */
   reset(): void {
     this.stopDriving();
+    this.wanted.reset();
+    sound.setSiren([]);
     this.fleet.clear();
     this.heist.close();
     this.dealer.close();

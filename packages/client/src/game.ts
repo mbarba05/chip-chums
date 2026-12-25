@@ -1720,6 +1720,9 @@ export class Game {
       const cars = this.cars.onMap();
       this.townMap.car = cars.mine;
       this.townMap.drivers = cars.drivers;
+      const sirens = this.cars.fleet.sirens();
+      this.townMap.police = sirens;
+      sound.setSiren(sirens);
       this.townMap.pilots = this.air.pilots();
       this.townMap.flying = this.air.busy;
       this.townMap.update(
