@@ -84,6 +84,11 @@ export class WallFader {
     });
   }
 
+  /** Is this one at all see-through just now? */
+  isFaded(object: THREE.Object3D): boolean {
+    return this.items.some((item) => item.object === object && item.opacity < 1);
+  }
+
   /** Call once a frame with the camera's position and the point it looks at (the player). */
   update(camera: THREE.Vector3, target: THREE.Vector3, dt: number): void {
     const k = 1 - Math.exp(-dt * FADE_RATE);

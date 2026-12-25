@@ -28,6 +28,7 @@ import { ContactShadows } from '../engine/contactShadows';
 import {
   DETAIL,
   loadGraphics,
+  Sharpness,
   pixelRatio,
   saveGraphics,
   type Detail,
@@ -151,6 +152,7 @@ export class RealLook {
   /** Every animal about, and what's been swapped on it. */
   private readonly animals = new Map<THREE.Object3D, Animal>();
   private frame = 0;
+  private readonly sharpness = new Sharpness();
   private readonly halos: THREE.Sprite[] = [];
   private glow: UnrealBloomPass | null = null;
   /** The lamps indoors, and the lights that go round them (see moveRoomLights). */
@@ -258,10 +260,21 @@ export class RealLook {
       // Changed your mind meanwhile?
       if (this.chosen !== graphics) return;
     }
-    this.renderer.setPixelRatio(pixelRatio(graphics, window.devicePixelRatio));
+    this.sharpness.reset();
+    this.sharpen();
     if (graphics !== 'cartoon') this.setDetail(DETAIL[graphics]);
     this.set(graphics !== 'cartoon');
     this.onChange?.();
+  }
+
+  /** On low, count a frame that took `ms`: draws fewer pixels if that keeps the game moving. */
+  pace(ms: number): void {
+    if (this.on && this.chosen === 'low' && this.sharpness.add(ms)) this.sharpen();
+  }
+
+  private sharpen(): void {
+    const ratio = pixelRatio(this.chosen, window.devicePixelRatio);
+    this.renderer.setPixelRatio(ratio * this.sharpness.scale);
   }
 
   /** Between the old look and the new one (as you last had it). */
@@ -272,6 +285,11 @@ export class RealLook {
   /** Chosen, but still being made ready. */
   get waiting(): boolean {
     return this.chosen !== 'cartoon' && !this.ready.has(this.chosen);
+  }
+
+  /** How small, for how far off it is, a thing can be and still be drawn (see Visibility). */
+  get speck(): number {
+    return this.on ? this.detail.speck : 0;
   }
 
   private setDetail(detail: Detail): void {
@@ -460,6 +478,7 @@ export class RealLook {
         if (coat) {
           coat.visible = false;
           mesh.add(coat);
+          coat.updateMatrixWorld(true); // (everything else is in its place already)
           coats.push(coat);
         }
         swaps.set(mesh, old);

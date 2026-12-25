@@ -17,7 +17,7 @@ const THICKNESS = 0.5;
 const DOOR_POST = 0.3;
 
 /** How tall a doorway into a wing is. */
-const DOOR_HEIGHT = 5.4;
+export const DOOR_HEIGHT = 5.4;
 
 const stucco = (length: number) =>
   noOutline(finish(toon('#ffffff', { map: facadeTexture([length / 6, 1]) }), 'stucco'));

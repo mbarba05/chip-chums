@@ -51,7 +51,7 @@ import {
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { CarController } from './cars/carController';
-import { FineDetail } from './engine/fineDetail';
+import { Visibility, type Sight } from './engine/visibility';
 import { AircraftClient } from './cars/aircraftClient';
 import { CITY_RADIUS } from './world/outside';
 import { clearAir, haze, horizonDip } from './cars/airLogic';
@@ -124,6 +124,7 @@ import { sound } from './audio/sound';
 import { nearestTv } from './audio/soundLogic';
 import { tableCues } from './audio/tableCues';
 import { buildCasino, type CasinoScene } from './world/casino';
+import { casinoRooms } from './world/casinoRooms';
 import { areaInteractions, findNearest, type InteractionPoint } from './world/interactions';
 import { HEART_POINT, LoveTree } from './world/loveTree';
 import type { ShopModel } from './world/shopInterior';
@@ -184,6 +185,9 @@ const TABLE_SHOTS: Record<
 const TRACK_WINDOW_SHOT = { focus: [0, 0.6, -14], back: 0.5, up: 1.9, lead: 0, drop: 0 } as const;
 /** Each game's table screen, typed to the view that game's tables send. */
 type Screens = { [G in GameKind]: TableScreen<TableViews[G]> & { readonly spinning?: boolean } };
+
+/** From up high, smaller than this for how far off it is (radius over distance) is a speck. */
+const SPECK_ALOFT = 0.0025;
 
 export class Game {
   private readonly renderer;
@@ -310,11 +314,11 @@ export class Game {
 
   constructor(gameEl: HTMLElement, uiEl: HTMLElement) {
     ({ renderer: this.renderer, scene: this.scene, camera: this.camera } = createRenderer(gameEl));
-    this.fineDetail = new FineDetail(this.scene);
     this.outline = createOutlineEffect(this.renderer);
     this.scene.fog = new THREE.Fog('#1a1026', 35, 70);
     this.casino = buildCasino(CASINO_FLOOR);
     this.scene.add(this.casino.root);
+    this.visibility = new Visibility(this.scene, casinoRooms(CASINO_FLOOR));
     // Before the fader, so the new look's walls fade too.
     this.real = new RealLook(this.renderer, this.scene, this.camera, this.casino);
     for (const piece of this.casino.outside?.fadeables ?? []) this.fader.add(piece);
@@ -1592,6 +1596,7 @@ export class Game {
     const ms = timestamp - this.lastFrameAt;
     this.lastFrameAt = timestamp;
     const { real } = this;
+    if (this.lobby) real.pace(ms);
     if (!this.lobby || !real.on || real.waiting || real.chosen !== 'high')
       return this.slowWatch.reset();
     if (!this.slowWatch.add(ms) || pickedHigh()) return;
@@ -1739,7 +1744,6 @@ export class Game {
     const fleet = this.cars.fleet;
     fleet.viewer = this.camera.position;
     this.clearTheAir();
-    this.fineDetail.update(time, this.lookout > 12, this.camera.position);
     this.cars.update(performance.now(), time, dt);
     this.air.update(performance.now(), time, dt);
     this.townsfolk.update(
@@ -1796,13 +1800,27 @@ export class Game {
       { x: focus.x, z: focus.z, level: this.player.level },
       inLobby && (focus.z > CASINO_FLOOR_EDGE || this.homes.inside),
     );
+    this.visibility.draw(time, this.camera.position, this.sight(), () => this.draw(time));
+    this.input.endFrame();
+  }
+
+  private draw(time: number): void {
     if (this.real.on && !this.drunkPass.active) this.real.render();
     else
       this.drunkPass.render(
         () => (this.real.on ? this.real.picture() : this.outline.render(this.scene, this.camera)),
         time,
       );
-    this.input.endFrame();
+  }
+
+  /** What's worth drawing from here (see Visibility). */
+  private sight(): Sight {
+    const front = this.casino.outside?.frontWalls ?? [];
+    return {
+      // Up in the air the whole town's in view, and most of the things in it are specks.
+      speck: Math.max(this.lookout > 12 ? SPECK_ALOFT : 0, this.real.speck),
+      walls: !front.some((wall) => this.fader.isFaded(wall)),
+    };
   }
 
   /**
@@ -1913,7 +1931,7 @@ export class Game {
     this.camera.updateProjectionMatrix();
   }
   private oldCity: THREE.Object3D | undefined;
-  private readonly fineDetail: FineDetail;
+  private readonly visibility: Visibility;
   private readonly groundHaze = new WeakMap<THREE.Fog, FogRange>();
 
   private lobbyFrame(dt: number): void {

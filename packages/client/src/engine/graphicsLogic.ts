@@ -25,6 +25,8 @@ export interface Detail {
   contactShadows: boolean;
   /** Animals near you have coats of fur. */
   fur: boolean;
+  /** Leave out things smaller than this for how far off they are (see Visibility). */
+  speck: number;
 }
 export const DETAIL: Record<Exclude<Graphics, 'cartoon'>, Detail> = {
   high: {
@@ -36,6 +38,7 @@ export const DETAIL: Record<Exclude<Graphics, 'cartoon'>, Detail> = {
     shadowEvery: 1,
     contactShadows: true,
     fur: true,
+    speck: 0,
   },
   low: {
     roomLamps: 5,
@@ -46,6 +49,7 @@ export const DETAIL: Record<Exclude<Graphics, 'cartoon'>, Detail> = {
     shadowEvery: 2,
     contactShadows: false,
     fur: false,
+    speck: 0.004,
   },
 };
 
@@ -130,5 +134,77 @@ export class SlowWatch {
     const fps = (this.frames * 1000) / this.time;
     this.time = this.frames = 0;
     return fps < SLOW_FPS;
+  }
+}
+
+/** How sharp a picture low can draw, each way: fewer pixels each step down. */
+const SHARPNESS = [1, 0.8, 0.65] as const;
+/** Slower than this (frames a second) is worth giving up some sharpness for. */
+const SMOOTH_FPS = 40;
+/** How long (ms) to time each step for, after a moment to settle. */
+const TIME_FOR = 4_000;
+const TIME_AFTER = 1_500;
+/** A step down has to make the game this much faster, or it isn't the pixels slowing it. */
+const WORTH_IT = 1.12;
+/** After one that didn't, wait this long (ms) to try again: you might be somewhere else by then. */
+const REST = 180_000;
+
+/**
+ * On low, trades sharpness for speed while the game is slow. Fewer pixels only help when it's
+ * the graphics card that can't keep up, so a step that didn't help is taken back.
+ */
+export class Sharpness {
+  private step = 0;
+  /** How fast it was before the last step down. */
+  private before = 0;
+  private rest = 0;
+  private settled = 0;
+  private time = 0;
+  private frames = 0;
+
+  get scale(): number {
+    return SHARPNESS[this.step]!;
+  }
+
+  reset(): void {
+    this.step = this.before = 0;
+    this.rest = 0;
+    this.again();
+  }
+
+  /** Add a frame that took `ms`. True when `scale` has changed. */
+  add(ms: number): boolean {
+    if (ms > AWAY) {
+      this.again();
+      return false;
+    }
+    if (this.rest > 0) {
+      this.rest -= ms;
+      return false;
+    }
+    if (this.settled < TIME_AFTER) {
+      this.settled += ms;
+      return false;
+    }
+    this.time += ms;
+    this.frames++;
+    if (this.time < TIME_FOR) return false;
+    const fps = (this.frames * 1000) / this.time;
+    this.again();
+    if (this.before && fps < this.before * WORTH_IT) {
+      this.step--;
+      this.before = 0;
+      this.rest = REST;
+      return true;
+    }
+    this.before = 0;
+    if (fps >= SMOOTH_FPS || this.step === SHARPNESS.length - 1) return false;
+    this.before = fps;
+    this.step++;
+    return true;
+  }
+
+  private again(): void {
+    this.settled = this.time = this.frames = 0;
   }
 }
