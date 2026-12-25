@@ -74,11 +74,23 @@ function addGlow(root: THREE.Group, glow: GlowId, W: number, L: number) {
     new THREE.MeshBasicMaterial({
       color,
       map: spillTexture(),
-      transparent: true,
+      // Not `transparent`, so it's drawn along with the solid things: after the road, before
+      // the car (see overGlow), and so never over the wheels. It's see-through all the same.
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     }),
   );
+  // Drawn as if a little nearer than it is, or it sinks into the racetracks (they're laid a bit
+  // above the ground, and Ridge Run's hills bulge up under the middle of a car).
+  light.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <project_vertex>',
+      `#include <project_vertex>
+      mvPosition.xyz *= 1.0 - 0.3 / max( 1.0, length( mvPosition.xyz ) );
+      gl_Position = projectionMatrix * mvPosition;`,
+    );
+  };
+  light.customProgramCacheKey = () => 'underglow';
   const add = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
     const mesh = addMesh(root, g, m, { x, y, z });
     mesh.castShadow = mesh.receiveShadow = false;
@@ -89,8 +101,16 @@ function addGlow(root: THREE.Group, glow: GlowId, W: number, L: number) {
     add(new THREE.BoxGeometry(0.05, 0.05, L * 0.4), tube, s * W * 0.485, 0.2, 0);
     add(new THREE.BoxGeometry(W * 0.7, 0.05, 0.05), tube, 0, 0.22, s * (L / 2 - 0.12));
   }
-  add(new THREE.PlaneGeometry(W * 2.3, L * 1.65), light, 0, 0.06, 0).rotation.x = -Math.PI / 2;
+  add(new THREE.PlaneGeometry(W * 2.3, L * 1.65), light, 0, 0.12, 0).rotation.x = -Math.PI / 2;
+  root.children.at(-1)!.renderOrder = 0.5;
   return [tube, light];
+}
+
+/** Draw a car after its own underglow. */
+export function overGlow(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    if (o instanceof THREE.Mesh && o.renderOrder === 0) o.renderOrder = 1;
+  });
 }
 
 /** Everything about how a car's drawn, to tell when it needs building again. */
@@ -338,6 +358,8 @@ export function buildCarMesh(modelId: CarModelId, color: string, mods: CarMods =
   const seat = low
     ? new THREE.Vector3(driverX, top - 0.55, front - 1.15)
     : new THREE.Vector3(driverX, top + sideH * 0.52 - 1.95 * seatScale, front - 0.9);
+  const glow = mods.glow ? addGlow(root, mods.glow, W, L) : [];
+  if (mods.glow) overGlow(root);
   return {
     root,
     door,
@@ -349,7 +371,7 @@ export function buildCarMesh(modelId: CarModelId, color: string, mods: CarMods =
     wheel: wheelAt,
     seat,
     seatScale,
-    glow: mods.glow ? addGlow(root, mods.glow, W, L) : [],
+    glow,
   };
 }
 

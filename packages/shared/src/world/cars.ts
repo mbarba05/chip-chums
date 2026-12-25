@@ -29,6 +29,7 @@ import {
   type Rect,
 } from './layout';
 import {
+  BOOST,
   BANK_BOULDERS,
   BOARD_POSTS,
   SPEEDWAY,
@@ -145,7 +146,7 @@ export const CAR_MODELS: Record<CarModelId, CarModel> = {
 /** Half a car's width: how close its middle may come to a curb. */
 export const CAR_HALF_WIDTH = 1.05;
 /** Shift gives a little more top speed. */
-export const BOOST = 1.3;
+export { BOOST };
 /** Reverse is slower than forward. */
 export const REVERSE = 0.4;
 /** How close you must stand to a car to get in (or start breaking into it). */

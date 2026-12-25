@@ -14,6 +14,7 @@ import {
 import { noOutline } from '../style/toon';
 import { plain } from '../style/realMaterials';
 import type { CarParts } from './carFleet';
+import { overGlow } from './carFleet';
 
 export interface CarDress {
   show(on: boolean): void;
@@ -438,6 +439,7 @@ export function dressCar(
       wheel.add(m);
       real.push(m);
     }
+  if (parts.glow.length) overGlow(parts.root);
   // The dashboard and steering wheel stay: you look over them when you're sat inside.
   const inWheels = new Set(parts.wheels.flatMap((w) => w.children));
   const kept = (m: THREE.Mesh) => {

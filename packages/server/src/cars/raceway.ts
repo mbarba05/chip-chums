@@ -50,8 +50,8 @@ interface Racer {
   id: string;
   name: string;
   carId: string;
-  /** Their car's top speed (the rivals are paced to the fastest). */
-  top: number;
+  /** How their car goes (the rivals are paced to the quickest). */
+  car: { maxSpeed: number; accel: number };
   slot: number;
   lap: number;
   checkpoint: number;
@@ -154,7 +154,7 @@ export class Raceway {
       id: session.id,
       name: session.name ?? 'Racer',
       carId: car.id,
-      top: tunedModel(car).maxSpeed,
+      car: tunedModel(car),
       slot,
       lap: 0,
       checkpoint: 0,
@@ -260,7 +260,7 @@ export class Raceway {
     const t = TRACKS[race.track];
     const live = race.racers.filter((r) => !r.out);
     const used = Math.max(...live.map((r) => r.slot)) + 1;
-    race.pace = racePace(t, Math.max(...live.map((r) => r.top)));
+    race.pace = Math.max(...live.map((r) => racePace(t, r.car)));
     race.rivals = t.rivals
       .map((_, index) => ({ index, slot: used + index }))
       .filter((r) => r.slot < t.grid.length);
