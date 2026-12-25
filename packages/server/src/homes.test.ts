@@ -1,5 +1,7 @@
 import {
   CASINO_FLOOR,
+  PAINTS,
+  carWork,
   HOUSES,
   HOME_BAYS,
   HOME_DOOR,
@@ -537,6 +539,83 @@ describe('the garage', () => {
       expect(poor.last('error')!.message).toMatch(/more than/);
       expect(poor.session.cash).toBe(20_000);
       expect(poor.session.carId).toBe(street.id);
+    });
+  });
+
+  describe('work at the mod shop', () => {
+    /** Someone at the wheel of their own car, in the bay. */
+    function customer(cash = 20_000): FakeClient {
+      const a = player('Ann');
+      a.session.account.garage = {
+        cars: [{ id: 'one', model: 'sedan', color: '#4b8bff', stolen: true }],
+        active: 'one',
+      };
+      const lot = server.carsFor(server.lobbies.lobbies.get(a.session.lobbyId!)!);
+      a.send({ type: 'useCar', carId: 'one' });
+      const car = lot.cars.get('own-one')!;
+      stand(a, { x: car.x, z: car.z - 2.4 });
+      a.send({ type: 'enterCar', carId: 'own-one' });
+      expect(a.session.carId).toBe('own-one');
+      Object.assign(car, MOD_SHOP_SPOT);
+      stand(a, MOD_SHOP_SPOT);
+      a.session.account.cash = cash;
+      return a;
+    }
+
+    it('is paid for, saved with the car, and everyone sees it', () => {
+      const a = customer();
+      const work = { color: PAINTS[0].color, rims: 'gold', glow: 'rainbow', tune: 2 } as const;
+      const { price } = carWork({ model: 'sedan', color: '#4b8bff' }, work)!;
+      a.send({ type: 'carWork', ...work });
+      expect(a.session.cash).toBe(20_000 - price);
+      expect(a.session.account.garage.cars).toEqual([
+        { id: 'one', model: 'sedan', stolen: true, ...work },
+      ]);
+      expect(a.last('carUpdate')!.car).toMatchObject({ ...work, driver: a.session.id });
+      // Something off again: free, and gone.
+      a.send({ type: 'carWork', glow: null });
+      expect(a.session.cash).toBe(20_000 - price);
+      expect(a.session.account.garage.cars[0]).not.toHaveProperty('glow');
+      expect(a.last('carUpdate')!.car).not.toHaveProperty('glow');
+      expect(a.last('carUpdate')!.car).toMatchObject({ rims: 'gold', tune: 2 });
+      // Parked and brought out again, it's still like that; and it's worth no more to sell.
+      a.send({ type: 'exitCar' });
+      a.send({ type: 'useCar', carId: 'one' });
+      expect(a.last('carUpdate')!.car).toMatchObject({ color: work.color, rims: 'gold', tune: 2 });
+      expect(carResale(a.session.account.garage.cars[0]!)).toBe(platesPrice('sedan'));
+    });
+
+    it('only happens in the bay, to your own car, with a paint they have and the cash', () => {
+      const a = customer(100);
+      a.send({ type: 'carWork', rims: 'gold' });
+      expect(a.last('error')!.code).toBe('insufficient_chips');
+      a.session.account.cash = 20_000;
+      a.send({ type: 'carWork', color: '#123456' });
+      expect(a.last('error')!.message).toMatch(/can’t do/);
+      const lot = server.carsFor(server.lobbies.lobbies.get(a.session.lobbyId!)!);
+      Object.assign(lot.cars.get('own-one')!, { x: 50, z: 30 });
+      a.send({ type: 'carWork', rims: 'gold' });
+      expect(a.last('error')!.code).toBe('too_far');
+      expect(a.session.cash).toBe(20_000);
+      expect(a.session.account.garage.cars[0]).not.toHaveProperty('rims');
+    });
+
+    it('a tuned engine may go faster than a plain one, but no faster than that', () => {
+      const a = customer();
+      const lot = server.carsFor(server.lobbies.lobbies.get(a.session.lobbyId!)!);
+      const car = lot.cars.get('own-one')!;
+      const go = (tune?: 3) => {
+        delete car.tune;
+        if (tune) car.tune = tune;
+        Object.assign(car, { x: -20, z: 29, rotY: Math.PI / 2 });
+        car.lastDriveAt = time;
+        time += 1000;
+        // Between a plain sedan's reach in a second and a stage 3's.
+        a.send({ type: 'drive', seq: 1, x: 10, z: 29, rotY: Math.PI / 2, speed: 20 });
+        return car.x;
+      };
+      expect(go()).toBe(-20);
+      expect(go(3)).toBe(10);
     });
   });
 

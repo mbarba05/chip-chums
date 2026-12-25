@@ -9,7 +9,12 @@
  */
 import {
   CAR_MODELS,
+  GLOWS,
+  RIMS,
   carHull,
+  type CarLook,
+  type CarMods,
+  type GlowId,
   type CarModelId,
   type CarSnapshot,
   type Circle,
@@ -39,9 +44,83 @@ export interface CarParts {
   seat: THREE.Vector3 | null;
   /** How big the driver is drawn in the seat (critters are tall: under a roof they're shrunk to fit). */
   seatScale: number;
+  /** The neon underneath: tinted together (a rainbow one keeps changing). */
+  glow: THREE.MeshBasicMaterial[];
 }
 
+/** Light spilling out from under a car, brightest along its edges. */
+let spill: THREE.Texture | null = null;
+const spillTexture = () =>
+  (spill ??= canvasTexture(128, 256, (c, w, h) => {
+    c.fillStyle = '#000000';
+    c.fillRect(0, 0, w, h);
+    c.filter = 'blur(13px)';
+    c.fillStyle = '#ffffff';
+    c.beginPath();
+    c.roundRect(w * 0.24, h * 0.17, w * 0.52, h * 0.66, 14);
+    c.fill();
+    c.filter = 'none';
+  }));
+
+/** What color a glow is right now. */
+export const glowColor = (glow: GlowId, time: number, into = new THREE.Color()): THREE.Color =>
+  glow === 'rainbow' ? into.setHSL((time * 0.18) % 1, 1, 0.6) : into.set(GLOWS[glow].color);
+
+/** Neon tubes along the bottom of a car, and their light on the ground. (No real lamps.) */
+function addGlow(root: THREE.Group, glow: GlowId, W: number, L: number) {
+  const color = glowColor(glow, 0);
+  const tube = noOutline(new THREE.MeshBasicMaterial({ color }));
+  const light = noOutline(
+    new THREE.MeshBasicMaterial({
+      color,
+      map: spillTexture(),
+      // Not `transparent`, so it's drawn along with the solid things: after the road, before
+      // the car (see overGlow), and so never over the wheels. It's see-through all the same.
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
+  // Drawn as if a little nearer than it is, or it sinks into the racetracks (they're laid a bit
+  // above the ground, and Ridge Run's hills bulge up under the middle of a car).
+  light.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <project_vertex>',
+      `#include <project_vertex>
+      mvPosition.xyz *= 1.0 - 0.3 / max( 1.0, length( mvPosition.xyz ) );
+      gl_Position = projectionMatrix * mvPosition;`,
+    );
+  };
+  light.customProgramCacheKey = () => 'underglow';
+  const add = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
+    const mesh = addMesh(root, g, m, { x, y, z });
+    mesh.castShadow = mesh.receiveShadow = false;
+    mesh.userData.always = true; // in either look
+    return mesh;
+  };
+  for (const s of [-1, 1]) {
+    add(new THREE.BoxGeometry(0.05, 0.05, L * 0.4), tube, s * W * 0.485, 0.2, 0);
+    add(new THREE.BoxGeometry(W * 0.7, 0.05, 0.05), tube, 0, 0.22, s * (L / 2 - 0.12));
+  }
+  add(new THREE.PlaneGeometry(W * 2.3, L * 1.65), light, 0, 0.12, 0).rotation.x = -Math.PI / 2;
+  root.children.at(-1)!.renderOrder = 0.5;
+  return [tube, light];
+}
+
+/** Draw a car after its own underglow. */
+export function overGlow(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    if (o instanceof THREE.Mesh && o.renderOrder === 0) o.renderOrder = 1;
+  });
+}
+
+/** Everything about how a car's drawn, to tell when it needs building again. */
+export const lookKey = (model: CarModelId, look: CarLook): string =>
+  [model, look.color, look.rims, look.glow].join();
+
 interface Entry {
+  /** What it was built as (see lookKey). */
+  key: string;
+  look: CarLook;
   snap: CarSnapshot;
   parts: CarParts;
   /** Its realistic body, once that look has been on. */
@@ -55,7 +134,7 @@ interface Entry {
 }
 
 /** Build one car, pointing along +z (rotY 0), its wheels on the ground. */
-export function buildCarMesh(modelId: CarModelId, color: string): CarParts {
+export function buildCarMesh(modelId: CarModelId, color: string, mods: CarMods = {}): CarParts {
   const model = CAR_MODELS[modelId];
   const L = model.length;
   const W = 2;
@@ -245,7 +324,7 @@ export function buildCarMesh(modelId: CarModelId, color: string): CarParts {
   // Wheels.
   const wheels: THREE.Object3D[] = [];
   const tire = toon('#1e1628');
-  const hub = toon('#d8d4e6');
+  const hub = toon(mods.rims ? RIMS[mods.rims].color : '#d8d4e6');
   for (const wz of [-L * 0.32, L * 0.32])
     for (const wx of [-1, 1]) {
       const wheel = new THREE.Group();
@@ -279,6 +358,8 @@ export function buildCarMesh(modelId: CarModelId, color: string): CarParts {
   const seat = low
     ? new THREE.Vector3(driverX, top - 0.55, front - 1.15)
     : new THREE.Vector3(driverX, top + sideH * 0.52 - 1.95 * seatScale, front - 0.9);
+  const glow = mods.glow ? addGlow(root, mods.glow, W, L) : [];
+  if (mods.glow) overGlow(root);
   return {
     root,
     door,
@@ -290,6 +371,7 @@ export function buildCarMesh(modelId: CarModelId, color: string): CarParts {
     wheel: wheelAt,
     seat,
     seatScale,
+    glow,
   };
 }
 
@@ -355,12 +437,18 @@ export class CarFleet {
 
   upsert(snap: CarSnapshot, now: number): void {
     let e = this.cars.get(snap.id);
-    if (!e || e.snap.model !== snap.model || e.snap.color !== snap.color) {
+    const look = this.trying?.id === snap.id ? this.trying.look : snap;
+    const key = lookKey(snap.model, look);
+    if (!e || e.key !== key) {
+      const { mine } = this;
       if (e) this.remove(snap.id);
-      const parts = buildCarMesh(snap.model, snap.color);
+      if (mine?.id === snap.id) this.mine = mine; // (still at the wheel)
+      const parts = buildCarMesh(snap.model, look.color, look);
       const buffer = new SnapshotBuffer();
       buffer.reset({ t: now, x: snap.x, z: snap.z, rotY: snap.rotY });
       e = {
+        key,
+        look,
         snap,
         parts,
         dress: null,
@@ -391,6 +479,18 @@ export class CarFleet {
     }
   }
 
+  /** What you're trying on a car at the mod shop: drawn like that, on your screen only. */
+  private trying: { id: string; look: CarLook } | null = null;
+
+  /** The car whose name's out of the way, while you look it over. */
+  untagged: string | null = null;
+
+  tryOn(id: string, look: CarLook | null): void {
+    this.trying = look && { id, look };
+    const e = this.cars.get(id);
+    if (e) this.upsert(e.snap, performance.now());
+  }
+
   /** Switch every car (and any that arrive later) to the realistic look, or back. */
   setRealIfChanged(on: boolean): void {
     if (on === this.real) return;
@@ -399,7 +499,7 @@ export class CarFleet {
   }
 
   private dress(e: Entry): void {
-    e.dress ??= dressCar(e.parts, e.snap.model, e.snap.color);
+    e.dress ??= dressCar(e.parts, e.snap.model, e.look.color, e.look.rims);
     e.dress.show(this.real);
   }
 
@@ -530,6 +630,9 @@ export class CarFleet {
       e.rolled += forward / 0.42;
       e.last = { x: p.x, z: p.z };
       for (const w of e.parts.wheels) w.rotation.x = e.rolled;
+      if (e.parts.tag) e.parts.tag.visible = id !== this.untagged;
+      if (e.look.glow === 'rainbow')
+        for (const m of e.parts.glow) glowColor('rainbow', time, m.color);
       // The door swings open during a break-in.
       const want = e.snap.breakIn ? -1.1 : 0;
       e.parts.door.rotation.y += (want - e.parts.door.rotation.y) * Math.min(1, dt * 6);

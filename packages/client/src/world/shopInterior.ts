@@ -22,7 +22,7 @@ import { buildCharacter, type CharacterLook, type CharacterRig } from '../charac
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 
 export interface ShopModel {
-  kind: ShopInterior['kind'] | 'dealership';
+  kind: ShopInterior['kind'] | 'dealership' | 'modshop';
   worker: CharacterRig;
   /** Walls the camera stays in front of, and the ceiling it slides under. */
   blockers: THREE.Object3D[];

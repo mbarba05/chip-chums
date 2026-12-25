@@ -29,6 +29,7 @@ import type { TableView } from './views';
 import type { TrackId } from '../world/speedway';
 import { SPORTS_LIMITS, type SportsBet, type SportsBoard } from '../sports/sportsbook';
 import { COOKED } from '../core/homeFood';
+import { GLOW_IDS, RIM_IDS, type CarMods } from '../world/carMods';
 import { CAR_MODEL_IDS, type CarModelId, type Garage, type TheftStage } from '../world/cars';
 import {
   JOB_IDS,
@@ -329,6 +330,14 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('useCar'), carId: z.string().max(32) }),
   /** New plates for the stolen car you've driven into the mod shop: it's yours. */
   z.object({ type: z.literal('carPlates') }),
+  /** Work on the car of yours you've driven into the mod shop (null takes something off). */
+  z.object({
+    type: z.literal('carWork'),
+    color: hexColor.optional(),
+    rims: z.enum(RIM_IDS).nullable().optional(),
+    glow: z.enum(GLOW_IDS).nullable().optional(),
+    tune: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+  }),
   /** Sell one of your cars: at the dealership, or at home. */
   z.object({ type: z.literal('sellCar'), carId: z.string().max(32) }),
   // Your house (see homes.ts): buy one at its door, go in and out, furnish it, and use it.
@@ -457,7 +466,7 @@ export function parseClientMessage(raw: string): ParseResult {
 // server → client
 
 /** A car in the lobby, as everyone sees it. */
-export interface CarSnapshot {
+export interface CarSnapshot extends CarMods {
   id: string;
   model: CarModelId;
   color: string;

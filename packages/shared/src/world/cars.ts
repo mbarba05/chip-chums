@@ -29,6 +29,7 @@ import {
   type Rect,
 } from './layout';
 import {
+  BOOST,
   BANK_BOULDERS,
   BOARD_POSTS,
   SPEEDWAY,
@@ -39,6 +40,8 @@ import {
   TRACK_IDS,
   surfaceAt,
 } from './speedway';
+
+import type { CarMods } from './carMods';
 
 /** The cars the dealership sells. */
 export const CAR_MODEL_IDS = ['bubble', 'sedan', 'pickup', 'roadster'] as const;
@@ -143,7 +146,7 @@ export const CAR_MODELS: Record<CarModelId, CarModel> = {
 /** Half a car's width: how close its middle may come to a curb. */
 export const CAR_HALF_WIDTH = 1.05;
 /** Shift gives a little more top speed. */
-export const BOOST = 1.3;
+export { BOOST };
 /** Reverse is slower than forward. */
 export const REVERSE = 0.4;
 /** How close you must stand to a car to get in (or start breaking into it). */
@@ -476,8 +479,8 @@ export const PARKING_SPOTS: Array<{ x: number; z: number; rotY: number }> = [
 
 // ------------------------------------------------------------------ owning cars
 
-/** A car you bought: it's saved to your account. */
-export interface OwnedCar {
+/** A car you bought: it's saved to your account, with what the mod shop's done to it. */
+export interface OwnedCar extends CarMods {
   id: string;
   model: CarModelId;
   color: string;

@@ -27,12 +27,17 @@ import {
   THEFT_MAX_MS,
   THEFT_MIN_MS,
   carHull,
+  carWork,
   exitSpots,
   hitsObstacle,
   isWalkable,
   onRoad,
+  modsOf,
   platesPrice,
+  sameLook,
+  tunedModel,
   type CarModelId,
+  type CarMods,
   type ValetGuestView,
   type CarSnapshot,
   type ClientMessage,
@@ -55,7 +60,7 @@ interface Pose {
   rotY: number;
 }
 
-export interface Car extends Pose {
+export interface Car extends Pose, CarMods {
   id: string;
   model: CarModelId;
   color: string;
@@ -104,6 +109,7 @@ type CarMessage = Extract<
       | 'useCar'
       | 'sellCar'
       | 'carPlates'
+      | 'carWork'
       | 'joinRace'
       | 'leaveRace'
       | 'startJob'
@@ -182,6 +188,7 @@ export class CarLot {
       driver: car.driver,
       hotwiredBy: car.hotwiredBy,
       breakIn: car.theft !== null,
+      ...modsOf(car),
       ...(car.guest ? { guest: car.guest } : {}),
     };
   }
@@ -289,6 +296,7 @@ export class CarLot {
       id: `own-${owned.id}`,
       model: owned.model,
       color: owned.color,
+      ...modsOf(owned),
       kind: 'owned',
       home: spot,
       ownerAccountId: session.account.id,
@@ -447,6 +455,8 @@ export class CarLot {
         return this.onSell(session, message.carId);
       case 'carPlates':
         return this.onPlates(session);
+      case 'carWork':
+        return this.onWork(session, message);
       case 'joinRace': {
         const car = this.drivenBy(session);
         if (!car || car.theft)
@@ -568,7 +578,7 @@ export class CarLot {
     const car = this.drivenBy(session);
     // Still hot-wiring it: it won't go anywhere yet.
     if (!car || car.theft) return;
-    const model = CAR_MODELS[car.model];
+    const model = tunedModel(car);
     const now = this.host.now();
     const elapsed = Math.max(now - car.lastDriveAt, 1000 / SERVER_CONFIG.tickRate) / 1000;
     const reach = model.maxSpeed * BOOST * 1.15 * elapsed + 1;
@@ -815,6 +825,41 @@ export class CarLot {
       if (c.kind === 'owned' && c.ownerId === session.id) this.remove(c);
     session.send({ type: 'garage', garage: account.garage });
     this.seat(session, this.putOut(session, owned, spot));
+  }
+
+  /** Paint, rims, a glow, a faster engine: done to the car of theirs a player's driven in. */
+  private onWork(session: Session, work: Extract<CarMessage, { type: 'carWork' }>): void {
+    const { account } = session;
+    const no = (why: string) => this.host.fail(session, 'illegal_action', why);
+    const car = this.drivenBy(session);
+    if (!car || car.theft) return no('Drive a car in first');
+    if (Math.hypot(car.x - MOD_SHOP_SPOT.x, car.z - MOD_SHOP_SPOT.z) > MOD_SHOP_REACH)
+      return this.host.fail(session, 'too_far', 'Drive into Chip Customs first');
+    if (car.kind === 'street') return no('Get it new plates first');
+    const owned = account.garage.cars.find((c) => car.id === `own-${c.id}`);
+    if (!owned || car.kind !== 'owned') return no('They only work on your own cars');
+    const done = carWork(owned, work);
+    if (!done) return no('They can’t do that one');
+    const { look, price } = done;
+    if (sameLook(owned, look)) return;
+    if (account.cash < price)
+      return this.host.fail(session, 'insufficient_chips', `That comes to ${price} cash`);
+    account.cash -= price;
+    if (price) this.host.log(session, 'carWork', -price);
+    // As it was, less its old mods, with how it is now.
+    const { id, model, stolen } = owned;
+    const next: OwnedCar = { id, model, ...look, ...(stolen ? { stolen } : {}) };
+    account.garage = {
+      ...account.garage,
+      cars: account.garage.cars.map((c) => (c === owned ? next : c)),
+    };
+    account.markDirty();
+    delete car.rims;
+    delete car.glow;
+    delete car.tune;
+    Object.assign(car, look);
+    session.send({ type: 'garage', garage: account.garage });
+    this.update(car);
   }
 
   /** Put a street car that was taken away back in its spot, locked, if there's room. */

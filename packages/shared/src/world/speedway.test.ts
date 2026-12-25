@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BOOST, CAR_MODELS, CAR_OBSTACLES, onRoad, stepCar } from './cars';
+import { CAR_MODELS, CAR_MODEL_IDS, CAR_OBSTACLES, onRoad, stepCar } from './cars';
+import { tunedModel } from './carMods';
 import { CASINO_FLOOR } from './layout';
 import { heightAt, isWalkable } from './movement';
 import {
@@ -17,6 +18,9 @@ import {
   TRACKS,
   TRACK_IDS,
   locateOnTrack,
+  goodRace,
+  RIVAL_MARGIN,
+  SURFACE_PACE,
   rivalFinish,
   racePace,
   rivalPose,
@@ -179,17 +183,33 @@ describe('Chip Speedway', () => {
       const slow = Math.min(...t.rivals.map((r) => r.speed));
       // A tight field: the back marker isn't far off the leader.
       expect(slow / lead).toBeGreaterThan(0.8);
-      // A faster car brings out faster rivals; the leader runs past its top speed, but under
-      // its boost.
-      const bubble = racePace(t, CAR_MODELS.bubble.maxSpeed);
-      const roadster = racePace(t, CAR_MODELS.roadster.maxSpeed);
+      // A faster car brings out faster rivals.
+      const bubble = racePace(t, CAR_MODELS.bubble);
+      const roadster = racePace(t, CAR_MODELS.roadster);
       expect(roadster).toBeGreaterThan(bubble);
-      expect(lead * roadster).toBeGreaterThan(CAR_MODELS.roadster.maxSpeed);
-      expect(lead * roadster).toBeLessThan(CAR_MODELS.roadster.maxSpeed * BOOST);
       // And they finish sooner for it.
       expect(rivalFinish(t, t.rivals[0]!, 2, roadster)).toBeLessThan(
         rivalFinish(t, t.rivals[0]!, 2, bubble),
       );
+    }
+  });
+
+  it('has the lead rival home just behind a good race on boost, in any car, tuned or not', () => {
+    for (const id of TRACK_IDS) {
+      const t = TRACKS[id];
+      const best = t.rivals.reduce((a, b) => (b.speed > a.speed ? b : a));
+      for (const model of CAR_MODEL_IDS)
+        for (const mods of [{}, { tune: 3 }] as const) {
+          const car = tunedModel({ model, ...mods });
+          const end = rivalFinish(t, best, 2, racePace(t, car));
+          expect(end / goodRace(t, car), `${id} ${model} ${JSON.stringify(mods)}`).toBeCloseTo(
+            RIVAL_MARGIN,
+            2,
+          );
+          // Without the boost, even a car on the shortest way round is beaten.
+          const flatOut = (t.laps * t.length * 0.93) / (car.maxSpeed * SURFACE_PACE[t.surface]);
+          expect(end).toBeLessThan(flatOut);
+        }
     }
   });
 

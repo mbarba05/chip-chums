@@ -18,12 +18,13 @@ import {
   type HomeFloor,
   type HomeView,
   type PlacedItem,
+  type OwnedCar,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { Kit, plainStuffs, type Stuff } from '../style/kit';
 import { plain } from '../style/realMaterials';
 import { canvasTexture, noOutline } from '../style/toon';
-import { buildCarMesh } from './carFleet';
+import { buildCarMesh, glowColor, lookKey } from './carFleet';
 import { drawFurniture } from './furniture';
 import { HIDDEN_LAYER, dressCar, type CarDress } from './realCars';
 
@@ -133,7 +134,13 @@ export class HomeRoom {
   private readonly floor = plain('#ffffff', 0.5);
   private readonly furniture = new THREE.Group();
   private readonly garage = new THREE.Group();
-  private readonly cars: Array<{ key: string; root: THREE.Object3D; dress: CarDress }> = [];
+  private readonly cars: Array<{
+    key: string;
+    root: THREE.Object3D;
+    dress: CarDress;
+    /** Its underglow, if that's the kind that keeps changing. */
+    rainbow: THREE.MeshBasicMaterial[];
+  }> = [];
   private readonly fish: Array<{ mesh: THREE.Mesh; at: THREE.Matrix4; n: number }> = [];
   private readonly fishShape: THREE.BufferGeometry;
   private readonly fishSkins = ['#ff8a3d', '#ffd84d', '#ff5f7a'].map((c) => plain(c, 0.4));
@@ -458,8 +465,8 @@ export class HomeRoom {
       this.furnish(view.items.filter((_, i) => i !== hide));
     }
     view.cars.forEach((c, i) => {
-      const key = `${c.model}${c.color}`;
-      if (this.cars[i]?.key !== key) this.standCar(i, key, c.model, c.color);
+      const key = lookKey(c.model, c);
+      if (this.cars[i]?.key !== key) this.standCar(i, key, c);
     });
     for (const gone of this.cars.splice(view.cars.length)) this.dropCar(gone);
   }
@@ -527,20 +534,17 @@ export class HomeRoom {
     this.furniture.add(new THREE.Mesh(g.applyMatrix4(at), m));
   }
 
-  private standCar(
-    i: number,
-    key: string,
-    ...[model, color]: Parameters<typeof buildCarMesh>
-  ): void {
+  private standCar(i: number, key: string, car: OwnedCar): void {
     const old = this.cars[i];
     if (old) this.dropCar(old);
-    const parts = buildCarMesh(model, color);
+    const parts = buildCarMesh(car.model, car.color, car);
     const bay = HOME_BAYS[i]!;
     parts.root.position.set(bay.x, 0, bay.z);
-    const dress = dressCar(parts, model, color);
+    const dress = dressCar(parts, car.model, car.color, car.rims);
     dress.show(this.real);
     this.garage.add(parts.root);
-    this.cars[i] = { key, root: parts.root, dress };
+    const rainbow = car.glow === 'rainbow' ? parts.glow : [];
+    this.cars[i] = { key, root: parts.root, dress, rainbow };
   }
 
   private dropCar(car: { root: THREE.Object3D; dress: CarDress }): void {
@@ -557,6 +561,7 @@ export class HomeRoom {
 
   update(time: number): void {
     if (!this.group.visible) return;
+    for (const c of this.cars) for (const m of c.rainbow) glowColor('rainbow', time, m.color);
     const { fed } = this;
     if (fed) fed.since ??= time;
     const since = fed ? time - fed.since! : FEED_SECONDS;

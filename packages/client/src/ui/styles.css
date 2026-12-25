@@ -2391,6 +2391,89 @@ body {
   cursor: pointer;
 }
 
+.modshop-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.modshop-row h3 {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+.modshop-row h3 small {
+  font-size: 13px;
+  font-weight: 700;
+  opacity: 0.8;
+}
+
+.modshop-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.modshop-picks .shop-swatch {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.modshop-picks .shop-swatch:not(.picked) {
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.45);
+}
+
+.modshop-none {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-weight: 900;
+}
+
+.modshop-tune {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.modshop-tune.picked {
+  outline: 3px solid #fff;
+}
+
+.modshop-speed {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.modshop-speed span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 4px;
+  background: var(--pink);
+}
+
+.modshop-speed .more {
+  background: var(--gold);
+}
+
+.modshop-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.modshop-foot p {
+  flex-basis: 100%;
+}
+
 .shop-swatch.picked {
   outline: 3px solid #fff;
 }

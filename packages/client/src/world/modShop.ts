@@ -7,11 +7,37 @@ import { MOD_SHOP, MOD_SHOP_BAY, MOD_SHOP_SPOT } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { finish } from '../style/finish';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
+import { buildCharacter } from '../characters/character';
 import { buildDisplayCar } from './carFleet';
+import type { ShopModel } from './shopInterior';
 
 const HEIGHT = 6;
 const DOOR_HEIGHT = 4.2;
 const PLATES = ['CH1P 01', 'B1G W1N', 'LUCKY 7', 'NOT HOT', 'MEOW', '4CES'];
+
+/** Wrench, the raccoon who does the work, by the bench. */
+export function addMechanic(parent: THREE.Object3D): ShopModel {
+  const worker = buildCharacter({
+    species: 'raccoon',
+    fur: '#8f93a3',
+    outfit: '#ff7a3d',
+    top: 'vest',
+    eyewear: 'round',
+    eyewearColor: '#2b2440',
+  });
+  worker.root.position.set(MOD_SHOP_BAY.maxX + 1.6, 0, MOD_SHOP_SPOT.z);
+  worker.root.rotation.y = -Math.PI / 2;
+  parent.add(worker.root);
+  return {
+    kind: 'modshop',
+    worker,
+    blockers: [],
+    fadeables: [],
+    update: (time) => worker.animate(time, 0),
+    greet: (time) => worker.playEmote('wave', time),
+    thank: (time) => worker.playEmote('cheer', time),
+  };
+}
 
 export function addModShop(g: THREE.Group): void {
   const { minX, maxX, minZ, maxZ } = MOD_SHOP;

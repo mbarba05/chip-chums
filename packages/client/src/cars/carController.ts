@@ -19,6 +19,7 @@ import {
   emptyGarage,
   platesPrice,
   stepCar,
+  tunedModel,
   type CarPose,
   type CarSnapshot,
   type ClientMessage,
@@ -35,6 +36,7 @@ import type { RemotePlayers } from '../net/remotePlayers';
 import type { PlayerController } from '../player/playerController';
 import { DealershipPanel } from '../ui/dealershipPanel';
 import { HeistPanel } from '../ui/heist';
+import { ModShopPanel } from '../ui/modShopPanel';
 import { CarFleet } from '../world/carFleet';
 import { Smoke } from '../world/smoke';
 import { ValetGuests } from '../jobs/valetGuests';
@@ -77,6 +79,7 @@ export class CarController {
   private inSeat = new Set<string>();
   readonly heist: HeistPanel;
   readonly dealer: DealershipPanel;
+  readonly customs: ModShopPanel;
   garage: Garage = emptyGarage();
   /** `wiring`: in the driver's seat, hot-wiring it (it won't go yet). */
   private driving: { carId: string; pose: CarPose; wiring: boolean } | null = null;
@@ -109,6 +112,38 @@ export class CarController {
       },
       () => host.orbit.setShot(null),
     );
+    this.customs = new ModShopPanel(
+      ui,
+      (look) => this.driving && this.fleet.tryOn(this.driving.carId, look),
+      (work) => host.send({ type: 'carWork', ...work }),
+      () => {
+        if (this.viewBefore) Object.assign(host.orbit.state, this.viewBefore);
+        this.viewBefore = null;
+        this.fleet.untagged = null;
+      },
+    );
+  }
+
+  /** How the camera was before we went round the car to look at it in the mod shop. */
+  private viewBefore: { yaw: number; pitch: number; distance: number } | null = null;
+
+  /** Have a look at what the mod shop could do to your car. */
+  private openCustoms(): void {
+    const d = this.driving;
+    const car = d && this.garage.cars.find((c) => d.carId === `own-${c.id}`);
+    if (!d || !car) return;
+    const { state } = this.host.orbit;
+    this.viewBefore = { ...state };
+    d.pose = { ...d.pose, speed: 0 };
+    Object.assign(state, { yaw: d.pose.rotY + 0.75, pitch: 0.42, distance: 7 });
+    this.fleet.untagged = d.carId;
+    this.customs.show(car, this.host.cash);
+  }
+
+  /** F in the mod shop: new plates for a car you stole, or the works for one of your own. */
+  useShop(): void {
+    if (this.myCarPose?.stolen) this.getPlates();
+    else this.openCustoms();
   }
 
   get isDriving(): boolean {
@@ -167,6 +202,7 @@ export class CarController {
     conn.on('garage', (m) => {
       this.garage = m.garage;
       this.dealer.update(this.host.cash, m.garage);
+      this.customs.update(this.host.cash, m.garage.cars);
     });
   }
 
@@ -245,6 +281,7 @@ export class CarController {
 
   private stopDriving(): void {
     if (!this.driving) return;
+    this.customs.close();
     if (this.driving.wiring) {
       this.heist.close();
       this.fleet.inside(null);
@@ -285,17 +322,29 @@ export class CarController {
 
   /** When you last asked the mod shop for new plates. */
   private askedForPlates = -Infinity;
-  getPlates(): void {
+  private getPlates(): void {
     this.askedForPlates = performance.now();
     this.host.send({ type: 'carPlates' });
   }
 
-  /** In the mod shop in a car you stole: new plates for it. */
+  /** In the mod shop in a car you stole: new plates for it. In your own: everything else. */
   shopPoint(): InteractionPoint | undefined {
     const car = this.myCarPose;
-    if (!car?.stolen) return undefined;
+    if (!car || this.customs.open) return undefined;
     const { x, z } = MOD_SHOP_SPOT;
     if (Math.hypot(car.x - x, car.z - z) > MOD_SHOP_REACH) return undefined;
+    if (!car.stolen)
+      return {
+        id: 'customs',
+        x,
+        z,
+        radius: MOD_SHOP_REACH,
+        label: 'customize your car',
+        detail: 'Chip Customs · paint, rims, underglow, engine',
+        kind: 'car',
+        level: 0,
+        key: 'F',
+      };
     return {
       id: 'plates',
       x,
@@ -340,7 +389,13 @@ export class CarController {
     const car = this.fleet.get(d.carId);
     if (!car) return false;
     const { input, player, orbit } = this.host;
-    const model = CAR_MODELS[car.model];
+    const model = tunedModel(car);
+    if (this.customs.open) {
+      // Up on the blocks: no driving off, but drag to look round it.
+      if (input.wasPressed('KeyE') || input.wasPressed('Escape')) this.customs.close();
+      sound.setEngine(0, model.maxSpeed);
+      return true;
+    }
     if (d.wiring) {
       // Hands busy with wires: no driving yet, but you can give up and get out.
       if (input.wasPressed('KeyE') || input.wasPressed('Escape'))
