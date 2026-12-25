@@ -552,6 +552,7 @@ export class GameServer {
       case 'carWork':
       case 'joinRace':
       case 'joinCup':
+      case 'joinTrial':
       case 'leaveRace':
       case 'startJob':
       case 'quitJob':

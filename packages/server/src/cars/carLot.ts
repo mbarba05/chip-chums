@@ -118,6 +118,7 @@ type CarMessage = Extract<
       | 'carWork'
       | 'joinRace'
       | 'joinCup'
+      | 'joinTrial'
       | 'leaveRace'
       | 'startJob'
       | 'quitJob'
@@ -242,6 +243,7 @@ export class CarLot {
       session.send({ type: 'raceRecords', track, records: this.raceway.records(track) });
     for (const { track, race } of this.raceway.views()) session.send({ type: 'race', track, race });
     session.send({ type: 'cupsWon', won: session.account.stats.cupsWon ?? 0 });
+    session.send({ type: 'trialBests', bests: session.account.stats.trials ?? {} });
     if (session.account.id) session.send({ type: 'garage', garage });
   }
 
@@ -479,6 +481,12 @@ export class CarLot {
         if (!car || car.theft)
           return this.host.fail(session, 'illegal_action', 'Drive a car to a start line');
         return this.raceway.joinCup(session, car);
+      }
+      case 'joinTrial': {
+        const car = this.drivenBy(session);
+        if (!car || car.theft)
+          return this.host.fail(session, 'illegal_action', 'Drive a car to the start line');
+        return this.raceway.joinTrial(session, car, message.track);
       }
       case 'leaveRace':
         return this.raceway.leave(session);

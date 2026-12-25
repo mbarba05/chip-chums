@@ -59,6 +59,7 @@ export * from './world/seats';
 export * from './world/pedestrians';
 export * from './world/speedway';
 export * from './world/cup';
+export * from './world/trials';
 export * from './world/racers';
 export * from './world/downs';
 export * from './world/homes';

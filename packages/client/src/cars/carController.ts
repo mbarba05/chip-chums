@@ -398,6 +398,11 @@ export class CarController {
     return { mine, drivers };
   }
 
+  /** What we're driving. */
+  get model(): CarModelId {
+    return (this.driving && this.fleet.get(this.driving.carId)?.model) ?? 'sedan';
+  }
+
   /** How high the car we're driving is. */
   private get height(): number {
     return this.driving ? this.fleet.heightOf(this.driving.carId) : 0;

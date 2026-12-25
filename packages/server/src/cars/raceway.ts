@@ -51,7 +51,11 @@ import {
   type CarModelId,
   type CupScore,
   type CupView,
+  TrialClock,
+  medalFor,
+  trialGoals,
   type ErrorCode,
+  type Medal,
   type RaceView,
   type RacerState,
   type ServerMessage,
@@ -158,7 +162,16 @@ const entrant = (name: string, id: string | null, rival: number | null): CupEntr
   out: false,
 });
 
+/** Someone out on their own against the clock. */
+interface Trial {
+  track: TrackId;
+  clock: TrialClock;
+  goals: [number, number, number];
+}
+
 export class Raceway {
+  /** Time trials, by who's driving. They don't hold a track: a race there ends them. */
+  private readonly trials = new Map<string, Trial>();
   private readonly races = new Map<TrackId, Race>();
   /** Each track's board, read from the accounts store the first time it's needed. */
   private readonly boards = new Map<TrackId, Array<{ name: string; ms: number }>>();
@@ -188,6 +201,52 @@ export class Raceway {
     if (race?.cup || (cup && CUP_ROUNDS.indexOf(track) > cup.round))
       return this.host.fail(session, 'illegal_action', 'The Chip Cup has this track: wait for it');
     this.enter(session, car, track, null, t.entry, t.name);
+  }
+
+  /** Start a time trial: no entry fee, no grid. The clock starts as you cross the line. */
+  joinTrial(session: Session, car: Pose & { model: CarModelId }, track: TrackId): void {
+    const t = TRACKS[track];
+    if (this.raceOf(session))
+      return this.host.fail(session, 'illegal_action', 'You’re already racing');
+    const start = t.line[0]!;
+    if (Math.hypot(car.x - start.x, car.z - start.z) > RACE_JOIN_RANGE)
+      return this.host.fail(session, 'too_far', `Drive up to the start line of ${t.name}`);
+    if (this.races.has(track))
+      return this.host.fail(session, 'illegal_action', 'A race is on: wait till it’s over');
+    const goals = trialGoals(track, tunedModel(car));
+    this.trials.set(session.id, { track, clock: new TrialClock(t), goals });
+    session.send({ type: 'trial', track, goals });
+  }
+
+  private endTrial(id: string, why?: string): void {
+    if (!this.trials.delete(id)) return;
+    this.host
+      .session(id)
+      ?.send({ type: 'trial', track: null, goals: [0, 0, 0], ...(why && { why }) });
+  }
+
+  /** Someone on a time trial moved: time their laps, and keep the best. */
+  private timeTrial(session: Session, trial: Trial, car: Pose): void {
+    const here = locateOnTrack(TRACKS[trial.track], car.x, car.z, car.rotY);
+    const lap = trial.clock.step(here, this.host.now());
+    if (lap === null) return;
+    const ms = Math.round(lap);
+    const medal = medalFor(ms, trial.goals);
+    const { account } = session;
+    const was = account.stats.trials?.[trial.track];
+    const best = !was || ms < was.ms;
+    if (best || medal > was.medal) {
+      account.stats.trials = {
+        ...account.stats.trials,
+        [trial.track]: {
+          ms: best ? ms : was.ms,
+          medal: Math.max(medal, was?.medal ?? 0) as Medal,
+        },
+      };
+      account.markDirty();
+      session.send({ type: 'trialBests', bests: account.stats.trials });
+    }
+    session.send({ type: 'trialLap', track: trial.track, ms, medal, best });
   }
 
   /** The cup that's on, if there is one. */
@@ -237,6 +296,8 @@ export class Raceway {
       random: createRng(`race:${track}:${now}`).next,
     };
     this.races.set(track, race);
+    for (const [id, trial] of this.trials)
+      if (trial.track === track) this.endTrial(id, 'A race is starting here: time trial over');
     return race;
   }
 
@@ -259,6 +320,7 @@ export class Raceway {
       return this.host.fail(session, 'insufficient_chips', `${name} costs ${entry} cash to enter`);
     if (!this.host.place(session, t.grid[slot]!))
       return this.host.fail(session, 'illegal_action', 'Something’s parked on the grid');
+    this.endTrial(session.id);
     account.cash -= entry;
     this.host.log(session, 'race', -entry);
     const race = lining ?? this.open(track, cup, RACE_GATHER_MS);
@@ -299,6 +361,7 @@ export class Raceway {
 
   /** Out of the race: pulled out, left the car, or left the speedway. */
   leave(session: Session): void {
+    this.endTrial(session.id);
     // Out of the race is out of the cup, and that goes for between races too.
     const entered = this.cup()?.entrants.find((e) => e.id === session.id);
     if (entered) entered.out = true;
@@ -333,16 +396,17 @@ export class Raceway {
 
   /** A racer's car moved: count checkpoints and laps. */
   moved(session: Session, car: Pose): void {
-    const mine = this.raceOf(session);
-    if (!mine || mine.race.phase !== 'racing' || mine.racer.finishMs !== null) return;
-    const { race, racer } = mine;
-    if (
+    const outside =
       car.x < SPEEDWAY.minX ||
       car.x > SPEEDWAY.maxX ||
       car.z < SPEEDWAY.minZ ||
-      car.z > SPEEDWAY.maxZ
-    )
-      return this.leave(session);
+      car.z > SPEEDWAY.maxZ;
+    const trial = this.trials.get(session.id);
+    if (trial) return outside ? this.endTrial(session.id) : this.timeTrial(session, trial, car);
+    const mine = this.raceOf(session);
+    if (!mine || mine.race.phase !== 'racing' || mine.racer.finishMs !== null) return;
+    const { race, racer } = mine;
+    if (outside) return this.leave(session);
     const t = TRACKS[race.track];
     const here = locateOnTrack(t, car.x, car.z, car.rotY);
     const { seen } = racer;

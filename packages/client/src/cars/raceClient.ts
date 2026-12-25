@@ -27,6 +27,7 @@ import {
   type MovingCar,
   type RacerMove,
   type ClientMessage,
+  type CarModelId,
   type CupView,
   type RaceView,
   type TrackId,
@@ -34,6 +35,7 @@ import {
 import type * as THREE from 'three';
 import { sound } from '../audio/sound';
 import { setOnGround } from './onGround';
+import { TrialClient } from './trialClient';
 import { h } from '../ui/dom';
 import { buildCharacter } from '../characters/character';
 import { buildCarMesh } from '../world/carFleet';
@@ -46,6 +48,8 @@ export interface RaceClientHost {
   me(): string | null;
   /** The car we're driving, and where it is (null on foot). */
   driving(): { carId: string; x: number; z: number; rotY: number } | null;
+  /** What kind of car it is. */
+  model(): CarModelId;
   /** Tires sliding: a puff of smoke off them. */
   smoke(x: number, y: number, z: number, strength: number): void;
 }
@@ -94,6 +98,7 @@ export class RaceClient {
   private tint = { tint: '', until: 0 };
   private readonly dresses = new Map<THREE.Object3D, CarDress>();
   private real = false;
+  readonly trials: TrialClient;
   private readonly hud: HTMLElement;
   private readonly big: HTMLElement;
 
@@ -106,6 +111,7 @@ export class RaceClient {
     this.hud = h('div', { className: 'race-hud', hidden: true });
     this.big = h('div', { className: 'race-big', hidden: true });
     parent.append(this.hud, this.big);
+    this.trials = new TrialClient(scene);
   }
 
   /** A track's board of best times. */
@@ -255,6 +261,11 @@ export class RaceClient {
         this.host.send({ type: 'leaveRace' });
       return this.showRacing(mine.track, mine.race, mine.me, car, now);
     }
+    if (this.trials.on && car) {
+      this.big.hidden = true;
+      if (input.wasPressed('Escape')) this.host.send({ type: 'leaveRace' });
+      return this.trials.frame(car, this.host.model(), this.hud, now);
+    }
     // Results of a race we were in (or are watching from close by).
     const done = [...this.races.entries()].find(([, r]) => r.view.phase === 'done');
     if (
@@ -295,8 +306,10 @@ export class RaceClient {
               : 'A race is on: wait for the next one',
         ),
         h('span', { className: 'race-prizes' }, prizeLine(t.prizes)),
+        ...(race ? [] : [this.trials.offer(near)]),
         ...this.cupOffer(),
       );
+      if (!race && input.wasPressed('KeyT')) this.host.send({ type: 'joinTrial', track: near });
       if (open && input.wasPressed('KeyR')) this.host.send({ type: 'joinRace', track: near });
       if (this.cupOpen() && input.wasPressed('KeyC')) this.host.send({ type: 'joinCup' });
       return;
@@ -591,6 +604,7 @@ export class RaceClient {
 
   /** Left the lobby: forget every race. */
   reset(): void {
+    this.trials.reset();
     for (const t of TRACK_IDS) this.onRace(t, null);
     this.hud.hidden = true;
     this.big.hidden = true;

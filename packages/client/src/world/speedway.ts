@@ -909,12 +909,12 @@ function addBoard(g: THREE.Group, track: RaceTrack, x: number, z: number, turn: 
   return draw;
 }
 
-/** A race time as m:ss.t. */
-export function formatRaceTime(ms: number): string {
+/** A race time as m:ss.t (or finer). */
+export function formatRaceTime(ms: number, digits = 1): string {
   const total = Math.max(0, ms) / 1000;
   const m = Math.floor(total / 60);
   const s = total - m * 60;
-  return `${m}:${s.toFixed(1).padStart(4, '0')}`;
+  return `${m}:${s.toFixed(digits).padStart(3 + digits, '0')}`;
 }
 
 export function buildSpeedway(): SpeedwayScene {

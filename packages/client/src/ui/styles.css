@@ -106,7 +106,7 @@ body:has(.race-hud:not([hidden])) .toast {
 }
 
 body:has(.race-hud:not([hidden]) .cup-offer) .toast {
-  top: 236px;
+  top: 268px;
 }
 
 body:has(.race-hud:not([hidden]) .race-results) .toast {

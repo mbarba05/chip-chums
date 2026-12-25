@@ -3,7 +3,13 @@
  * how strong the drunk screen effects are, and a transfer code to play this
  * account on another device.
  */
-import type { GameKind, LeaderboardEntry, PlayerStats } from '@chip-chums/shared';
+import {
+  MEDALS,
+  type GameKind,
+  type LeaderboardEntry,
+  type PlayerStats,
+  type TrialBests,
+} from '@chip-chums/shared';
 import { EFFECT_SETTINGS, SETTING_LABELS, type EffectSetting } from '../drinks/drinkLogic';
 import { h } from './dom';
 import { fmt } from './tableKit';
@@ -18,6 +24,18 @@ const GAME_NAMES: Record<GameKind, string> = {
   plinko: 'Plinko drops',
   horses: 'Races bet on',
 };
+
+/** "🥇 2 · 🥉 1", best first. */
+function medals(bests: TrialBests): string {
+  const won = Object.values(bests).map((b) => b.medal);
+  const counts = [3, 2, 1].map((m) => [MEDALS[m], won.filter((w) => w === m).length] as const);
+  return (
+    counts
+      .filter(([, n]) => n > 0)
+      .map(([medal, n]) => `${medal} ${n}`)
+      .join(' · ') || 'None yet'
+  );
+}
 
 export class ProfilePanel {
   readonly el: HTMLElement;
@@ -135,6 +153,7 @@ export class ProfilePanel {
         row('Biggest win', `🪙 ${fmt(stats.biggestWin)}`),
         row('Net winnings', `🪙 ${signed(stats.netWinnings)}`),
         row('Chip Cups won', `🏁 ${fmt(stats.cupsWon ?? 0)}`),
+        row('Time trial medals', medals(stats.trials ?? {})),
       ),
       h('h3', {}, 'Richest players (chips + cash)'),
       h(

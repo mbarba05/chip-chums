@@ -479,3 +479,63 @@ describe('the Chip Cup', () => {
     expect(b.last('error')?.message).toMatch(/already under way/);
   });
 });
+
+describe('time trials', () => {
+  const L = TRACKS.oval.length;
+  const last = <T extends 'trial' | 'trialLap' | 'trialBests'>(c: FakeClient, type: T) =>
+    c.received(type).at(-1);
+
+  it('times your laps for free, and keeps the best with its medal', () => {
+    const c = joined('Ann');
+    atTheTrack(c, 0);
+    const { cash } = c.session.account;
+    c.send({ type: 'joinTrial', track: 'oval' });
+    expect(last(c, 'trial')).toMatchObject({ track: 'oval' });
+    expect(c.session.account.cash).toBe(cash);
+    drive(c, L - 12, 2 * L + 4, 0, 'oval', 400);
+    const slow = last(c, 'trialLap')!;
+    expect(slow).toMatchObject({ track: 'oval', best: true });
+    expect(slow.ms / ((L / 4) * 400)).toBeCloseTo(1, 1);
+    drive(c, 8, L + 4, 0, 'oval', 250);
+    const quick = last(c, 'trialLap')!;
+    expect(quick.best).toBe(true);
+    expect(quick.ms).toBeLessThan(slow.ms);
+    drive(c, 8, L + 4, 0, 'oval', 400);
+    expect(last(c, 'trialLap')!.best).toBe(false);
+    expect(c.session.account.stats.trials!.oval!.ms).toBe(quick.ms);
+    expect(last(c, 'trialBests')!.bests.oval!.ms).toBe(quick.ms);
+    // It's no race: the board's for those.
+    expect(race(c)).toBeNull();
+  });
+
+  it('doesn’t hold the track: a race starting there ends it', () => {
+    const [ann, bob] = [joined('Ann'), joined('Bob')];
+    atTheTrack(ann, 0);
+    atTheTrack(bob, 1);
+    ann.send({ type: 'joinTrial', track: 'oval' });
+    bob.send({ type: 'joinRace', track: 'oval' });
+    expect(race(bob)).toMatchObject({ phase: 'gathering' });
+    expect(last(ann, 'trial')).toMatchObject({ track: null });
+    expect(last(ann, 'trial')!.why).toMatch(/race/);
+    const laps = ann.received('trialLap').length;
+    drive(ann, L - 12, 2 * L + 4, 0, 'oval', 400);
+    expect(ann.received('trialLap')).toHaveLength(laps);
+    // And there's none to be had till it's over.
+    ann.send({ type: 'joinTrial', track: 'oval' });
+    expect(last(ann, 'trial')).toMatchObject({ track: null });
+  });
+
+  it('ends when you stop, get out, or line up for a race yourself', () => {
+    const c = joined('Ann');
+    atTheTrack(c, 0);
+    for (const end of ['leaveRace', 'exitCar'] as const) {
+      c.send({ type: 'joinTrial', track: 'oval' });
+      expect(last(c, 'trial')).toMatchObject({ track: 'oval' });
+      c.send({ type: end });
+      expect(last(c, 'trial')).toMatchObject({ track: null });
+    }
+    // Not on foot.
+    c.send({ type: 'joinTrial', track: 'oval' });
+    expect(last(c, 'trial')).toMatchObject({ track: null });
+  });
+});

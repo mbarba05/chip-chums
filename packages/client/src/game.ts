@@ -424,6 +424,7 @@ export class Game {
       send: (message) => this.conn?.send(message),
       me: () => this.me,
       driving: () => this.cars.drivingPose(),
+      model: () => this.cars.model,
       smoke: (x, y, z, strength) => this.cars.puff(x, y, z, strength),
     });
     this.cars.racers = () => this.races.cars();
@@ -837,6 +838,12 @@ export class Game {
     conn.on('race', (m) => this.races.onRace(m.track, m.race));
     conn.on('racerMoves', (m) => this.races.onMoves(m.track, m.racers));
     conn.on('raceRecords', (m) => this.races.onRecords(m.track, m.records));
+    conn.on('trialBests', (m) => this.races.trials.onBests(m.bests));
+    conn.on('trialLap', (m) => this.races.trials.onLap(m));
+    conn.on('trial', (m) => {
+      this.races.trials.onTrial(m);
+      if (m.why) toast(this.ui, m.why);
+    });
     conn.on('sportsBoard', (m) => {
       this.sportsPanel.update(m.board);
       this.casino.sportsbook?.setBoard(m.board);

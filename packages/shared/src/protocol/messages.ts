@@ -27,6 +27,7 @@ import type { ExchangeDirection } from '../core/economy';
 import { EYEWEAR, FACIAL_HAIR, FITS, HAIRSTYLES, HATS, TOPS } from '../core/wardrobe';
 import type { TableView } from './views';
 import { TRACK_IDS, type TrackId } from '../world/speedway';
+import type { Medal, TrialBests } from '../world/trials';
 import type { CupScore } from '../world/cup';
 import type { Slip } from '../world/racers';
 import { SPORTS_LIMITS, type SportsBet, type SportsBoard } from '../sports/sportsbook';
@@ -324,6 +325,8 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('joinRace'), track: z.enum(TRACK_IDS) }),
   /** Enter the Chip Cup (driving, near any track's start line). */
   z.object({ type: z.literal('joinCup') }),
+  /** Start a time trial on a track, from by its start line. (leaveRace ends it.) */
+  z.object({ type: z.literal('joinTrial'), track: z.enum(TRACK_IDS) }),
   /** Pull out of the race you're in (and the cup, if it's part of one). */
   z.object({ type: z.literal('leaveRace') }),
   /** Ask a patron (an NPC) to give up their seat at a full table: they move along, you sit. */
@@ -634,6 +637,8 @@ export interface PlayerStats {
   body?: BodyStats;
   /** Chip Cups won at the speedway (missing: none). */
   cupsWon?: number;
+  /** Best time-trial laps (missing: none). */
+  trials?: TrialBests;
 }
 
 export interface LeaderboardEntry {
@@ -802,6 +807,12 @@ export type ServerMessage =
   | { type: 'raceRecords'; track: TrackId; records: Array<{ name: string; ms: number }> }
   /** How many Chip Cups you've won (each is a trophy for your home). */
   | { type: 'cupsWon'; won: number }
+  /** Your best time-trial laps, when you join and as you beat them. */
+  | { type: 'trialBests'; bests: TrialBests }
+  /** You're in a time trial (with bronze, silver and gold to beat), or it's over (track null). */
+  | { type: 'trial'; track: TrackId | null; goals: [number, number, number]; why?: string }
+  /** A lap of your time trial, as the server timed it. `best`: your best yet. */
+  | { type: 'trialLap'; track: TrackId; ms: number; medal: Medal; best: boolean }
   | { type: 'garage'; garage: Garage }
   /** Your own home, as saved (null: you haven't got one). */
   | { type: 'myHome'; home: Home | null }
