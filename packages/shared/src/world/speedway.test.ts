@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CAR_MODELS, CAR_MODEL_IDS, CAR_OBSTACLES, onRoad, stepCar } from './cars';
+import { CAR_MODELS, CAR_OBSTACLES, onRoad, stepCar } from './cars';
 import { tunedModel } from './carMods';
 import { CASINO_FLOOR } from './layout';
 import { heightAt, isWalkable } from './movement';
@@ -18,10 +18,6 @@ import {
   TRACKS,
   TRACK_IDS,
   locateOnTrack,
-  goodRace,
-  RIVAL_MARGIN,
-  SURFACE_PACE,
-  rivalFinish,
   racePace,
   surfaceAt,
   SPEEDWAY_ROADS,
@@ -186,29 +182,9 @@ describe('Chip Speedway', () => {
       const bubble = racePace(t, CAR_MODELS.bubble);
       const roadster = racePace(t, CAR_MODELS.roadster);
       expect(roadster).toBeGreaterThan(bubble);
-      // And they finish sooner for it.
-      expect(rivalFinish(t, t.rivals[0]!, 2, roadster)).toBeLessThan(
-        rivalFinish(t, t.rivals[0]!, 2, bubble),
-      );
-    }
-  });
-
-  it('has the lead rival home just behind a good race on boost, in any car, tuned or not', () => {
-    for (const id of TRACK_IDS) {
-      const t = TRACKS[id];
-      const best = t.rivals.reduce((a, b) => (b.speed > a.speed ? b : a));
-      for (const model of CAR_MODEL_IDS)
-        for (const mods of [{}, { tune: 3 }] as const) {
-          const car = tunedModel({ model, ...mods });
-          const end = rivalFinish(t, best, 2, racePace(t, car));
-          expect(end / goodRace(t, car), `${id} ${model} ${JSON.stringify(mods)}`).toBeCloseTo(
-            RIVAL_MARGIN,
-            2,
-          );
-          // Without the boost, even a car on the shortest way round is beaten.
-          const flatOut = (t.laps * t.length * 0.93) / (car.maxSpeed * SURFACE_PACE[t.surface]);
-          expect(end).toBeLessThan(flatOut);
-        }
+      // Tuning a car up brings out faster ones too.
+      const tuned = racePace(t, tunedModel({ model: 'roadster', tune: 3 }));
+      expect(tuned).toBeGreaterThan(roadster);
     }
   });
 

@@ -199,15 +199,12 @@ describe('the speedway', () => {
     advance(RACE_COUNTDOWN_MS);
     advance(5000);
     bump(); // still on the grid, and they're long gone
-    expect(a.received('spunOut')).toHaveLength(0);
+    advance(100);
+    expect(a.last('racerMoves')!.racers.find((r) => r.index === 0)?.slip).not.toBe('spin');
     advance(600);
     const them = a.last('racerMoves')!.racers.find((r) => r.index === 0)!;
     Object.assign(serverCar(carId), trackPoint(TRACKS.oval, them.dist - 3, them.off));
     bump();
-    expect(a.last('spunOut')).toMatchObject({
-      by: { name: 'Ann' },
-      who: { name: TRACKS.oval.rivals[0]!.name },
-    });
     advance(100);
     expect(a.last('racerMoves')!.racers.find((r) => r.index === 0)).toMatchObject({
       slip: 'spin',
@@ -233,12 +230,7 @@ describe('the speedway', () => {
     Object.assign(serverCar(carB), { ...near, x: 3 });
     time += 1000;
     bump();
-    expect(b.last('spunOut')).toMatchObject({
-      carId: carB,
-      turn: 1,
-      by: { name: 'Ann' },
-      who: { name: 'Bo' },
-    });
+    expect(b.last('spunOut')).toMatchObject({ carId: carB, turn: 1 });
     time += 1000;
     bump(); // still spinning
     expect(b.received('spunOut')).toHaveLength(1);

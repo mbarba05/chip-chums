@@ -11,8 +11,8 @@
  * far round" and "how far off the line" are quick to look up. Racing on a
  * track is fast; the dirt is a little slower, and the grass between is slow.
  *
- * Rivals (the computer's racers) each have a schedule here, set by the race's pace; how
- * they really drive, chasing it, is in racers.ts.
+ * How fast the rivals (the computer's racers) go is worked out here; how they drive is in
+ * racers.ts.
  */
 import type { CarModelId } from './cars';
 import { DOWNS_STAND } from './downs';
@@ -630,44 +630,23 @@ export function goodRace(track: RaceTrack, car: { maxSpeed: number; accel: numbe
   return (track.laps * track.length * RACING_LINE[track.id] + 5) / v + v / (2 * car.accel);
 }
 
+/** The share of a race the rivals lose to each other's traffic, and their own mistakes. */
+const TRAFFIC: Record<TrackId, number> = { oval: 0.07, dirt: 0.11, ridge: 0.035 };
+
 /**
- * How hard the rivals push in a race, as a multiple of their speeds: set so the fastest of
- * them gets home just after this car would, driven well and boosting all the way, with the
- * others strung out behind. A good race wins; a scrappy one's in among them. A race in a
- * Bubble is as close as one in a tuned-up Roadster.
+ * How hard the rivals push in a race, as a multiple of their speeds. It's set once, at the
+ * countdown, for the quickest car on the grid, and never changes after that: on a usual day the
+ * first of them gets home just after that car would, driven well and boosting all the way. A
+ * good race wins; a scrappy one's in among them. A race in a Bubble is as close as one in a
+ * tuned-up Roadster.
  */
 export const RIVAL_MARGIN = 1.015;
 export function racePace(track: RaceTrack, car: { maxSpeed: number; accel: number }): number {
   const lead = Math.max(...track.rivals.map((r) => r.speed)) * SURFACE_PACE[track.surface];
-  // From the second row. (rivalDistance's sum the other way about: the pace for a time.)
+  // From the second row, getting up to speed first.
   const far = track.laps * track.length - gridAlong(2);
-  const seconds = goodRace(track, car) * RIVAL_MARGIN;
+  const seconds = (goodRace(track, car) * RIVAL_MARGIN) / (1 + TRAFFIC[track.id]);
   return Math.max(0.6, far / (lead * (seconds - lead / (2 * RIVAL_ACCEL))));
-}
-
-/** How far a rival has driven since the green light, `seconds` after it. */
-export function rivalDistance(track: RaceTrack, rival: Rival, seconds: number, pace = 1): number {
-  const v = rival.speed * pace * SURFACE_PACE[track.surface];
-  if (seconds <= 0) return 0;
-  const accel = RIVAL_ACCEL * pace;
-  const tAccel = v / accel;
-  return seconds < tAccel
-    ? 0.5 * accel * seconds * seconds
-    : 0.5 * accel * tAccel * tAccel + v * (seconds - tAccel);
-}
-
-/** When a rival from grid slot `slot` crosses the line for the last time (seconds after the start). */
-export function rivalFinish(track: RaceTrack, rival: Rival, slot: number, pace = 1): number {
-  const start = gridAlong(slot);
-  const target = track.laps * track.length - start;
-  let lo = 0;
-  let hi = 3600;
-  for (let i = 0; i < 50; i++) {
-    const mid = (lo + hi) / 2;
-    if (rivalDistance(track, rival, mid, pace) < target) lo = mid;
-    else hi = mid;
-  }
-  return hi;
 }
 
 /** Up to this many players race at once; rivals fill the rest of the grid. */

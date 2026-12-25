@@ -730,17 +730,8 @@ export type ServerMessage =
   | { type: 'carAlarm'; carId: string }
   | { type: 'honk'; carId: string; on: boolean }
   | { type: 'carCrashed'; carId: string }
-  /**
-   * Somebody spun somebody out: `by` and `who` are their names, with player ids if they're
-   * players. `carId` is the spun car, if it's a player's (a rival's spin comes in racerMoves).
-   */
-  | {
-      type: 'spunOut';
-      carId?: string;
-      turn: 1 | -1;
-      by: { name: string; id?: string };
-      who: { name: string; id?: string };
-    }
+  /** A player's car was caught by the corner and spins out (a rival's spin comes in racerMoves). */
+  | { type: 'spunOut'; carId: string; turn: 1 | -1 }
   /** A race at the speedway started, moved on or ended (null: no race there now). */
   | { type: 'race'; track: TrackId; race: RaceView | null }
   /**

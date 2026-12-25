@@ -1,31 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../core/rng';
 import { CAR_MODELS } from './cars';
-import {
-  bumpCars,
-  dueHome,
-  knockRacer,
-  lineUp,
-  racerPose,
-  stepRacers,
-  type TrackCar,
-} from './racers';
+import { tunedModel } from './carMods';
+import { bumpCars, dueHome, knockRacer, lineUp, racerPose, stepRacers } from './racers';
 import { TRACKS, TRACK_IDS, goodRace, racePace, trackPoint, type TrackId } from './speedway';
 
 const DT = 1 / 30;
 const car = CAR_MODELS.sedan;
+const CARS = [CAR_MODELS.bubble, car, tunedModel({ model: 'roadster', tune: 3 })];
 
 /** Run a race with nobody but the computer's racers (and `players`, if any) in it. */
-function run(id: TrackId, seed: string, players: (s: number) => TrackCar[] = () => []) {
+function run(id: TrackId, seed: string, against = car) {
   const track = TRACKS[id];
-  const pace = racePace(track, car);
+  const pace = racePace(track, against);
   const random = createRng(seed).next;
   const slots = track.rivals.map((_, index) => ({ index, slot: index + 1 }));
   const racers = lineUp(track, slots, random);
   const seen = { off: 0, touching: 0, steps: 0, slips: new Set<string>(), swaps: 0 };
   let order = '';
   for (let s = DT; s < 200 && racers.some((r) => r.finishMs === null); s += DT) {
-    stepRacers(track, racers, players(s), pace, s, DT, random);
+    stepRacers(track, racers, [], pace, s, DT, random);
     for (const r of racers) {
       seen.off = Math.max(seen.off, Math.abs(r.off));
       if (r.slip) seen.slips.add(r.slip);
@@ -48,15 +42,36 @@ function run(id: TrackId, seed: string, players: (s: number) => TrackCar[] = () 
 const SEEDS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 
 describe('the computer’s racers', () => {
-  it('get home on every track about when a good race would, staying on the road', () => {
+  it('get home on every track about when a good race in your car would, on the road', () => {
     for (const id of TRACK_IDS)
-      for (const seed of SEEDS) {
-        const { track, racers, seen } = run(id, seed);
-        const first = Math.min(...racers.map((r) => r.finishMs ?? Infinity)) / 1000;
-        expect(first / goodRace(track, car), `${id} ${seed}`).toBeGreaterThan(0.98);
-        expect(first / goodRace(track, car), `${id} ${seed}`).toBeLessThan(1.2);
-        expect(seen.off).toBeLessThanOrEqual(track.width / 2 + 0.61);
+      for (const against of CARS) {
+        const firsts = SEEDS.map((seed) => {
+          const { track, racers, seen } = run(id, seed, against);
+          expect(seen.off).toBeLessThanOrEqual(track.width / 2 + 0.61);
+          const first = Math.min(...racers.map((r) => r.finishMs ?? Infinity)) / 1000;
+          return first / goodRace(track, against);
+        }).sort((a, b) => a - b);
+        const usual = firsts[firsts.length >> 1]!;
+        expect(usual, `${id} ${against.name}`).toBeGreaterThan(0.95);
+        expect(usual, `${id} ${against.name}`).toBeLessThan(1.1);
       }
+  });
+
+  it('never hurry to catch up: one left a long way behind goes no faster than the rest', () => {
+    const track = TRACKS.oval;
+    const top = (behind: number) => {
+      const random = createRng('steady').next;
+      const [r] = lineUp(track, [{ index: 0, slot: 1 }], random);
+      r!.nextSlip = Infinity;
+      r!.dist -= behind;
+      let fastest = 0;
+      for (let s = DT; s < 30; s += DT) {
+        stepRacers(track, [r!], [], 1, s, DT, random);
+        fastest = Math.max(fastest, r!.speed);
+      }
+      return fastest;
+    };
+    expect(top(track.length)).toBeCloseTo(top(0), 1);
   });
 
   it('really race: places change, mistakes happen, and different racers win', () => {
@@ -162,8 +177,8 @@ describe('spinning a racer out', () => {
       r!.form = 1;
       for (let s = DT; s < 20; s += DT) {
         if (knocked && Math.abs(s - 6) < DT / 2) {
-          expect(knockRacer(r!, -1, s, null)).toBe(true);
-          expect(knockRacer(r!, 1, s, null)).toBe(false);
+          expect(knockRacer(r!, -1, s)).toBe(true);
+          expect(knockRacer(r!, 1, s)).toBe(false);
           expect(r).toMatchObject({ slip: 'spin', turn: -1 });
         }
         stepRacers(track, [r!], [], 1, s, DT, random);
@@ -171,33 +186,5 @@ describe('spinning a racer out', () => {
       return r!.dist;
     };
     expect(drive(false) - drive(true)).toBeGreaterThan(8);
-  });
-
-  it('gives them a grudge: they come after whoever did it, and nobody else', () => {
-    const track = TRACKS.oval;
-    /** Who gets hit, with two players driving ahead of a racer that one of them spun. */
-    const hitBy = (by: string | null) => {
-      const random = createRng('grudge').next;
-      const [r] = lineUp(track, [{ index: 0, slot: 1 }], random);
-      r!.nextSlip = Infinity;
-      const hits: string[] = [];
-      let along = 0;
-      for (let s = DT; s < 24; s += DT) {
-        if (by && Math.abs(s - 4) < DT / 2) knockRacer(r!, 1, s, by);
-        // They hang about just in front of it.
-        along = Math.max(along, r!.dist + 7);
-        along += 15 * DT;
-        if (along > r!.dist + 12) along = r!.dist + 12;
-        const players = [
-          { id: 'ann', along, off: 2.5, speed: 15 },
-          { id: 'bo', along: along + 9, off: -2.5, speed: 15 },
-        ];
-        if (r!.grudge && s > 8) players[0]!.along = r!.dist + Math.max(3, 12 - (s - 8) * 2);
-        hits.push(...stepRacers(track, [r!], players, 1, s, DT, random).map((h) => h.id));
-      }
-      return hits;
-    };
-    expect(hitBy('ann')).toEqual(['ann']);
-    expect(hitBy(null)).toEqual([]);
   });
 });

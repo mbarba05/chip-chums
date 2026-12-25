@@ -93,8 +93,6 @@ export interface RaceHost {
   fail(session: Session, code: ErrorCode, message: string): void;
   /** Put this player's car on a spot (and tell them). False if something's in the way. */
   place(session: Session, pose: Pose): boolean;
-  /** One of the rivals knocked this player's car into a spin. */
-  spun(playerId: string, turn: 1 | -1, by: string): void;
   /** Write a cash change to the account's ledger. */
   log(session: Session, kind: LedgerKind, cashDelta: number): void;
   /** Save a finishing time (kept only if it's this racer's best on the track). */
@@ -314,13 +312,11 @@ export class Raceway {
     const t = TRACKS[race.track];
     const upTo = now - race.greenAt;
     const players = race.racers.flatMap((r) =>
-      r.out || !r.seen
-        ? []
-        : [{ ...r.seen, id: r.id, speed: now - r.seen.at > STILL_MS ? 0 : r.seen.speed }],
+      r.out || !r.seen ? [] : [{ ...r.seen, speed: now - r.seen.at > STILL_MS ? 0 : r.seen.speed }],
     );
     while (race.drivenTo + STEP_MS <= upTo) {
       race.drivenTo += STEP_MS;
-      const hits = stepRacers(
+      stepRacers(
         t,
         race.rivals,
         players,
@@ -329,20 +325,17 @@ export class Raceway {
         STEP_MS / 1000,
         race.random,
       );
-      for (const h of hits) this.host.spun(h.id, h.turn, t.rivals[h.racer]!.name);
     }
   }
 
-  /** A player caught a rival by the corner. Their name, if it spun them. */
-  knock(session: Session, car: Pose, track: TrackId, index: number, turn: 1 | -1): string | null {
+  /** A player caught a rival by the corner: if they were really there, it spins out. */
+  knock(car: Pose, track: TrackId, index: number, turn: 1 | -1): void {
     const race = this.races.get(track);
     const r = race?.rivals.find((o) => o.index === index);
-    if (!race || !r || race.phase !== 'racing') return null;
-    const t = TRACKS[track];
-    const at = racerPose(t, r);
-    if (Math.hypot(at.x - car.x, at.z - car.z) > BUMP_REACH) return null;
-    if (!knockRacer(r, turn, race.drivenTo / 1000, session.id)) return null;
-    return t.rivals[index]!.name;
+    if (!race || !r || race.phase !== 'racing') return;
+    const at = racerPose(TRACKS[track], r);
+    if (Math.hypot(at.x - car.x, at.z - car.z) > BUMP_REACH) return;
+    knockRacer(r, turn, race.drivenTo / 1000);
   }
 
   private tellRivals(race: Race): void {

@@ -413,14 +413,10 @@ export class CarController {
 
   /** Somebody's been spun out: maybe us. */
   private onSpunOut(m: Extract<ServerMessage, { type: 'spunOut' }>): void {
-    const { me } = this.host;
-    if (m.by.id && m.by.id === me) this.host.toast(`💥 You spun ${m.who.name} out!`);
-    if (!m.carId) return; // (a rival: the race shows it)
     const at = this.fleet.poseOf(m.carId);
     if (at) sound.play('skid', { at: { x: at.x, z: at.z, level: 0 } });
     if (this.driving?.carId !== m.carId) return;
     this.spinning = { seconds: 0, turn: m.turn, puff: 0 };
-    this.host.toast(`💥 ${m.by.name} spun you out!`);
   }
 
   drivingPose(): { carId: string; x: number; z: number; rotY: number } | null {

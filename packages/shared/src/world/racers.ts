@@ -2,10 +2,10 @@
  * The computer's racers, driven. The server steps them through a race (stepRacers) and
  * tells everyone where they are.
  *
- * Each has a schedule (speedway.ts's rivalDistance, set by the race's pace) that it chases,
- * so a race takes as long as it should. In between, they really race: slow for the bends
- * and take a line through them, pull out to pass, move over (once) to hold a place, and
- * now and then get it wrong. More often with somebody on their bumper.
+ * Each has a speed of their own (set by the race's pace, and how good a day they're having)
+ * and that's what they get: whoever loses time has lost it, with no hurrying to catch up.
+ * They slow for the bends and take a line through them, pull out to pass, move over (once)
+ * to hold a place, and now and then get it wrong. More often with somebody on their bumper.
  */
 import { CAR_MODELS, carHull, hitsObstacle, onRoad } from './cars';
 import {
@@ -14,7 +14,6 @@ import {
   TRACKS,
   TRACK_IDS,
   gridAlong,
-  rivalDistance,
   trackPoint,
   type RaceTrack,
   type TrackId,
@@ -48,18 +47,12 @@ export interface RacerState {
   /** Which way they're spinning (+: left), and when they can next be spun. */
   turn: 1 | -1;
   safeUntil: number;
-  /** Meters lost to being knocked about, that they won't make up. */
-  lost: number;
-  /** Who they'd like to get back at, and until when. */
-  grudge: { id: string; until: number } | null;
   /** Race time over the line (ms), once home. */
   finishMs: number | null;
 }
 
 /** Someone else's car on the track (a player's), as the racers see it. */
 export interface TrackCar {
-  /** Whose it is, if they might be got back at. */
-  id?: string;
   /** How far round (it needn't count laps). */
   along: number;
   off: number;
@@ -165,15 +158,12 @@ export function lineUp(
     pass: null,
     turn: 1,
     safeUntil: 0,
-    lost: 0,
-    grudge: null,
     finishMs: null,
   }));
 }
 
 /**
- * Move every racer on by `dt`, to `seconds` after the green light. Says who they knocked into
- * a spin on the way, getting their own back.
+ * Move every racer on by `dt`, to `seconds` after the green light.
  */
 export function stepRacers(
   track: RaceTrack,
@@ -183,9 +173,8 @@ export function stepRacers(
   seconds: number,
   dt: number,
   random: () => number,
-): Array<{ racer: number; id: string; turn: 1 | -1 }> {
-  const hits: Array<{ racer: number; id: string; turn: 1 | -1 }> = [];
-  if (seconds <= 0) return hits;
+): void {
+  if (seconds <= 0) return;
   const line = lineOf(track);
   const edge = edgeOf(track);
   // Where everyone was, so the order they're moved in doesn't matter.
@@ -195,13 +184,10 @@ export function stepRacers(
       .map((c) => ({ ...c, gap: gapTo(track, r.dist, c.along) }))
       .filter((c) => Math.abs(c.gap) < 30);
     const rival = track.rivals[r.index]!;
-    const mine = { ...rival, speed: rival.speed * r.form };
 
-    // How fast they'd like to go: the bend's speed, a bit more if they're behind schedule.
-    const cruise = mine.speed * pace * SURFACE_PACE[track.surface];
-    const due = gridAlong(r.slot) + rivalDistance(track, mine, seconds, pace) - r.lost;
-    const chase = 1 + Math.max(-0.05, Math.min(0.17, (due - r.dist) / 35));
-    let want = cruise * at(track, line.pace, r.dist) * chase;
+    // How fast they'd like to go: as fast as this bit of the track lets them.
+    const cruise = rival.speed * r.form * pace * SURFACE_PACE[track.surface];
+    let want = cruise * at(track, line.pace, r.dist);
 
     // Somebody on their bumper makes a mistake likelier.
     const chased = others.some((c) => c.gap < 0 && c.gap > -9);
@@ -225,35 +211,17 @@ export function stepRacers(
       Math.min(edge, at(track, line.side, r.dist + 3) * edge + rival.lane * 0.3),
     );
 
-    // Somebody who spun them out, just ahead: they'd rather have them than the place.
-    if (r.grudge && (seconds >= r.grudge.until || r.finishMs !== null)) r.grudge = null;
-    const foe =
-      r.grudge && !r.slip
-        ? others.find((c) => c.id === r.grudge!.id && c.gap > 0.5 && c.gap < 16 && c.speed > 6)
-        : undefined;
-
     // Somebody slower ahead: pull out and go by.
     const ahead = others
       .filter(
         (c) =>
-          c !== foe &&
           c.gap > 0 &&
           c.gap < 6 + r.speed * 0.45 + Math.max(0, r.speed - c.speed) * 0.6 &&
           Math.abs(c.off - r.off) < CAR_WIDTH,
       )
       .sort((a, b) => a.gap - b.gap)[0];
     if (r.pass && seconds >= r.pass.until) r.pass = null;
-    if (foe && !ahead) {
-      // Up alongside their back wheel, then turn in.
-      const side = r.off >= foe.off ? 1 : -1;
-      const there = foe.gap < CAR_LENGTH + 0.4;
-      to = there ? foe.off : foe.off + side * (CAR_WIDTH + 0.3);
-      want = there ? foe.speed + 1 : Math.max(want, Math.min(foe.speed + 5, want * 1.15));
-      if (there && foe.gap > 1 && Math.abs(r.off - foe.off) < CAR_WIDTH - 0.15) {
-        hits.push({ racer: r.index, id: foe.id!, turn: side });
-        r.grudge = null;
-      }
-    } else if (ahead && want > ahead.speed) {
+    if (ahead && want > ahead.speed) {
       const room = (side: 1 | -1) => {
         const lane = ahead.off + side * (CAR_WIDTH + 0.4);
         if (Math.abs(lane) > edge) return Infinity;
@@ -286,7 +254,7 @@ export function stepRacers(
 
     // Leave room for whoever's alongside, and ease apart if they've touched.
     for (const c of others) {
-      if (c === foe || Math.abs(c.gap) > CAR_LENGTH + 0.8) continue;
+      if (Math.abs(c.gap) > CAR_LENGTH + 0.8) continue;
       if (r.off >= c.off) to = Math.max(to, c.off + CAR_WIDTH);
       else to = Math.min(to, c.off - CAR_WIDTH);
     }
@@ -316,7 +284,6 @@ export function stepRacers(
         (seconds - ((r.dist - home) / Math.max(0.01, r.dist - was)) * dt) * 1000,
       );
   });
-  return hits;
 }
 
 /** When a racer still out there will be home, if nothing else happens (ms). */
@@ -446,23 +413,15 @@ export function spinAngle(seconds: number, turn: 1 | -1): number {
 }
 
 /**
- * Somebody hit this racer's corner: round they go. They lose ground they won't make up, and
- * they'll be after whoever did it. False if they're spinning (or only just stopped) already.
+ * Somebody hit this racer's corner: round they go. False if they're spinning (or only just stopped) already.
  */
-export function knockRacer(
-  r: RacerState,
-  turn: 1 | -1,
-  seconds: number,
-  by: string | null,
-): boolean {
+export function knockRacer(r: RacerState, turn: 1 | -1, seconds: number): boolean {
   if (r.slip === 'spin' || seconds < r.safeUntil) return false;
   r.slip = 'spin';
   r.turn = turn;
   r.slipEnds = seconds + SPIN_SECONDS;
   r.safeUntil = r.slipEnds + SPIN_SAFE_SECONDS;
   r.nextSlip = Math.max(r.nextSlip, r.slipEnds + 6);
-  r.lost += 10;
   r.pass = r.block = null;
-  if (by) r.grudge = { id: by, until: r.slipEnds + 25 };
   return true;
 }

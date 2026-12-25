@@ -152,11 +152,6 @@ export class CarLot {
       fail: (s, code, message) => host.fail(s, code, message),
       place: (session, pose) => this.place(session, pose),
       log: (session, kind, cashDelta) => host.log(session, kind, cashDelta),
-      spun: (playerId, turn, by) => {
-        const session = lobby.members.get(playerId);
-        const car = session && this.drivenBy(session);
-        if (car) this.spin(car, session, turn, { name: by });
-      },
       recordTime: (session, track, ms) => host.recordTime(session, track, ms),
       bests: (track, limit) => host.bests(track, limit),
     });
@@ -656,32 +651,16 @@ export class CarLot {
     // Not from the grid, and not anyone on it.
     if (this.raceway.heldAt(session)) return;
     car.lastBumpAt = now;
-    const by = { name: session.name ?? 'Someone', id: session.id };
-    if ('track' in m.target) {
-      const name = this.raceway.knock(session, car, m.target.track, m.target.index, m.turn);
-      if (name) this.lobby.broadcast({ type: 'spunOut', turn: m.turn, by, who: { name } });
-      return;
-    }
+    if ('track' in m.target) return this.raceway.knock(car, m.target.track, m.target.index, m.turn);
     const other = this.cars.get(m.target.carId);
     const driver = other?.driver ? this.lobby.members.get(other.driver) : undefined;
     if (!other || other === car || !driver || other.theft) return;
     if (this.raceway.heldAt(driver)) return;
     if (Math.hypot(other.x - car.x, other.z - car.z) > BUMP_REACH) return;
-    this.spin(other, driver, m.turn, by);
-  }
-
-  /** Send a player's car into a spin, unless it's only just come out of one. */
-  private spin(car: Car, driver: Session, turn: 1 | -1, by: { name: string; id?: string }): void {
-    const now = this.host.now();
-    if (now - (car.spunAt ?? -Infinity) < (SPIN_SECONDS + SPIN_SAFE_SECONDS) * 1000) return;
-    car.spunAt = now;
-    this.lobby.broadcast({
-      type: 'spunOut',
-      carId: car.id,
-      turn,
-      by,
-      who: { name: driver.name ?? 'Someone', id: driver.id },
-    });
+    // Only just come out of a spin: leave them be.
+    if (now - (other.spunAt ?? -Infinity) < (SPIN_SECONDS + SPIN_SAFE_SECONDS) * 1000) return;
+    other.spunAt = now;
+    this.lobby.broadcast({ type: 'spunOut', carId: other.id, turn: m.turn });
   }
 
   private onHonk(session: Session, on: boolean): void {
