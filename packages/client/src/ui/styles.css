@@ -100,6 +100,15 @@ body {
   pointer-events: none;
 }
 
+/* At the speedway: under the race box, or the results. */
+body:has(.race-hud:not([hidden])) .toast {
+  top: 150px;
+}
+
+body:has(.race-hud:not([hidden]) .race-results) .toast {
+  top: 280px;
+}
+
 .toast.out {
   opacity: 0;
 }
@@ -2605,6 +2614,18 @@ body {
 .race-time {
   font-variant-numeric: tabular-nums;
   font-size: 22px;
+}
+
+.race-place {
+  transition: color 0.3s;
+}
+
+.race-place.up {
+  color: #7dffa1;
+}
+
+.race-place.down {
+  color: #ff8a7a;
 }
 
 .race-results {

@@ -18,6 +18,7 @@ import {
   type CarModelId,
   type CarSnapshot,
   type Circle,
+  type MovingCar,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { setOnGround } from '../cars/onGround';
@@ -131,6 +132,8 @@ interface Entry {
   /** Distance rolled, for spinning the wheels. */
   rolled: number;
   last: { x: number; z: number };
+  /** How fast it's going (m/s, forward), from how it's moved. */
+  speed: number;
 }
 
 /** Build one car, pointing along +z (rotY 0), its wheels on the ground. */
@@ -409,6 +412,8 @@ function ownerTag(text: string): THREE.Sprite {
   return sprite;
 }
 
+/** How far above an open car's seat its name hangs with somebody in it: over ears, hat and name. */
+const HEADROOM = 3.9;
 /** Cars further than this from the camera aren't drawn (the fog hides them anyway). */
 const CAR_DRAWN_WITHIN = 130;
 
@@ -456,6 +461,7 @@ export class CarFleet {
         alarmUntil: 0,
         rolled: 0,
         last: { x: snap.x, z: snap.z },
+        speed: 0,
       };
       this.cars.set(snap.id, e);
       this.group.add(parts.root);
@@ -573,11 +579,29 @@ export class CarFleet {
     return { x: at.x, y: at.y, z: at.z, rotY: parts.root.rotation.y, scale: parts.seatScale };
   }
 
-  /** The body outline of every car except one (for bumping into them). */
-  hulls(except?: string): Circle[][] {
+  /** Other people's cars on the move, to run into (see bumpCars). */
+  traffic(except: string): Array<MovingCar & { target: { carId: string } }> {
+    const out = [];
+    for (const [id, e] of this.cars) {
+      if (id === except || !e.snap.driver) continue;
+      const { position, rotation } = e.parts.root;
+      out.push({
+        target: { carId: id },
+        x: position.x,
+        z: position.z,
+        rotY: rotation.y,
+        speed: e.speed,
+        length: CAR_MODELS[e.snap.model].length,
+      });
+    }
+    return out;
+  }
+
+  /** The body outline of every car except one (or only the parked ones, for driving into). */
+  hulls(except?: string, parked = false): Circle[][] {
     const out: Circle[][] = [];
     for (const [id, e] of this.cars) {
-      if (id === except) continue;
+      if (id === except || (parked && e.snap.driver)) continue;
       const p = e.parts.root.position;
       out.push(
         carHull({ x: p.x, z: p.z, rotY: e.parts.root.rotation.y }, CAR_MODELS[e.snap.model].length),
@@ -628,9 +652,18 @@ export class CarFleet {
       const dz = p.z - e.last.z;
       const forward = dx * Math.sin(root.rotation.y) + dz * Math.cos(root.rotation.y);
       e.rolled += forward / 0.42;
+      // (A jump, like being sent home, isn't speed.)
+      if (dt > 0) e.speed += (Math.min(60, forward / dt) - e.speed) * Math.min(1, dt * 10);
       e.last = { x: p.x, z: p.z };
       for (const w of e.parts.wheels) w.rotation.x = e.rolled;
-      if (e.parts.tag) e.parts.tag.visible = id !== this.untagged;
+      if (e.parts.tag) {
+        e.parts.tag.visible = id !== this.untagged;
+        // Up out of the way of a driver whose head sticks out of the top.
+        const { seat } = e.parts;
+        const height = CAR_MODELS[e.snap.model].height + 0.9;
+        const open = seat && e.parts.seatScale === 1 && e.snap.driver;
+        e.parts.tag.position.y = open ? Math.max(height, seat.y + HEADROOM) : height;
+      }
       if (e.look.glow === 'rainbow')
         for (const m of e.parts.glow) glowColor('rainbow', time, m.color);
       // The door swings open during a break-in.

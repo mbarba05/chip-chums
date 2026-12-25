@@ -27,6 +27,7 @@ import type { ExchangeDirection } from '../core/economy';
 import { EYEWEAR, FACIAL_HAIR, FITS, HAIRSTYLES, HATS, TOPS } from '../core/wardrobe';
 import type { TableView } from './views';
 import type { TrackId } from '../world/speedway';
+import type { Slip } from '../world/racers';
 import { SPORTS_LIMITS, type SportsBet, type SportsBoard } from '../sports/sportsbook';
 import { COOKED } from '../core/homeFood';
 import { GLOW_IDS, RIM_IDS, type CarMods } from '../world/carMods';
@@ -307,6 +308,16 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('honk'), on: z.boolean().default(true) }),
   /** Your car just hit something: everyone hears the bang and sees the smoke. */
   z.object({ type: z.literal('carCrash') }),
+  /** Caught a moving car by the corner: another player's, or one of a race's rivals. */
+  z.object({
+    type: z.literal('carBump'),
+    target: z.union([
+      z.object({ carId: z.string().max(32) }),
+      z.object({ track: z.enum(['oval', 'dirt', 'ridge']), index: z.number().int().min(0).max(9) }),
+    ]),
+    /** Which way it sends them round (1: to their left). */
+    turn: z.union([z.literal(1), z.literal(-1)]),
+  }),
   /** Line up on a speedway track's grid (driving, near its start line). */
   z.object({ type: z.literal('joinRace'), track: z.enum(['oval', 'dirt', 'ridge']) }),
   /** Pull out of the race you're in. */
@@ -719,8 +730,15 @@ export type ServerMessage =
   | { type: 'carAlarm'; carId: string }
   | { type: 'honk'; carId: string; on: boolean }
   | { type: 'carCrashed'; carId: string }
+  /** A player's car was caught by the corner and spins out (a rival's spin comes in racerMoves). */
+  | { type: 'spunOut'; carId: string; turn: 1 | -1 }
   /** A race at the speedway started, moved on or ended (null: no race there now). */
   | { type: 'race'; track: TrackId; race: RaceView | null }
+  /**
+   * Where the computer's racers are on a track, several times a second: which one, how far
+   * they've gone, how far left of the middle, how fast that's changing, and their speed.
+   */
+  | { type: 'racerMoves'; track: TrackId; racers: RacerMove[] }
   /** A track's board of best times (each racer's best), on arrival and after every finish. */
   | { type: 'raceRecords'; track: TrackId; records: Array<{ name: string; ms: number }> }
   | { type: 'garage'; garage: Garage }
@@ -759,6 +777,17 @@ export type ServerMessage =
   | { type: 'modMoved'; x: number; z: number; rotY: number; level: number }
   | { type: 'pong'; t: number; serverTime: number };
 
+export interface RacerMove {
+  index: number;
+  dist: number;
+  off: number;
+  drift: number;
+  speed: number;
+  /** What they're getting wrong just now, if anything (and which way round, in a spin). */
+  slip?: Slip;
+  turn?: 1 | -1;
+}
+
 /** A race at the speedway, as everyone sees it. */
 export interface RaceView {
   track: TrackId;
@@ -786,8 +815,11 @@ export interface RaceView {
     place?: number | null;
     prize?: number;
   }>;
-  /** The computer's racers: which of the track's rivals, from which grid slot. */
-  rivals: Array<{ index: number; slot: number }>;
+  /**
+   * The computer's racers: which of the track's rivals, from which grid slot, and their race
+   * time once home (ms). Where they are comes in racerMoves.
+   */
+  rivals: Array<{ index: number; slot: number; finishMs: number | null }>;
   /** How hard they push (see racePace): set from the fastest car on the grid at the countdown. */
   pace: number;
   /** The best race times on this track since the server started. */

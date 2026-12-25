@@ -1,8 +1,8 @@
 /**
  * Racing at Chip Speedway, on this side: the "press R to race" hint at a
  * start line, the countdown with its start lights, the lap/time/position
- * readout, the results, and the computer's rival cars (drawn where the
- * shared schedule says they are, and solid to drive into).
+ * readout, the results, and the computer's rival cars (the server drives them:
+ * they're drawn a little ahead of where it last said, to make up for the wait).
  *
  * The server keeps the race; this only shows it. Race clocks arrive as "ms
  * since the green light when this was sent", and are turned into local
@@ -13,14 +13,15 @@ import {
   RACE_JOIN_RANGE,
   TRACKS,
   TRACK_IDS,
-  carHull,
   createRng,
   locateOnTrack,
   lookFor,
-  rivalFinish,
-  rivalPose,
-  rivalProgress,
-  type Circle,
+  gridAlong,
+  racerPose,
+  spinAngle,
+  SPIN_SECONDS,
+  type MovingCar,
+  type RacerMove,
   type ClientMessage,
   type RaceView,
   type TrackId,
@@ -40,6 +41,20 @@ export interface RaceClientHost {
   me(): string | null;
   /** The car we're driving, and where it is (null on foot). */
   driving(): { carId: string; x: number; z: number; rotY: number } | null;
+  /** Tires sliding: a puff of smoke off them. */
+  smoke(x: number, y: number, z: number, strength: number): void;
+}
+
+/** A rival's car: where it's drawn, and what the server last said of it. */
+interface RivalCar {
+  mesh: THREE.Group;
+  shown: RacerMove;
+  told: RacerMove;
+  toldAt: number;
+  /** When it began to spin (performance.now()), if it is. */
+  spunAt: number | null;
+  turn: 1 | -1;
+  puffAt: number;
 }
 
 interface LocalRace {
@@ -67,7 +82,11 @@ function prizeLine(track: TrackId): string {
 
 export class RaceClient {
   private readonly races = new Map<TrackId, LocalRace>();
-  private readonly rivals = new Map<string, THREE.Group>();
+  private readonly rivals = new Map<string, RivalCar>();
+  private lastFrame = 0;
+  /** The place we were in, to notice it changing. */
+  private place = 0;
+  private tint = { tint: '', until: 0 };
   private readonly dresses = new Map<THREE.Object3D, CarDress>();
   private real = false;
   private readonly hud: HTMLElement;
@@ -93,7 +112,7 @@ export class RaceClient {
   onRace(track: TrackId, view: RaceView | null): void {
     if (!view) {
       this.races.delete(track);
-      for (const [key, mesh] of this.rivals)
+      for (const [key, { mesh }] of this.rivals)
         if (key.startsWith(`${track}:`)) {
           this.scene.remove(mesh);
           this.dresses.get(mesh)?.dispose();
@@ -133,8 +152,42 @@ export class RaceClient {
           mesh.add(driver.root);
         }
         this.scene.add(mesh);
-        this.rivals.set(key, mesh);
+        const start: RacerMove = {
+          index: r.index,
+          dist: gridAlong(r.slot),
+          off: r.slot % 2 ? TRACKS[track].gridLane : -TRACKS[track].gridLane,
+          drift: 0,
+          speed: 0,
+        };
+        this.rivals.set(key, {
+          mesh,
+          shown: { ...start },
+          told: start,
+          toldAt: now,
+          spunAt: null,
+          turn: 1,
+          puffAt: 0,
+        });
       });
+  }
+
+  /** The server's word on where a track's rivals are. */
+  onMoves(track: TrackId, racers: RacerMove[]): void {
+    const now = performance.now();
+    for (const told of racers) {
+      const car = this.rivals.get(`${track}:${told.index}`);
+      if (!car) continue;
+      if (told.slip && told.slip !== car.told.slip && car.mesh.visible) {
+        if (told.slip === 'spin') {
+          car.spunAt = now;
+          car.turn = told.turn ?? 1;
+        }
+        if (told.slip !== 'wobble')
+          sound.play('skid', { at: { x: car.mesh.position.x, z: car.mesh.position.z, level: 0 } });
+      }
+      car.told = told;
+      car.toldAt = now;
+    }
   }
 
   /** Switch the rivals' cars to the realistic look, or back. */
@@ -144,27 +197,32 @@ export class RaceClient {
     for (const d of this.dresses.values()) d.show(on);
   }
 
-  /** The race we're in (not out of), if any. */
+  /** The race we're in (not out of, and not over), if any. */
   private mine(): { track: TrackId; race: LocalRace; me: RaceView['racers'][number] } | null {
     const id = this.host.me();
     for (const [track, race] of this.races) {
+      if (race.view.phase === 'done') continue;
       const me = race.view.racers.find((r) => r.id === id && !r.out);
       if (me) return { track, race, me };
     }
     return null;
   }
 
-  /** The rivals' cars, as outlines to crash into. */
-  hulls(): Circle[][] {
-    const out: Circle[][] = [];
+  /** The rivals' cars on the road, to run into (see bumpCars). */
+  cars(): Array<MovingCar & { target: { track: TrackId; index: number } }> {
+    const out = [];
     for (const [track, race] of this.races)
       for (const r of race.view.rivals) {
-        const mesh = this.rivals.get(`${track}:${r.index}`);
-        if (!mesh?.visible) continue;
-        const model = CAR_MODELS[TRACKS[track].rivals[r.index]!.model];
-        out.push(
-          carHull({ x: mesh.position.x, z: mesh.position.z, rotY: mesh.rotation.y }, model.length),
-        );
+        const car = this.rivals.get(`${track}:${r.index}`);
+        if (!car?.mesh.visible) continue;
+        out.push({
+          target: { track, index: r.index },
+          x: car.mesh.position.x,
+          z: car.mesh.position.z,
+          rotY: car.mesh.rotation.y,
+          speed: car.shown.speed,
+          length: CAR_MODELS[TRACKS[track].rivals[r.index]!.model].length,
+        });
       }
     return out;
   }
@@ -198,6 +256,10 @@ export class RaceClient {
       (done[1].view.racers.some((r) => r.id === this.host.me()) || this.atSpeedway(car))
     ) {
       this.big.hidden = true;
+      this.payday(
+        done[1],
+        done[1].view.racers.find((r) => r.id === this.host.me()),
+      );
       return this.showResults(done[0], done[1].view);
     }
     this.big.hidden = true;
@@ -237,18 +299,40 @@ export class RaceClient {
   }
 
   private moveRivals(now: number): void {
+    const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
+    this.lastFrame = now;
     for (const [track, race] of this.races) {
       const t = TRACKS[track];
-      const seconds = Math.max(0, (now - race.greenAt) / 1000);
       for (const r of race.view.rivals) {
-        const mesh = this.rivals.get(`${track}:${r.index}`);
-        if (!mesh) continue;
-        const rival = t.rivals[r.index]!;
+        const car = this.rivals.get(`${track}:${r.index}`);
+        if (!car) continue;
+        const { mesh, shown, told } = car;
         // Off the track a couple of seconds after they finish, out of everyone's way.
-        const pace = race.view.pace ?? 1;
-        mesh.visible = seconds < rivalFinish(t, rival, r.slot, pace) + 2;
-        const p = rivalPose(t, rival, r.slot, seconds, pace);
+        mesh.visible = r.finishMs === null || now - race.greenAt < r.finishMs + 2000;
+        // Roll on at the speed they were going, eased toward where the server has them by now.
+        const late = Math.min(0.4, (now - car.toldAt) / 1000);
+        const ease = 1 - Math.exp(-8 * dt);
+        shown.speed += (told.speed - shown.speed) * ease;
+        shown.drift += (told.drift - shown.drift) * ease;
+        shown.dist += shown.speed * dt;
+        shown.dist += (told.dist + told.speed * late - shown.dist) * ease;
+        shown.off += (told.off + told.drift * late - shown.off) * ease;
+        const p = racerPose(t, shown);
+        if (car.spunAt !== null) {
+          const spinning = (now - car.spunAt) / 1000;
+          if (spinning >= SPIN_SECONDS) car.spunAt = null;
+          else p.rotY += spinAngle(spinning, car.turn);
+        }
         setOnGround(mesh, p.x, p.z, p.rotY);
+        if (told.slip && told.slip !== 'wobble' && mesh.visible && now > car.puffAt) {
+          car.puffAt = now + 220;
+          this.host.smoke(
+            p.x - Math.sin(p.rotY) * 1.6,
+            mesh.position.y + 0.3,
+            p.z - Math.cos(p.rotY) * 1.6,
+            0,
+          );
+        }
       }
     }
   }
@@ -298,26 +382,26 @@ export class RaceClient {
       const won = me.prize ? ` · won ${me.prize}!` : '';
       this.hud.replaceChildren(
         h('strong', {}, `🏁 Finished in ${formatRaceTime(me.finishMs)}`),
-        h(
-          'span',
-          {},
-          me.place
-            ? `${ordinal(me.place)} place${won}`
-            : `Place ${this.placeOf(track, race, me, car, now)}`,
-        ),
+        h('span', {}, me.place ? `${ordinal(me.place)} place${won}` : 'Over the line!'),
         h('span', {}, 'Waiting for the others…'),
       );
-      if (me.prize && !race.paidSound) {
-        race.paidSound = true;
-        sound.play('win');
-      }
+      this.payday(race, me);
       return;
     }
     const lap = Math.min(view.laps, me.lap + 1);
+    const { place, of } = this.placeOf(track, race, me, car);
+    if (clock < 1500) this.place = place;
+    if (place !== this.place) {
+      // Up a place flashes green, down one red.
+      const tint = place < this.place ? 'up' : 'down';
+      this.place = place;
+      this.tint = { tint, until: now + 1200 };
+    }
+    const tint = now < this.tint.until ? this.tint.tint : '';
     this.hud.replaceChildren(
       h('strong', {}, `Lap ${lap}/${view.laps}`),
       h('span', { className: 'race-time' }, formatRaceTime(Math.max(0, clock))),
-      h('span', {}, `Place ${this.placeOf(track, race, me, car, now)}`),
+      h('span', { className: `race-place ${tint}` }, `${ordinal(place)} of ${of}`),
     );
   }
 
@@ -327,11 +411,9 @@ export class RaceClient {
     race: LocalRace,
     me: RaceView['racers'][number],
     car: { x: number; z: number },
-    now: number,
-  ): string {
+  ): { place: number; of: number } {
     const t = TRACKS[track];
     const L = t.length;
-    const seconds = Math.max(0, (now - race.greenAt) / 1000);
     // How far round, in meters: finished racers are ahead of everyone still going (by time).
     const score = (finishMs: number | null, progress: number) =>
       finishMs !== null ? 1e9 - finishMs : progress;
@@ -344,15 +426,19 @@ export class RaceClient {
       ...race.view.racers
         .filter((r) => r.id !== me.id && !r.out)
         .map((r) => score(r.finishMs, r.lap * L + (r.checkpoint * L) / 4)),
-      ...race.view.rivals.map((r) => {
-        const rival = t.rivals[r.index]!;
-        const pace = race.view.pace ?? 1;
-        const end = rivalFinish(t, rival, r.slot, pace);
-        return seconds >= end ? 1e9 - end * 1000 : rivalProgress(t, rival, r.slot, seconds, pace);
-      }),
+      ...race.view.rivals.map((r) =>
+        score(r.finishMs, this.rivals.get(`${track}:${r.index}`)?.shown.dist ?? 0),
+      ),
     ];
     const place = 1 + others.filter((o) => o > mine).length;
-    return `${ordinal(place)} of ${others.length + 1}`;
+    return { place, of: others.length + 1 };
+  }
+
+  /** On the podium: a fanfare, once. */
+  private payday(race: LocalRace, me: RaceView['racers'][number] | undefined): void {
+    if (!me?.prize || race.paidSound) return;
+    race.paidSound = true;
+    sound.play('win');
   }
 
   private showResults(track: TrackId, view: RaceView): void {
@@ -366,7 +452,7 @@ export class RaceClient {
       })),
       ...view.rivals.map((r) => ({
         name: `${t.rivals[r.index]!.name} 🤖`,
-        ms: rivalFinish(t, t.rivals[r.index]!, r.slot, view.pace ?? 1) * 1000,
+        ms: r.finishMs,
         you: false,
         prize: 0,
       })),

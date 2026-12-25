@@ -6,7 +6,6 @@ import {
   THEFT_MIN_MS,
   TRACKS,
   racePrize,
-  rivalFinish,
   trackPoint,
   type RaceView,
   type TrackId,
@@ -151,7 +150,7 @@ describe('the speedway', () => {
     // Placed among the rivals already home, and paid for it on the spot.
     const t = TRACKS.oval;
     const rivalsAhead = race(a)!.rivals.filter(
-      (r) => rivalFinish(t, t.rivals[r.index]!, r.slot, race(a)!.pace) * 1000 < me.finishMs!,
+      (r) => r.finishMs !== null && r.finishMs < me.finishMs!,
     ).length;
     expect(me.place).toBe(rivalsAhead + 1);
     expect(me.prize).toBe(racePrize(t, me.place!));
@@ -162,6 +161,87 @@ describe('the speedway', () => {
     expect(race(a)!.records[0]).toMatchObject({ name: 'Ann', ms: me.finishMs });
     advance(20_000);
     expect(race(a)).toBeNull();
+  });
+
+  it('drives the rivals itself, tells everyone where they are, and times them home', () => {
+    const a = joined('Ann');
+    atTheTrack(a, 0);
+    a.send({ type: 'joinRace', track: 'oval' });
+    advance(RACE_GATHER_MS);
+    expect(a.received('racerMoves')).toHaveLength(0); // waiting for the green light
+    advance(RACE_COUNTDOWN_MS);
+    advance(3000);
+    const early = a.last('racerMoves')!;
+    expect(early.track).toBe('oval');
+    expect(early.racers).toHaveLength(race(a)!.rivals.length);
+    for (const r of early.racers) expect(r.speed).toBeGreaterThan(3);
+    advance(2000);
+    const later = a.last('racerMoves')!;
+    later.racers.forEach((r, i) => expect(r.dist).toBeGreaterThan(early.racers[i]!.dist));
+    // Ann never moves; they get home, one by one, with a time each.
+    expect(race(a)!.rivals.every((r) => r.finishMs === null)).toBe(true);
+    for (let i = 0; i < 1200; i++) advance(100);
+    const times = a
+      .received('race')
+      .flatMap((m) => m.race?.rivals.map((r) => r.finishMs) ?? [])
+      .filter((ms) => ms !== null);
+    expect(new Set(times).size).toBe(early.racers.length);
+    expect(Math.min(...times)).toBeGreaterThan(10_000);
+  });
+
+  it('spins out a rival you catch by the corner, if you’re really there', () => {
+    const a = joined('Ann');
+    const carId = atTheTrack(a, 0);
+    a.send({ type: 'joinRace', track: 'oval' });
+    advance(RACE_GATHER_MS);
+    const bump = () => a.send({ type: 'carBump', target: { track: 'oval', index: 0 }, turn: -1 });
+    bump(); // on the grid: no
+    advance(RACE_COUNTDOWN_MS);
+    advance(5000);
+    bump(); // still on the grid, and they're long gone
+    advance(100);
+    expect(a.last('racerMoves')!.racers.find((r) => r.index === 0)?.slip).not.toBe('spin');
+    advance(600);
+    const them = a.last('racerMoves')!.racers.find((r) => r.index === 0)!;
+    Object.assign(serverCar(carId), trackPoint(TRACKS.oval, them.dist - 3, them.off));
+    bump();
+    advance(100);
+    expect(a.last('racerMoves')!.racers.find((r) => r.index === 0)).toMatchObject({
+      slip: 'spin',
+      turn: -1,
+    });
+  });
+
+  it('spins out another player’s car anywhere in town, but not over and over', () => {
+    const a = joined('Ann');
+    const b = joined('Bo');
+    atTheTrack(a, 0);
+    const carB = atTheTrack(b, 1);
+    const [near, far] = [
+      { x: 0, z: 29, rotY: 0 },
+      { x: 60, z: 29, rotY: 0 },
+    ];
+    Object.assign(serverCar(STREET_CARS[0]!.id), near);
+    const bump = () => a.send({ type: 'carBump', target: { carId: carB }, turn: 1 });
+    Object.assign(serverCar(carB), far);
+    time += 1000;
+    bump(); // nowhere near
+    expect(b.received('spunOut')).toHaveLength(0);
+    Object.assign(serverCar(carB), { ...near, x: 3 });
+    time += 1000;
+    bump();
+    expect(b.last('spunOut')).toMatchObject({ carId: carB, turn: 1 });
+    time += 1000;
+    bump(); // still spinning
+    expect(b.received('spunOut')).toHaveLength(1);
+    time += 4000;
+    bump();
+    expect(b.received('spunOut')).toHaveLength(2);
+    // Nobody in it: a parked car just sits there.
+    b.send({ type: 'exitCar' });
+    time += 5000;
+    bump();
+    expect(b.received('spunOut')).toHaveLength(2);
   });
 
   it('keeps each racer’s best time on the board: faster replaces it, slower doesn’t', () => {

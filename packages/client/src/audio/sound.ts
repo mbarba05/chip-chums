@@ -37,6 +37,7 @@ export type SoundName =
   | 'sip'
   | 'chomp'
   | 'crash'
+  | 'skid'
   | 'tv'
   // Around a table
   | 'knock'
@@ -316,6 +317,10 @@ class SoundEngine {
           );
         break;
       }
+      case 'skid': // tires letting go: a squeal that slides down
+        this.hiss(out, t, 0.7, 'bandpass', 1900, 9, 0.5);
+        this.tone(out, t, 0.6, 'sawtooth', 820, 560, 0.05);
+        break;
       case 'honk':
         this.horn(out, t, 0.55);
         break;

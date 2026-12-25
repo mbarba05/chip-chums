@@ -18,6 +18,15 @@ import {
   MOD_SHOP_SPOT,
   emptyGarage,
   platesPrice,
+  SPIN_SECONDS,
+  bumpCars,
+  hitsObstacle,
+  onRoad,
+  spinAngle,
+  terrainHeight,
+  type MovingCar,
+  type ServerMessage,
+  type TrackId,
   stepCar,
   tunedModel,
   type CarPose,
@@ -25,7 +34,6 @@ import {
   type ClientMessage,
   type CarModelId,
   type Garage,
-  type Circle,
 } from '@chip-chums/shared';
 import type * as THREE from 'three';
 import { sound } from '../audio/sound';
@@ -83,8 +91,11 @@ export class CarController {
   garage: Garage = emptyGarage();
   /** `wiring`: in the driver's seat, hot-wiring it (it won't go yet). */
   private driving: { carId: string; pose: CarPose; wiring: boolean } | null = null;
-  /** More cars to crash into than the fleet's own (the speedway's rivals). */
-  extraHulls: () => Circle[][] = () => [];
+  /** The speedway's rivals, to run into. */
+  racers: () => Array<MovingCar & { target: { track: TrackId; index: number } }> = () => [];
+  private lastBump = 0;
+  /** Spun out: how long ago (s), which way round, and when the tires last smoked. */
+  private spinning: { seconds: number; turn: 1 | -1; puff: number } | null = null;
   private readonly smoke: Smoke;
   /** Valet guests: at the wheel, beside their cars, waiting at the stand, or strolling inside. */
   readonly guests: ValetGuests;
@@ -175,6 +186,7 @@ export class CarController {
       if (this.driving?.carId !== m.carId) return;
       this.driving.pose = { x: m.x, z: m.z, rotY: m.rotY, speed: 0 };
     });
+    conn.on('spunOut', (m) => this.onSpunOut(m));
     conn.on('theftStage', (m) => this.heist.start(m.carId, m.stage));
     conn.on('carAlarm', (m) => {
       // A botched break-in: the alarm blares (and the lights flash) a good long while.
@@ -267,6 +279,11 @@ export class CarController {
     this.host.toast('🔧 It’s running! To keep it, get new plates at Chip Customs · E get out');
   }
 
+  /** A puff of smoke. */
+  puff(x: number, y: number, z: number, strength: number): void {
+    this.smoke.burst(x, y, z, strength);
+  }
+
   /** A crash: a bang where it happened, and a puff of smoke off the front of the car. */
   private crashed(carId: string, strength: number): void {
     const pose = this.fleet.poseOf(carId);
@@ -288,6 +305,7 @@ export class CarController {
       this.host.orbit.setShot(null);
     }
     this.driving = null;
+    this.spinning = null;
     this.fleet.drive(null);
     const { player, orbit } = this.host;
     player.frozen = false;
@@ -376,6 +394,31 @@ export class CarController {
     return { mine, drivers };
   }
 
+  private shownPose(pose: CarPose): CarPose {
+    const spin = this.spinning;
+    return spin ? { ...pose, rotY: pose.rotY + spinAngle(spin.seconds, spin.turn) } : pose;
+  }
+
+  /** Another moment of a spin: scrubbing off speed, tires smoking. */
+  private spinOn(spin: NonNullable<typeof this.spinning>, pose: CarPose, dt: number): void {
+    spin.seconds += dt;
+    pose.speed *= Math.exp(-0.8 * dt);
+    spin.puff -= dt;
+    if (spin.puff <= 0) {
+      spin.puff = 0.2;
+      this.puff(pose.x, 0.3 + terrainHeight(pose.x, pose.z), pose.z, 0);
+    }
+    if (spin.seconds >= SPIN_SECONDS) this.spinning = null;
+  }
+
+  /** Somebody's been spun out: maybe us. */
+  private onSpunOut(m: Extract<ServerMessage, { type: 'spunOut' }>): void {
+    const at = this.fleet.poseOf(m.carId);
+    if (at) sound.play('skid', { at: { x: at.x, z: at.z, level: 0 } });
+    if (this.driving?.carId !== m.carId) return;
+    this.spinning = { seconds: 0, turn: m.turn, puff: 0 };
+  }
+
   drivingPose(): { carId: string; x: number; z: number; rotY: number } | null {
     return this.driving ? { carId: this.driving.carId, ...this.driving.pose } : null;
   }
@@ -402,22 +445,42 @@ export class CarController {
         this.host.send({ type: 'exitCar' });
       return true;
     }
-    const axes = input.moveAxes();
+    // Spun out: the wheel and pedals do nothing till it's come round.
+    const spin = this.spinning;
+    const axes = spin ? { x: 0, y: 0 } : input.moveAxes();
     const step = stepCar(
       d.pose,
       { throttle: axes.y, steer: -axes.x, boost: input.sprinting },
       model,
       dt,
-      [...this.fleet.hulls(d.carId), ...this.extraHulls()],
+      this.fleet.hulls(d.carId, true),
     );
     d.pose = { x: step.x, z: step.z, rotY: step.rotY, speed: step.speed };
-    this.fleet.drive(d.carId, d.pose);
+    if (spin) this.spinOn(spin, d.pose, dt);
+    const others = [...this.racers(), ...this.fleet.traffic(d.carId)];
+    const bump = bumpCars(d.pose, model.length, others);
+    if (bump) {
+      d.pose = { ...d.pose, x: bump.x, z: bump.z, speed: bump.speed };
+      const now = performance.now();
+      if (bump.force > 3 && now - this.lastBump > 600) {
+        this.lastBump = now;
+        sound.play('thud', { at: { x: bump.x, z: bump.z, level: 0 } });
+        this.puff(bump.x + Math.sin(d.pose.rotY) * 2, 0.8, bump.z + Math.cos(d.pose.rotY) * 2, 0);
+        // Caught one by the corner: the server says whether it spins.
+        const [hit] = spin ? [] : bump.spun;
+        if (hit)
+          this.host.send({ type: 'carBump', target: others[hit.which]!.target, turn: hit.turn });
+      }
+    }
+    // Mid-spin it's drawn facing wherever it's got to, sliding on the way it was going.
+    const shown = this.shownPose(d.pose);
+    this.fleet.drive(d.carId, shown);
     if (step.crash) {
       this.fleet.update(performance.now(), this.host.time(), 0); // draw it where it stopped first
       this.crashed(d.carId, Math.min(1, step.crash / model.maxSpeed));
       this.host.send({ type: 'carCrash' });
     }
-    player.teleport(d.pose.x, d.pose.z, d.pose.rotY, 0);
+    player.teleport(shown.x, shown.z, shown.rotY, 0);
     sound.setEngine(d.pose.speed, model.maxSpeed);
     // GTA-style: look round freely while the mouse is held; about a second after letting go
     // the camera eases back behind the car (gently at first), then trails it through turns.
@@ -441,7 +504,9 @@ export class CarController {
     this.sendTimer += dt;
     if (this.sendTimer >= 1 / SEND_RATE) {
       this.sendTimer = 0;
-      const { x, z, rotY, speed } = d.pose;
+      // (Broadside against a wall the server wouldn't have it: tell it the way it's sliding.)
+      const fits = onRoad(shown, model.length) && !hitsObstacle(shown, model.length);
+      const { x, z, rotY, speed } = fits ? shown : d.pose;
       const last = this.lastSent;
       if (x !== last.x || z !== last.z || Math.abs(rotY - last.rotY) > 0.01) {
         this.host.send({ type: 'drive', seq: ++this.seq, x, z, rotY, speed });
