@@ -5,6 +5,7 @@
  * live (they stay upright while the minimap turns).
  */
 import {
+  BRIDGE,
   CASINO_FLOOR,
   CHIP_DOWNS,
   DEALERSHIP,
@@ -374,6 +375,12 @@ export function drawTownPicture(): HTMLCanvasElement {
     path(c, t.line, t.width + 2.4, dirt ? '#8a6038' : '#e9e6f0', true);
     path(c, t.line, t.width, dirt ? MAP_COLORS.dirt : MAP_COLORS.road, true);
   }
+
+  // The Pretzel's bridge, over its other road.
+  const { way, reach } = BRIDGE;
+  const deck = [-reach, reach].map((d) => ({ x: BRIDGE.x + way.x * d, z: BRIDGE.z + way.z * d }));
+  path(c, deck, TRACKS.pretzel.width + 3.4, '#e9e6f0');
+  path(c, deck, TRACKS.pretzel.width, MAP_COLORS.road);
 
   // Chip Downs: the lot, the oval between its rails, and the barn.
   rect(c, CHIP_DOWNS, MAP_COLORS.lawn, 2);

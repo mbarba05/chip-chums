@@ -328,6 +328,8 @@ export interface MovingCar {
   rotY: number;
   speed: number;
   length: number;
+  /** How high it is, where one car can be over another (the Pretzel's bridge). */
+  y?: number;
 }
 
 /** What running into a moving car does to the one you're driving. */

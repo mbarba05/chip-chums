@@ -227,6 +227,7 @@ export class RaceClient {
           rotY: car.mesh.rotation.y,
           speed: car.shown.speed,
           length: CAR_MODELS[raceTrack(track, !!race.view.cup).rivals[r.index]!.model].length,
+          y: car.mesh.position.y,
         });
       }
     return out;
@@ -332,7 +333,7 @@ export class RaceClient {
           if (spinning >= SPIN_SECONDS) car.spunAt = null;
           else p.rotY += spinAngle(spinning, car.turn);
         }
-        setOnGround(mesh, p.x, p.z, p.rotY);
+        setOnGround(mesh, p.x, p.z, p.rotY, dt);
         if (told.slip && told.slip !== 'wobble' && mesh.visible && now > car.puffAt) {
           car.puffAt = now + 220;
           this.host.smoke(
@@ -360,7 +361,7 @@ export class RaceClient {
     track: TrackId,
     race: LocalRace,
     me: RaceView['racers'][number],
-    car: { x: number; z: number },
+    car: { x: number; z: number; rotY: number },
     now: number,
   ): void {
     const t = TRACKS[track];
@@ -434,14 +435,14 @@ export class RaceClient {
     track: TrackId,
     race: LocalRace,
     me: RaceView['racers'][number],
-    car: { x: number; z: number },
+    car: { x: number; z: number; rotY: number },
   ): { place: number; of: number } {
     const t = TRACKS[track];
     const L = t.length;
     // How far round, in meters: finished racers are ahead of everyone still going (by time).
     const score = (finishMs: number | null, progress: number) =>
       finishMs !== null ? 1e9 - finishMs : progress;
-    const along = locateOnTrack(t, car.x, car.z).along;
+    const along = locateOnTrack(t, car.x, car.z, car.rotY).along;
     const mine = score(
       me.finishMs,
       me.lap * L + (me.checkpoint === 0 && along > L / 2 ? along - L : along),

@@ -11,6 +11,8 @@ import {
   SPRINT_SPEED,
   WALK_SPEED,
   floorHeight,
+  bridgeStops,
+  feetAt,
   heightAt,
   stepMovement,
   type AreaLayout,
@@ -63,16 +65,20 @@ export class PlayerController {
   /** Up in the air (flying, or under a parachute): how high. */
   aloft: number | null = null;
 
+  /** At the wheel: how high the car is. */
+  riding: number | null = null;
+
   /** Stepping down off a taller roof: still this far up, on the way down. */
   private dropping = 0;
   private wasY = 0;
 
   /** Height of the floor (or step) under us. */
   private groundY(): number {
-    if (this.aloft !== null) return this.aloft;
+    const up = this.aloft ?? this.riding;
+    if (up !== null) return up;
     return this.seat
       ? floorHeight(this.area, this.level)
-      : heightAt(this.area, this.x, this.z, this.level) + this.dropping;
+      : feetAt(this.area, this.x, this.z, this.level, this.rig.root.position.y) + this.dropping;
   }
 
   /** Fall from one roof to the next, rather than being there at once. */
@@ -149,6 +155,10 @@ export class PlayerController {
         z: this.z,
         level: this.level,
       } = stepMovement(this.area, this.x, this.z, dir.x * step, dir.y * step, this.level));
+      // Not through the Pretzel's bridge's walls, or over its parapets.
+      const at = { x: this.x, z: this.z, rotY: 0 };
+      if (this.level === 0 && this.area.outdoors && bridgeStops(before, at, this.groundY(), 0.6))
+        Object.assign(this, before);
       moving = this.x !== before.x || this.z !== before.z;
       // Turn smoothly toward the walking direction.
       const want = Math.atan2(dir.x, dir.y);

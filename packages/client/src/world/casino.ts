@@ -193,6 +193,7 @@ export function buildCasino(layout: AreaLayout): CasinoScene {
   if (outside)
     cameraBlockers.push(
       outside.ceiling,
+      outside.speedway.bridge,
       ...outside.shops.flatMap((s) => s.blockers),
       ...outside.houses,
     );

@@ -446,7 +446,7 @@ export class Game {
       send: (message) => this.conn?.send(message),
       toast: (text) => toast(uiEl, text),
       puff: (x, y, z, strength) => this.cars.puff(x, y, z, strength),
-      cars: () => this.cars.fleet.hulls(),
+      cars: () => this.cars.fleet.hulls(this.player.focus.y),
     });
     this.cars.aircraft = () => this.air.hulls();
     // Fans in the grandstands (out of doors only: the speedway's in the town).

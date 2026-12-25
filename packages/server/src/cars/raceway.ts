@@ -344,7 +344,7 @@ export class Raceway {
     )
       return this.leave(session);
     const t = TRACKS[race.track];
-    const here = locateOnTrack(t, car.x, car.z);
+    const here = locateOnTrack(t, car.x, car.z, car.rotY);
     const { seen } = racer;
     const now = this.host.now();
     const took = seen ? (now - seen.at) / 1000 : 0;

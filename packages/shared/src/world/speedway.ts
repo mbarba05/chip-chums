@@ -1,7 +1,8 @@
 /**
  * Chip Speedway, past the east end of Oak Street: an asphalt oval, a twisty
- * dirt track, and out east Ridge Run, a long road course over hills, all
- * inside one fenced lot, with a pit lane by the gate.
+ * dirt track, out east Ridge Run, a long road course over hills, and the
+ * Pretzel, a figure-eight that crosses itself on a bridge, all inside one
+ * fenced lot, with a pit lane by the gate.
  *
  * The lot is flat except round Ridge Run: its road climbs and drops along a
  * height profile, and the grass either side banks down to the flat
@@ -30,8 +31,8 @@ export const SPEEDWAY_GATE: Rect = { minX: 44, maxX: 54, minZ: 104, maxZ: 116 };
 /** The north gate, at the end of Speedway Drive (z 185): the way in to Mud Run and Ridge Run. */
 export const SPEEDWAY_NORTH_GATE: Rect = { minX: 46, maxX: 54, minZ: 177, maxZ: 193 };
 
-export type TrackId = 'oval' | 'dirt' | 'ridge';
-export const TRACK_IDS: readonly TrackId[] = ['oval', 'dirt', 'ridge'];
+export const TRACK_IDS = ['oval', 'dirt', 'ridge', 'pretzel'] as const;
+export type TrackId = (typeof TRACK_IDS)[number];
 
 export interface Rival {
   name: string;
@@ -229,6 +230,67 @@ const RIDGE_HILLS: Array<[number, number]> = [
   [1, 0],
 ];
 
+/**
+ * The Pretzel: a figure-eight. From the start by its south-west corner, round the west loop,
+ * up over the bridge, round the east loop, and back through under the bridge.
+ */
+const PRETZEL = { x: 92, z: 209.5, loop: 12.5, apart: 20 };
+/** From the crossing to where each loop begins, and which way the road over the bridge runs. */
+const PRETZEL_ARM = Math.sqrt(PRETZEL.apart ** 2 - PRETZEL.loop ** 2);
+const PRETZEL_TURN = Math.asin(PRETZEL.loop / PRETZEL.apart);
+const OVER = { x: Math.cos(PRETZEL_TURN), z: -Math.sin(PRETZEL_TURN) };
+const UNDER = { x: -OVER.x, z: OVER.z };
+/** The start line's this far past the crossing. */
+const PRETZEL_START = 12.6;
+const PRETZEL_LOOP = PRETZEL.loop * (Math.PI + 2 * PRETZEL_TURN);
+/** How far round the bridge is, and a lap. */
+const BRIDGE_AT = PRETZEL_ARM - PRETZEL_START + PRETZEL_LOOP + PRETZEL_ARM;
+const PRETZEL_LAP = 4 * PRETZEL_ARM + 2 * PRETZEL_LOOP;
+function pretzelPath(): Point[] {
+  const { x, z, loop, apart } = PRETZEL;
+  const pts: Point[] = [];
+  const arm = (way: Point, from: number, to: number) => {
+    for (let d = from; d < to; d += 0.5) pts.push({ x: x + way.x * d, z: z + way.z * d });
+  };
+  // A loop from `begin` (an angle about its middle), turning the way `way` says.
+  const round = (side: -1 | 1, begin: number, way: -1 | 1) => {
+    const sweep = Math.PI + 2 * PRETZEL_TURN;
+    for (let i = 0; i < 120; i++) {
+      const a = begin + (way * sweep * i) / 120;
+      pts.push({ x: x + side * apart + loop * Math.cos(a), z: z + loop * Math.sin(a) });
+    }
+  };
+  arm(UNDER, PRETZEL_START, PRETZEL_ARM);
+  round(-1, PRETZEL_TURN - Math.PI / 2, -1);
+  arm(OVER, -PRETZEL_ARM, PRETZEL_ARM);
+  round(1, -PRETZEL_TURN - Math.PI / 2, 1);
+  arm(UNDER, -PRETZEL_ARM, PRETZEL_START);
+  return pts;
+}
+
+/** The Pretzel's bridge: how high its deck is, and how far it reaches either side of the crossing. */
+export const BRIDGE = { x: PRETZEL.x, z: PRETZEL.z, way: OVER, height: 5, reach: 9 };
+/** Up to it and down again, this far from its middle; and two bumps to take off from. */
+const RAMP = 36;
+const BUMP = { height: 0.9, long: 7 };
+const PRETZEL_HILLS: Array<[number, number]> = (
+  [
+    [0, 0],
+    ...[21, BRIDGE_AT + RAMP + 17].flatMap((at): Array<[number, number]> => [
+      [at - BUMP.long, 0],
+      [at, BUMP.height],
+      [at + BUMP.long, 0],
+    ]),
+    [BRIDGE_AT - RAMP, 0],
+    [BRIDGE_AT - BRIDGE.reach - 0.5, BRIDGE.height],
+    [BRIDGE_AT + BRIDGE.reach + 0.5, BRIDGE.height],
+    [BRIDGE_AT + RAMP, 0],
+    [PRETZEL_LAP, 0],
+  ] as Array<[number, number]>
+)
+  .sort((a, b) => a[0] - b[0])
+  .map(([at, height]) => [at / PRETZEL_LAP, height]);
+
 const heading = (a: Point, b: Point) => Math.atan2(b.x - a.x, b.z - a.z);
 
 /** Height along a profile at a share `f` of the lap, eased between its points. */
@@ -334,6 +396,23 @@ export const TRACKS: Record<TrackId, RaceTrack> = {
     ],
     RIDGE_HILLS,
   ),
+  pretzel: build(
+    'pretzel',
+    'The Pretzel',
+    'asphalt',
+    10,
+    4,
+    30,
+    pretzelPath(),
+    [
+      { name: 'Twisty Tina', model: 'roadster', color: '#ff6fb5', speed: 20.5, lane: 4 },
+      { name: 'Loopy Luca', model: 'bubble', color: '#ffc83d', speed: 19.5, lane: -4 },
+      { name: 'Salty Sid', model: 'pickup', color: '#8a5a33', speed: 19, lane: 0 },
+      { name: 'Knotty Nell', model: 'sedan', color: '#2ec4b6', speed: 20, lane: 2 },
+      { name: 'Overpass Ollie', model: 'roadster', color: '#7b4bd1', speed: 19.8, lane: -2 },
+    ],
+    PRETZEL_HILLS,
+  ),
 };
 
 /**
@@ -344,6 +423,7 @@ export const RECORD_BOARDS: Record<TrackId, { x: number; z: number; rotY: number
   oval: { x: SPEEDWAY_GATE.minX + 1.5, z: SPEEDWAY_GATE.minZ - 1.7, rotY: 0 },
   dirt: { x: 118, z: 172, rotY: Math.PI },
   ridge: { x: 140.5, z: 140, rotY: -Math.PI / 2 },
+  pretzel: { x: 92, z: 192.5, rotY: Math.PI },
 };
 /** A board's posts stand this far either side of its middle. */
 export const BOARD_POST_SPREAD = 2.2;
@@ -370,8 +450,8 @@ export function trackHeight(track: RaceTrack, along: number): number {
 /** The road is at full height this far past its edge; the bank then eases down over BANK. */
 const SHOULDER = 1.2;
 const BANK = 10;
-/** The tracks with hills, and the box round each that its banks stay inside. */
-const HILLY = TRACK_IDS.map((id) => TRACKS[id]).filter((t) => t.heights.some((h) => h > 0));
+/** The tracks with hills (the Pretzel's ground is its own: see rampHeight), and the box round each that its banks stay inside. */
+const HILLY = [TRACKS.ridge];
 const HILL_BOXES = HILLY.map((t) => {
   const reach = t.width / 2 + SHOULDER + BANK;
   return {
@@ -392,7 +472,7 @@ const HILL_BOXES = HILLY.map((t) => {
  * ground runs smoothly from one to the other), eased down by how far the road is.
  */
 export function terrainHeight(x: number, z: number): number {
-  let best = 0;
+  let best = rampHeight(x, z);
   for (const box of HILL_BOXES) {
     if (x < box.minX || x > box.maxX || z < box.minZ || z > box.maxZ) continue;
     const t = box.track;
@@ -417,6 +497,98 @@ export function terrainHeight(x: number, z: number): number {
   }
   return best;
 }
+/** Where a point is from the bridge's middle: along the road over it, and across that road. */
+function fromBridge(x: number, z: number): { along: number; across: number } {
+  const dx = x - BRIDGE.x;
+  const dz = z - BRIDGE.z;
+  const { way } = BRIDGE;
+  return { along: dx * way.x + dz * way.z, across: dx * way.z - dz * way.x };
+}
+
+/** The Pretzel's banks are steep, or there'd be no room for them. */
+const RAMP_BANK = 4;
+/**
+ * The ground on the Pretzel: the ramps up to its bridge and the bumps, with steep grass banks.
+ * Under the bridge it's flat: the ramps end in walls there, and the banks keep off that road.
+ */
+function rampHeight(x: number, z: number): number {
+  const t = TRACKS.pretzel;
+  const box = PRETZEL.apart + PRETZEL.loop + t.width + RAMP_BANK;
+  if (Math.abs(x - PRETZEL.x) > box || Math.abs(z - PRETZEL.z) > box) return 0;
+  const b = fromBridge(x, z);
+  if (Math.abs(b.along) < BRIDGE.reach && Math.abs(b.across) < t.width) return 0;
+  const inner = t.width / 2 + SHOULDER;
+  let nearD2 = (inner + RAMP_BANK) ** 2;
+  let near = -1;
+  for (let i = 0; i < t.line.length; i++) {
+    if (t.heights[i]! === 0) continue;
+    const p = t.line[i]!;
+    const d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
+    if (d2 < nearD2) [nearD2, near] = [d2, i];
+  }
+  if (near < 0) return 0;
+  // Between the line's points, so the slope's smooth.
+  const p = t.line[near]!;
+  const q = t.line[(near + 1) % t.line.length]!;
+  const on = ((x - p.x) * (q.x - p.x) + (z - p.z) * (q.z - p.z)) / STEP;
+  const height = trackHeight(t, near * STEP + Math.max(-STEP, Math.min(STEP, on)));
+  const d = Math.sqrt(nearD2);
+  if (d <= inner) return height;
+  const under = Math.abs((x - PRETZEL.x) * UNDER.z - (z - PRETZEL.z) * UNDER.x);
+  const clear = Math.hypot(x - PRETZEL.x, z - PRETZEL.z) < PRETZEL_ARM + 4 ? under - inner : 9;
+  return height * (1 - smoothstep((d - inner) / RAMP_BANK)) * smoothstep(clear / 2.5);
+}
+
+/** On the bridge's deck, seen from above (whether you're on it or under it). */
+export function overBridge(x: number, z: number): boolean {
+  const { along, across } = fromBridge(x, z);
+  return Math.abs(along) <= BRIDGE.reach && Math.abs(across) <= TRACKS.pretzel.width / 2 + 1;
+}
+
+/** What's under something at height `y`: the bridge, if that's what it's on, or the ground. */
+export function groundUnder(x: number, z: number, y: number): number {
+  return y > BRIDGE.height - 2 && overBridge(x, z) ? BRIDGE.height : terrainHeight(x, z);
+}
+
+/**
+ * Is there something in a car's way at the Pretzel's bridge? The parapets, if it's up on it;
+ * the walls the ramps end in, if it's down below.
+ */
+export function bridgeStops(
+  from: { x: number; z: number },
+  to: { x: number; z: number; rotY: number },
+  y: number,
+  length: number,
+): boolean {
+  if (Math.hypot(to.x - BRIDGE.x, to.z - BRIDGE.z) > PRETZEL_ARM + 4) return false;
+  if (y > BRIDGE.height - 2) {
+    const was = Math.abs(fromBridge(from.x, from.z).across);
+    const { along, across } = fromBridge(to.x, to.z);
+    const edge = TRACKS.pretzel.width / 2 - 0.7;
+    return Math.abs(along) < BRIDGE.reach + 4 && Math.abs(across) > edge && Math.abs(across) > was;
+  }
+  const half = length / 2 - 0.3;
+  return [-half, half].some(
+    (d) => terrainHeight(to.x + Math.sin(to.rotY) * d, to.z + Math.cos(to.rotY) * d) > y + 1.6,
+  );
+}
+/**
+ * A car's step, kept off the bridge's parapets and out of its walls: it slides along a
+ * parapet, and stops at a wall.
+ */
+export function keepToBridge<P extends { x: number; z: number; rotY: number; speed: number }>(
+  from: { x: number; z: number; rotY: number },
+  to: P,
+  y: number,
+  length: number,
+): P {
+  if (!bridgeStops(from, to, y, length) || bridgeStops(from, from, y, length)) return to;
+  if (y <= BRIDGE.height - 2) return { ...to, ...from, speed: 0 };
+  const { way } = BRIDGE;
+  const along = (to.x - from.x) * way.x + (to.z - from.z) * way.z;
+  return { ...to, x: from.x + way.x * along, z: from.z + way.z * along, speed: to.speed * 0.97 };
+}
+
 /** How widely the road's heights are averaged (meters, squared). */
 const SPREAD2 = 16;
 
@@ -446,17 +618,28 @@ export function trackPoint(
   };
 }
 
-/** Where a point is relative to the track: how far round, and how far off the center line. */
+/**
+ * Where a point is relative to the track: how far round, and how far off the center line.
+ * Where a track crosses itself, `rotY` (which way you're going) says which road you're on.
+ */
 export function locateOnTrack(
   track: RaceTrack,
   x: number,
   z: number,
+  rotY?: number,
 ): { along: number; off: number } {
   let best = 0;
   let bestD = Infinity;
-  for (let i = 0; i < track.line.length; i++) {
+  const { length } = track.line;
+  const crossing = rotY !== undefined && track.id === 'pretzel' && overBridge(x, z);
+  for (let i = 0; i < length; i++) {
     const p = track.line[i]!;
     const d = (p.x - x) ** 2 + (p.z - z) ** 2;
+    if (crossing && d < bestD) {
+      const q = track.line[(i + 1) % length]!;
+      const along = Math.abs((q.x - p.x) * Math.sin(rotY) + (q.z - p.z) * Math.cos(rotY)) / STEP;
+      if (along < 0.7) continue;
+    }
     if (d < bestD) {
       bestD = d;
       best = i;
@@ -515,6 +698,14 @@ export const SPEEDWAY_ROUTES: SpeedwayRoute[] = [
     ],
     width: 6,
     entry: 'ridge',
+  },
+  {
+    points: [
+      { x: PRETZEL.x - PRETZEL.apart, z: 185 },
+      { x: PRETZEL.x - PRETZEL.apart, z: PRETZEL.z - PRETZEL.loop },
+    ],
+    width: 6,
+    entry: 'pretzel',
   },
 ];
 /** How round a road's corners are (m), and how long its flare takes to narrow. */
@@ -622,7 +813,7 @@ export const RIVAL_ACCEL = 7;
 export const BOOST = 1.3;
 
 /** Hugging the insides, how much of a track's length a good driver really covers. */
-const RACING_LINE: Record<TrackId, number> = { oval: 0.95, dirt: 0.88, ridge: 0.95 };
+const RACING_LINE: Record<TrackId, number> = { oval: 0.95, dirt: 0.88, ridge: 0.95, pretzel: 0.95 };
 
 /** About how long a race takes in a car driven well, on boost all the way (seconds). */
 export function goodRace(track: RaceTrack, car: { maxSpeed: number; accel: number }): number {
@@ -631,7 +822,7 @@ export function goodRace(track: RaceTrack, car: { maxSpeed: number; accel: numbe
 }
 
 /** The share of a race the rivals lose to each other's traffic, and their own mistakes. */
-const TRAFFIC: Record<TrackId, number> = { oval: 0.07, dirt: 0.11, ridge: 0.035 };
+const TRAFFIC: Record<TrackId, number> = { oval: 0.07, dirt: 0.11, ridge: 0.035, pretzel: 0.07 };
 
 /**
  * How hard the rivals push in a race, as a multiple of their speeds. It's set once, at the
@@ -730,10 +921,21 @@ export const GRANDSTANDS: Grandstand[] = [
     track: 'ridge',
     faces: 'east',
     from: 176,
-    to: 206,
+    to: 196,
     front: 137,
     rows: 4,
     style: 'bank',
+  },
+  // West of the Pretzel, outside the fence by the north gate.
+  {
+    id: 'pretzel',
+    track: 'pretzel',
+    faces: 'east',
+    from: 197,
+    to: 220,
+    front: STAND_FRONT,
+    rows: 4,
+    style: 'bleachers',
   },
   // Chip Downs, the horse track: its grandstand along the home straight.
   DOWNS_STAND,
@@ -785,14 +987,14 @@ export function standRect(s: Grandstand): Rect {
   };
 }
 
-const OVAL_STANDS = GRANDSTANDS.filter((s) => s.track === 'oval');
+const BLEACHERS = GRANDSTANDS.filter((s) => s.style === 'bleachers' && s.track !== 'downs');
 
 /**
  * Where you can walk round the bleachers (outside the fence): on them, along their fronts,
  * and over to the gate. The banks are inside, where it's all walkable already.
  */
 export const STAND_WALKS: Rect[] = [
-  ...OVAL_STANDS.map((s) => ({
+  ...BLEACHERS.map((s) => ({
     ...standRect(s),
     minX: standRect(s).minX + 0.3,
     maxX: s.front + STAND_WALKWAY,
@@ -800,6 +1002,8 @@ export const STAND_WALKS: Rect[] = [
   // From the north stand's south end, and the south stand's north end, to the gate.
   { minX: 44, maxX: STAND_FRONT + STAND_WALKWAY, minZ: SPEEDWAY_GATE.maxZ - 0.5, maxZ: 120.5 },
   { minX: 48, maxX: STAND_FRONT + STAND_WALKWAY, minZ: 99.5, maxZ: SPEEDWAY_GATE.minZ + 0.5 },
+  // From the end of Speedway Drive to the Pretzel's.
+  { minX: 46, maxX: STAND_FRONT + STAND_WALKWAY, minZ: 194.5, maxZ: 197.5 },
 ];
 
 /**

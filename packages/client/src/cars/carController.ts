@@ -23,7 +23,7 @@ import {
   hitsObstacle,
   onRoad,
   spinAngle,
-  terrainHeight,
+  keepToBridge,
   type MovingCar,
   type ServerMessage,
   type TrackId,
@@ -46,7 +46,7 @@ import type { PlayerController } from '../player/playerController';
 import { DealershipPanel } from '../ui/dealershipPanel';
 import { HeistPanel } from '../ui/heist';
 import { ModShopPanel } from '../ui/modShopPanel';
-import { CarFleet } from '../world/carFleet';
+import { CarFleet, OTHER_ROAD } from '../world/carFleet';
 import { Smoke } from '../world/smoke';
 import { ValetGuests } from '../jobs/valetGuests';
 import type { InteractionPoint } from '../world/interactions';
@@ -295,7 +295,7 @@ export class CarController {
     const reach = CAR_MODELS[car.model].length / 2;
     const x = pose.x + Math.sin(pose.rotY) * reach;
     const z = pose.z + Math.cos(pose.rotY) * reach;
-    this.smoke.burst(x, 0.9, z, strength);
+    this.smoke.burst(x, this.fleet.heightOf(carId) + 0.9, z, strength);
     sound.play('crash', { at: { x, z, level: 0 } });
   }
 
@@ -311,6 +311,7 @@ export class CarController {
     this.spinning = null;
     this.fleet.drive(null);
     const { player, orbit } = this.host;
+    player.riding = null;
     player.frozen = false;
     player.rig.root.visible = true;
     orbit.state.distance = this.walkDistance;
@@ -397,6 +398,11 @@ export class CarController {
     return { mine, drivers };
   }
 
+  /** How high the car we're driving is. */
+  private get height(): number {
+    return this.driving ? this.fleet.heightOf(this.driving.carId) : 0;
+  }
+
   private shownPose(pose: CarPose): CarPose {
     const spin = this.spinning;
     return spin ? { ...pose, rotY: pose.rotY + spinAngle(spin.seconds, spin.turn) } : pose;
@@ -409,7 +415,7 @@ export class CarController {
     spin.puff -= dt;
     if (spin.puff <= 0) {
       spin.puff = 0.2;
-      this.puff(pose.x, 0.3 + terrainHeight(pose.x, pose.z), pose.z, 0);
+      this.puff(pose.x, 0.3 + this.height, pose.z, 0);
     }
     if (spin.seconds >= SPIN_SECONDS) this.spinning = null;
   }
@@ -451,24 +457,35 @@ export class CarController {
     // Spun out: the wheel and pedals do nothing till it's come round.
     const spin = this.spinning;
     const axes = spin ? { x: 0, y: 0 } : input.moveAxes();
-    const step = stepCar(
+    const y = this.height;
+    const from = d.pose;
+    const driven = stepCar(
       d.pose,
       { throttle: axes.y, steer: -axes.x, boost: input.sprinting },
       model,
       dt,
-      [...this.fleet.hulls(d.carId, true), ...this.aircraft()],
+      [...this.fleet.hulls(y, d.carId, true), ...this.aircraft()],
     );
+    const step = keepToBridge(from, driven, y, model.length);
     d.pose = { x: step.x, z: step.z, rotY: step.rotY, speed: step.speed };
     if (spin) this.spinOn(spin, d.pose, dt);
-    const others = [...this.racers(), ...this.fleet.traffic(d.carId)];
+    const others = [...this.racers(), ...this.fleet.traffic(d.carId)].filter(
+      (o) => Math.abs((o.y ?? 0) - y) < OTHER_ROAD,
+    );
     const bump = bumpCars(d.pose, model.length, others);
     if (bump) {
-      d.pose = { ...d.pose, x: bump.x, z: bump.z, speed: bump.speed };
+      const pushed = { ...d.pose, x: bump.x, z: bump.z, speed: bump.speed };
+      d.pose = keepToBridge(d.pose, pushed, y, model.length);
       const now = performance.now();
       if (bump.force > 3 && now - this.lastBump > 600) {
         this.lastBump = now;
         sound.play('thud', { at: { x: bump.x, z: bump.z, level: 0 } });
-        this.puff(bump.x + Math.sin(d.pose.rotY) * 2, 0.8, bump.z + Math.cos(d.pose.rotY) * 2, 0);
+        this.puff(
+          bump.x + Math.sin(d.pose.rotY) * 2,
+          y + 0.8,
+          bump.z + Math.cos(d.pose.rotY) * 2,
+          0,
+        );
         // Caught one by the corner: the server says whether it spins.
         const [hit] = spin ? [] : bump.spun;
         if (hit)
@@ -483,6 +500,7 @@ export class CarController {
       this.crashed(d.carId, Math.min(1, step.crash / model.maxSpeed));
       this.host.send({ type: 'carCrash' });
     }
+    player.riding = y;
     player.teleport(shown.x, shown.z, shown.rotY, 0);
     sound.setEngine(d.pose.speed, model.maxSpeed);
     // GTA-style: look round freely while the mouse is held; about a second after letting go
@@ -523,7 +541,7 @@ export class CarController {
   keepOut(): void {
     const { player } = this.host;
     if (this.driving || player.level !== 0 || player.seated) return;
-    for (const hull of [...this.fleet.hulls(), ...this.aircraft()])
+    for (const hull of [...this.fleet.hulls(player.focus.y), ...this.aircraft()])
       for (const c of hull) {
         const dx = player.x - c.x;
         const dz = player.z - c.z;

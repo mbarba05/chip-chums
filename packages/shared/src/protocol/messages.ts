@@ -26,7 +26,7 @@ import { DRINK_IDS, type DrinkId, type DrinkStatus } from '../core/bar';
 import type { ExchangeDirection } from '../core/economy';
 import { EYEWEAR, FACIAL_HAIR, FITS, HAIRSTYLES, HATS, TOPS } from '../core/wardrobe';
 import type { TableView } from './views';
-import type { TrackId } from '../world/speedway';
+import { TRACK_IDS, type TrackId } from '../world/speedway';
 import type { CupScore } from '../world/cup';
 import type { Slip } from '../world/racers';
 import { SPORTS_LIMITS, type SportsBet, type SportsBoard } from '../sports/sportsbook';
@@ -315,13 +315,13 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('carBump'),
     target: z.union([
       z.object({ carId: z.string().max(32) }),
-      z.object({ track: z.enum(['oval', 'dirt', 'ridge']), index: z.number().int().min(0).max(9) }),
+      z.object({ track: z.enum(TRACK_IDS), index: z.number().int().min(0).max(9) }),
     ]),
     /** Which way it sends them round (1: to their left). */
     turn: z.union([z.literal(1), z.literal(-1)]),
   }),
   /** Line up on a speedway track's grid (driving, near its start line). */
-  z.object({ type: z.literal('joinRace'), track: z.enum(['oval', 'dirt', 'ridge']) }),
+  z.object({ type: z.literal('joinRace'), track: z.enum(TRACK_IDS) }),
   /** Enter the Chip Cup (driving, near any track's start line). */
   z.object({ type: z.literal('joinCup') }),
   /** Pull out of the race you're in (and the cup, if it's part of one). */
