@@ -54,12 +54,12 @@ import {
 } from './wallpaper';
 
 /** How tall the doorway is. */
-const DOOR_HEIGHT = 4.6;
+export const DOOR_HEIGHT = 4.6;
 /** The front wall rises this far above the upper floor's walls, hiding the roof. */
 const PARAPET = 1.8;
 /** How tall the doorways out to the balcony are. */
-const BALCONY_DOOR_HEIGHT = 3.4;
-const WALL_THICKNESS = 0.5;
+export const BALCONY_DOOR_HEIGHT = 3.4;
+export const WALL_THICKNESS = 0.5;
 /** How wide the gold posts either side of the front doors are. */
 const DOOR_POST = 0.3;
 /** People this close to the doors make them slide open. */
@@ -68,6 +68,8 @@ const DOOR_SENSOR = 3.4;
 export interface OutsideScene {
   /** Pieces that fade when they're between the camera and you. */
   fadeables: THREE.Object3D[];
+  /** The casino's front walls, one for each floor (they're among the fadeables). */
+  frontWalls: THREE.Object3D[];
   /** The roof over the building. */
   roof: THREE.Object3D;
   /** The roof's underside: the top floor's ceiling, which the camera stays under. */
@@ -114,11 +116,13 @@ export function buildOutside(
   const canopy = buildCanopy(door.x, front, bulbs[1]);
   ground.add(canopy);
   const fadeables: THREE.Object3D[] = [lower.wall, canopy];
+  const frontWalls: THREE.Object3D[] = [lower.wall];
   if (upper) {
     const doors = layout.floors.find((f) => f.level === 1)?.balcony?.doors ?? [];
     const wall = buildUpperFacade(wallZ, left, right, bulbs[2], doors);
     upper.add(wall);
     fadeables.push(wall);
+    frontWalls.push(wall);
   }
   // "CASINO" down both front corners.
   for (const x of [left + 0.65, right - 0.65]) addBladeSign(lower.wall, x, front, bulbs[0]);
@@ -150,6 +154,7 @@ export function buildOutside(
 
   return {
     fadeables,
+    frontWalls,
     roof,
     ceiling: roof.userData.ceilingMesh as THREE.Object3D,
     shops,

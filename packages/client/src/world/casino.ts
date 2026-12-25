@@ -434,7 +434,7 @@ function addRoom(root: THREE.Group, layout: AreaLayout, bulbs: MarqueeBulbs): TH
   return walls;
 }
 
-const BACK_DOOR_HEIGHT = 4.4;
+export const BACK_DOOR_HEIGHT = 4.4;
 const BACK_DOOR_POST = 0.3;
 
 /** The back door out to Chip Downs: a gold frame, and a sign over it on both sides. */
