@@ -12,14 +12,20 @@ import {
   AIRCRAFT_RETURN_MS,
   AIRCRAFT_STANDS,
   AIR_BOOST,
+  CASINO_FLOOR,
   CEILING,
   CHUTE_DRIFT,
   CHUTE_OPENS,
   CHUTE_SINK,
+  ROOF_LEVEL,
   SKY,
   floorUnder,
+  heightAt,
   hitsBlock,
   landingSpot,
+  roofEdge,
+  roofSpot,
+  terrainHeight,
   type AirMove,
   type AircraftId,
   type AircraftView,
@@ -60,7 +66,8 @@ type AirMessage = Extract<
       | 'leaveAircraft'
       | 'crashAircraft'
       | 'chute'
-      | 'chuteDown';
+      | 'chuteDown'
+      | 'jumpOff';
   }
 >;
 
@@ -182,6 +189,8 @@ export class Airfield {
         return this.onChute(session, m);
       case 'chuteDown':
         return this.onChuteDown(session);
+      case 'jumpOff':
+        return this.onJumpOff(session);
     }
   }
 
@@ -189,8 +198,10 @@ export class Airfield {
     session.account.garage.aircraft?.includes(model) ?? false;
 
   private near(session: Session, c: Craft): boolean {
+    const { x, z, level } = session;
     return (
-      session.level === 0 &&
+      (level === 0 || level === ROOF_LEVEL) &&
+      Math.abs(heightAt(CASINO_FLOOR, x, z, level) - c.y) < 3 &&
       Math.hypot(session.x - c.x, session.z - c.z) <= AIRCRAFT_REACH + SERVER_CONFIG.moveTolerance
     );
   }
@@ -207,7 +218,6 @@ export class Airfield {
     if (!this.near(session, c)) return this.host.fail(session, 'too_far', 'Walk up to it');
     if (c.pilot) return no('Someone’s flying it');
     if (c.hirer && c.hirer !== session.id) return no('Someone’s hired that one');
-    if (floorUnder(c.x, c.z, c.y) > 2) return no('You can’t reach it up there');
     const model = AIRCRAFT[c.model];
     if (c.hirer !== session.id && !this.owns(session, c.model)) {
       if (session.account.cash < model.rent)
@@ -225,11 +235,14 @@ export class Airfield {
   }
 
   /** The pilot goes where it goes. */
-  private carry(session: Session, at: { x: number; z: number; rotY?: number }): void {
+  private carry(
+    session: Session,
+    at: { x: number; z: number; rotY?: number; level?: number },
+  ): void {
     session.x = at.x;
     session.z = at.z;
     if (at.rotY !== undefined) session.rotY = at.rotY;
-    session.level = 0;
+    session.level = at.level ?? 0;
     this.lobby.moved.add(session.id);
   }
 
@@ -286,11 +299,13 @@ export class Airfield {
     const c = this.flownBy(session);
     if (!c) return;
     const above = c.y - floorUnder(c.x, c.z, c.y);
-    // (Off a roof there's only one way down, too.)
-    const roof = c.y > 2 && floorUnder(c.x, c.z, 0.5) < c.y - 2;
-    if (above > 1.5 || roof) return this.bail(session, c, false);
-    const spot = this.spot(c.x, c.z);
-    if (spot.far > STEP_OUT)
+    if (above > 1.5) return this.bail(session, c, false);
+    // Down on a roof: out onto it. (There's no standing on a pointed one.)
+    const high = c.y - terrainHeight(c.x, c.z) > 2;
+    const roof = high ? this.roofSpot(c, 2.3) : null;
+    if (high && !roof) return this.bail(session, c, false);
+    const spot = roof ?? this.spot(c.x, c.z);
+    if ('far' in spot && spot.far > STEP_OUT)
       return this.host.fail(session, 'illegal_action', 'Set it down nearer a street to get out');
     c.pilot = null;
     c.speed = c.pitch = c.roll = 0;
@@ -310,12 +325,34 @@ export class Airfield {
     );
   }
 
+  /** Room to stand on the roof under a point, if it's on one. */
+  private roofSpot({ x, y, z }: ChutePose, clear = 0) {
+    const p = roofSpot(x, z, y, clear, (at) =>
+      [...this.crafts.values()].every(
+        (c) => Math.abs(c.y - y) > 3 || Math.hypot(at.x - c.x, at.z - c.z) > 2.1,
+      ),
+    );
+    return p && { ...p, level: ROOF_LEVEL };
+  }
+
+  /** Off the edge of a roof, under a parachute. */
+  private onJumpOff(session: Session): void {
+    const no = (why: string) => this.host.fail(session, 'illegal_action', why);
+    const now = this.host.now();
+    if (session.level !== ROOF_LEVEL || session.carId) return no('You’re not on a roof');
+    if (session.asleep(now) || now < session.knockedUntil) return no('Get up first');
+    const at = roofEdge(session.x, session.z, session.rotY);
+    if (!at) return no('Go nearer the edge');
+    this.open(session, at, null);
+  }
+
   /** On their own two feet again. */
-  private stand(session: Session, at: { x: number; z: number }): void {
+  private stand(session: Session, at: { x: number; z: number; level?: number }): void {
+    const { x, z, level = 0 } = at;
     session.carId = null;
     session.lastMoveAt = this.host.now();
-    this.carry(session, { x: at.x, z: at.z });
-    session.send({ type: 'correction', seq: 0, x: at.x, z: at.z, level: 0 });
+    this.carry(session, { x, z, level });
+    session.send({ type: 'correction', seq: 0, x, z, level });
   }
 
   /** Out into the air under a parachute; what they were in goes back to its stand. */
@@ -323,9 +360,14 @@ export class Airfield {
     const crash = crashed ? { x: round(c.x), y: round(c.y), z: round(c.z) } : null;
     const least = floorUnder(c.x, c.z, c.y) + CHUTE_OPENS;
     const at = { x: c.x, y: Math.max(c.y, least), z: c.z };
+    this.sendHome(c);
+    this.open(session, at, crash);
+  }
+
+  private open(session: Session, at: ChutePose, crash: ChutePose | null): void {
     session.carId = CHUTE;
     this.chutes.set(session.id, { ...at, lastAt: this.host.now() });
-    this.sendHome(c);
+    this.carry(session, at);
     this.lobby.broadcast({ type: 'chuteOpen', playerId: session.id, at, crash });
   }
 
@@ -347,7 +389,8 @@ export class Airfield {
     const c = this.chutes.get(session.id);
     if (!c) return;
     this.chutes.delete(session.id);
-    this.stand(session, this.spot(c.x, c.z));
+    // On a roof, if that's what was under them.
+    this.stand(session, this.roofSpot(c) ?? this.spot(c.x, c.z));
     this.lobby.broadcast({ type: 'chuteGone', playerId: session.id });
   }
 }

@@ -12,31 +12,17 @@ import {
   AIRFIELD,
   AIRFIELD_WAY,
   CASINO_FLOOR,
-  CONTROL_TOWER,
-  DEALERSHIP,
-  HANGAR,
-  HOUSES,
-  HOUSE_DEPTH,
-  HOUSE_WIDTH,
   LAKE,
   LIGHTHOUSE,
-  MOD_SHOP,
   PARK,
-  POST_OFFICE,
-  SHOP_DEPTH,
   SIDE_STREET_AREAS,
-  STOREFRONTS,
-  STOREFRONT_WIDTH,
-  STOREFRONT_Z,
   STREET,
-  TOWERS,
   TOWN_EDGE,
-  storefrontAt,
   type Circle,
   type Rect,
 } from './layout';
-import { DOWNS_BARN } from './downs';
 import { isWalkable } from './movement';
+import { blocksNear, overRect, roofHeight } from './roofs';
 import { SPEEDWAY, terrainHeight } from './speedway';
 
 export const AIRCRAFT_IDS = ['hopper', 'stunt', 'heli'] as const;
@@ -163,109 +149,26 @@ export interface FlightStep extends FlightPose {
 
 // ------------------------------------------------------------------ what's in the way
 
-/** Something solid with a flat enough top. */
-export interface Block extends Rect {
-  top: number;
-}
-
-const round = (c: { x: number; z: number; r: number }, top: number): Block => ({
-  minX: c.x - c.r,
-  maxX: c.x + c.r,
-  minZ: c.z - c.r,
-  maxZ: c.z + c.r,
-  top,
-});
-
-/** The casino's roof, over both its floors, and its wings'. */
-export const CASINO_TOP = 15.8;
-export const WING_TOP = 9.8;
-
-/** Every building in town, by how tall it is. */
-export const SKYLINE: Block[] = [
-  { ...CASINO_FLOOR.bounds, top: CASINO_TOP },
-  ...(CASINO_FLOOR.wings ?? []).map((w) => ({ ...w.bounds, top: WING_TOP })),
-  ...STOREFRONTS.map((_, i) => {
-    const { x } = storefrontAt(i);
-    return {
-      minX: x - STOREFRONT_WIDTH / 2,
-      maxX: x + STOREFRONT_WIDTH / 2,
-      minZ: STOREFRONT_Z,
-      maxZ: STOREFRONT_Z + SHOP_DEPTH,
-      top: 9.4,
-    };
-  }),
-  {
-    minX: DEALERSHIP.x - DEALERSHIP.width / 2,
-    maxX: DEALERSHIP.x + DEALERSHIP.width / 2,
-    minZ: DEALERSHIP.minZ,
-    maxZ: DEALERSHIP.maxZ,
-    top: 6.8,
-  },
-  { ...MOD_SHOP, top: 6.5 },
-  { ...POST_OFFICE, top: 7.7 },
-  // The racecourse: its barn, and the grandstand's roof.
-  {
-    minX: DOWNS_BARN.minX,
-    maxX: DOWNS_BARN.maxX,
-    minZ: DOWNS_BARN.minZ,
-    maxZ: DOWNS_BARN.maxZ,
-    top: 6,
-  },
-  { minX: -23, maxX: 13, minZ: -31, maxZ: -23, top: 7.6 },
-  ...HOUSES.map((h) => {
-    const alongZ = Math.abs(Math.sin(h.rotY)) > 0.5;
-    const [w, d] = alongZ ? [HOUSE_DEPTH, HOUSE_WIDTH] : [HOUSE_WIDTH, HOUSE_DEPTH];
-    return {
-      minX: h.x - w / 2,
-      maxX: h.x + w / 2,
-      minZ: h.z - d / 2,
-      maxZ: h.z + d / 2,
-      top: 7,
-    };
-  }),
-  ...TOWERS.map(({ height, minX, maxX, minZ, maxZ }) => ({ minX, maxX, minZ, maxZ, top: height })),
-  { ...HANGAR, top: 9 },
-  round(CONTROL_TOWER, CONTROL_TOWER.height),
-  round(LIGHTHOUSE, LIGHTHOUSE.height),
-];
-
-/** The blocks by the squares of town they're in: there are a couple of hundred. */
-const SQUARE = 32;
-let squares: Map<string, Block[]> | null = null;
-function blocksNear(x: number, z: number): readonly Block[] {
-  if (!squares) {
-    squares = new Map();
-    for (const b of SKYLINE)
-      for (let i = Math.floor((b.minX - 3) / SQUARE); i <= Math.floor((b.maxX + 3) / SQUARE); i++)
-        for (
-          let j = Math.floor((b.minZ - 3) / SQUARE);
-          j <= Math.floor((b.maxZ + 3) / SQUARE);
-          j++
-        ) {
-          const key = `${i},${j}`;
-          squares.set(key, [...(squares.get(key) ?? []), b]);
-        }
-  }
-  return squares.get(`${Math.floor(x / SQUARE)},${Math.floor(z / SQUARE)}`) ?? [];
-}
-
-const over = (b: Rect, x: number, z: number, by: number) =>
-  x > b.minX - by && x < b.maxX + by && z > b.minZ - by && z < b.maxZ + by;
-
 /** A step up this small is taken as landing on it rather than hitting its side. */
 const LIP = 0.7;
 
+/** Astride a ridge, wheels or skids this far apart hold it up. */
+const SKIDS = 1.1;
+
 /** The height of whatever's under an aircraft at this height: the ground, or a roof. */
-export function floorUnder(x: number, z: number, y: number): number {
+export function floorUnder(x: number, z: number, y: number, spread = SKIDS): number {
   let floor = terrainHeight(x, z);
-  for (const b of blocksNear(x, z))
-    if (b.top <= y + LIP && over(b, x, z, 0)) floor = Math.max(floor, b.top);
+  for (const b of blocksNear(x, z)) {
+    if (!overRect(b, x, z)) continue;
+    const top = roofHeight(b, x, z, spread);
+    if (top <= y + LIP) floor = Math.max(floor, top);
+  }
   return floor;
 }
 
 /** Whether something this wide, at this height, is into the side of a building. */
 export const hitsBlock = (x: number, z: number, y: number, r = 1.5): boolean =>
-  blocksNear(x, z).some((b) => y < b.top - LIP && over(b, x, z, r));
+  blocksNear(x, z).some((b) => overRect(b, x, z, r) && y < roofHeight(b, x, z, r) - LIP);
 
 /** Out over the lake (the lighthouse's island is dry). */
 export const overWater = (x: number, z: number): boolean =>
@@ -330,7 +233,7 @@ export function stepFlight(
 
   // Out at the edge of the sky, it comes about for home.
   const edge = 45;
-  if (!onGround && !over(SKY, pose.x, pose.z, -edge)) {
+  if (!onGround && !overRect(SKY, pose.x, pose.z, -edge)) {
     const home = Math.atan2(-60 - pose.x, 180 - pose.z);
     const off = Math.atan2(Math.sin(home - rotY), Math.cos(home - rotY));
     rotY += clamp(off, -1, 1) * 2 * dt;
@@ -407,7 +310,7 @@ export function stepChute(at: ChutePose, dx: number, dz: number, dt: number): Ch
   const y = at.y - CHUTE_SINK * dt;
   // Brushing down a wall rather than going through it.
   const next = hitsBlock(x, z, y, 0.4) ? { x: at.x, y, z: at.z } : { x, y, z };
-  return y <= floorUnder(next.x, next.z, at.y) ? null : next;
+  return y <= floorUnder(next.x, next.z, at.y, 0) ? null : next;
 }
 
 /** Open ground you might come down on: never indoors, or on somebody's game. */
@@ -440,7 +343,7 @@ export function landingSpot(
           x: at.x + Math.sin((k / 10) * Math.PI * 2) * ring * 1.2,
           z: at.z + Math.cos((k / 10) * Math.PI * 2) * ring * 1.2,
         };
-        if (!over(r, p.x, p.z, 0) || !isWalkable(CASINO_FLOOR, p.x, p.z) || !clear(p)) continue;
+        if (!overRect(r, p.x, p.z, 0) || !isWalkable(CASINO_FLOOR, p.x, p.z) || !clear(p)) continue;
         const far = Math.hypot(p.x - x, p.z - z);
         if (!best || far < best.far) best = { ...p, far };
         break search;

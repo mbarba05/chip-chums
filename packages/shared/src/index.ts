@@ -47,6 +47,7 @@ export * from './world/movement';
 export * from './world/cars';
 export * from './world/carMods';
 export * from './world/aircraft';
+export * from './world/roofs';
 export * from './world/jobs';
 export * from './world/mail';
 export * from './world/slap';

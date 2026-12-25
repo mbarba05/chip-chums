@@ -22,6 +22,8 @@ import {
   STOREFRONT_WIDTH,
   STOREFRONT_Z,
   TOWN_EDGE,
+  ROOF_COOLERS,
+  shopHeight,
   storefrontAt,
   ROAD,
   STOREY_HEIGHT,
@@ -604,7 +606,7 @@ function buildRoof(
   const cx = (left + right) / 2;
   const cz = (back + front) / 2;
   // Its underside is the top floor's ceiling. No shadow: it would darken the whole building.
-  const top = toon('#3a2850');
+  const top = finish(toon('#3a2850'), 'felt');
   const slab = addMesh(
     g,
     // It and its lips stop just short of the front wall's face, which rises past them: flush
@@ -621,13 +623,23 @@ function buildRoof(
   addMesh(g, new THREE.BoxGeometry(0.5, 1, D - 0.1), lip, { x: left, y: y + 0.5, z: cz - 0.05 });
   addMesh(g, new THREE.BoxGeometry(0.5, 1, D - 0.1), lip, { x: right, y: y + 0.5, z: cz - 0.05 });
   // Air conditioners and a water tank.
-  const metal = toon('#8f8aa8');
+  const metal = finish(toon('#8f8aa8'), 'metal');
+  const grille = toon('#35323f');
   for (const [x, z] of [
     [cx - 9, cz - 4],
     [cx - 5, cz - 4],
     [cx + 8, cz + 2],
-  ] as const)
+  ] as const) {
     addMesh(g, new THREE.BoxGeometry(2.4, 1.4, 1.8), metal, { x, y: y + 1, z });
+    // A fan on top, and slats down the front.
+    addMesh(g, new THREE.CylinderGeometry(0.65, 0.65, 0.08, 20), grille, { x, y: y + 1.73, z });
+    for (let n = 0; n < 6; n++)
+      addMesh(g, new THREE.BoxGeometry(2, 0.07, 0.06), grille, {
+        x,
+        y: y + 0.6 + n * 0.16,
+        z: z + 0.92,
+      });
+  }
   addMesh(g, new THREE.CylinderGeometry(1.5, 1.5, 2.6, 16), toon(PALETTE.wood), {
     x: cx + 10,
     y: y + 1.6,
@@ -857,9 +869,20 @@ function addShops(g: THREE.Group, frontZ: number): ShopModel[] {
   const open: ShopModel[] = [];
   const solid: THREE.Object3D[] = [];
   g.userData.solidShops = solid;
+  // (The new look has fancier ones: see landmarks.ts.)
+  const cooler = finish(toon('#8f8aa8'), 'hidden');
+  for (const { y, coolers, vent } of ROOF_COOLERS) {
+    for (const { x, z } of coolers)
+      addMesh(g, new THREE.BoxGeometry(1.7, 1, 1.3), cooler, { x, y: y + 0.55, z });
+    addMesh(g, new THREE.CylinderGeometry(0.14, 0.14, 0.9, 8), cooler, {
+      x: vent.x,
+      y: y + 0.45,
+      z: vent.z,
+    });
+  }
   STOREFRONTS.forEach((shop, i) => {
     const { x, doorX } = storefrontAt(i);
-    const height = 7 + ((i * 37) % 5);
+    const height = shopHeight(i);
     const z = frontZ + depth / 2;
     const inside = SHOP_INTERIORS.find((s) => 'station' in shop && s.kind === shop.station);
     if (inside) open.push(buildShopInterior(g, inside, { color: shop.color, height }));
@@ -872,7 +895,7 @@ function addShops(g: THREE.Group, frontZ: number): ShopModel[] {
           { x, y: height / 2, z },
         ),
       );
-    addMesh(g, new THREE.BoxGeometry(width, 0.5, depth + 0.4), toon('#2a1838'), {
+    addMesh(g, new THREE.BoxGeometry(width, 0.5, depth + 0.4), finish(toon('#2a1838'), 'felt'), {
       x,
       y: height + 0.25,
       z,

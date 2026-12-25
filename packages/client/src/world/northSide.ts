@@ -16,8 +16,10 @@ import {
   type Rect,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { finish } from '../style/finish';
 import { seeded } from '../style/kit';
+import { addTowers } from './downtown';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 
 export function addNorthSide(g: THREE.Group): void {
@@ -68,6 +70,12 @@ function addAirfield(g: THREE.Group): void {
   const apron = { minX: -150, maxX: 30, minZ: AIRFIELD.minZ, maxZ: 390 };
   patch(g, apron, concrete, 0.012);
   patch(g, { ...AIRFIELD_WAY, maxZ: AIRFIELD.minZ }, concrete, 0.012);
+  // The joints between its slabs.
+  const joint = toon('#6f6a7d');
+  for (let x = apron.minX + 10; x < apron.maxX; x += 10)
+    patch(g, { ...apron, minX: x - 0.05, maxX: x + 0.05 }, joint, 0.016);
+  for (let z = apron.minZ + 8; z < apron.maxZ; z += 8)
+    patch(g, { ...apron, minZ: z - 0.05, maxZ: z + 0.05 }, joint, 0.016);
   // Taxiways out to the runway, at both ends of the apron.
   const tarmac = finish(toon('#3a3646'), 'road');
   for (const x of [-140, 20])
@@ -126,8 +134,23 @@ function addHangar(g: THREE.Group): void {
   const d = HANGAR.maxZ - HANGAR.minZ;
   const x = (HANGAR.minX + HANGAR.maxX) / 2;
   const z = (HANGAR.minZ + HANGAR.maxZ) / 2;
-  const wall = finish(toon('#d9d4e6'), 'siding');
+  const wall = finish(toon('#d9d4e6'), 'metal');
   addMesh(g, new THREE.BoxGeometry(w, 5, d), wall, { x, y: 2.5, z }).userData.blocker = true;
+  // Ribbed, like all the best hangars.
+  for (let k = 0; k <= w; k += 0.9)
+    for (const s of [-1, 1])
+      addMesh(g, new THREE.BoxGeometry(0.18, 5, 0.1), wall, {
+        x: x - w / 2 + k,
+        y: 2.5,
+        z: z + (s * d) / 2,
+      });
+  for (let k = 0.45; k < d; k += 0.9)
+    for (const s of [-1, 1])
+      addMesh(g, new THREE.BoxGeometry(0.1, 5, 0.18), wall, {
+        x: x + (s * w) / 2,
+        y: 2.5,
+        z: z - d / 2 + k,
+      });
   // A round roof: the top of a wide barrel lying front to back.
   const roof = addMesh(
     g,
@@ -217,135 +240,50 @@ function addWindsock(g: THREE.Group, x: number, z: number): void {
 
 // ------------------------------------------------------------------ downtown
 
-/** Four floors of windows, four across: some lit. Repeated up and along each tower. */
-function windows(wall: string, seed: number): THREE.CanvasTexture {
-  const random = seeded(seed);
-  return canvasTexture(
-    256,
-    256,
-    (c, w, h) => {
-      c.fillStyle = wall;
-      c.fillRect(0, 0, w, h);
-      for (let i = 0; i < 4; i++)
-        for (let j = 0; j < 4; j++) {
-          const lit = random() < 0.42;
-          c.fillStyle = lit ? (random() < 0.8 ? '#ffe2a0' : '#bfe6ff') : '#2b3350';
-          c.fillRect(i * 64 + 12, j * 64 + 12, 40, 42);
-          c.fillStyle = 'rgba(0, 0, 0, 0.22)';
-          c.fillRect(i * 64 + 31, j * 64 + 12, 3, 42);
-        }
-    },
-    [1, 1],
-  );
-}
-
-/** A box whose picture is the same size however big it is: one repeat every `size` meters. */
-function tiledBox(w: number, h: number, d: number, size: number): THREE.BoxGeometry {
-  const box = new THREE.BoxGeometry(w, h, d);
-  const uv = box.attributes.uv!;
-  const normal = box.attributes.normal!;
-  for (let i = 0; i < uv.count; i++) {
-    const across = Math.abs(normal.getX(i)) > 0.5 ? d : w;
-    // The top and bottom get a corner of the picture with only wall in it.
-    if (Math.abs(normal.getY(i)) > 0.5) uv.setXY(i, 0.01, 0.01);
-    else uv.setXY(i, uv.getX(i) * Math.max(1, Math.round(across / size)), (uv.getY(i) * h) / size);
-  }
-  return box;
-}
-
 function addDowntown(g: THREE.Group): void {
   const paving = finish(toon('#8a8599'), 'sidewalk');
-  const tops = ['#ff5fb0', '#4fd8ff', '#ffc83d', '#7be08a'];
-  TOWERS.forEach((t, i) => {
-    const w = t.maxX - t.minX;
-    const d = t.maxZ - t.minZ;
-    const x = (t.minX + t.maxX) / 2;
-    const z = (t.minZ + t.maxZ) / 2;
-    const south = z < 310;
+  for (const t of TOWERS)
     patch(
       g,
       { minX: t.minX - 2, maxX: t.maxX + 2, minZ: t.minZ - 1, maxZ: t.maxZ + 1 },
       paving,
       0.004,
     );
-    const wall = toon('#ffffff', { map: windows(t.color, 40 + i) });
-    addMesh(g, tiledBox(w, t.height, d, 12.8), wall, { x, y: t.height / 2, z }).userData.blocker =
-      true;
-    // A lobby along the front: glass, and an awning.
-    const front = south ? t.maxZ : t.minZ;
-    const out = south ? 1 : -1;
-    const glass = addMesh(
-      g,
-      new THREE.BoxGeometry(w * 0.7, 3, 0.14),
-      noOutline(new THREE.MeshBasicMaterial({ color: '#ffe7a0' })),
-      { x, y: 1.5, z: front + out * 0.04 },
-    );
-    glass.castShadow = false;
-    for (let k = -2; k <= 2; k++)
-      addMesh(g, new THREE.BoxGeometry(0.18, 3, 0.24), toon('#2a1838'), {
-        x: x + (k * w * 0.7) / 4,
-        y: 1.5,
-        z: front + out * 0.06,
-      });
-    addMesh(g, new THREE.BoxGeometry(w * 0.76, 0.3, 0.9), toon(tops[i % 4]!), {
-      x,
-      y: 3.25,
-      z: front + out * 0.42,
-    });
-    // A parapet of light round the roof, and a big H to land on.
-    const glow = noOutline(new THREE.MeshBasicMaterial({ color: tops[i % 4]! }));
-    for (const s of [-1, 1]) {
-      addMesh(g, new THREE.BoxGeometry(w, 0.35, 0.3), glow, {
-        x,
-        y: t.height + 0.1,
-        z: z + s * (d / 2 - 0.1),
-      }).castShadow = false;
-      addMesh(g, new THREE.BoxGeometry(0.3, 0.35, d - 0.5), glow, {
-        x: x + s * (w / 2 - 0.1),
-        y: t.height + 0.1,
-        z,
-      }).castShadow = false;
-    }
-    const pad = canvasTexture(256, 256, (c, cw, ch) => {
-      c.fillStyle = '#4a4658';
-      c.fillRect(0, 0, cw, ch);
-      c.strokeStyle = c.fillStyle = '#ffd84d';
-      c.lineWidth = 12;
-      c.beginPath();
-      c.arc(cw / 2, ch / 2, 104, 0, Math.PI * 2);
-      c.stroke();
-      c.font = `900 130px ${FONT}`;
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.fillText('H', cw / 2, ch / 2 + 8);
-    });
-    patch(
-      g,
-      { minX: x - 6, maxX: x + 6, minZ: z - 6, maxZ: z + 6 },
-      finish(toon('#ffffff', { map: pad }), 'paint'),
-      t.height + 0.03,
-    );
-  });
+  addTowers(g);
 }
 
 // ------------------------------------------------------------------ the lake
 
 function addLake(g: THREE.Group): void {
   const { x, z, r } = LAKE;
-  const disc = (radius: number, color: string, at: { x: number; z: number }, y: number) => {
-    const m = addMesh(g, new THREE.CircleGeometry(radius, 56), noOutline(toon(color)), {
-      ...at,
-      y,
-    });
+  /** A round patch with a wandering edge. */
+  const blot = (
+    radius: number,
+    wander: number,
+    material: THREE.Material,
+    at: { x: number; z: number },
+    y: number,
+  ) => {
+    const shape = new THREE.CircleGeometry(radius, 96);
+    const p = shape.getAttribute('position');
+    for (let i = 1; i < p.count; i++) {
+      const a = Math.atan2(p.getY(i), p.getX(i));
+      const by = Math.sin(a * 3 + 1) * 0.5 + Math.sin(a * 5 + 4) * 0.3 + Math.sin(a * 11) * 0.2;
+      const k = 1 + (by * wander) / radius;
+      p.setXY(i, p.getX(i) * k, p.getY(i) * k);
+    }
+    const m = addMesh(g, shape, noOutline(material), { ...at, y });
     m.rotation.x = -Math.PI / 2;
     m.castShadow = false;
   };
-  disc(r + 3, '#cdb98a', { x, z }, 0);
-  disc(r, '#2f86b8', { x, z }, 0.03);
-  disc(r * 0.72, '#256f9e', { x: x - 4, z: z - 4 }, 0.05);
+  const sand = finish(toon('#cdb98a'), 'sand');
+  blot(r + 4, 2.6, sand, { x, z }, 0);
+  blot(r, 1, finish(toon('#4aa3bd'), 'water'), { x, z }, 0.03);
+  blot(r - 4, 2, finish(toon('#2f7fa8'), 'water'), { x, z }, 0.05);
   const at = { x: LIGHTHOUSE.x, z: LIGHTHOUSE.z };
-  disc(11, '#cdb98a', at, 0.07);
-  disc(9, '#4d8a4f', at, 0.09);
+  blot(11, 1.2, sand, at, 0.07);
+  blot(8.6, 0.8, finish(toon('#4d8a4f'), 'grass'), at, 0.09);
+  addShore(g);
   // The lighthouse: red and white hoops, a lit lamp room and a cap.
   const h = LIGHTHOUSE.height;
   const hoops = 5;
@@ -369,7 +307,100 @@ function addLake(g: THREE.Group): void {
   addMesh(g, new THREE.ConeGeometry(1.7, 1.7, 14), toon('#e8414b'), { ...at, y: h - 0.95 });
 }
 
+/** Rocks and reeds round the water's edge, and a jetty with a rowing boat. */
+function addShore(g: THREE.Group): void {
+  const { x, z, r } = LAKE;
+  const random = seeded(23);
+  const stone = [toon('#8b8794'), toon('#757180')].map((m) => finish(m, 'stucco'));
+  const reed = toon('#6f8a3f');
+  const head = toon('#6b4a2c');
+  for (let i = 0; i < 46; i++) {
+    const a = random() * Math.PI * 2;
+    const out = r + 1.5 + random() * 2;
+    const size = 0.35 + random() * 0.8;
+    const rock = addMesh(g, new THREE.DodecahedronGeometry(size, 1), stone[i % 2]!, {
+      x: x + Math.sin(a) * out,
+      y: size * 0.25,
+      z: z + Math.cos(a) * out,
+    });
+    rock.scale.set(1, 0.6, 0.8);
+    rock.rotation.y = random() * 6;
+  }
+  for (let i = 0; i < 26; i++) {
+    const a = random() * Math.PI * 2;
+    for (let k = 0; k < 7; k++) {
+      const px = x + Math.sin(a) * (r - 0.5) + (random() - 0.5) * 1.8;
+      const pz = z + Math.cos(a) * (r - 0.5) + (random() - 0.5) * 1.8;
+      const tall = 1 + random() * 0.8;
+      addMesh(g, new THREE.CylinderGeometry(0.02, 0.04, tall, 5), reed, {
+        x: px,
+        y: tall / 2,
+        z: pz,
+      });
+      if (k % 2)
+        addMesh(g, new THREE.CylinderGeometry(0.06, 0.06, 0.3, 6), head, {
+          x: px,
+          y: tall,
+          z: pz,
+        });
+    }
+  }
+  // The jetty, out from the south shore.
+  const plank = toon('#8a6242');
+  const post = toon('#5a3f2c');
+  for (let k = 0; k < 24; k++)
+    addMesh(g, new THREE.BoxGeometry(2.2, 0.1, 0.44), plank, { x, y: 0.6, z: z - r - 1 + k * 0.5 });
+  for (let k = 0; k < 5; k++)
+    for (const s of [-1, 1])
+      addMesh(g, new THREE.CylinderGeometry(0.1, 0.1, 1.2, 8), post, {
+        x: x + s * 1.1,
+        y: 0.5,
+        z: z - r - 1 + k * 2.8,
+      });
+  const boat = new THREE.Group();
+  boat.position.set(x + 2.6, 0.05, z - r + 8);
+  boat.rotation.y = 0.2;
+  g.add(boat);
+  const hull = toon('#c0395b', { side: THREE.DoubleSide });
+  const shell = addMesh(
+    boat,
+    new THREE.SphereGeometry(1, 18, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
+    hull,
+    { y: 0.5 },
+  );
+  shell.scale.set(0.75, 0.6, 1.8);
+  for (const bz of [-0.6, 0.5])
+    addMesh(boat, new THREE.BoxGeometry(1.3, 0.08, 0.36), plank, { y: 0.4, z: bz });
+}
+
 // ------------------------------------------------------------------ the woods
+
+/** A tree's crown: a few lumpy clumps, rather than a ball. */
+function crown(): THREE.BufferGeometry {
+  const random = seeded(8);
+  const clumps = (
+    [
+      [0, 0.5, 0, 2],
+      [1.3, -0.4, 0.4, 1.5],
+      [-1.1, -0.3, 0.9, 1.6],
+      [-0.2, -0.5, -1.3, 1.5],
+    ] as const
+  ).map(([x, y, z, r]) => {
+    const g = new THREE.IcosahedronGeometry(r, 1);
+    const p = g.getAttribute('position');
+    // (Corners shared by faces move together.)
+    const by = new Map<string, number>();
+    for (let i = 0; i < p.count; i++) {
+      const key = [p.getX(i), p.getY(i), p.getZ(i)].map((n) => n.toFixed(2)).join();
+      if (!by.has(key)) by.set(key, 0.86 + random() * 0.28);
+      const k = by.get(key)!;
+      p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k);
+    }
+    g.computeVertexNormals();
+    return g.translate(x, y, z);
+  });
+  return mergeGeometries(clumps)!;
+}
 
 /** Trees round the edge of everything: two draw calls for the lot. */
 function addWoods(g: THREE.Group): void {
@@ -393,8 +424,8 @@ function addWoods(g: THREE.Group): void {
     spots.length,
   );
   const tops = new THREE.InstancedMesh(
-    new THREE.IcosahedronGeometry(2.5, 1),
-    noOutline(toon('#ffffff')),
+    crown(),
+    noOutline(finish(toon('#ffffff'), 'leaves')),
     spots.length,
   );
   const m = new THREE.Matrix4();

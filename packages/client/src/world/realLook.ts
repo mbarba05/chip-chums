@@ -17,6 +17,7 @@ import {
   STOREFRONT_WIDTH,
   STOREFRONT_Z,
   STREET_LAMPS,
+  shopHeight,
   storefrontAt,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
@@ -44,7 +45,7 @@ import {
 import { FUR_REACH, coatFor, critterMaterial, setCoats } from '../style/critter';
 import { mergeStatic } from '../style/merge';
 import { OPEN_FRONTS, buildFacades } from './facades';
-import { buildLandmarks } from './landmarks';
+import { buildLandmarks, clock, water } from './landmarks';
 import { buildShopFittings, showMirrors } from './shopFittings';
 import { buildSconces } from './sconces';
 import {
@@ -379,6 +380,7 @@ export class RealLook {
 
   update(dt: number, outside: boolean, camera: THREE.Vector3, you: { x: number; z: number }): void {
     if (!this.on) return;
+    clock.value = performance.now() / 1000; // (the water's)
     this.city.position.copy(camera);
     this.city.position.y -= this.cityDip;
     this.outdoors += ((outside ? 1 : 0) - this.outdoors) * (1 - Math.exp(-dt * 5));
@@ -686,6 +688,14 @@ export class RealLook {
   }
 
   private makeStandIn(m: THREE.Material): THREE.Material | undefined {
+    if (finishOf(m) === 'window' && m instanceof THREE.MeshBasicMaterial)
+      return plain('#8d8d94', 0.12, 0.1, {
+        map: m.map,
+        emissive: '#ffffff',
+        emissiveMap: m.map,
+        emissiveIntensity: 0.55,
+        envMapIntensity: 1.5,
+      });
     if (m instanceof THREE.MeshBasicMaterial) {
       // Neon, lamps and lit signs shine. (The marquee's bulbs change color as they chase.)
       if (m.transparent && !m.map) return undefined;
@@ -769,7 +779,38 @@ export class RealLook {
           tint: color.set('#d9d5da'),
         });
       case 'concrete':
-        return plain('#a9a4a6', 0.85);
+        return surface('stucco', {
+          tile: 5,
+          blotches: 0.3,
+          wet: 0.25,
+          bump: 0.6,
+          tint: color.set('#a09ca0'),
+        });
+      case 'felt':
+        return surface('stucco', {
+          tile: 1.6,
+          blotches: 0.3,
+          wet: 0.2,
+          bump: 1.6,
+          tint: color.lerp(new THREE.Color('#4f6076'), 0.85),
+        });
+      case 'metal':
+        return plain(color, 0.42, 0.55, { envMapIntensity: 1.2 });
+      case 'water':
+        return water(color.multiplyScalar(0.5).getStyle(), 0.07);
+      case 'sand':
+        return surface('dirt', {
+          tile: 3,
+          blotches: 0.2,
+          tint: color.setRGB(1.05, 1.2, 1.25),
+        });
+      case 'leaves':
+        return surface('grass', {
+          tile: 1.7,
+          local: true,
+          blotches: 0.2,
+          tint: color.setRGB(2.2, 2.2, 1.9),
+        });
       case 'grass':
         return surface('grass', { tile: 3, blotches: 0.4, tint: color.setRGB(0.5, 0.85, 0.42) });
       case 'stucco':
@@ -918,12 +959,11 @@ export class RealLook {
     return g;
   }
 
-  /** Roof cornices, party walls, upstairs windows and rooftop air conditioners for the shops. */
+  /** Roof cornices, party walls, and upstairs windows for the shops. */
   private shopTrim(): THREE.Group {
     const g = new THREE.Group();
     const stone = plain('#b7a998', 0.8);
     const dark = plain('#2a2830', 0.6, 0.3);
-    const metal = plain('#9a9ca0', 0.45, 0.7);
     const lit = glowing('#ffc27a', 1.15);
     const unlit = plain('#1b2430', 0.08, 0.2);
     const add = (
@@ -943,7 +983,7 @@ export class RealLook {
     };
     STOREFRONTS.forEach((_, i) => {
       const { x } = storefrontAt(i);
-      const height = 7 + ((i * 37) % 5);
+      const height = shopHeight(i);
       const z = STOREFRONT_Z;
       const w = STOREFRONT_WIDTH;
       // The cornice, in three steps, and a string course over the shop sign.
@@ -974,8 +1014,6 @@ export class RealLook {
           add(0.05, wh, 0.1, wx, top - wh / 2, z - 0.03, dark);
           add(1.1, 0.05, 0.1, wx, top - wh / 2, z - 0.03, dark);
         }
-      add(1.7, 0.9, 1.3, x - 2.6 + (i % 3) * 2, height + 0.95, z + 3.2, metal);
-      if (i % 2) add(0.5, 1.5, 0.5, x + 3.6, height + 1.25, z + 5, dark);
     });
     return g;
   }

@@ -24,6 +24,14 @@ export type Finish =
   | 'stucco'
   | 'grass'
   | 'canvas'
+  /** Flat roofs: tar and grit. */
+  | 'felt'
+  | 'metal'
+  /** Downtown's windows (downtown.ts): glass with rooms behind it, some lit. */
+  | 'window'
+  | 'water'
+  | 'sand'
+  | 'leaves'
   | 'paint'
   /** On an animal (see critter.ts). */
   | 'fur'

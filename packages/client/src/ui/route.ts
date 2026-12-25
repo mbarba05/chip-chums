@@ -1,0 +1,94 @@
+/**
+ * The way along the streets from where you are to a waypoint, for the map to draw: onto the
+ * nearest street, along whichever streets are shortest, and off at the nearest point to it.
+ */
+import { LANE_ROAD, ROAD, SIDE_STREETS, TOWN_EDGE } from '@chip-chums/shared';
+import type { Point } from './mapLogic';
+
+/** The middle of a street, from one end to the other. */
+interface Line {
+  along: 'x' | 'z';
+  at: number;
+  from: number;
+  to: number;
+}
+const LINES: Line[] = [
+  { along: 'x', at: (ROAD.minZ + ROAD.maxZ) / 2, from: -TOWN_EDGE, to: TOWN_EDGE },
+  ...SIDE_STREETS.map(({ along, at, from, to }) => ({ along, at, from, to })),
+];
+const on = (l: Line, t: number): Point => (l.along === 'x' ? { x: t, z: l.at } : { x: l.at, z: t });
+const gap = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
+
+/** A street stops at the edge of the one it runs into, so reach this much further for it. */
+const REACH = LANE_ROAD / 2 + 1;
+
+interface Junction {
+  at: Point;
+  lines: [number, number];
+}
+/** Where streets meet. */
+const JUNCTIONS: Junction[] = LINES.flatMap((a, i) =>
+  LINES.flatMap((b, j): Junction[] => {
+    if (a.along !== 'x' || b.along !== 'z') return [];
+    const meets =
+      b.at > a.from - REACH && b.at < a.to + REACH && a.at > b.from - REACH && a.at < b.to + REACH;
+    return meets ? [{ at: { x: b.at, z: a.at }, lines: [i, j] }] : [];
+  }),
+);
+
+/** The nearest point on a street, and which. */
+function nearestStreet(p: Point): { at: Point; line: number; far: number } {
+  let best = { at: p, line: -1, far: Infinity };
+  LINES.forEach((l, line) => {
+    const at = on(l, Math.min(l.to, Math.max(l.from, l.along === 'x' ? p.x : p.z)));
+    const far = gap(at, p);
+    if (far < best.far) best = { at, line, far };
+  });
+  return best;
+}
+
+/** Closer than this, or if the streets are this much further, it's simply straight there. */
+const STRAIGHT = 30;
+const TOO_LONG = 3;
+
+/** The corners of the way from `from` to `to`, both included. */
+export function routeTo(from: Point, to: Point): Point[] {
+  const direct = gap(from, to);
+  if (direct < STRAIGHT) return [from, to];
+  const start = nearestStreet(from);
+  const end = nearestStreet(to);
+  // Nodes: the junctions, then where you join the streets and where you leave them.
+  const nodes = [...JUNCTIONS.map((j) => j.at), start.at, end.at];
+  const lines = [...JUNCTIONS.map((j): number[] => j.lines), [start.line], [end.line]];
+  const first = nodes.length - 2;
+  const last = nodes.length - 1;
+  const far = nodes.map(() => Infinity);
+  const back = nodes.map(() => -1);
+  const done = new Set<number>();
+  far[first] = 0;
+  while (done.size < nodes.length) {
+    let n = -1;
+    for (let i = 0; i < nodes.length; i++) if (!done.has(i) && (n < 0 || far[i]! < far[n]!)) n = i;
+    if (far[n] === Infinity || n === last) break;
+    done.add(n);
+    for (let i = 0; i < nodes.length; i++) {
+      if (done.has(i) || !lines[i]!.some((l) => lines[n]!.includes(l))) continue;
+      const d = far[n]! + gap(nodes[n]!, nodes[i]!);
+      if (d < far[i]!) [far[i], back[i]] = [d, n];
+    }
+  }
+  if (far[last]! + start.far + end.far > direct * TOO_LONG + 60) return [from, to];
+  const way: Point[] = [];
+  for (let n = last; n >= 0; n = back[n]!) way.unshift(nodes[n]!);
+  // Dropping corners that aren't: the same spot twice, or partway along a straight.
+  return [from, ...way, to].filter((p, i, all) => {
+    const a = all[i - 1];
+    const b = all[i + 1];
+    if (!a || !b) return true;
+    return gap(a, p) + gap(p, b) - gap(a, b) > 0.05;
+  });
+}
+
+/** How long a way is. */
+export const wayLength = (way: readonly Point[]): number =>
+  way.reduce((sum, p, i) => sum + (i ? gap(way[i - 1]!, p) : 0), 0);

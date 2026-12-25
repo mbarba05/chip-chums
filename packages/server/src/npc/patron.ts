@@ -10,6 +10,7 @@
 import {
   CASINO_BACK,
   DRINKS,
+  ROOF_LEVEL,
   SEAT_REACH,
   WALK_SPEED,
   isWalkable,
@@ -416,6 +417,7 @@ export class Patron {
 
   /** An open spot a conversation's distance from someone. */
   private besideOf(friend: Session): { x: number; z: number } | null {
+    if (friend.level === ROOF_LEVEL) return null; // there's no way up
     const base = Math.atan2(this.session.x - friend.x, this.session.z - friend.z);
     for (const turn of [0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9, 2.5, -2.5, Math.PI]) {
       const a = base + turn;

@@ -10,9 +10,13 @@ import {
   AIRCRAFT,
   AIRCRAFT_IDS,
   AIRCRAFT_REACH,
+  CASINO_FLOOR,
   CAR_OBSTACLES,
+  ROOF_LEVEL,
   floorUnder,
+  heightAt,
   landingSpeed,
+  roofEdge,
   stepChute,
   stepFlight,
   type AircraftId,
@@ -467,17 +471,26 @@ export class AircraftClient {
 
   nearby(): InteractionPoint | undefined {
     const { player, me } = this.host;
-    if (this.busy || player.level !== 0) return undefined;
+    const roof = player.level === ROOF_LEVEL;
+    if (this.busy || (player.level !== 0 && !roof)) return undefined;
+    const feet = heightAt(CASINO_FLOOR, player.x, player.z, player.level);
     let best: Entry | undefined;
     let least = AIRCRAFT_REACH - 0.2;
     for (const e of this.crafts.values()) {
       const d = Math.hypot(e.at.x - player.x, e.at.z - player.z);
-      if (d < least && e.at.y < 2) [best, least] = [e, d];
+      if (d < least && Math.abs(e.at.y - feet) < 2.5) [best, least] = [e, d];
     }
-    if (!best) return undefined;
+    if (!best) return roof ? this.edge() : undefined;
     const { id, model, pilot, hirer, x, z } = best.view;
     const { name, rent } = AIRCRAFT[model];
-    const point = { id, x, z, radius: AIRCRAFT_REACH, kind: 'aircraft' as const, level: 0 };
+    const point = {
+      id,
+      x,
+      z,
+      radius: AIRCRAFT_REACH,
+      kind: 'aircraft' as const,
+      level: player.level,
+    };
     if (pilot || (hirer && hirer !== me))
       return { ...point, label: `admire the ${name}`, detail: 'Somebody’s hired this one' };
     if (hirer === me || this.owns(model))
@@ -489,7 +502,27 @@ export class AircraftClient {
     return { ...point, label: `fly the ${name}`, detail: `${money(rent)} a flight · F to buy one` };
   }
 
+  /** By the edge of a roof: off you go. */
+  private edge(): InteractionPoint | undefined {
+    const { x, z, rotY } = this.host.player;
+    if (!roofEdge(x, z, rotY)) return undefined;
+    return {
+      id: 'roof-edge',
+      kind: 'edge',
+      level: ROOF_LEVEL,
+      x,
+      z,
+      radius: 1,
+      label: 'jump off',
+      detail: 'You’ve got a parachute',
+    };
+  }
+
   interact(point: InteractionPoint): void {
+    if (point.kind === 'edge') {
+      // (Facing the way you jump, as far as the server knows too.)
+      return this.host.send({ type: 'jumpOff' });
+    }
     const e = this.crafts.get(point.id);
     if (!e || e.view.pilot || (e.view.hirer && e.view.hirer !== this.host.me)) return;
     this.host.send({ type: 'boardAircraft', id: point.id });

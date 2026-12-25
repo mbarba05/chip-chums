@@ -9,6 +9,7 @@
  * follows from where you stand (a floor's height, or partway up the stairs).
  */
 import {
+  ROOF_LEVEL,
   clampToBounds,
   levelOf,
   regionsOn,
@@ -18,6 +19,7 @@ import {
   type Stairs,
 } from './layout';
 import { onDownsRail } from './downs';
+import { onRoof, roofAt, roofStep } from './roofs';
 import { standHeight, terrainHeight } from './speedway';
 
 /** Walking speed in world units per second. Below the server's limit, with headroom for jitter. */
@@ -65,6 +67,7 @@ export function floorHeight(area: AreaLayout, level: number): number {
  * doors, on the ground) on a hill at the speedway.
  */
 export function heightAt(area: AreaLayout, x: number, z: number, level: number): number {
+  if (level === ROOF_LEVEL) return roofAt(x, z)?.y ?? 0;
   const on = stairsAt(area, x, z);
   if (!on) {
     const floor = floorHeight(area, level);
@@ -87,6 +90,7 @@ function onGround(area: AreaLayout, x: number, z: number, level: number, slack =
  * themselves are always walkable (`tryMove` decides who may step onto them).
  */
 export function isWalkable(area: AreaLayout, x: number, z: number, level = 0): boolean {
+  if (level === ROOF_LEVEL) return Boolean(area.outdoors) && onRoof(x, z);
   if (stairsAt(area, x, z)) return true;
   if (!onGround(area, x, z, level)) return false;
   if (railingZones(area, level).some((r) => inRect(r, x, z))) return false;
@@ -243,6 +247,8 @@ function crossedEnd(
  * obstacle, through a stair railing, or onto stairs from the wrong floor.
  */
 export function tryMove(area: AreaLayout, from: Placement, x: number, z: number): Placement | null {
+  if (from.level === ROOF_LEVEL)
+    return area.outdoors && roofStep(from, x, z) ? { x, z, level: ROOF_LEVEL } : null;
   const was = stairsAt(area, from.x, from.z);
   const now = stairsAt(area, x, z);
   if (now) {

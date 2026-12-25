@@ -5,7 +5,6 @@ import {
   AIRCRAFT_STANDS,
   CEILING,
   SKY,
-  SKYLINE,
   floorUnder,
   hitsBlock,
   landingSpeed,
@@ -32,6 +31,7 @@ import {
 } from './layout';
 import { CAR_MODELS, onRoad } from './cars';
 import { isWalkable } from './movement';
+import { SKYLINE } from './roofs';
 
 const DT = 1 / 60;
 const OFF: FlightInput = { throttle: 0, steer: 0, lift: 0, boost: false };

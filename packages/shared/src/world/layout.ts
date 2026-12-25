@@ -2021,6 +2021,9 @@ export const CASINO_FLOOR: AreaLayout = {
 };
 
 /** Everywhere walkable on a floor: the bounds, then the floor's own regions. */
+/** Up on the rooftops, out in the town (see roofs.ts): a floor of its own. */
+export const ROOF_LEVEL = 9;
+
 export function regionsOn(area: AreaLayout, level = 0): Rect[] {
   const floor = area.floors.find((f) => f.level === level);
   return [area.bounds, ...(floor?.regions ?? []), ...(floor?.town ?? [])];
@@ -2082,6 +2085,7 @@ export function clampToBounds(
   z: number,
   level = 0,
 ): { x: number; z: number } {
+  if (level === ROOF_LEVEL) return { x, z }; // (the roofs have their own edges)
   let best = clampToRect(area.bounds, x, z);
   let bestDistance = Math.hypot(best.x - x, best.z - z);
   for (const r of regionsOn(area, level).slice(1)) {
