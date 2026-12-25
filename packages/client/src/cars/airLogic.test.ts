@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clearAir, haze, lerpMove } from './airLogic';
+import { clearAir, haze, horizonDip, lerpMove } from './airLogic';
 
 const seen = (t: number, x: number, rotY = 0) => ({ t, x, y: x * 2, z: 0, rotY, id: 'air-1' });
 
@@ -15,6 +15,13 @@ describe('drawing aircraft', () => {
   it('turns it the short way round', () => {
     const at = lerpMove([seen(0, 0, 3), seen(100, 0, -3)], 50);
     expect(Math.abs(at.rotY)).toBeGreaterThan(3);
+  });
+
+  it('keeps the far-off city standing where the ground runs out', () => {
+    expect(horizonDip(3, 150, 0, 140)).toBe(0); // on the ground: at eye level, as ever
+    // Up high: the same way down as the last of the ground.
+    expect(horizonDip(125, 560, 1, 140) / 140).toBeCloseTo(125 / 560);
+    expect(horizonDip(60, 560, 1, 140)).toBeLessThan(horizonDip(125, 560, 1, 140));
   });
 
   it('clears the haze as you climb', () => {

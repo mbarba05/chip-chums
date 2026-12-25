@@ -1084,9 +1084,11 @@ function addHedgesAndTrees(g: THREE.Group, front: number, layout: AreaLayout): v
 }
 
 /** The far-off city's band: its radius (inside the sky's), and how far it runs below and above eye level. */
-const CITY_RADIUS = 140;
+export const CITY_RADIUS = 140;
 const CITY_BELOW = 18;
 const CITY_ABOVE = 34;
+/** Below that it's plain haze this much further down: seen from the air, past the last of the ground. */
+const CITY_SKIRT = 100;
 /** How many times the band's picture goes round. */
 const CITY_REPEAT = 3;
 
@@ -1184,15 +1186,20 @@ export function buildCityBand(colors: CityColors = NIGHT_CITY): THREE.Mesh {
   });
   tex.wrapS = THREE.RepeatWrapping;
   tex.repeat.set(CITY_REPEAT, 1);
+  const tall = CITY_BELOW + CITY_ABOVE;
+  const shape = new THREE.CylinderGeometry(
+    CITY_RADIUS,
+    CITY_RADIUS,
+    tall + CITY_SKIRT,
+    96,
+    1,
+    true,
+  ).translate(0, (CITY_ABOVE - CITY_BELOW - CITY_SKIRT) / 2, 0);
+  // (The picture's bottom row, the ground's color, carries on down the skirt.)
+  const uv = shape.getAttribute('uv');
+  for (let i = 0; i < uv.count; i++) if (uv.getY(i) < 0.5) uv.setY(i, -CITY_SKIRT / tall);
   const band = new THREE.Mesh(
-    new THREE.CylinderGeometry(
-      CITY_RADIUS,
-      CITY_RADIUS,
-      CITY_BELOW + CITY_ABOVE,
-      96,
-      1,
-      true,
-    ).translate(0, (CITY_ABOVE - CITY_BELOW) / 2, 0),
+    shape,
     noOutline(
       new THREE.MeshBasicMaterial({
         map: tex,

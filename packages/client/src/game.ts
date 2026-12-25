@@ -50,8 +50,10 @@ import {
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { CarController } from './cars/carController';
+import { FineDetail } from './engine/fineDetail';
 import { AircraftClient } from './cars/aircraftClient';
-import { clearAir, haze } from './cars/airLogic';
+import { CITY_RADIUS } from './world/outside';
+import { clearAir, haze, horizonDip } from './cars/airLogic';
 import { showBubble } from './characters/bubble';
 import { buildCharacter, type CharacterRig } from './characters/character';
 import { Input } from './engine/input';
@@ -307,6 +309,7 @@ export class Game {
 
   constructor(gameEl: HTMLElement, uiEl: HTMLElement) {
     ({ renderer: this.renderer, scene: this.scene, camera: this.camera } = createRenderer(gameEl));
+    this.fineDetail = new FineDetail(this.scene);
     this.outline = createOutlineEffect(this.renderer);
     this.scene.fog = new THREE.Fog('#1a1026', 35, 70);
     this.casino = buildCasino(CASINO_FLOOR);
@@ -1731,6 +1734,7 @@ export class Game {
     const fleet = this.cars.fleet;
     fleet.viewer = this.camera.position;
     this.clearTheAir();
+    this.fineDetail.update(time, this.air.height > 12, this.camera.position);
     this.cars.update(performance.now(), time, dt);
     this.air.update(performance.now(), time, dt);
     this.townsfolk.update(
@@ -1882,11 +1886,20 @@ export class Game {
     const clear = clearAir(this.air.height);
     Object.assign(fog, haze(ground.near, ground.far, clear));
     this.cars.fleet.farther = 1 + clear * 2;
+    this.fans.farther = 1 + clear * 2;
+    this.townsfolk.farther = 1 + clear * 4;
+    // The city round the horizon (each look has its own).
+    const dip = horizonDip(this.camera.position.y, fog.far, clear, CITY_RADIUS);
+    this.real.cityDip = dip;
+    this.oldCity ??= this.scene.getObjectByName('sky')?.getObjectByName('city');
+    if (this.oldCity) this.oldCity.position.y = -dip;
     const far = Math.max(200, clear ? fog.far + 40 : 0);
     if (Math.abs(this.camera.far - far) < 0.5) return;
     this.camera.far = far;
     this.camera.updateProjectionMatrix();
   }
+  private oldCity: THREE.Object3D | undefined;
+  private readonly fineDetail: FineDetail;
   private readonly groundHaze = new WeakMap<THREE.Fog, FogRange>();
 
   private lobbyFrame(dt: number): void {
