@@ -40,6 +40,8 @@ import {
   surfaceAt,
 } from './speedway';
 
+import type { CarMods } from './carMods';
+
 /** The cars the dealership sells. */
 export const CAR_MODEL_IDS = ['bubble', 'sedan', 'pickup', 'roadster'] as const;
 /** Every kind of car, including ones that come with a job (not for sale). */
@@ -476,8 +478,8 @@ export const PARKING_SPOTS: Array<{ x: number; z: number; rotY: number }> = [
 
 // ------------------------------------------------------------------ owning cars
 
-/** A car you bought: it's saved to your account. */
-export interface OwnedCar {
+/** A car you bought: it's saved to your account, with what the mod shop's done to it. */
+export interface OwnedCar extends CarMods {
   id: string;
   model: CarModelId;
   color: string;

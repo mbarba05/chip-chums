@@ -33,6 +33,7 @@ import {
   type Doorway,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
+import { addMechanic } from './modShop';
 import { buildShowroom } from './showroom';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { buildChipDowns, type ChipDownsScene } from './chipDowns';
@@ -759,7 +760,7 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
   flat(2.8, carpetLen, noOutline(toon(PALETTE.velvet)), doorX, front + carpetLen / 2, 0.01);
 
   for (const lamp of STREET_LAMPS) addLampPost(g, lamp.x, lamp.z, lamp.ax, lamp.az);
-  g.userData.shops = [...addShops(g, STOREFRONT_Z), buildShowroom(g)];
+  g.userData.shops = [...addShops(g, STOREFRONT_Z), buildShowroom(g), addMechanic(g)];
   const town = buildTown(layout);
   g.add(town.root);
   // The camera stays out of the shut shops too: they're solid.

@@ -45,6 +45,7 @@ export * from './protocol/views';
 export * from './world/layout';
 export * from './world/movement';
 export * from './world/cars';
+export * from './world/carMods';
 export * from './world/jobs';
 export * from './world/mail';
 export * from './world/slap';

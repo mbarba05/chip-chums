@@ -121,6 +121,7 @@ import { tableCues } from './audio/tableCues';
 import { buildCasino, type CasinoScene } from './world/casino';
 import { areaInteractions, findNearest, type InteractionPoint } from './world/interactions';
 import { HEART_POINT, LoveTree } from './world/loveTree';
+import type { ShopModel } from './world/shopInterior';
 import { createVisual, type TableVisual } from './world/tableVisuals';
 
 /** Movement updates sent per second (matches the server tick). */
@@ -393,6 +394,16 @@ export class Game {
       time: () => this.timer.getElapsed(),
       valet: () => game.jobs?.current?.job === 'valet',
     });
+    this.cars.customs.onOpen = () => {
+      const shop = this.shopOf('modshop');
+      shop?.greet(this.timer.getElapsed());
+      if (shop) showBubble(shop.worker.root, { text: 'Bring her in, bring her in!' });
+    };
+    this.cars.customs.onDone = () => {
+      this.shopOf('modshop')?.thank(this.timer.getElapsed());
+      sound.play('register');
+      toast(this.ui, '🔧 Looking sharp!');
+    };
     this.races = new RaceClient(this.scene, uiEl, this.casino.outside?.speedway ?? null, {
       send: (message) => this.conn?.send(message),
       me: () => this.me,
@@ -902,6 +913,7 @@ export class Game {
       this.martPanel.update(m.cash);
       if (this.myAvatar) this.shopPanel.update(this.myAvatar, m.cash);
       this.cars.dealer.update(m.cash);
+      this.cars.customs.update(m.cash);
       this.homes.setCash(m.cash);
       const view = this.myTable && this.tableViews.get(this.myTable.id);
       if (view) this.renderScreen(view); // re-enable chips the player can now afford
@@ -1094,6 +1106,7 @@ export class Game {
     });
     conn.on('error', (m) => {
       if (this.lobby) toast(this.ui, m.message);
+      this.cars.customs.refused();
       // A spin that was turned down: the stake never left.
       if (this.spinStake) {
         this.spinStake = null;
@@ -1158,7 +1171,7 @@ export class Game {
     this.player.rig.root.visible = true;
   }
 
-  private shopOf(kind: ShopKind | 'dealership') {
+  private shopOf(kind: ShopModel['kind']) {
     return this.casino.outside?.shops.find((s) => s.kind === kind) ?? null;
   }
 
@@ -1830,7 +1843,7 @@ export class Game {
       const garage = stop ? undefined : this.homes.parkPoint(this.cars.myCarPose);
       const shop = this.cars.shopPoint();
       this.prompt.show(stop ?? shop ?? garage);
-      if (shop && this.input.wasPressed('KeyF')) this.cars.getPlates();
+      if (shop && this.input.wasPressed('KeyF')) this.cars.useShop();
       if (stop && this.input.wasPressed('KeyF'))
         conn.send({ type: 'deliverMail', houseId: stop.id });
       if (garage && this.input.wasPressed('KeyF')) {

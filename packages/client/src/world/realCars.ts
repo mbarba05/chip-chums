@@ -4,7 +4,7 @@
  * hidden (by layer) while the shell shows. Trucks keep their boxy shape, in
  * glossy paint.
  */
-import { CAR_MODELS, type CarModelId } from '@chip-chums/shared';
+import { CAR_MODELS, RIMS, type CarModelId, type RimId } from '@chip-chums/shared';
 import * as THREE from 'three';
 import {
   mergeGeometries,
@@ -62,6 +62,23 @@ const paint = (color: string) =>
       clearcoatRoughness: 0.04,
     }),
   );
+
+/** Rims from the mod shop, one material each for every car that has them. */
+const rimPaints = new Map<RimId, THREE.Material>();
+function rimPaint(id: RimId): THREE.Material {
+  let made = rimPaints.get(id);
+  if (!made) {
+    const { color } = RIMS[id];
+    made =
+      id === 'chrome'
+        ? plain(color, 0.05, 1, { envMapIntensity: 1.8 })
+        : id === 'gold'
+          ? plain(color, 0.18, 1, { envMapIntensity: 1.6 })
+          : plain(color, 0.3, 0.35);
+    rimPaints.set(id, made);
+  }
+  return made;
+}
 
 function wheelTire(): THREE.BufferGeometry {
   const r = WHEEL_R;
@@ -376,7 +393,12 @@ function buildShell(modelId: CarModelId, color: string, lights: CarParts['lights
 }
 
 /** Get a car's realistic body ready (hidden until `show(true)`). */
-export function dressCar(parts: CarParts, modelId: CarModelId, color: string): CarDress {
+export function dressCar(
+  parts: CarParts,
+  modelId: CarModelId,
+  color: string,
+  rims?: RimId,
+): CarDress {
   const toonMeshes: THREE.Mesh[] = [];
   parts.root.traverse((o) => {
     if (o instanceof THREE.Mesh) toonMeshes.push(o as THREE.Mesh);
@@ -400,6 +422,7 @@ export function dressCar(parts: CarParts, modelId: CarModelId, color: string): C
     };
   }
   const s = shared();
+  const rim = rims ? rimPaint(rims) : s.rim;
   const shell = buildShell(modelId, color, parts.lights);
   parts.root.add(shell.group);
   parts.cabin.push(...shell.cabin);
@@ -408,7 +431,7 @@ export function dressCar(parts: CarParts, modelId: CarModelId, color: string): C
   for (const wheel of parts.wheels)
     for (const [geo, mat] of [
       [s.tireGeo, s.tire],
-      [s.rimGeo, s.rim],
+      [s.rimGeo, rim],
     ] as const) {
       const m = new THREE.Mesh(geo, mat);
       m.castShadow = mat === s.tire;
@@ -422,7 +445,7 @@ export function dressCar(parts: CarParts, modelId: CarModelId, color: string): C
     const hex = mat.color.getHexString();
     return !inWheels.has(m) && (hex === '3a2850' || hex === '1e1628' || m.position.y < 0);
   };
-  const old = toonMeshes.filter((m) => !kept(m));
+  const old = toonMeshes.filter((m) => !m.userData.always && !kept(m));
   return {
     show(on) {
       for (const o of old) o.layers.set(on ? HIDDEN_LAYER : 0);
