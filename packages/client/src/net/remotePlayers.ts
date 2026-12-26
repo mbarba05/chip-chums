@@ -268,7 +268,9 @@ export class RemotePlayers {
       if (!pose) continue;
       // Height follows from where they stand; the hop adds on top.
       r.feet = feetAt(this.area, pose.x, pose.z, r.level, r.feet);
-      const y = r.feet + jumpOffset(time - r.jumpedAt);
+      const hop = jumpOffset(time - r.jumpedAt);
+      const y = r.feet + hop;
+      r.rig.setAir(hop);
       r.rig.root.position.set(pose.x, y, pose.z);
       r.rig.root.rotation.y = pose.rotY;
       r.rig.animate(time, pose.speed);

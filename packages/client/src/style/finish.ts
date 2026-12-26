@@ -36,6 +36,10 @@ export type Finish =
   /** On an animal (see critter.ts). */
   | 'fur'
   | 'gloss'
+  | 'knit'
+  | 'denim'
+  | 'suiting'
+  | 'leather'
   | 'hair'
   | 'iris'
   | 'hidden';

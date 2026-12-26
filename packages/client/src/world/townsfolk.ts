@@ -210,6 +210,7 @@ export class Townsfolk {
         }
         // Far enough. Back to what they were doing, at a walk.
         t.away = null;
+        t.rig.setMood('calm');
         const seconds = Math.max(BACK_SECONDS, Math.hypot(pose.x - x, pose.z - z) / 4);
         t.knocked = { x, z, until: time, from: { x, z, seconds } };
       }
@@ -225,6 +226,7 @@ export class Townsfolk {
           root.rotation.x = root.rotation.z = 0;
           for (const leg of t.rig.legs) leg.rotation.z = 0;
           t.rig.head.rotation.set(0, 0, 0);
+          t.rig.setMood('angry');
           showBubble(root, { text: GRUMBLES[Math.floor(Math.random() * GRUMBLES.length)]! });
         }
         if (k < 1) {
@@ -237,6 +239,7 @@ export class Townsfolk {
           continue;
         }
         t.knocked = null;
+        t.rig.setMood('calm');
       }
       const near = Math.hypot(pose.x - camera.x, pose.z - camera.z) < SHOW_WITHIN * this.farther;
       root.visible = near && pose.activity !== 'inside';
@@ -314,6 +317,7 @@ export class Townsfolk {
     const way = Math.atan2(x - from.x, z - from.z) + (Math.random() - 0.5) * 0.8;
     const until = time + RUN_SECONDS * (0.8 + Math.random() * 0.5);
     t.away = { x: Math.sin(way), z: Math.cos(way), until };
+    t.rig.setMood('scared');
     t.dodge = null;
     if (t.activity === 'read') t.rig.setSitting(false);
     t.paper.visible = false;

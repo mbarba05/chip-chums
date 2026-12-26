@@ -36,6 +36,7 @@ export class Officers {
       let o = this.out.get(id);
       if (!o) {
         o = { rig: buildCharacter(officerLook(id)), buffer: new SnapshotBuffer(), doing: null };
+        o.rig.setMood('angry');
         o.rig.root.position.set(x, 0, z);
         o.rig.root.rotation.y = rotY;
         this.scene.add(o.rig.root);

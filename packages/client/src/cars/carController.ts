@@ -797,6 +797,7 @@ export class CarController {
       if (!rig) continue;
       // Every frame: a fresh rig (a new look) sits down too; it's a no-op otherwise.
       rig.setSitting(true, 0);
+      rig.drive(seat.wheel);
       now.add(driver);
       rig.root.visible = true;
       rig.root.position.set(seat.x, seat.y, seat.z);

@@ -97,9 +97,14 @@ interface Light {
 
 /** Animals come and go, so they're dressed as they turn up (see dressAnimals). */
 const isAnimal = (o: THREE.Object3D) => o.userData.animal === true;
+/** Animals' smallest pieces aren't drawn further off than this (m). */
+const SMALL_REACH = 17;
 interface Animal {
   swaps: Map<THREE.Mesh, THREE.Material>;
   coats: THREE.Mesh[];
+  /** Too small to see from far off (laces, lips), and whether they're left out now. */
+  small: THREE.Mesh[];
+  far: boolean;
 }
 
 /** What polished things indoors reflect: warm lamps overhead in a dim purple room. */
@@ -482,19 +487,25 @@ export class RealLook {
     for (const root of [...this.animals.keys()]) if (!here.has(root)) this.undress(root);
     for (const root of here) {
       let animal = this.animals.get(root);
-      if (!animal) this.animals.set(root, (animal = { swaps: new Map(), coats: [] }));
-      const { swaps, coats } = animal;
+      if (!animal)
+        this.animals.set(root, (animal = { swaps: new Map(), coats: [], small: [], far: false }));
+      const { swaps, coats, small, far } = animal;
       const found: THREE.Mesh[] = [];
       root.traverse((o) => {
         if (o instanceof THREE.Mesh && !Array.isArray(o.material) && !swaps.has(o)) found.push(o);
       });
       for (const mesh of found) {
+        if (mesh.userData.small && !small.includes(mesh)) {
+          small.push(mesh);
+          if (far) mesh.layers.disableAll();
+        }
         const old = mesh.material as THREE.Material;
         const real = critterMaterial(old);
         if (!real) continue;
         const coat = coatFor(mesh);
         if (coat) {
           coat.visible = false;
+          coat.matrixAutoUpdate = false; // (just where the part is)
           mesh.add(coat);
           coat.updateMatrixWorld(true); // (everything else is in its place already)
           coats.push(coat);
@@ -506,7 +517,8 @@ export class RealLook {
   }
 
   private undress(root: THREE.Object3D): void {
-    const { swaps, coats } = this.animals.get(root)!;
+    const { swaps, coats, small } = this.animals.get(root)!;
+    for (const mesh of small) mesh.layers.enable(0);
     for (const [mesh, old] of swaps) mesh.material = old;
     for (const coat of coats) {
       coat.removeFromParent();
@@ -518,11 +530,15 @@ export class RealLook {
   /** Only animals near enough to see it on have their coats drawn. */
   private showCoats(): void {
     const at = new THREE.Vector3();
-    for (const [root, { coats }] of this.animals) {
-      const near =
-        this.detail.fur &&
-        at.setFromMatrixPosition(root.matrixWorld).distanceTo(this.camera.position) < FUR_REACH + 1;
-      for (const coat of coats) coat.visible = near;
+    for (const [root, animal] of this.animals) {
+      const away = at.setFromMatrixPosition(root.matrixWorld).distanceTo(this.camera.position);
+      const near = this.detail.fur && away < FUR_REACH + 1;
+      for (const coat of animal.coats) coat.visible = near;
+      const far = away > SMALL_REACH;
+      if (far === animal.far) continue;
+      animal.far = far;
+      // (Not `visible`: faces switch that themselves.)
+      for (const mesh of animal.small) mesh.layers.set(far ? 1 : 0);
     }
   }
 

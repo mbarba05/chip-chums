@@ -8,10 +8,11 @@
  */
 import type { EyewearStyle, Fit, HairStyle, HatStyle, TopStyle } from '@chip-chums/shared';
 import * as THREE from 'three';
-import { finish } from '../style/finish';
+import { finish, type Finish } from '../style/finish';
 import { PALETTE, addMesh, noOutline, toon } from '../style/toon';
 
 const TAU = Math.PI * 2;
+const { lerp } = THREE.MathUtils;
 
 /** How much wider (and deeper) a top is in each fit. */
 export const FIT_SCALE: Record<Fit, number> = { slim: 0.9, regular: 1, baggy: 1.16 };
@@ -44,18 +45,26 @@ export function sleevesOf(top: TopStyle): 'top' | 'short' | 'fur' | 'shirt' {
   return 'top';
 }
 
+/** What each top's made of. */
+export function fabricOf(top: TopStyle): Finish {
+  if (top === 'jacket') return 'leather';
+  if (top === 'suit' || top === 'blazer' || top === 'vest') return 'suiting';
+  return top === 'sweater' ? 'knit' : 'cloth';
+}
+
 const SHIRT = '#f7f4ee';
 
 /** The torso's size, so details sit on its surface. */
 export interface Torso {
-  /** Centre height, and the top and bottom of the torso. */
-  y: number;
+  /** The top and bottom of the torso. */
   top: number;
   bottom: number;
   /** How far the front surface sticks out (z) at chest height. */
   front: number;
   /** Half the torso's width. */
   half: number;
+  /** How wide the waist is next to the chest. */
+  waist: number;
 }
 
 const CHEST = 0.45; // how far up the torso its shoulders start
@@ -69,9 +78,9 @@ function torsoSurface(t: Torso) {
   const round = (y: number) => {
     const k = (y - t.bottom) / (t.top - t.bottom);
     if (k < 0 || k >= 1) return 0;
-    if (k < CHEST) return 1 - 0.1 * (1 - k / CHEST) ** 2;
+    if (k < CHEST) return 1 - (1 - t.waist) * (1 - k / CHEST) ** 1.6;
     // Squarer than a circle: shoulders.
-    return (1 - ((k - CHEST) / (1 - CHEST)) ** 2.1) ** (1 / 2.1);
+    return (1 - ((k - CHEST) / (1 - CHEST)) ** 2.5) ** (1 / 2.5);
   };
   /** The front surface's z at (x, y), lifted a little so a detail sits on it, not in it. */
   const zAt = (x: number, y: number, lift: number) => {
@@ -87,7 +96,10 @@ function torsoSurface(t: Torso) {
 export function torsoShape(t: Torso): THREE.BufferGeometry {
   const { round } = torsoSurface(t);
   const at = (k: number) => t.bottom + (t.top - t.bottom) * k;
-  const points = [new THREE.Vector2(0.001, at(0.06)), new THREE.Vector2(t.half * 0.82, at(0.01))];
+  const points = [
+    new THREE.Vector2(0.001, at(0.06)),
+    new THREE.Vector2(t.half * t.waist * 0.95, at(0.01)),
+  ];
   // Closer together toward the top, where it curves the most.
   for (let i = 0; i <= 22; i++) {
     const y = at(1 - (1 - i / 22) ** 1.6);
@@ -99,17 +111,19 @@ export function torsoShape(t: Torso): THREE.BufferGeometry {
 /** The details that make a top a polo, a hoodie, a suit... (the torso itself is already the top's color). */
 export function addTopDetails(body: THREE.Object3D, top: TopStyle, color: string, t: Torso): void {
   const surface = torsoSurface(t);
-  const flat = (c: string) => finish(noOutline(toon(c)), 'cloth');
-  const main = finish(toon(color), 'cloth');
+  const fabric = fabricOf(top);
+  const flat = (c: string) => finish(noOutline(toon(c)), fabric);
+  const main = finish(toon(color), fabric);
   const dark = flat(shade(color, 0.32));
   const light = flat(tint(color, 0.45));
   const shirt = flat(SHIRT);
   const gold = toon(PALETTE.gold);
   // The head hides the neckline, so a top shows itself on the chest and belly.
   const neckY = t.top - 0.12;
-  const chestY = t.y + 0.14;
-  const bellyY = t.y - 0.22;
-  const hemY = t.bottom + 0.08;
+  const middle = lerp(t.bottom, t.top, 0.41);
+  const chestY = middle + 0.12;
+  const bellyY = middle - 0.13;
+  const hemY = t.bottom + 0.07;
 
   /**
    * A piece lying on the front of the body between two heights, its left and right edges
@@ -352,7 +366,7 @@ export function addTopDetails(body: THREE.Object3D, top: TopStyle, color: string
       break;
     }
     case 'blazer': {
-      const tip = t.y - 0.02;
+      const tip = middle - 0.02;
       const w = vFront(tip, 0.24);
       lapels(tip, w, dark);
       for (const dy of [0.1, 0.22]) button(0, tip - dy, gold);
@@ -367,7 +381,7 @@ export function addTopDetails(body: THREE.Object3D, top: TopStyle, color: string
       break;
     }
     case 'suit': {
-      const tip = t.y - 0.08;
+      const tip = middle - 0.04;
       const w = vFront(tip, 0.24);
       lapels(tip, w, dark);
       // A tie down to the belly (red on a dark suit), and a pocket square.

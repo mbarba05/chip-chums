@@ -80,6 +80,7 @@ export class Knockouts {
     if (!k) return false;
     const root = rig.root;
     const since = time - k.start;
+    rig.wince(time);
     if (since >= k.down) {
       this.active.delete(id);
       root.rotation.order = 'XYZ';

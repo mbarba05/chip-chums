@@ -27,7 +27,7 @@ import {
 import * as THREE from 'three';
 import { setOnGround } from '../cars/onGround';
 import { showBubble } from '../characters/bubble';
-import { buildCharacter } from '../characters/character';
+import { buildCharacter, type CharacterLook } from '../characters/character';
 import { DentWork } from './dentWork';
 import { SkidMarks } from './skidMarks';
 import { dressCar, type CarDress } from './realCars';
@@ -164,9 +164,17 @@ function addPolice(root: THREE.Group, W: number, L: number, height: number, top:
 }
 
 /** The officer at the wheel: the same few faces, by the car. */
-export function officerLook(id: string): Avatar {
+export function officerLook(id: string): CharacterLook {
   const { species, fur } = lookFor(createRng(id).next);
-  return { species, fur, outfit: '#1b2a5c', top: 'polo', hat: 'cap', hatColor: '#1b2a5c' };
+  return {
+    species,
+    fur,
+    outfit: '#1b2a5c',
+    top: 'polo',
+    hat: 'cap',
+    hatColor: '#1b2a5c',
+    uniform: true,
+  };
 }
 
 /** Whoever's out for a drive in one of the town's cars: the same on every screen. */
@@ -201,12 +209,18 @@ function flashSiren(root: THREE.Object3D, time: number, on: boolean): void {
   }
 }
 
+/** Where a car's steering wheel is to whoever's in its seat, in their own space. */
+export function wheelFor(parts: CarParts): THREE.Vector3 | null {
+  return parts.seat && parts.wheel.clone().sub(parts.seat).divideScalar(parts.seatScale);
+}
+
 /** Sit a critter at a car's wheel, for good. */
-function driverAt(parts: CarParts, look: Avatar): void {
+function driverAt(parts: CarParts, look: CharacterLook): void {
   const rig = buildCharacter(look);
   rig.root.name = 'at-the-wheel';
   rig.setSitting(true, 0);
   if (parts.seat) rig.root.position.copy(parts.seat);
+  rig.drive(wheelFor(parts));
   rig.root.scale.setScalar(parts.seatScale);
   parts.root.add(rig.root);
 }
@@ -746,11 +760,25 @@ export class CarFleet {
   }
 
   /** Where a car's driver sits in the world, if they're in an open car (null under a roof). */
-  seatOf(id: string): { x: number; y: number; z: number; rotY: number; scale: number } | null {
+  seatOf(id: string): {
+    x: number;
+    y: number;
+    z: number;
+    rotY: number;
+    scale: number;
+    wheel: THREE.Vector3 | null;
+  } | null {
     const parts = this.cars.get(id)?.parts;
     if (!parts?.seat) return null;
     const at = parts.root.localToWorld(parts.seat.clone());
-    return { x: at.x, y: at.y, z: at.z, rotY: parts.root.rotation.y, scale: parts.seatScale };
+    return {
+      x: at.x,
+      y: at.y,
+      z: at.z,
+      rotY: parts.root.rotation.y,
+      scale: parts.seatScale,
+      wheel: wheelFor(parts),
+    };
   }
 
   /** Other people's cars on the move, to run into (see bumpCars). */

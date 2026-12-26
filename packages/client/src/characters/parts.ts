@@ -28,6 +28,8 @@ export interface SpeciesParts {
   iris: string;
   /** Torso proportions: wider for a bear, slimmer for a fox. */
   build: { width: number; height: number };
+  /** How wide the waist is next to the chest. */
+  waist: number;
   /** Head size (1 = normal). */
   head: number;
   /** Leg thickness (1 = normal). */
@@ -59,6 +61,7 @@ export const SPECIES_PARTS: Readonly<Record<Species, SpeciesParts>> = {
     iris: '#8fb83a',
     accent: '#ff8fae',
     build: { width: 0.95, height: 1 },
+    waist: 0.8,
     head: 1,
     legs: 0.95,
     whiskers: true,
@@ -72,6 +75,7 @@ export const SPECIES_PARTS: Readonly<Record<Species, SpeciesParts>> = {
     iris: '#d08a24',
     accent: '#ffd0b0',
     build: { width: 0.88, height: 1.04 },
+    waist: 0.8,
     head: 0.95,
     legs: 0.9,
     chest: true,
@@ -86,7 +90,8 @@ export const SPECIES_PARTS: Readonly<Record<Species, SpeciesParts>> = {
     snout: 'bunny',
     iris: '#8a5230',
     accent: '#ffd3e6',
-    build: { width: 0.9, height: 0.88 },
+    build: { width: 0.88, height: 0.95 },
+    waist: 0.84,
     head: 1.04,
     legs: 0.95,
     teeth: true,
@@ -101,6 +106,7 @@ export const SPECIES_PARTS: Readonly<Record<Species, SpeciesParts>> = {
     iris: '#9a7434',
     accent: '#ff9ec7',
     build: { width: 1.05, height: 0.98 },
+    waist: 0.9,
     head: 1,
     legs: 1,
   },
@@ -112,7 +118,8 @@ export const SPECIES_PARTS: Readonly<Record<Species, SpeciesParts>> = {
     snout: 'round',
     iris: '#6e4222',
     accent: '#e8a0a0',
-    build: { width: 1.3, height: 1.06 },
+    build: { width: 1.3, height: 1.05 },
+    waist: 1.02,
     head: 1.14,
     legs: 1.35,
   },

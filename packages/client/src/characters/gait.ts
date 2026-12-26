@@ -7,9 +7,9 @@
 import { MathUtils } from 'three';
 
 /** Hip height, and the lengths of the leg's two bones. The ankle's a little off the ground. */
-export const HIP = 0.74;
-export const THIGH = 0.33;
-export const SHIN = 0.33;
+export const HIP = 0.86;
+export const THIGH = 0.39;
+export const SHIN = 0.39;
 const ANKLE = HIP - THIGH - SHIN;
 /** How far the shoe reaches ahead of and behind the ankle. */
 const TOE = 0.28;

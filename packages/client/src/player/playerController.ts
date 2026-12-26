@@ -178,6 +178,7 @@ export class PlayerController {
       if (this.glide.t >= 1) this.glide = null;
     }
     this.sync();
+    this.rig.setAir(jumpOffset(this.now - this.jumpedAt));
     this.rig.animate(time, this.speed);
   }
 
