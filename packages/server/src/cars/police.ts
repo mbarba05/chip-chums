@@ -207,6 +207,11 @@ export class Police {
     return starsFor(this.wanted.get(id)?.heat ?? 0);
   }
 
+  /** Where the officers on foot are. */
+  officers(): Point[] {
+    return this.patrols.flatMap((p) => p.officer ?? []);
+  }
+
   /** Someone drove off in a car that isn't theirs. It only matters if the police saw. */
   theft(session: Session): void {
     if (this.watched(session)) this.crime(session, 'theft');

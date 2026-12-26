@@ -11,29 +11,30 @@ interface Point {
 }
 
 /** The middle of a street, from one end to the other. */
-interface Line {
+export interface StreetLine {
   along: 'x' | 'z';
   at: number;
   from: number;
   to: number;
 }
-const LINES: Line[] = [
+export const STREET_LINES: StreetLine[] = [
   { along: 'x', at: (ROAD.minZ + ROAD.maxZ) / 2, from: -TOWN_EDGE, to: TOWN_EDGE },
   ...SIDE_STREETS.map(({ along, at, from, to }) => ({ along, at, from, to })),
 ];
-const on = (l: Line, t: number): Point => (l.along === 'x' ? { x: t, z: l.at } : { x: l.at, z: t });
+export const onLine = (l: StreetLine, t: number): Point =>
+  l.along === 'x' ? { x: t, z: l.at } : { x: l.at, z: t };
 const gap = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 
 /** A street stops at the edge of the one it runs into, so reach this much further for it. */
 const REACH = LANE_ROAD / 2 + 1;
 
-interface Junction {
+export interface Junction {
   at: Point;
   lines: [number, number];
 }
 /** Where streets meet. */
-const JUNCTIONS: Junction[] = LINES.flatMap((a, i) =>
-  LINES.flatMap((b, j): Junction[] => {
+export const JUNCTIONS: Junction[] = STREET_LINES.flatMap((a, i) =>
+  STREET_LINES.flatMap((b, j): Junction[] => {
     if (a.along !== 'x' || b.along !== 'z') return [];
     const meets =
       b.at > a.from - REACH && b.at < a.to + REACH && a.at > b.from - REACH && a.at < b.to + REACH;
@@ -44,8 +45,8 @@ const JUNCTIONS: Junction[] = LINES.flatMap((a, i) =>
 /** The nearest point on a street, and which. */
 function nearestStreet(p: Point): { at: Point; line: number; far: number } {
   let best = { at: p, line: -1, far: Infinity };
-  LINES.forEach((l, line) => {
-    const at = on(l, Math.min(l.to, Math.max(l.from, l.along === 'x' ? p.x : p.z)));
+  STREET_LINES.forEach((l, line) => {
+    const at = onLine(l, Math.min(l.to, Math.max(l.from, l.along === 'x' ? p.x : p.z)));
     const far = gap(at, p);
     if (far < best.far) best = { at, line, far };
   });
@@ -97,9 +98,9 @@ export function routeTo(from: Point, to: Point): Point[] {
 let spots: Point[] | null = null;
 /** Spots along the middle of every street, a car's length or few apart. */
 export function streetSpots(): readonly Point[] {
-  return (spots ??= LINES.flatMap((l) => {
+  return (spots ??= STREET_LINES.flatMap((l) => {
     const n = Math.floor((l.to - l.from) / 12);
-    return Array.from({ length: n }, (_, i) => on(l, l.from + 6 + i * 12));
+    return Array.from({ length: n }, (_, i) => onLine(l, l.from + 6 + i * 12));
   }));
 }
 

@@ -25,6 +25,7 @@ import {
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { setOnGround } from '../cars/onGround';
+import { showBubble } from '../characters/bubble';
 import { buildCharacter } from '../characters/character';
 import { dressCar, type CarDress } from './realCars';
 import { finish, type DisplayCar } from '../style/finish';
@@ -164,6 +165,9 @@ export function officerLook(id: string): Avatar {
   const { species, fur } = lookFor(createRng(id).next);
   return { species, fur, outfit: '#1b2a5c', top: 'polo', hat: 'cap', hatColor: '#1b2a5c' };
 }
+
+/** Whoever's out for a drive in one of the town's cars: the same on every screen. */
+export const driverLook = (id: string): Avatar => lookFor(createRng(id).next);
 
 /** Draw a car after its own underglow. */
 export function overGlow(root: THREE.Object3D): void {
@@ -557,6 +561,7 @@ export class CarFleet {
       this.group.add(parts.root);
       if (this.real) this.dress(e);
       if (snap.kind === 'police') driverAt(parts, officerLook(snap.id));
+      if (snap.kind === 'traffic' && snap.driver === snap.id) driverAt(parts, driverLook(snap.id));
       parts.root.position.set(snap.x, 0, snap.z);
       parts.root.rotation.y = snap.rotY;
     } else if (snap.x !== e.snap.x || snap.z !== e.snap.z || snap.rotY !== e.snap.rotY) {
@@ -564,6 +569,9 @@ export class CarFleet {
       if (!snap.driver) e.buffer.reset({ t: now, x: snap.x, z: snap.z, rotY: snap.rotY });
     }
     e.snap = snap;
+    // (Thrown out of it?)
+    if (snap.kind === 'traffic' && snap.driver !== snap.id)
+      e.parts.root.getObjectByName('at-the-wheel')?.removeFromParent();
     // Owned cars wear their owner's name.
     const label =
       (snap.kind === 'owned' || snap.kind === 'work') && snap.ownerName
@@ -706,6 +714,17 @@ export class CarFleet {
     return [...this.cars.values()]
       .filter((e) => e.snap.siren)
       .map(({ parts }) => ({ x: parts.root.position.x, z: parts.root.position.z }));
+  }
+
+  /** How fast a car's going (m/s). */
+  speedOf(id: string): number {
+    return this.cars.get(id)?.speed ?? 0;
+  }
+
+  /** Something its driver has to say. */
+  say(id: string, text: string): void {
+    const e = this.cars.get(id);
+    if (e?.parts.root.visible) showBubble(e.parts.root, { text });
   }
 
   /** How high a car is (up on a hill, or the Pretzel's bridge). */

@@ -57,6 +57,7 @@ import type { Session } from '../session';
 import { JobCenter } from '../jobs/jobCenter';
 import { BUMP_REACH, Raceway } from './raceway';
 import { Police } from './police';
+import { Traffic } from './traffic';
 
 interface Pose {
   x: number;
@@ -68,7 +69,7 @@ export interface Car extends Pose, CarMods {
   id: string;
   model: CarModelId;
   color: string;
-  kind: 'street' | 'owned' | 'valet' | 'work' | 'police';
+  kind: 'street' | 'owned' | 'valet' | 'work' | 'police' | 'traffic';
   /** A police car after somebody. */
   siren?: boolean;
   /** Where a street car lives, and goes back to after being stolen. */
@@ -147,6 +148,8 @@ export class CarLot {
   readonly raceway: Raceway;
   /** Whoever's wanted, and the police cars after them. */
   readonly police: Police;
+  /** Townsfolk out for a drive. */
+  readonly traffic: Traffic;
   /** Shifts at work (valets drive guests' cars, so jobs live with the cars). */
   readonly jobs: JobCenter;
 
@@ -180,6 +183,14 @@ export class CarLot {
         lobby.broadcast({ type: 'carCrashed', carId: by.id });
         return true;
       },
+    });
+    this.traffic = new Traffic(lobby, {
+      now: () => host.now(),
+      cars: () => this.cars.values(),
+      officers: () => this.police.officers(),
+      spawn: (model, color, pose) => this.spawnTraffic(model, color, pose),
+      move: (car, pose) => this.moveCar(car, pose),
+      remove: (car) => this.remove(car),
     });
     this.jobs = new JobCenter(lobby, this, host);
     const now = host.now();
@@ -432,17 +443,44 @@ export class CarLot {
     return car;
   }
 
+  /** One of the townsfolk's cars, out for a drive. Null if something's in the way. */
+  private spawnTraffic(model: CarModelId, color: string, pose: Pose): Car | null {
+    if (!this.clear(pose, CAR_MODELS[model].length)) return null;
+    const now = this.host.now();
+    const id = `traffic-${randomHex(4)}`;
+    const car: Car = {
+      ...pose,
+      id,
+      model,
+      color,
+      kind: 'traffic',
+      home: pose,
+      ownerAccountId: null,
+      ownerName: null,
+      ownerId: null,
+      driver: id,
+      hotwiredBy: null,
+      theft: null,
+      idleSince: now,
+      lastDriveAt: now,
+      lastHonkAt: 0,
+    };
+    this.cars.set(id, car);
+    this.update(car);
+    return car;
+  }
+
   /** Busted: out of the car, which goes back where it came from if it was stolen, and a fine. */
   private arrest(session: Session, fine: number): { fine: number; impounded: boolean } {
     const car = this.drivenBy(session);
-    const impounded = car?.kind === 'street';
+    const impounded = car?.kind === 'street' || car?.kind === 'traffic';
     if (car && impounded) {
       this.raceway.leave(session);
       this.hornOff(car);
       car.hotwiredBy = null;
       car.theft = null;
       this.remove(car);
-      if (!this.backHome(car)) this.away.push(car);
+      this.sendHome(car);
     } else if (car) this.unseat(session, car);
     // Anything else they'd hot-wired is locked again.
     for (const c of this.cars.values()) if (c.hotwiredBy === session.id) c.hotwiredBy = null;
@@ -481,7 +519,18 @@ export class CarLot {
     this.raceway.tick(now);
     this.jobs.tick(now);
     this.police.tick(now);
-    for (const car of this.cars.values()) {
+    this.traffic.tick(now);
+    for (const car of [...this.cars.values()]) {
+      // One taken off the townsfolk, and left: gone, once nobody's about to see it go.
+      if (
+        car.kind === 'traffic' &&
+        !car.driver &&
+        now - car.idleSince > STOLEN_CAR_RETURN_MS &&
+        ![...this.lobby.members.values()].some(
+          (m) => !m.isNpc && Math.hypot(m.x - car.x, m.z - car.z) < 60,
+        )
+      )
+        this.remove(car);
       // A break-in that ran out of time sets the alarm off.
       if (car.theft && now - car.theft.startedAt > THEFT_MAX_MS[car.theft.stage] + 2000) {
         const thief = this.lobby.members.get(car.theft.sessionId);
@@ -759,6 +808,14 @@ export class CarLot {
       this.lobby.broadcast({ type: 'spunOut', carId: other.id, turn: m.turn });
       return this.police.rammed(other, session, m.turn);
     }
+    if (other && this.traffic.drives(other)) {
+      if (Math.hypot(other.x - car.x, other.z - car.z) > BUMP_REACH) return;
+      if (now - (other.spunAt ?? -Infinity) < (SPIN_SECONDS + SPIN_SAFE_SECONDS) * 1000) return;
+      other.spunAt = now;
+      this.lobby.broadcast({ type: 'spunOut', carId: other.id, turn: m.turn });
+      this.traffic.bumped(other, m.turn);
+      return this.police.crime(session, 'ram');
+    }
     const driver = other?.driver ? this.lobby.members.get(other.driver) : undefined;
     if (!other || other === car || !driver || other.theft) return;
     if (this.raceway.heldAt(driver)) return;
@@ -806,6 +863,7 @@ export class CarLot {
     if (car.kind === 'work')
       return this.host.fail(session, 'illegal_action', 'Stealing a mail truck is a federal matter');
     if (!this.near(session, car)) return this.host.fail(session, 'too_far', 'Walk up to the car');
+    if (car.kind === 'traffic') return this.onJack(session, car);
     if (car.driver) return this.host.fail(session, 'illegal_action', 'Someone’s driving it');
     if (car.hotwiredBy === session.id)
       return this.host.fail(session, 'illegal_action', 'It’s already running: hop in');
@@ -815,6 +873,23 @@ export class CarLot {
     car.theft = { sessionId: session.id, stage: 'pick', startedAt: now };
     session.send({ type: 'theftStage', carId, stage: 'pick', timeLimitMs: THEFT_MAX_MS.pick });
     this.update(car);
+  }
+
+  /** Take one of the townsfolk's cars, throwing them out if they're still in it. */
+  private onJack(session: Session, car: Car): void {
+    const theirs = this.traffic.drives(car);
+    if (car.driver && !theirs)
+      return this.host.fail(session, 'illegal_action', 'Someone’s driving it');
+    if (theirs) {
+      if (!this.traffic.stopped(car))
+        return this.host.fail(session, 'illegal_action', 'It’s going too fast: get it to stop');
+      this.traffic.forget(car);
+      const at = { x: session.x, z: session.z };
+      this.lobby.broadcast({ type: 'carjacked', carId: car.id, by: session.id, ...at });
+    }
+    car.hotwiredBy = session.id;
+    this.seat(session, car);
+    if (theirs) this.police.crime(session, 'carjack');
   }
 
   private onTheftResult(session: Session, carId: string, ok: boolean): void {
@@ -920,7 +995,8 @@ export class CarLot {
   stow(session: Session): string | null {
     const car = this.drivenBy(session);
     if (!car) return 'You’re not in a car';
-    if (car.kind === 'street') return 'It’s stolen: get it new plates at Chip Customs first';
+    if (car.kind === 'street' || car.kind === 'traffic')
+      return 'It’s stolen: get it new plates at Chip Customs first';
     if (car.kind !== 'owned' || car.ownerId !== session.id) return 'That’s not one of your cars';
     this.raceway.leave(session);
     this.hornOff(car);
@@ -942,7 +1018,8 @@ export class CarLot {
     if (!car || car.theft) return no('Drive a car in first');
     if (Math.hypot(car.x - MOD_SHOP_SPOT.x, car.z - MOD_SHOP_SPOT.z) > MOD_SHOP_REACH)
       return this.host.fail(session, 'too_far', 'Drive into Chip Customs first');
-    if (car.kind !== 'street') return no('This one doesn’t need new plates');
+    if (car.kind !== 'street' && car.kind !== 'traffic')
+      return no('This one doesn’t need new plates');
     if (!account.id) return no('Sign in to keep a car');
     if (account.garage.cars.length >= MAX_GARAGE)
       return no(`You can’t own more than ${MAX_GARAGE} cars: sell one first`);
@@ -966,7 +1043,7 @@ export class CarLot {
     const spot: Pose = { x: car.x, z: car.z, rotY: car.rotY };
     this.remove(car);
     // Something in its spot? It goes back (see tick) as soon as that's gone.
-    if (!this.backHome(car)) this.away.push(car);
+    this.sendHome(car);
     // Any other of theirs that's out goes home, as when they swap cars.
     for (const c of [...this.cars.values()])
       if (c.kind === 'owned' && c.ownerId === session.id) this.remove(c);
@@ -983,7 +1060,7 @@ export class CarLot {
     if (!car || car.theft) return no('Drive a car in first');
     if (Math.hypot(car.x - MOD_SHOP_SPOT.x, car.z - MOD_SHOP_SPOT.z) > MOD_SHOP_REACH)
       return this.host.fail(session, 'too_far', 'Drive into Chip Customs first');
-    if (car.kind === 'street') return no('Get it new plates first');
+    if (car.kind === 'street' || car.kind === 'traffic') return no('Get it new plates first');
     const owned = account.garage.cars.find((c) => car.id === `own-${c.id}`);
     if (!owned || car.kind !== 'owned') return no('They only work on your own cars');
     const done = carWork(owned, work);
@@ -1010,6 +1087,11 @@ export class CarLot {
     this.update(car);
     if (look.color !== owned.color)
       this.police.clear(session.id, 'A fresh coat of paint: the police drove right past');
+  }
+
+  /** A stolen car that's been taken away: a street one goes back in its spot, when there's room. */
+  private sendHome(car: Car): void {
+    if (car.kind === 'street' && !this.backHome(car)) this.away.push(car);
   }
 
   /** Put a street car that was taken away back in its spot, locked, if there's room. */

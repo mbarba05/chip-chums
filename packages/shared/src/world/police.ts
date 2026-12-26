@@ -7,11 +7,12 @@
  */
 import { DRIVE_AREAS } from './cars';
 
-export type Crime = 'theft' | 'alarm' | 'slap' | 'ram' | 'ramPolice' | 'slapPolice';
+export type Crime = 'theft' | 'carjack' | 'alarm' | 'slap' | 'ram' | 'ramPolice' | 'slapPolice';
 
 /** What each crime adds: a hundred to a star. */
 export const CRIME_HEAT: Record<Crime, number> = {
   theft: 100,
+  carjack: 100,
   alarm: 100,
   slap: 50,
   ram: 60,
@@ -20,6 +21,7 @@ export const CRIME_HEAT: Record<Crime, number> = {
 };
 export const CRIME_NEWS: Record<Crime, string> = {
   theft: 'The police saw you take that car!',
+  carjack: 'You threw someone out of their car: they called the police!',
   alarm: 'The police saw you breaking in!',
   slap: 'Someone called the police on you!',
   ram: 'Reckless driving!',

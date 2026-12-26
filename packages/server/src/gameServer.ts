@@ -404,6 +404,7 @@ export class GameServer {
         bests: (track, limit) =>
           this.accounts.store.raceBests(track, limit).map(({ name, ms }) => ({ name, ms })),
       });
+      lot.traffic.on = this.npcsEnabled;
       this.carLots.set(lobby.id, lot);
     }
     return lot;

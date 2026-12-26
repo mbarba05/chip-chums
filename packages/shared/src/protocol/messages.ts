@@ -553,9 +553,10 @@ export interface CarSnapshot extends CarMods {
   /**
    * Parked on the street (anyone can steal it), someone's own car, a guest's car
    * a valet is looking after (ownerId is the valet: only they can drive it), or one that
-   * comes with a job (the mail truck: ownerId is the carrier).
+   * comes with a job (the mail truck: ownerId is the carrier). Or one of the townsfolk's, out
+   * for a drive (its driver is the car's own id, until somebody takes it off them).
    */
-  kind: 'street' | 'owned' | 'valet' | 'work' | 'police';
+  kind: 'street' | 'owned' | 'valet' | 'work' | 'police' | 'traffic';
   /** A police car with its siren going. */
   siren?: boolean;
   /** A valet guest's car: the guest beside it, or waiting at the valet stand for it. */
@@ -806,6 +807,8 @@ export type ServerMessage =
   | { type: 'chuteOpen'; playerId: string; at: ChutePose; crash: ChutePose | null }
   | { type: 'chuteGone'; playerId: string }
   | { type: 'carGone'; carId: string }
+  /** A player threw one of the townsfolk out of their car: they're here, and running. */
+  | { type: 'carjacked'; carId: string; by: string; x: number; z: number }
   /**
    * How wanted you are, and whether the police can see you. `why`: what's just happened.
    * `looking`: they're on their way to an alarm you set off, not knowing it was you.

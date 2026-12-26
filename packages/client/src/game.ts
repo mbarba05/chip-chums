@@ -94,6 +94,7 @@ import { SportsbookPanel, showSportsResults } from './ui/sportsbookPanel';
 import { JobClient } from './jobs/jobClient';
 import { MovingProps } from './jobs/movingProps';
 import { SkyShow } from './world/skyShow';
+import { driverLook } from './world/carFleet';
 import { Townsfolk } from './world/townsfolk';
 import { RaceClient } from './cars/raceClient';
 import { SpeedwayFans } from './world/speedwayFans';
@@ -412,6 +413,17 @@ export class Game {
       toast: (text) => toast(uiEl, text),
       time: () => this.timer.getElapsed(),
       valet: () => game.jobs?.current?.job === 'valet',
+      commotion: (what, at) => {
+        const time = this.timer.getElapsed();
+        if (what === 'horn') this.townsfolk.startle(at, time);
+        else this.townsfolk.scare(at, what === 'crash' ? 13 : 9, time);
+      },
+      thrownOut: (carId, at) => {
+        const time = this.timer.getElapsed();
+        const car = this.cars.fleet.poseOf(carId) ?? { ...at, rotY: 0 };
+        this.townsfolk.thrownOut(driverLook(carId), at, car, time);
+        this.townsfolk.scare(at, 14, time);
+      },
     });
     this.cars.customs.onOpen = () => {
       const shop = this.shopOf('modshop');
@@ -1129,6 +1141,7 @@ export class Game {
       const time = this.timer.getElapsed();
       if (m.target.startsWith('townie-'))
         this.townsfolk.knock(m.target, m.to, time + SLAP_DOWN_MS / 1000);
+      if (this.levelOf(m.by) === 0) this.townsfolk.scare(m.from, 11, time, m.target);
       const rig = this.rigOf(m.target);
       this.rigOf(m.by)?.gesture('slap', time);
       if (!rig) return;
@@ -1154,6 +1167,7 @@ export class Game {
       // Each critter has its own voice, a little higher or lower than the next.
       const p = rig.root.position;
       const level = p.y > STOREY_HEIGHT / 2 ? 1 : 0;
+      if (level === 0) this.townsfolk.answer(p, m.emote, this.timer.getElapsed());
       sound.play(m.emote, {
         at: m.from === this.me ? undefined : { x: p.x, z: p.z, level },
         pitch: 0.85 + (hashOf(m.from) % 40) / 100,
@@ -1321,6 +1335,10 @@ export class Game {
   }
   private lastSlapAt = -Infinity;
   private readonly knockouts = new Knockouts();
+
+  private levelOf(playerId: string): number {
+    return playerId === this.me ? this.player.level : this.remotes.levelOf(playerId);
+  }
 
   private rigOf(playerId: string): CharacterRig | undefined {
     if (playerId === this.me) return this.player.rig;
@@ -1778,6 +1796,8 @@ export class Game {
         return pose ? [{ id, x: pose.x, z: pose.z }] : [];
       }),
     );
+    if (inLobby && !this.cars.isDriving && !this.air.busy && this.player.level === 0)
+      this.townsfolk.meet(this.player, this.cars.stars, this.sky.light.night > 0.5, time);
     for (const id of this.townsfolk.downIds()) {
       const rig = this.townsfolk.find(id)?.rig;
       if (rig) this.knockouts.apply(id, rig, time);

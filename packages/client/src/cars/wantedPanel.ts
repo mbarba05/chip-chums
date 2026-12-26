@@ -21,6 +21,11 @@ export class WantedPanel {
     parent.append(this.stars, this.busted);
   }
 
+  /** How many stars you've got. */
+  get level(): number {
+    return this.shown;
+  }
+
   onWanted(m: Extract<ServerMessage, { type: 'wanted' }>): void {
     if (m.stars > this.shown) sound.play('alert');
     this.show(m.stars, m.seen);
