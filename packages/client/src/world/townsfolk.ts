@@ -15,6 +15,7 @@ import {
 import * as THREE from 'three';
 import { showBubble } from '../characters/bubble';
 import { buildCharacter, type CharacterRig } from '../characters/character';
+import { finish } from '../style/finish';
 import { addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 
 /** Townsfolk further than this from the camera aren't drawn (the fog hides them anyway). */
@@ -28,6 +29,7 @@ interface Townie {
   p: Pedestrian;
   rig: CharacterRig;
   paper: THREE.Object3D;
+  umbrella: THREE.Object3D;
   activity: PedestrianActivity | null;
   /** Hopping out of a car's way: which way, and when it started. */
   dodge: { x: number; z: number; at: number } | null;
@@ -78,6 +80,25 @@ function buildPaper(): THREE.Group {
   return g;
 }
 
+const UMBRELLAS = ['#e8414b', '#3cc6c0', '#ffc83d', '#7b4bd1', '#ff5fb0', '#4b8bff'];
+/** An umbrella, held up over the head. */
+function buildUmbrella(color: string): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'umbrella';
+  const pole = finish(toon('#4a3a55'), 'gloss');
+  addMesh(g, new THREE.CylinderGeometry(0.03, 0.03, 1.9, 6), pole, { y: 1.95 });
+  const top = addMesh(
+    g,
+    new THREE.SphereGeometry(1.15, 8, 3, 0, Math.PI * 2, 0, Math.PI * 0.36),
+    finish(toon(color, { side: THREE.DoubleSide }), 'cloth'),
+    { y: 1.85 },
+  );
+  top.castShadow = true;
+  g.position.set(-0.5, 0, 0.25);
+  g.visible = false;
+  return g;
+}
+
 export class Townsfolk {
   private readonly folk: Townie[] = [];
   private readonly lastCars = new Map<string, { x: number; z: number }>();
@@ -97,9 +118,14 @@ export class Townsfolk {
       paper.visible = false;
       rig.head.add(paper);
       scene.add(rig.root);
-      this.folk.push({ p, rig, paper, activity: null, dodge: null, knocked: null });
+      const umbrella = buildUmbrella(UMBRELLAS[this.folk.length % UMBRELLAS.length]!);
+      rig.root.add(umbrella);
+      this.folk.push({ p, rig, paper, umbrella, activity: null, dodge: null, knocked: null });
     }
   }
+
+  /** How hard it's raining, 0 to 1: they've umbrellas. */
+  rain = 0;
 
   /** Further than usual from up in an aircraft: this many times. */
   farther = 1;
@@ -151,6 +177,8 @@ export class Townsfolk {
       }
       const near = Math.hypot(pose.x - camera.x, pose.z - camera.z) < SHOW_WITHIN * this.farther;
       root.visible = near && pose.activity !== 'inside';
+      // (Some put theirs up sooner than others.)
+      t.umbrella.visible = this.rain > 0.12 + (t.p.id.length % 3) * 0.1;
       if (!root.visible) {
         t.dodge = null;
         continue;
@@ -192,6 +220,7 @@ export class Townsfolk {
     const t = this.folk.find((f) => f.p.id === id);
     if (!t) return undefined;
     t.knocked = { ...to, until };
+    t.umbrella.visible = false;
     t.dodge = null;
     t.rig.root.visible = true;
     if (t.activity === 'read') t.rig.setSitting(false);

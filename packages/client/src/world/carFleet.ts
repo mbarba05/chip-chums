@@ -689,6 +689,9 @@ export class CarFleet {
     return out;
   }
 
+  /** How brightly everyone's lights shine: 1 by day, more after dark. */
+  lampGlow = 1;
+
   /** Police cars whose officer's out on foot: nobody at the wheel. */
   setOfficersOut(ids: Set<string>): void {
     for (const [id, e] of this.cars) {
@@ -797,6 +800,8 @@ export class CarFleet {
       e.parts.lights[1]!.color.set(
         flashing ? '#ff2020' : time < e.alarmUntil ? '#401010' : '#ff5050',
       );
+      // (Only cars with somebody in them have their lights on.)
+      if (e.snap.driver) for (const l of e.parts.lights) l.color.multiplyScalar(this.lampGlow);
     }
   }
 }

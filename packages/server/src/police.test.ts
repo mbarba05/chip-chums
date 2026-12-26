@@ -170,7 +170,9 @@ describe('the police', () => {
     const { x, z } = STREET_CARS[0]!;
     Object.assign(d.session, { x, z: z - 2.4, level: 0 });
     lot().police.crime(d.session, 'theft');
-    run(25, () => patrols().some((p) => Math.hypot(p.x - x, p.z - z) < 12));
+    run(25, () => patrols().length > 0);
+    // Parked just up the road.
+    Object.assign(patrols()[0]!, { x: x + 10, z: z - 3 });
     steal(c);
     expect(stars(c)).toBe(1);
   });

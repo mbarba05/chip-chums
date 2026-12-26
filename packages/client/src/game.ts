@@ -93,6 +93,7 @@ import { JobsPanel } from './ui/jobsPanel';
 import { SportsbookPanel, showSportsResults } from './ui/sportsbookPanel';
 import { JobClient } from './jobs/jobClient';
 import { MovingProps } from './jobs/movingProps';
+import { SkyShow } from './world/skyShow';
 import { Townsfolk } from './world/townsfolk';
 import { RaceClient } from './cars/raceClient';
 import { SpeedwayFans } from './world/speedwayFans';
@@ -229,6 +230,7 @@ export class Game {
   private readonly drinkHud: DrinkHud;
   private readonly drunkPass: DrunkPass;
   /** The realistic look being tried out on the casino's block (G switches it). */
+  private readonly sky: SkyShow;
   private readonly real: RealLook;
   private effectSetting: EffectSetting = loadEffectSetting();
   /** Was the player at the cashier last frame (so the attendant waves once per visit)? */
@@ -320,7 +322,8 @@ export class Game {
     this.scene.add(this.casino.root);
     this.visibility = new Visibility(this.scene, casinoRooms(CASINO_FLOOR));
     // Before the fader, so the new look's walls fade too.
-    this.real = new RealLook(this.renderer, this.scene, this.camera, this.casino);
+    this.sky = new SkyShow(this.scene, uiEl, this.casino.outside!.heavens);
+    this.real = new RealLook(this.renderer, this.scene, this.camera, this.casino, this.sky);
     for (const piece of this.casino.outside?.fadeables ?? []) this.fader.add(piece);
     this.real.start();
 
@@ -1089,6 +1092,7 @@ export class Game {
       this.player.rig.root.visible = true;
     });
     conn.on('rangeFired', (m) => this.range.heard(m.lane));
+    conn.on('sky', ({ shift, weather }) => (this.sky.setting = { shift, weather }));
     conn.on('modMenu', (m) => this.modPanel.set(m));
     conn.on('modMoved', (m) => {
       this.player.teleport(m.x, m.z, m.rotY, m.level);
@@ -1762,6 +1766,7 @@ export class Game {
     this.clearTheAir();
     this.cars.update(performance.now(), time, dt);
     this.air.update(performance.now(), time, dt);
+    this.townsfolk.rain = this.sky.weather.rain;
     this.townsfolk.update(
       // The server's clock, so everyone (and the server, for slaps) sees each one in one spot.
       this.clock.now() / 1000,
@@ -1796,6 +1801,15 @@ export class Game {
     this.races.setReal(this.real.on);
     this.homes.update(time, this.camera.position, this.real.on);
     const outside = underTheSky(focus) || this.onRoof || this.air.height > 9;
+    this.sky.update(this.clock.now(), dt, time, this.camera.position, {
+      out: outside,
+      aloft: this.lookout > 1,
+      inLobby,
+      lowDetail: this.real.chosen === 'low',
+    });
+    const mine = this.cars.drivingPose();
+    this.real.headlights = mine && { ...mine, y: this.cars.fleet.heightOf(mine.carId) };
+    this.cars.fleet.lampGlow = this.real.on ? 1 + 2.5 * this.sky.light.lamps : 1;
     this.real.update(dt, outside, this.camera.position, focus);
     this.casino.followShadow(focus);
     this.casino.update(time, dt);
@@ -1936,21 +1950,24 @@ export class Game {
     const ground = this.groundHaze.get(fog) ?? { near: fog.near, far: fog.far };
     this.groundHaze.set(fog, ground);
     const clear = clearAir(this.lookout);
-    Object.assign(fog, haze(ground.near, ground.far, clear));
+    // (Rain and fog bring it in closer.)
+    const closer = THREE.MathUtils.lerp(
+      1,
+      this.sky.light.clear,
+      underTheSky(this.player.focus) ? 1 : 0,
+    );
+    Object.assign(fog, haze(ground.near * closer, ground.far * (0.35 + 0.65 * closer), clear));
     this.cars.fleet.farther = 1 + clear * 2;
     this.fans.farther = 1 + clear * 2;
     this.townsfolk.farther = 1 + clear * 4;
-    // The city round the horizon (each look has its own).
+    // The city round the horizon.
     const dip = horizonDip(this.camera.position.y, fog.far, clear, CITY_RADIUS);
-    this.real.cityDip = dip;
-    this.oldCity ??= this.scene.getObjectByName('sky')?.getObjectByName('city');
-    if (this.oldCity) this.oldCity.position.y = -dip;
+    this.sky.heavens.dip = dip;
     const far = Math.max(200, clear ? fog.far + 40 : 0);
     if (Math.abs(this.camera.far - far) < 0.5) return;
     this.camera.far = far;
     this.camera.updateProjectionMatrix();
   }
-  private oldCity: THREE.Object3D | undefined;
   private readonly visibility: Visibility;
   private readonly groundHaze = new WeakMap<THREE.Fog, FogRange>();
 

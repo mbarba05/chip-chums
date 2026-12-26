@@ -20,6 +20,7 @@ import {
   type HomeListing,
   type HomeView,
 } from '../world/homes';
+import { WEATHERS, type SkySetting } from '../world/sky';
 import { MOD_MAX_GRANT, MOD_PLACE_IDS } from '../world/mod';
 import { SCRATCH_TICKET_IDS, type ScratchTicketId } from '../core/lottery';
 import { DRINK_IDS, type DrinkId, type DrinkStatus } from '../core/bar';
@@ -450,6 +451,12 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
       }),
       z.object({ op: z.literal('fixMe') }),
       z.object({ op: z.literal('restJobs') }),
+      z.object({
+        op: z.literal('sky'),
+        hour: z.number().min(0).lt(24).optional(),
+        /** 'auto': whatever it would be. */
+        weather: z.enum([...WEATHERS, 'auto']).optional(),
+      }),
     ]),
   }),
   /** Buy a new fur color at the salon, or an outfit at the clothing store. */
@@ -865,6 +872,8 @@ export type ServerMessage =
     }
   /** You're a mod: super speed and no damage, on or off. Never sent to anyone else. */
   | { type: 'modMenu'; speed: boolean; sturdy: boolean }
+  /** A mod's changed the time or the weather here (see sky.ts: the clock says the rest). */
+  | ({ type: 'sky' } & SkySetting)
   /** The mod menu put you here. */
   | { type: 'modMoved'; x: number; z: number; rotY: number; level: number }
   | { type: 'pong'; t: number; serverTime: number };

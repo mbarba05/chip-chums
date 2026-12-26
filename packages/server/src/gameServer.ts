@@ -47,6 +47,7 @@ import {
   type ErrorCode,
   pedestrians,
   pedestrianPose,
+  shiftTo,
 } from '@chip-chums/shared';
 import type { PlayerAccount } from './accounts/account';
 import { AccountService } from './accounts/service';
@@ -175,6 +176,15 @@ export class GameServer {
       rested: (session) => {
         const lobby = this.lobbyOf(session);
         if (lobby) this.carsFor(lobby).jobs.clearRests(session);
+      },
+      sky: (session, { hour, weather }) => {
+        const lobby = this.lobbyOf(session);
+        if (!lobby) return;
+        lobby.sky = {
+          shift: hour === undefined ? lobby.sky.shift : shiftTo(this.now(), hour),
+          weather: weather === undefined ? lobby.sky.weather : weather === 'auto' ? null : weather,
+        };
+        lobby.broadcast({ type: 'sky', ...lobby.sky });
       },
     });
     this.lastSaveAt = this.now();
@@ -1311,6 +1321,7 @@ export class GameServer {
     for (const table of lobby.tables.values()) {
       session.send({ type: 'tableState', tableId: table.id, ...table.viewFor(session.id) });
     }
+    session.send({ type: 'sky', ...lobby.sky });
     this.carsFor(lobby).join(session);
     this.airfieldFor(lobby).join(session);
     this.homesFor(lobby).join(session);

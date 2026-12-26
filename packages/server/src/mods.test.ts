@@ -5,6 +5,7 @@ import {
   MOD_PLACES,
   MOD_PLACE_IDS,
   MOD_SPEED,
+  hourAt,
   isWalkable,
   CASINO_FLOOR,
 } from '@chip-chums/shared';
@@ -41,6 +42,7 @@ describe('the mod menu', () => {
       { op: 'switch', speed: true, sturdy: true },
       { op: 'fixMe' },
       { op: 'restJobs' },
+      { op: 'sky', hour: 3, weather: 'storm' },
     ]) {
       a.clear();
       mod(a, command);
@@ -48,6 +50,22 @@ describe('the mod menu', () => {
     }
     expect(a.session).toMatchObject({ chips, cash, x, z, modSpeed: false, modSturdy: false });
     expect(a.received('modMenu')).toEqual([]);
+  });
+
+  it('changes the time and weather for the whole lobby, and whoever joins later', () => {
+    const a = player('Ann', true);
+    const b = player('Bob', false);
+    expect(b.last('sky')).toMatchObject({ shift: 0, weather: null });
+    mod(a, { op: 'sky', hour: 22 });
+    mod(a, { op: 'sky', weather: 'storm' });
+    const { shift, weather } = b.last('sky')!;
+    expect(hourAt(time, { shift, weather })).toBeCloseTo(22);
+    expect(weather).toBe('storm');
+    expect(player('Cat', false).last('sky')).toMatchObject({ shift, weather });
+    mod(a, { op: 'sky', weather: 'auto' });
+    expect(b.last('sky')).toMatchObject({ shift, weather: null });
+    mod(a, { op: 'sky', hour: 24 });
+    expect(a.last('error')?.code).toBe('bad_message');
   });
 
   it('goes by account, not by name', () => {

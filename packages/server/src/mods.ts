@@ -39,6 +39,8 @@ export interface ModHost {
   status(session: Session): void;
   /** Every job open to them again. */
   rested(session: Session): void;
+  /** Change the time or the weather, for everyone in the lobby. */
+  sky(session: Session, to: Pick<Extract<ModCommand, { op: 'sky' }>, 'hour' | 'weather'>): void;
 }
 
 /** On a house's doorstep, facing the door. */
@@ -93,6 +95,8 @@ export class ModTools {
         return host.status(session);
       case 'restJobs':
         return host.rested(session);
+      case 'sky':
+        return host.sky(session, c);
     }
   }
 

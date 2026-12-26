@@ -473,6 +473,44 @@ class SoundEngine {
     this.siren = null;
   }
 
+  private rainfall: { filter: BiquadFilterNode; gain: GainNode } | null = null;
+  /** Rain, 0 (none) to 1: a hiss out in it, a dull patter on the roof indoors. */
+  setRain(much: number, out: boolean): void {
+    const ctx = this.ctx;
+    if (!ctx || (!this.rainfall && much < 0.02)) return;
+    if (!this.rainfall) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noise;
+      src.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      src.connect(filter).connect(gain).connect(this.ambience);
+      src.start();
+      this.rainfall = { filter, gain };
+    }
+    const now = ctx.currentTime;
+    this.rainfall.gain.gain.setTargetAtTime(much * (out ? 0.16 : 0.07), now, 0.4);
+    this.rainfall.filter.frequency.setTargetAtTime(out ? 5200 : 500, now, 0.3);
+  }
+
+  /** Thunder from `far` meters off: a crack if it's near, a long low rumble if it isn't. */
+  thunder(far: number, out: boolean): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const near = Math.max(0, 1 - far / 1500);
+    const loud = (0.35 + 0.65 * near) * (out ? 1 : 0.45);
+    const t = ctx.currentTime;
+    if (near > 0.5 && out) this.hiss(this.ambience, t, 0.35, 'lowpass', 2400, 0.7, 0.5 * near);
+    for (const [after, dur, peak] of [
+      [0, 1.4, 0.9],
+      [0.5, 1.8, 0.6],
+      [1.3, 2, 0.35],
+    ] as const)
+      this.hiss(this.ambience, t + after, dur, 'lowpass', 90 + 160 * near, 0.6, peak * loud);
+  }
+
   // ------------------------------------------------------------ setup
 
   private start(): void {

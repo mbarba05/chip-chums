@@ -3161,6 +3161,26 @@ body:has(.flight-hud:not([hidden])) .toast {
   transform: scale(1.03);
 }
 
+/* The time and the weather, over the minimap. */
+.sky-clock {
+  position: fixed;
+  right: 16px;
+  bottom: 236px;
+  width: 212px;
+  text-align: center;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 800;
+  text-shadow:
+    0 1px 3px rgba(8, 4, 18, 0.9),
+    0 0 8px rgba(8, 4, 18, 0.7);
+  pointer-events: none;
+}
+
+.sky-clock[hidden] {
+  display: none;
+}
+
 /* Where you are (or how far the pin is), on the rim at the foot of the minimap. */
 .minimap-tag {
   position: absolute;
