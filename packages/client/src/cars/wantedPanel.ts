@@ -24,7 +24,7 @@ export class WantedPanel {
   onWanted(m: Extract<ServerMessage, { type: 'wanted' }>): void {
     if (m.stars > this.shown) sound.play('alert');
     this.show(m.stars, m.seen);
-    if (m.why) this.toast(`${m.stars ? '🚨' : '😮‍💨'} ${m.why}`);
+    if (m.why) this.toast(`${m.looking ? '👀' : m.stars ? '🚨' : '😮‍💨'} ${m.why}`);
   }
 
   onBusted(m: Extract<ServerMessage, { type: 'busted' }>): void {

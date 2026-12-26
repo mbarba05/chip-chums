@@ -526,6 +526,15 @@ export interface AircraftView extends AirMove {
   hirer: string | null;
 }
 
+/** A police officer on foot. */
+export interface OfficerSnapshot {
+  id: string;
+  x: number;
+  z: number;
+  rotY: number;
+  doing: 'chase' | 'grab' | 'look' | 'back' | 'down';
+}
+
 /** A car in the lobby, as everyone sees it. */
 export interface CarSnapshot extends CarMods {
   id: string;
@@ -790,8 +799,13 @@ export type ServerMessage =
   | { type: 'chuteOpen'; playerId: string; at: ChutePose; crash: ChutePose | null }
   | { type: 'chuteGone'; playerId: string }
   | { type: 'carGone'; carId: string }
-  /** How wanted you are, and whether the police can see you. `why`: what's just happened. */
-  | { type: 'wanted'; stars: number; seen: boolean; why?: string }
+  /**
+   * How wanted you are, and whether the police can see you. `why`: what's just happened.
+   * `looking`: they're on their way to an alarm you set off, not knowing it was you.
+   */
+  | { type: 'wanted'; stars: number; seen: boolean; why?: string; looking?: boolean }
+  /** Every police officer out of their car (each known by the car's id). Empty: none now. */
+  | { type: 'officers'; officers: OfficerSnapshot[] }
   /** The police got you: what it cost, and whether they took the car. */
   | { type: 'busted'; stars: number; fine: number; impounded: boolean }
   | { type: 'carMoves'; cars: Array<{ id: string; x: number; z: number; rotY: number }> }

@@ -172,6 +172,14 @@ export class CarLot {
       remove: (car) => this.remove(car),
       changed: (car) => this.update(car),
       arrest: (session, fine) => this.arrest(session, fine),
+      ram: (by, car, turn) => {
+        const t = host.now();
+        if (t - (car.spunAt ?? -Infinity) < (SPIN_SECONDS + SPIN_SAFE_SECONDS) * 1000) return false;
+        car.spunAt = t;
+        lobby.broadcast({ type: 'spunOut', carId: car.id, turn });
+        lobby.broadcast({ type: 'carCrashed', carId: by.id });
+        return true;
+      },
     });
     this.jobs = new JobCenter(lobby, this, host);
     const now = host.now();
@@ -836,7 +844,8 @@ export class CarLot {
     if (car.driver === session.id || this.busy(session) || session.lobbyId !== this.lobby.id)
       this.update(car);
     else this.seat(session, car);
-    this.police.crime(session, 'theft');
+    // (A clean job: nobody's the wiser, unless the police were watching.)
+    this.police.theft(session);
   }
 
   private alarm(car: Car, thief: Session | undefined): void {
@@ -846,7 +855,7 @@ export class CarLot {
     if (thief) this.cooldowns.set(`${thief.id}:${car.id}`, this.host.now() + ALARM_COOLDOWN_MS);
     this.lobby.broadcast({ type: 'carAlarm', carId: car.id });
     this.update(car);
-    if (thief) this.police.crime(thief, 'alarm');
+    if (thief) this.police.alarm(thief, car);
   }
 
   // ---------------------------------------------------------------- the dealership

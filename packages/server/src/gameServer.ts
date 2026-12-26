@@ -852,6 +852,13 @@ export class GameServer {
     if (session.asleep(now) || now < session.knockedUntil) return;
     if (now - session.lastSlapAt < SLAP_COOLDOWN_MS) return;
     if (targetId.startsWith('townie-')) return this.slapTownie(session, lobby, targetId, now);
+    if (targetId.startsWith('police-')) {
+      const reach = SLAP_THROW * slapThrowScale(this.body.strength(session));
+      if (!this.carsFor(lobby).police.slapped(session, targetId, reach))
+        return this.fail(session, 'too_far', 'Get closer');
+      session.lastSlapAt = now;
+      return;
+    }
     const target = lobby.members.get(targetId);
     if (!target || target === session)
       return this.fail(session, 'illegal_action', 'Nobody there to slap');

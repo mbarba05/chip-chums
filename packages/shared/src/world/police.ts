@@ -1,11 +1,13 @@
 /**
  * Being wanted: breaking the law around town earns you stars, and stars bring police cars.
- * Get out of their sight for long enough and they give up; let one pull up beside you while
- * you're stopped and you're busted. The server decides all of it (see the server's police.ts).
+ * A quiet car theft goes unnoticed; a car alarm brings a police car to see what happened, but
+ * they don't know it was you unless they find you hanging about (or saw you do it).
+ * Get out of their sight for long enough and they give up. Stop, or go on foot, and an officer
+ * gets out and runs at you: let them get hold of you and you're busted. The server decides all of it (see the server's police.ts).
  */
 import { DRIVE_AREAS } from './cars';
 
-export type Crime = 'theft' | 'alarm' | 'slap' | 'ram' | 'ramPolice';
+export type Crime = 'theft' | 'alarm' | 'slap' | 'ram' | 'ramPolice' | 'slapPolice';
 
 /** What each crime adds: a hundred to a star. */
 export const CRIME_HEAT: Record<Crime, number> = {
@@ -14,13 +16,15 @@ export const CRIME_HEAT: Record<Crime, number> = {
   slap: 50,
   ram: 60,
   ramPolice: 70,
+  slapPolice: 100,
 };
 export const CRIME_NEWS: Record<Crime, string> = {
-  theft: 'Someone reported that car stolen!',
-  alarm: 'That alarm woke up the police!',
+  theft: 'The police saw you take that car!',
+  alarm: 'The police saw you breaking in!',
   slap: 'Someone called the police on you!',
   ram: 'Reckless driving!',
   ramPolice: 'You rammed a police car!',
+  slapPolice: 'You slapped a police officer!',
 };
 export const MAX_STARS = 5;
 export const HEAT_PER_STAR = 100;
@@ -38,10 +42,26 @@ export const POLICE_NEAR = 16;
 /** How long you must keep out of sight to lose them (ms). */
 export const loseAfter = (stars: number): number => 12_000 + stars * 3000;
 
-/** A police car this close (m), and you going slower than this (m/s): this long and you're busted. */
-export const BUST_REACH = 7;
+/** An alarm's gone off: this long before a police car sets out (ms). */
+export const CALL_MS = 5000;
+/** It has a look round for this long once it's there (ms), then puts it down to nothing. */
+export const LOOK_MS = 9000;
+/** Whoever did it, still this near the car (m) and in plain view for this long (ms), is caught out. */
+export const SUSPECT_REACH = 28;
+export const SUSPECT_MS = 1500;
+
+/** An officer runs this fast (m/s), by stars: quicker than a walk, but not than a good sprint. */
+export const OFFICER_SPEED = [6.5, 7, 7.4, 7.8, 8.2, 8.6] as const;
+/** On foot, they've to keep this near you (m) for this long (ms) to bust you. */
+export const GRAB_REACH = 1.6;
+export const GRAB_MS = 800;
+/** In a car going slower than this (m/s), they've to be this near its body (m) to drag you out. */
 export const BUST_SPEED = 3;
-export const BUST_MS = 2200;
+export const DOOR_REACH = 1.1;
+export const DRAG_OUT_MS = 1100;
+/** From this many stars they'll ram you into a spin, but not again for this long (ms). */
+export const RAM_STARS = 2;
+export const RAM_AGAIN_MS = 8000;
 /** What it costs you, for each star (or all you've got, if that's less). */
 export const FINE_PER_STAR = 100;
 

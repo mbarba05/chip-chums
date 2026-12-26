@@ -160,7 +160,7 @@ function addPolice(root: THREE.Group, W: number, L: number, height: number, top:
 }
 
 /** The officer at the wheel: the same few faces, by the car. */
-function officer(id: string): Avatar {
+export function officerLook(id: string): Avatar {
   const { species, fur } = lookFor(createRng(id).next);
   return { species, fur, outfit: '#1b2a5c', top: 'polo', hat: 'cap', hatColor: '#1b2a5c' };
 }
@@ -197,6 +197,7 @@ function flashSiren(root: THREE.Object3D, time: number, on: boolean): void {
 /** Sit a critter at a car's wheel, for good. */
 function driverAt(parts: CarParts, look: Avatar): void {
   const rig = buildCharacter(look);
+  rig.root.name = 'at-the-wheel';
   rig.setSitting(true, 0);
   if (parts.seat) rig.root.position.copy(parts.seat);
   rig.root.scale.setScalar(parts.seatScale);
@@ -555,7 +556,7 @@ export class CarFleet {
       this.cars.set(snap.id, e);
       this.group.add(parts.root);
       if (this.real) this.dress(e);
-      if (snap.kind === 'police') driverAt(parts, officer(snap.id));
+      if (snap.kind === 'police') driverAt(parts, officerLook(snap.id));
       parts.root.position.set(snap.x, 0, snap.z);
       parts.root.rotation.y = snap.rotY;
     } else if (snap.x !== e.snap.x || snap.z !== e.snap.z || snap.rotY !== e.snap.rotY) {
@@ -686,6 +687,15 @@ export class CarFleet {
       });
     }
     return out;
+  }
+
+  /** Police cars whose officer's out on foot: nobody at the wheel. */
+  setOfficersOut(ids: Set<string>): void {
+    for (const [id, e] of this.cars) {
+      if (e.snap.kind !== 'police') continue;
+      const driver = e.parts.root.getObjectByName('at-the-wheel');
+      if (driver) driver.visible = !ids.has(id);
+    }
   }
 
   /** Police cars with their sirens on, for the sound of them and the map. */

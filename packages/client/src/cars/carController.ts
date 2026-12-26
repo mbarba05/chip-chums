@@ -43,6 +43,7 @@ import type { OrbitCamera } from '../engine/orbitCamera';
 import type { Connection } from '../net/connection';
 import type { RemotePlayers } from '../net/remotePlayers';
 import type { PlayerController } from '../player/playerController';
+import { Officers } from './officers';
 import { WantedPanel } from './wantedPanel';
 import { DealershipPanel } from '../ui/dealershipPanel';
 import { HeistPanel } from '../ui/heist';
@@ -91,6 +92,8 @@ export class CarController {
   readonly dealer: DealershipPanel;
   readonly customs: ModShopPanel;
   private readonly wanted: WantedPanel;
+  /** Police officers on foot. */
+  readonly officers: Officers;
   garage: Garage = emptyGarage();
   /** `wiring`: in the driver's seat, hot-wiring it (it won't go yet). */
   private driving: { carId: string; pose: CarPose; wiring: boolean } | null = null;
@@ -116,6 +119,7 @@ export class CarController {
   ) {
     this.fleet = new CarFleet(scene);
     this.smoke = new Smoke(scene);
+    this.officers = new Officers(scene);
     this.guests = new ValetGuests(scene);
     this.heist = new HeistPanel(ui, (carId, ok) => host.send({ type: 'theftResult', carId, ok }));
     this.wanted = new WantedPanel(ui, (text) => host.toast(text));
@@ -211,6 +215,10 @@ export class CarController {
       if (this.driving?.carId !== m.carId) this.crashed(m.carId, 1);
     });
     conn.on('wanted', (m) => this.wanted.onWanted(m));
+    conn.on('officers', (m) => {
+      this.officers.set(m.officers, performance.now());
+      this.fleet.setOfficersOut(new Set(m.officers.map((o) => o.id)));
+    });
     conn.on('busted', (m) => this.wanted.onBusted(m));
     conn.on('honk', (m) => {
       this.horns.get(m.carId)?.();
@@ -243,6 +251,7 @@ export class CarController {
   reset(): void {
     this.stopDriving();
     this.wanted.reset();
+    this.officers.clear();
     sound.setSiren([]);
     this.fleet.clear();
     this.heist.close();
@@ -657,6 +666,7 @@ export class CarController {
   update(nowMs: number, time: number, dt: number): void {
     this.fleet.update(nowMs, time, dt);
     this.smoke.update(dt);
+    this.officers.update(nowMs, time);
     this.guests.update(this.fleet, time);
     this.seatDrivers();
   }

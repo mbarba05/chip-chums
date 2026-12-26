@@ -1299,10 +1299,12 @@ export class Game {
     const player = this.remotes.nearestStanding(p.x, p.z, p.level, SLAP_REACH);
     const townie = p.level === 0 ? this.townsfolk.nearest(p.x, p.z, SLAP_REACH) : null;
     const playerAt = player && this.remotes.rig(player.id)?.root.position;
+    const officer = p.level === 0 ? this.cars.officers.nearest(p.x, p.z, SLAP_REACH) : null;
     const who =
-      townie && (!playerAt || townie.d < Math.hypot(playerAt.x - p.x, playerAt.z - p.z))
+      officer ??
+      (townie && (!playerAt || townie.d < Math.hypot(playerAt.x - p.x, playerAt.z - p.z))
         ? townie
-        : player;
+        : player);
     if (who) {
       // Face them, then swing (the crack comes when the server says it landed).
       const them = this.rigOf(who.id)?.root.position;
@@ -1318,7 +1320,11 @@ export class Game {
 
   private rigOf(playerId: string): CharacterRig | undefined {
     if (playerId === this.me) return this.player.rig;
-    return this.remotes.rig(playerId) ?? this.townsfolk.find(playerId)?.rig;
+    return (
+      this.remotes.rig(playerId) ??
+      this.townsfolk.find(playerId)?.rig ??
+      this.cars.officers.rig(playerId)
+    );
   }
 
   private updatePlayerCount(): void {
@@ -1769,6 +1775,10 @@ export class Game {
     );
     for (const id of this.townsfolk.downIds()) {
       const rig = this.townsfolk.find(id)?.rig;
+      if (rig) this.knockouts.apply(id, rig, time);
+    }
+    for (const id of this.cars.officers.downIds()) {
+      const rig = this.cars.officers.rig(id);
       if (rig) this.knockouts.apply(id, rig, time);
     }
     if (inLobby && this.input.wasPressed('KeyG')) {
