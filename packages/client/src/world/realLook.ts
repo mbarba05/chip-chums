@@ -473,7 +473,9 @@ export class RealLook {
       composer.setSize(size.x, size.y);
     }
     // Indoors only neon and lamps glow, not whoever's sitting under one.
-    if (this.glow) this.glow.threshold = THREE.MathUtils.lerp(1.7, 1, this.outdoors);
+    // Nor, by day, everything white in the sun: signs and road paint would be a blur.
+    const open = THREE.MathUtils.lerp(2.6, 1, this.sky.light.lamps);
+    if (this.glow) this.glow.threshold = THREE.MathUtils.lerp(1.7, open, this.outdoors);
     composer.renderToScreen = toScreen;
     composer.render();
   }

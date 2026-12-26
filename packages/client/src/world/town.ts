@@ -239,7 +239,8 @@ function addPaintball(g: THREE.Group): void {
     });
   });
   const board = canvasTexture(512, 256, (c, cw, ch) => {
-    c.fillStyle = '#ffffff';
+    // (Not pure white: it faces the sun.)
+    c.fillStyle = '#d8d0e4';
     c.fillRect(0, 0, cw, ch);
     c.fillStyle = '#2a1f3d';
     c.textAlign = 'center';
