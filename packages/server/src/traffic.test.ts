@@ -76,7 +76,8 @@ function oneComing(): Car {
 const inFront = (car: Car, by: number) => ({ x: car.x + Math.sin(car.rotY) * by, z: car.z });
 
 describe('traffic', () => {
-  it('comes by, keeping to the road and out of each other', () => {
+  // (Four minutes of traffic: slow going on GitHub's machines.)
+  it('comes by, keeping to the road and out of each other', { timeout: 30_000 }, () => {
     const passed = new Set<string>();
     let most = 0;
     const bad: string[] = [];
