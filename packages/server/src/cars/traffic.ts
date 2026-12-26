@@ -166,6 +166,16 @@ export class Traffic {
     d.honkAt = d.shakenUntil - SHAKEN_MS / 2;
   }
 
+  /** Run into, though not hard enough to spin: they stop, and say so. */
+  shaken(car: Car): void {
+    const d = this.drivers.find((o) => o.car === car);
+    if (!d || d.spin) return;
+    const now = this.host.now();
+    d.speed = 0;
+    d.shakenUntil = now + SHAKEN_MS;
+    d.honkAt = now + 300;
+  }
+
   tick(now: number): void {
     const dt = Math.min(0.2, Math.max(0, (now - this.last) / 1000));
     this.last = now;

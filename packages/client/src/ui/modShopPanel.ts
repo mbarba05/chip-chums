@@ -8,6 +8,7 @@ import {
   GLOWS,
   GLOW_IDS,
   PAINTS,
+  REPAIR_PRICE,
   RIMS,
   RIM_IDS,
   TUNES,
@@ -70,16 +71,35 @@ export class ModShopPanel {
     this.speech.textContent = `🦝 “${line}”`;
   }
 
-  show(car: OwnedCar, cash: number): void {
+  /** It's been in the wars. */
+  private bashed = false;
+
+  /** Its dents are out. */
+  mended(): void {
+    if (!this.open || !this.bashed) return;
+    this.bashed = false;
+    delete this.work.fix;
+    if (this.asked) {
+      this.asked = false;
+      this.say('There. Like it never happened. Mind the lamp posts.');
+      this.onDone();
+    }
+    this.render();
+  }
+
+  show(car: OwnedCar, cash: number, bashed = false): void {
+    this.bashed = bashed;
     this.car = car;
     this.cash = cash;
     this.work = {};
     this.asked = false;
     this.el.hidden = false;
     this.say(
-      car.tune === 3
-        ? 'Back again? There’s no more engine to give her. Paint, though…'
-        : `Nice ${CAR_MODELS[car.model].name}. Try anything you like. Looking’s free.`,
+      bashed
+        ? 'Ouch. What did you hit? No, don’t tell me. I can hammer that out.'
+        : car.tune === 3
+          ? 'Back again? There’s no more engine to give her. Paint, though…'
+          : `Nice ${CAR_MODELS[car.model].name}. Try anything you like. Looking’s free.`,
     );
     this.onOpen();
     this.render();
@@ -127,8 +147,9 @@ export class ModShopPanel {
     if (!car) return;
     const done = carWork(car, this.work) ?? { look: car, price: 0 };
     const { look, price } = done;
-    const changed = !sameLook(car, look);
-    this.tryOn(changed ? look : null);
+    const restyled = !sameLook(car, look);
+    const changed = restyled || !!this.work.fix;
+    this.tryOn(restyled ? look : null);
 
     const swatch = (
       background: string,
@@ -169,7 +190,27 @@ export class ModShopPanel {
     const had = car.tune ?? 0;
     const tune = look.tune ?? 0;
     const speed = (l: CarLook) => tunedModel({ model: car.model, ...l }).maxSpeed;
+    const { fix } = this.work;
+    const dents = this.bashed
+      ? [
+          row(
+            '🔨 Dents',
+            'New paint gets them out too',
+            0,
+            h(
+              'button',
+              {
+                className: `btn small modshop-tune${fix ? ' picked' : ''}`,
+                onclick: () => this.pick({ fix: fix ? undefined : true }),
+              },
+              h('span', {}, 'Hammer them out'),
+              h('small', {}, money(REPAIR_PRICE)),
+            ),
+          ),
+        ]
+      : [];
     this.body.replaceChildren(
+      ...dents,
       row(
         '🎨 Paint',
         paint?.name ?? 'As it came',

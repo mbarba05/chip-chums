@@ -20,6 +20,7 @@ import {
   type Circle,
   type MovingCar,
   createRng,
+  isSmoking,
   lookFor,
   type Avatar,
 } from '@chip-chums/shared';
@@ -27,6 +28,8 @@ import * as THREE from 'three';
 import { setOnGround } from '../cars/onGround';
 import { showBubble } from '../characters/bubble';
 import { buildCharacter } from '../characters/character';
+import { DentWork } from './dentWork';
+import { SkidMarks } from './skidMarks';
 import { dressCar, type CarDress } from './realCars';
 import { finish, type DisplayCar } from '../style/finish';
 import { SnapshotBuffer } from '../net/interpolation';
@@ -227,6 +230,14 @@ interface Entry {
   last: { x: number; z: number };
   /** How fast it's going (m/s, forward), from how it's moved. */
   speed: number;
+  /** Sideways (+ to its left), and how hard it's braking (m/s²). */
+  slide: number;
+  braking: number;
+  /** When it next lets out some smoke. */
+  puffAt: number;
+  /** Its dents, once it's had any, and which it's showing. */
+  dents: DentWork | null;
+  dentKey: string;
 }
 
 /** Build one car, pointing along +z (rotY 0), its wheels on the ground. */
@@ -511,6 +522,10 @@ const HEADROOM = 3.9;
 /** Cars further than this from the camera aren't drawn (the fog hides them anyway). */
 const CAR_DRAWN_WITHIN = 130;
 
+/** Going sideways this fast (m/s), or braking between these (m/s²; any more's a crash), tires let go. */
+const SLIDING = 2.4;
+const BRAKING = { from: 14, to: 45 };
+
 export class CarFleet {
   private readonly cars = new Map<string, Entry>();
   private readonly group = new THREE.Group();
@@ -518,9 +533,16 @@ export class CarFleet {
   /** The car you're driving: drawn where your own driving puts it. */
   private mine: { id: string; x: number; z: number; rotY: number } | null = null;
 
+  private readonly marks: SkidMarks;
+  /** Where a car lets out a bit of smoke: off its tires, or (dark) from under its hood. */
+  onWisp: (at: THREE.Vector3, dark: boolean) => void = () => {};
+  /** A car's started to slide. */
+  onSkid: (at: { x: number; z: number }) => void = () => {};
+
   constructor(scene: THREE.Scene) {
     this.group.name = 'cars';
     scene.add(this.group);
+    this.marks = new SkidMarks(scene);
   }
 
   /** Replace every car (on joining a lobby). */
@@ -556,6 +578,11 @@ export class CarFleet {
         rolled: 0,
         last: { x: snap.x, z: snap.z },
         speed: 0,
+        slide: 0,
+        braking: 0,
+        puffAt: 0,
+        dents: null,
+        dentKey: '',
       };
       this.cars.set(snap.id, e);
       this.group.add(parts.root);
@@ -572,6 +599,7 @@ export class CarFleet {
     // (Thrown out of it?)
     if (snap.kind === 'traffic' && snap.driver !== snap.id)
       e.parts.root.getObjectByName('at-the-wheel')?.removeFromParent();
+    this.bash(e);
     // Owned cars wear their owner's name.
     const label =
       (snap.kind === 'owned' || snap.kind === 'work') && snap.ownerName
@@ -582,6 +610,49 @@ export class CarFleet {
       e.parts.tag.position.y = CAR_MODELS[snap.model].height + 0.9;
       e.parts.root.add(e.parts.tag);
     }
+  }
+
+  /** Cars whose dents have changed: one's seen to each frame, as it's a lot of work. */
+  private readonly toBash = new Set<Entry>();
+
+  /** The car you're driving that's all ready to be dented, and in which look. */
+  private ready = '';
+
+  /** Get the car you're driving ready for a crash, a panel a frame, so there's no hitch at the bang. */
+  private getReady(): void {
+    const e = this.mine && this.cars.get(this.mine.id);
+    if (!e || !this.mine) return;
+    const key = `${this.mine.id} ${this.real} ${e.key}`;
+    if (key !== this.ready && !this.dentWork(e).prepare()) this.ready = key;
+  }
+
+  /** Show a car's dents, if they've changed. */
+  private bash(e: Entry, again = false): void {
+    const key = e.snap.dents?.join() ?? '';
+    if (key === e.dentKey && !again) return;
+    e.dentKey = key;
+    if (e.snap.dents || e.dents) this.toBash.add(e);
+  }
+
+  private bashOne(): void {
+    const [e] = this.toBash;
+    if (!e) return;
+    this.toBash.delete(e);
+    this.dentWork(e).show(e.snap.dents ?? null);
+  }
+
+  private dentWork(e: Entry): DentWork {
+    const { parts } = e;
+    return (e.dents ??= new DentWork(parts.root, CAR_MODELS[e.snap.model].length, () => {
+      const leave = new Set<THREE.Object3D>(parts.wheels);
+      const driver = parts.root.getObjectByName('at-the-wheel');
+      if (driver) leave.add(driver);
+      parts.root.traverse((o) => {
+        if (o instanceof THREE.Mesh && parts.glow.includes(o.material as THREE.MeshBasicMaterial))
+          leave.add(o);
+      });
+      return leave;
+    }));
   }
 
   /** What you're trying on a car at the mod shop: drawn like that, on your screen only. */
@@ -606,11 +677,15 @@ export class CarFleet {
   private dress(e: Entry): void {
     e.dress ??= dressCar(e.parts, e.snap.model, e.look.color, e.look.rims);
     e.dress.show(this.real);
+    if (e.dentKey) this.bash(e, true);
   }
 
   remove(id: string): void {
     const e = this.cars.get(id);
     if (!e) return;
+    this.toBash.delete(e);
+    e.dents?.dispose();
+    this.marks.stop(id);
     e.dress?.dispose();
     this.group.remove(e.parts.root);
     this.cars.delete(id);
@@ -749,6 +824,27 @@ export class CarFleet {
     return out;
   }
 
+  /** The car this one's up against, if any, with it at `pose`. */
+  touching(id: string, pose: { x: number; z: number; rotY: number }): string | undefined {
+    const me = this.cars.get(id);
+    if (!me) return undefined;
+    const mine = carHull(pose, CAR_MODELS[me.snap.model].length);
+    let best: string | undefined;
+    let gap = 0.5;
+    for (const [other, e] of this.cars) {
+      const { position: p, rotation } = e.parts.root;
+      if (other === id || Math.abs(p.y - me.parts.root.position.y) > OTHER_ROAD) continue;
+      const { length } = CAR_MODELS[e.snap.model];
+      if (Math.hypot(p.x - pose.x, p.z - pose.z) > length + 5) continue;
+      for (const b of carHull({ x: p.x, z: p.z, rotY: rotation.y }, length))
+        for (const a of mine) {
+          const apart = Math.hypot(a.x - b.x, a.z - b.z) - a.r - b.r;
+          if (apart < gap) [best, gap] = [other, apart];
+        }
+    }
+    return best;
+  }
+
   /** The nearest car within reach of a point, and how far its body is. */
   nearest(x: number, z: number, reach: number): CarSnapshot | undefined {
     let best: CarSnapshot | undefined;
@@ -771,7 +867,36 @@ export class CarFleet {
   /** Further than usual from up in an aircraft: this many times. */
   farther = 1;
 
+  /** Sliding tires leave their mark, and smoke; so does an engine that's been stove in. */
+  private tires(id: string, e: Entry, time: number): void {
+    const { root } = e.parts;
+    const sliding =
+      Math.abs(e.slide) > SLIDING ||
+      (e.speed > 4 && e.braking > BRAKING.from && e.braking < BRAKING.to);
+    if (sliding) {
+      if (time > e.puffAt + 0.6) this.onSkid(root.position);
+      const back = -CAR_MODELS[e.snap.model].length * 0.32;
+      const wheels = [0.9, -0.9].map((x) => root.localToWorld(new THREE.Vector3(x, 0.02, back)));
+      const across = new THREE.Vector3(Math.cos(root.rotation.y), 0, -Math.sin(root.rotation.y));
+      this.marks.slide(id, wheels, across, time);
+      if (time >= e.puffAt) {
+        e.puffAt = time + 0.07;
+        this.onWisp(wheels[Math.random() < 0.5 ? 0 : 1]!.setY(root.position.y + 0.25), false);
+      }
+    } else {
+      this.marks.stop(id);
+      if (isSmoking(e.snap.dents) && time >= e.puffAt) {
+        e.puffAt = time + 0.3;
+        const hood = CAR_MODELS[e.snap.model].length * 0.34;
+        this.onWisp(root.localToWorld(new THREE.Vector3(0, 1.05, hood)), true);
+      }
+    }
+  }
+
   update(nowMs: number, time: number, dt: number): void {
+    this.marks.update(time);
+    this.bashOne();
+    this.getReady();
     for (const [id, e] of this.cars) {
       const root = e.parts.root;
       const v = this.viewer;
@@ -794,7 +919,16 @@ export class CarFleet {
       const forward = dx * Math.sin(root.rotation.y) + dz * Math.cos(root.rotation.y);
       e.rolled += forward / 0.42;
       // (A jump, like being sent home, isn't speed.)
-      if (dt > 0) e.speed += (Math.min(60, forward / dt) - e.speed) * Math.min(1, dt * 10);
+      if (dt > 0) {
+        const ease = Math.min(1, dt * 10);
+        const was = e.speed;
+        e.speed += (Math.min(60, forward / dt) - e.speed) * ease;
+        const left = dx * Math.cos(root.rotation.y) - dz * Math.sin(root.rotation.y);
+        const jumped = Math.hypot(dx, dz) > 4;
+        e.slide += ((jumped ? 0 : left / dt) - e.slide) * ease;
+        e.braking = was > 1 ? (was - e.speed) / dt : 0;
+        if (root.visible) this.tires(id, e, time);
+      }
       e.last = { x: p.x, z: p.z };
       for (const w of e.parts.wheels) w.rotation.x = e.rolled;
       if (e.parts.tag) {
@@ -821,6 +955,8 @@ export class CarFleet {
       );
       // (Only cars with somebody in them have their lights on.)
       if (e.snap.driver) for (const l of e.parts.lights) l.color.multiplyScalar(this.lampGlow);
+      // Brake lights.
+      if (e.snap.driver && e.braking > 2.5) e.parts.lights[1]!.color.multiplyScalar(2.2);
     }
   }
 }

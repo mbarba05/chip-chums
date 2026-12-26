@@ -3,6 +3,7 @@
  * engine. The client tries things on with this; the server prices and checks them with it.
  */
 import { CAR_MODELS, type CarModel, type CarModelId } from './cars';
+import { REPAIR_PRICE } from './dents';
 
 /** The paint they keep in, dearest last. */
 export const PAINTS = [
@@ -67,6 +68,8 @@ export interface CarWork {
   rims?: RimId | null | undefined;
   glow?: GlowId | null | undefined;
   tune?: 1 | 2 | 3 | undefined;
+  /** Beat the dents out. (They go with new paint, too.) */
+  fix?: true | undefined;
 }
 
 /** Just the mods, out of anything that has them. */
@@ -99,7 +102,7 @@ export function carWork(
   work: CarWork,
 ): { look: CarLook; price: number } | null {
   const look: CarLook = { color: car.color, ...modsOf(car) };
-  let price = 0;
+  let price = work.fix ? REPAIR_PRICE : 0;
   if (work.color !== undefined && work.color.toLowerCase() !== car.color.toLowerCase()) {
     const paint = paintOf(work.color);
     if (!paint) return null;

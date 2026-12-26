@@ -156,8 +156,14 @@ describe('traffic', () => {
     Object.assign(mine, inFront(car, -5));
     c.send({ type: 'carBump', target: { carId: car.id }, turn: 1 });
     expect(c.received('spunOut').at(-1)?.carId).toBe(car.id);
+    // Both of them show it.
+    expect(car.dents?.some((d) => d > 0)).toBe(true);
+    expect(mine.dents?.[0]).toBe(1);
     const at = { x: car.x, z: car.z };
     run(2);
+    c.send({ type: 'carCrash', side: 'front', hard: 0.9, into: car.id });
+    expect(mine.dents?.[0]).toBe(3);
+    expect(c.received('carUpdate').some((m) => m.car.id === mine.id && m.car.dents)).toBe(true);
     expect(far(car, at)).toBeLessThan(0.01);
     expect(run(20, () => far(car, at) > 10)).toBeLessThan(20);
   });

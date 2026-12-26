@@ -220,7 +220,12 @@ export interface DriveInput {
   /** -1 (right) to 1 (left). */
   steer: number;
   boost: boolean;
+  /** Back wheels locked: slower, but round it comes. */
+  handbrake?: boolean;
 }
+/** What the handbrake takes off your speed (m/s²), and how much tighter you turn on it. */
+const HANDBRAKE = 7;
+const HANDBRAKE_TURN = 1.6;
 
 /** Two circles that cover a car's body: one over the front wheels, one over the back. */
 export function carHull(pose: { x: number; z: number; rotY: number }, length: number): Circle[] {
@@ -280,7 +285,8 @@ export function stepCar(
   const top = model.maxSpeed * (input.boost ? BOOST : 1) * SURFACE_PACE[surfaceAt(pose.x, pose.z)];
   let speed = pose.speed;
   const throttle = Math.max(-1, Math.min(1, input.throttle));
-  if (throttle !== 0 && Math.sign(throttle) !== Math.sign(speed) && Math.abs(speed) > 0.1) {
+  if (input.handbrake) speed -= Math.sign(speed) * Math.min(Math.abs(speed), HANDBRAKE * dt);
+  else if (throttle !== 0 && Math.sign(throttle) !== Math.sign(speed) && Math.abs(speed) > 0.1) {
     speed += throttle * model.accel * 2.2 * dt; // braking is stronger than the engine
   } else if (throttle !== 0) {
     speed += throttle * model.accel * dt;
@@ -292,7 +298,8 @@ export function stepCar(
   speed = Math.max(-model.maxSpeed * REVERSE, speed);
 
   const grip = Math.max(-1, Math.min(1, speed / 6));
-  const rotY = pose.rotY + Math.max(-1, Math.min(1, input.steer)) * model.turn * grip * dt;
+  const turn = model.turn * (input.handbrake ? HANDBRAKE_TURN : 1);
+  const rotY = pose.rotY + Math.max(-1, Math.min(1, input.steer)) * turn * grip * dt;
   const dx = Math.sin(rotY) * speed * dt;
   const dz = Math.cos(rotY) * speed * dt;
   const solid = (p: { x: number; z: number; rotY: number }) =>

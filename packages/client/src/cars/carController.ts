@@ -50,6 +50,7 @@ import { HeistPanel } from '../ui/heist';
 import { ModShopPanel } from '../ui/modShopPanel';
 import { CarFleet, OTHER_ROAD } from '../world/carFleet';
 import { Smoke } from '../world/smoke';
+import { Sparks } from '../world/sparks';
 import { ValetGuests } from '../jobs/valetGuests';
 import type { InteractionPoint } from '../world/interactions';
 
@@ -95,7 +96,14 @@ const DRIVE_DISTANCE = 12;
 /** Stay this far from a car's body when walking. */
 const PERSONAL_SPACE = 0.35;
 
-export const DRIVE_HELP = 'W/S drive · A/D steer · Shift boost · H honk · E get out';
+/** Running into the back of a car at this (m/s) or more is a proper crash. */
+const HARD_BUMP = 7;
+/** How far round the back swings on the handbrake (radians), and how fast you've to be going. */
+const DRIFT = 0.6;
+const DRIFT_SPEED = 6;
+
+export const DRIVE_HELP =
+  'W/S drive · A/D steer · Space handbrake · Shift boost · H honk · E get out';
 
 /** Seconds after letting go of a look before the camera heads back behind the car. */
 const RECENTRE_DELAY = 1;
@@ -125,6 +133,11 @@ export class CarController {
   /** Spun out: how long ago (s), which way round, and when the tires last smoked. */
   private spinning: { seconds: number; turn: 1 | -1; puff: number } | null = null;
   private readonly smoke: Smoke;
+  private readonly sparks: Sparks;
+  /** How far the back's swung round, on the handbrake (radians). */
+  private drift = 0;
+  private scrapedAt = 0;
+  private skidAt = 0;
   /** Valet guests: at the wheel, beside their cars, waiting at the stand, or strolling inside. */
   readonly guests: ValetGuests;
   private seq = 0;
@@ -139,6 +152,14 @@ export class CarController {
   ) {
     this.fleet = new CarFleet(scene);
     this.smoke = new Smoke(scene);
+    this.sparks = new Sparks(scene);
+    this.fleet.onWisp = (at, dark) => this.smoke.wisp(at, dark);
+    this.fleet.onSkid = ({ x, z }) => {
+      const now = performance.now();
+      if (now - this.skidAt < 500) return;
+      this.skidAt = now;
+      sound.play('skid', { at: { x, z, level: 0 } });
+    };
     this.officers = new Officers(scene);
     this.guests = new ValetGuests(scene);
     this.heist = new HeistPanel(ui, (carId, ok) => host.send({ type: 'theftResult', carId, ok }));
@@ -178,7 +199,7 @@ export class CarController {
     d.pose = { ...d.pose, speed: 0 };
     Object.assign(state, { yaw: d.pose.rotY + 0.75, pitch: 0.42, distance: 7 });
     this.fleet.untagged = d.carId;
-    this.customs.show(car, this.host.cash);
+    this.customs.show(car, this.host.cash, !!this.fleet.get(d.carId)?.dents);
   }
 
   /** F in the mod shop: new plates for a car you stole, or the works for one of your own. */
@@ -205,6 +226,7 @@ export class CarController {
       else if (this.driving?.carId === m.car.id && m.car.driver !== me) this.stopDriving();
       else if (this.driving?.carId === m.car.id && this.driving.wiring && !m.car.breakIn)
         this.wired();
+      if (this.driving?.carId === m.car.id && !m.car.dents) this.customs.mended();
       this.applyDrivers();
     });
     conn.on('carGone', (m) => {
@@ -349,7 +371,9 @@ export class CarController {
     const reach = CAR_MODELS[car.model].length / 2;
     const x = pose.x + Math.sin(pose.rotY) * reach;
     const z = pose.z + Math.cos(pose.rotY) * reach;
-    this.smoke.burst(x, this.fleet.heightOf(carId) + 0.9, z, strength);
+    const y = this.fleet.heightOf(carId);
+    this.smoke.burst(x, y + 0.9, z, strength);
+    this.sparks.burst({ x, y: y + 0.6, z }, 14 + Math.round(strength * 26));
     sound.play('crash', { at: { x, z, level: 0 } });
     this.host.commotion('crash', { x, z });
   }
@@ -364,6 +388,7 @@ export class CarController {
     }
     this.driving = null;
     this.spinning = null;
+    this.drift = 0;
     this.fleet.drive(null);
     const { player, orbit } = this.host;
     player.riding = null;
@@ -467,7 +492,7 @@ export class CarController {
 
   private shownPose(pose: CarPose): CarPose {
     const spin = this.spinning;
-    return spin ? { ...pose, rotY: pose.rotY + spinAngle(spin.seconds, spin.turn) } : pose;
+    return { ...pose, rotY: pose.rotY + (spin ? spinAngle(spin.seconds, spin.turn) : this.drift) };
   }
 
   /** Another moment of a spin: scrubbing off speed, tires smoking. */
@@ -487,6 +512,7 @@ export class CarController {
     const at = this.fleet.poseOf(m.carId);
     if (at) sound.play('skid', { at: { x: at.x, z: at.z, level: 0 } });
     if (at) this.host.commotion('crash', at);
+    if (at) this.sparks.burst({ ...at, y: this.fleet.heightOf(m.carId) + 0.6 }, 24);
     if (this.townsDriver(m.carId)) this.fleet.say(m.carId, any(HIT));
     if (this.driving?.carId !== m.carId) return;
     this.spinning = { seconds: 0, turn: m.turn, puff: 0 };
@@ -521,11 +547,16 @@ export class CarController {
     // Spun out: the wheel and pedals do nothing till it's come round.
     const spin = this.spinning;
     const axes = spin ? { x: 0, y: 0 } : input.moveAxes();
+    const handbrake = !spin && input.isDown('Space');
+    // The back swings out the way you're turning, and comes back in when you let go.
+    const swing = handbrake && d.pose.speed > DRIFT_SPEED ? -axes.x * DRIFT : 0;
+    this.drift += (swing - this.drift) * Math.min(1, dt * (swing ? 5 : 3.5));
+    if (Math.abs(this.drift) < 0.002) this.drift = 0;
     const y = this.height;
     const from = d.pose;
     const driven = stepCar(
       d.pose,
-      { throttle: axes.y, steer: -axes.x, boost: input.sprinting },
+      { throttle: axes.y, steer: -axes.x, boost: input.sprinting, handbrake },
       model,
       dt,
       [...this.fleet.hulls(y, d.carId, true), ...this.aircraft()],
@@ -541,6 +572,16 @@ export class CarController {
       const pushed = { ...d.pose, x: bump.x, z: bump.z, speed: bump.speed };
       d.pose = keepToBridge(d.pose, pushed, y, model.length);
       const now = performance.now();
+      const touch = {
+        x: bump.x + Math.sin(d.pose.rotY) * 1.6,
+        y: y + 0.6,
+        z: bump.z + Math.cos(d.pose.rotY) * 1.6,
+      };
+      // Rubbing along each other.
+      if (Math.abs(d.pose.speed) > 5 && now - this.scrapedAt > 60) {
+        this.scrapedAt = now;
+        this.sparks.burst(touch, 3);
+      }
       if (bump.force > 3 && now - this.lastBump > 600) {
         this.lastBump = now;
         sound.play('thud', { at: { x: bump.x, z: bump.z, level: 0 } });
@@ -554,6 +595,13 @@ export class CarController {
         const [hit] = spin ? [] : bump.spun;
         if (hit)
           this.host.send({ type: 'carBump', target: others[hit.which]!.target, turn: hit.turn });
+        else if (bump.force > HARD_BUMP) {
+          // Straight into the back (or the front) of one.
+          const into = this.fleet.touching(d.carId, d.pose);
+          const hard = Math.min(1, bump.force / 20);
+          this.sparks.burst(touch, 20);
+          this.host.send({ type: 'carCrash', side: 'front', hard, ...(into && { into }) });
+        }
       }
     }
     // Mid-spin it's drawn facing wherever it's got to, sliding on the way it was going.
@@ -562,7 +610,14 @@ export class CarController {
     if (step.crash) {
       this.fleet.update(performance.now(), this.host.time(), 0); // draw it where it stopped first
       this.crashed(d.carId, Math.min(1, step.crash / model.maxSpeed));
-      this.host.send({ type: 'carCrash' });
+      const hard = Math.min(1, step.crash / model.maxSpeed);
+      const into = this.fleet.touching(d.carId, d.pose);
+      this.host.send({
+        type: 'carCrash',
+        side: from.speed < 0 ? 'back' : 'front',
+        hard,
+        ...(into && { into }),
+      });
     }
     player.riding = y;
     player.teleport(shown.x, shown.z, shown.rotY, 0);
@@ -718,6 +773,7 @@ export class CarController {
   update(nowMs: number, time: number, dt: number): void {
     this.fleet.update(nowMs, time, dt);
     this.smoke.update(dt);
+    this.sparks.update(dt);
     this.officers.update(nowMs, time);
     this.guests.update(this.fleet, time);
     this.seatDrivers();

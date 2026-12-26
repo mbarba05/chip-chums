@@ -31,6 +31,10 @@ import {
   THEFT_MIN_MS,
   carHull,
   carWork,
+  dented,
+  sideFacing,
+  type CarDents,
+  type CarSide,
   exitSpots,
   hitsObstacle,
   isWalkable,
@@ -88,6 +92,7 @@ export interface Car extends Pose, CarMods {
   honking?: boolean;
   lastCrashAt?: number;
   /** When it last hit another car's corner, and when it was last spun out itself. */
+  dents?: CarDents;
   lastBumpAt?: number;
   spunAt?: number;
   /** A valet guest's car: the guest beside it, or waiting at the stand for it. */
@@ -179,6 +184,8 @@ export class CarLot {
         const t = host.now();
         if (t - (car.spunAt ?? -Infinity) < (SPIN_SECONDS + SPIN_SAFE_SECONDS) * 1000) return false;
         car.spunAt = t;
+        this.dent(car, sideFacing(car, by), 0.4);
+        this.dent(by, 'front', 0.2);
         lobby.broadcast({ type: 'spunOut', carId: car.id, turn });
         lobby.broadcast({ type: 'carCrashed', carId: by.id });
         return true;
@@ -234,11 +241,20 @@ export class CarLot {
       ...modsOf(car),
       ...(car.guest ? { guest: car.guest } : {}),
       ...(car.siren ? { siren: true } : {}),
+      ...(car.dents ? { dents: car.dents } : {}),
     };
   }
 
   private update(car: Car): void {
     this.lobby.broadcast({ type: 'carUpdate', car: CarLot.snapshot(car) });
+  }
+
+  /** A knock on one side of a car. */
+  private dent(car: Car, side: CarSide, hard: number): void {
+    const next = dented(car.dents, side, hard);
+    if (car.dents && String(next) === String(car.dents)) return;
+    car.dents = next;
+    this.update(car);
   }
 
   /** Something about a car changed (who has its keys, its guest): tell everyone. */
@@ -552,6 +568,7 @@ export class CarLot {
       ) {
         Object.assign(car, car.home);
         car.hotwiredBy = null;
+        delete car.dents;
         this.update(car);
       }
     }
@@ -584,7 +601,7 @@ export class CarLot {
       case 'honk':
         return this.onHonk(session, message.on);
       case 'carCrash':
-        return this.onCrash(session);
+        return this.onCrash(session, message);
       case 'carBump':
         return this.onBump(session, message);
       case 'stealCar':
@@ -782,12 +799,19 @@ export class CarLot {
   }
 
   /** A crash: everyone hears it (at most a few times a second). */
-  private onCrash(session: Session): void {
+  private onCrash(session: Session, m: Extract<CarMessage, { type: 'carCrash' }>): void {
     const car = this.drivenBy(session);
     const now = this.host.now();
     if (!car || car.theft || now - (car.lastCrashAt ?? 0) < 700) return;
     car.lastCrashAt = now;
     this.jobs.crashed(session, car);
+    const hard = m.hard ?? 0;
+    this.dent(car, m.side ?? 'front', hard);
+    const other = m.into === undefined ? undefined : this.cars.get(m.into);
+    if (other && other !== car && Math.hypot(other.x - car.x, other.z - car.z) <= BUMP_REACH) {
+      this.dent(other, sideFacing(other, car), hard);
+      this.traffic.shaken(other);
+    }
     this.lobby.broadcast({ type: 'carCrashed', carId: car.id });
   }
 
@@ -805,6 +829,7 @@ export class CarLot {
       if (Math.hypot(other.x - car.x, other.z - car.z) > BUMP_REACH) return;
       if (now - (other.spunAt ?? -Infinity) < (SPIN_SECONDS + SPIN_SAFE_SECONDS) * 1000) return;
       other.spunAt = now;
+      this.knocked(car, other);
       this.lobby.broadcast({ type: 'spunOut', carId: other.id, turn: m.turn });
       return this.police.rammed(other, session, m.turn);
     }
@@ -812,6 +837,7 @@ export class CarLot {
       if (Math.hypot(other.x - car.x, other.z - car.z) > BUMP_REACH) return;
       if (now - (other.spunAt ?? -Infinity) < (SPIN_SECONDS + SPIN_SAFE_SECONDS) * 1000) return;
       other.spunAt = now;
+      this.knocked(car, other);
       this.lobby.broadcast({ type: 'spunOut', carId: other.id, turn: m.turn });
       this.traffic.bumped(other, m.turn);
       return this.police.crime(session, 'ram');
@@ -823,9 +849,16 @@ export class CarLot {
     // Only just come out of a spin: leave them be.
     if (now - (other.spunAt ?? -Infinity) < (SPIN_SECONDS + SPIN_SAFE_SECONDS) * 1000) return;
     other.spunAt = now;
+    this.knocked(car, other);
     this.lobby.broadcast({ type: 'spunOut', carId: other.id, turn: m.turn });
     // (That's racing, at the speedway.)
     if (car.x < SPEEDWAY.minX || car.z < SPEEDWAY.minZ) this.police.crime(session, 'ram');
+  }
+
+  /** One car spun another round: it shows on both. */
+  private knocked(by: Car, car: Car): void {
+    this.dent(car, sideFacing(car, by), 0.4);
+    this.dent(by, sideFacing(by, car), 0.2);
   }
 
   private onHonk(session: Session, on: boolean): void {
@@ -1066,7 +1099,8 @@ export class CarLot {
     const done = carWork(owned, work);
     if (!done) return no('They can’t do that one');
     const { look, price } = done;
-    if (sameLook(owned, look)) return;
+    if (work.fix && !car.dents) return no('Not a scratch on it');
+    if (sameLook(owned, look) && !work.fix) return;
     if (account.cash < price)
       return this.host.fail(session, 'insufficient_chips', `That comes to ${price} cash`);
     account.cash -= price;
@@ -1083,6 +1117,7 @@ export class CarLot {
     delete car.glow;
     delete car.tune;
     Object.assign(car, look);
+    if (work.fix || look.color !== owned.color) delete car.dents;
     session.send({ type: 'garage', garage: account.garage });
     this.update(car);
     if (look.color !== owned.color)
@@ -1098,6 +1133,7 @@ export class CarLot {
   private backHome(car: Car): boolean {
     if (!this.clear(car.home, CAR_MODELS[car.model].length)) return false;
     Object.assign(car, car.home);
+    delete car.dents;
     this.cars.set(car.id, car);
     this.update(car);
     return true;

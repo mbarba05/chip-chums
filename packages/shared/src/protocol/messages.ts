@@ -6,6 +6,7 @@
  * (never just casts) incoming data with `parseClientMessage`. Server
  * messages are plain TypeScript types: the client trusts its own server.
  */
+import { CAR_SIDES, type CarDents } from '../world/dents';
 import type { MoveItem } from '../world/moving';
 import type { BodyStats, BodyView, GymStation } from '../world/body';
 import { z } from 'zod';
@@ -311,7 +312,13 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   /** Press (on) and let go of (off) the horn: it blares for as long as it's held. */
   z.object({ type: z.literal('honk'), on: z.boolean().default(true) }),
   /** Your car just hit something: everyone hears the bang and sees the smoke. */
-  z.object({ type: z.literal('carCrash') }),
+  z.object({
+    type: z.literal('carCrash'),
+    /** Which part of it, how hard (0 to 1), and whose car it was, if it was one. */
+    side: z.enum(CAR_SIDES).optional(),
+    hard: z.number().min(0).max(1).optional(),
+    into: z.string().max(32).optional(),
+  }),
   /** Caught a moving car by the corner: another player's, or one of a race's rivals. */
   z.object({
     type: z.literal('carBump'),
@@ -356,6 +363,7 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
     rims: z.enum(RIM_IDS).nullable().optional(),
     glow: z.enum(GLOW_IDS).nullable().optional(),
     tune: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+    fix: z.literal(true).optional(),
   }),
   /** Sell one of your cars: at the dealership, or at home. */
   z.object({ type: z.literal('sellCar'), carId: z.string().max(32) }),
@@ -569,6 +577,8 @@ export interface CarSnapshot extends CarMods {
   hotwiredBy: string | null;
   /** Someone's breaking in right now (door open, hood up). */
   breakIn: boolean;
+  /** How bashed about it is (not there: not at all). */
+  dents?: CarDents;
 }
 
 export interface PlayerSnapshot {
