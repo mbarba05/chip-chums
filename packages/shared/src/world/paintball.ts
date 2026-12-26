@@ -153,8 +153,8 @@ export const PAINT_CROUCH_RADIUS = 0.6;
 export const PAINT_EYE = 2.05;
 export const PAINT_EYE_CROUCHED = 1.6;
 /** How tall a player is to a ball, standing and crouched: the top of the head, ears not counted. */
-export const PAINT_BODY = 2.35;
-export const PAINT_BODY_CROUCHED = 2;
+export const PAINT_BODY = 2.5;
+export const PAINT_BODY_CROUCHED = 2.15;
 /** How far up or down you can fire (radians). */
 export const PAINT_MAX_PITCH = 1.45;
 

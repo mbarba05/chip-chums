@@ -46,6 +46,7 @@ import {
 import { FUR_REACH, coatFor, critterMaterial, setCoats } from '../style/critter';
 import { mergeStatic } from '../style/merge';
 import { OPEN_FRONTS, buildFacades } from './facades';
+import { buildStreetWear } from './streetWear';
 import { buildLandmarks, clock, water } from './landmarks';
 import { buildShopFittings, showMirrors } from './shopFittings';
 import { buildSconces } from './sconces';
@@ -60,15 +61,9 @@ import {
 import { PALETTE, canvasTexture, noOutline, setSoftShading } from '../style/toon';
 import { buildCarMesh } from './carFleet';
 import type { CasinoScene } from './casino';
-import { buildCityBand } from './outside';
+import type { SkyShow } from './skyShow';
 import { HIDDEN_LAYER, dressCar } from './realCars';
-import { buildHedges, buildPalms, buildTrees } from './realPlants';
-
-/** Toward the setting sun: down the street from the west, a little on the casino's side. */
-const SUNSET = new THREE.Vector3(-14, 9.5, 8);
-/** How far to turn the sky picture so its sun is there too. */
-const SKY_TURN = (0.6328 - 0.5) * Math.PI * 2 - Math.atan2(SUNSET.z, SUNSET.x);
-const HAZE = '#a08797';
+import { buildHedges, buildPalms, buildStreetPalms, buildTrees } from './realPlants';
 
 /** What the cartoon look's plain colors are made of, where nothing says otherwise. */
 const MADE_OF: Record<string, Finish> = {
@@ -102,9 +97,14 @@ interface Light {
 
 /** Animals come and go, so they're dressed as they turn up (see dressAnimals). */
 const isAnimal = (o: THREE.Object3D) => o.userData.animal === true;
+/** Animals' smallest pieces aren't drawn further off than this (m). */
+const SMALL_REACH = 17;
 interface Animal {
   swaps: Map<THREE.Mesh, THREE.Material>;
   coats: THREE.Mesh[];
+  /** Too small to see from far off (laces, lips), and whether they're left out now. */
+  small: THREE.Mesh[];
+  far: boolean;
 }
 
 /** What polished things indoors reflect: warm lamps overhead in a dim purple room. */
@@ -149,11 +149,19 @@ export class RealLook {
   private readonly ready = new Set<Graphics>();
   private preparing: Promise<void> | null = null;
   private readonly lampLights: THREE.SpotLight[] = [];
+  /** Light on the shop fronts, from their own signs. */
+  private wash: THREE.MeshBasicMaterial | null = null;
   /** Every animal about, and what's been swapped on it. */
   private readonly animals = new Map<THREE.Object3D, Animal>();
   private frame = 0;
   private readonly sharpness = new Sharpness();
   private readonly halos: THREE.Sprite[] = [];
+  /** Windows of the towers downtown: lit up at night. */
+  private readonly windows: THREE.MeshStandardMaterial[] = [];
+  /** The neon out front, which daylight drowns out. */
+  private readonly neon: THREE.PointLight[] = [];
+  /** The car you're driving, for its headlights. */
+  headlights: { x: number; y: number; z: number; rotY: number } | null = null;
   private glow: UnrealBloomPass | null = null;
   /** The lamps indoors, and the lights that go round them (see moveRoomLights). */
   private readonly lamps: THREE.PointLight[] = [];
@@ -177,21 +185,13 @@ export class RealLook {
   private readonly hidden: THREE.Object3D[] = [];
   /** Things only this look has. */
   private readonly extras: THREE.Object3D[] = [];
-  /** How far below eye level the far-off city stands (see horizonDip). */
-  cityDip = 0;
-  private readonly city = buildCityBand({
-    far: '#94809a',
-    farWindows: ['#a993a5', '#c9a99a'],
-    near: '#5d5069',
-    haze: '214, 160, 140',
-    hazeStrength: 0.75,
-    ground: HAZE,
-  });
   private composer: EffectComposer | null = null;
   private contact: ContactShadows | null = null;
   private readonly size = new THREE.Vector2();
-  private environment: THREE.Texture | null = null;
-  private sky: THREE.Texture | null = null;
+  /** What shiny things out of doors reflect: the sky, made again every so often as it changes. */
+  private environment: THREE.WebGLRenderTarget | null = null;
+  private pmrem: THREE.PMREMGenerator | null = null;
+  private reflected = { at: -Infinity, looked: '' };
   private readonly before: {
     background: THREE.Scene['background'];
     fog: THREE.Fog;
@@ -201,13 +201,15 @@ export class RealLook {
   private readonly sunAtFirst: THREE.Vector3;
   /** 0 indoors → 1 out in the sunset. */
   private outdoors = 0;
-  private aimed = false;
+  /** 1 in one of the shops on Main Street, which have their lights on whatever the hour. */
+  private shopping = 0;
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
     private readonly scene: THREE.Scene,
     private readonly camera: THREE.PerspectiveCamera,
     private readonly casino: CasinoScene,
+    private readonly sky: SkyShow,
   ) {
     const { sun, skyGlow } = casino;
     this.sunAtFirst = sun.position.clone().sub(sun.target.position);
@@ -334,13 +336,11 @@ export class RealLook {
     if (on) this.dressAnimals();
     else for (const root of [...this.animals.keys()]) this.undress(root);
     this.renderer.toneMapping = on ? THREE.NeutralToneMapping : THREE.NoToneMapping;
-    this.scene.fog = on ? new THREE.Fog(HAZE, 45, 150) : this.before.fog;
-    this.showSky();
-    if (!on) {
-      this.outdoors = 0;
-      this.light(0);
-      this.aim(false);
-    }
+    this.scene.fog = on ? new THREE.Fog(this.sky.light.haze, 45, 150) : this.before.fog;
+    this.scene.environment = on ? (this.environment?.texture ?? null) : null;
+    this.scene.environmentIntensity = 0.75;
+    this.casino.outside?.haloStrength(on ? 0.16 : 1);
+    this.light(this.outdoors);
   }
 
   /** Fetch the textures and the sky, a little work at a time so the menu keeps moving. */
@@ -353,64 +353,99 @@ export class RealLook {
       await nextFrame();
       this.renderer.initTexture(t);
     }
-    sky.mapping = THREE.EquirectangularReflectionMapping;
     sky.colorSpace = THREE.SRGBColorSpace;
     await nextFrame();
     const room = casinoReflections(this.renderer);
     for (const m of this.indoors) m.envMap = room;
     await nextFrame();
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.environment = pmrem.fromEquirectangular(sky).texture;
-    pmrem.dispose();
-    this.sky = sky;
+    this.sky.heavens.picture = sky;
+    this.reflectSky();
   }
 
-  private showSky(): void {
-    const ready = this.on && this.environment;
-    this.scene.background = ready ? this.sky : this.before.background;
-    this.scene.environment = ready ? this.environment : null;
-    this.scene.environmentIntensity = 0.75;
-    this.scene.backgroundRotation.y = this.scene.environmentRotation.y = SKY_TURN;
+  /** Make the reflections again from the sky as it is now. Always the same size, or every material would need rebuilding. */
+  private reflectSky(): void {
+    const pmrem = (this.pmrem ??= new THREE.PMREMGenerator(this.renderer));
+    const was = this.environment;
+    this.environment = this.sky.heavens.reflections((room) =>
+      pmrem.fromScene(room, 0, 0.1, 100, { size: 128 }),
+    );
+    if (this.on) this.scene.environment = this.environment.texture;
+    was?.dispose();
   }
 
-  private aim(sunset: boolean): void {
-    if (this.aimed === sunset) return;
-    this.aimed = sunset;
-    this.casino.aimSun(sunset ? SUNSET : this.sunAtFirst);
+  /** The sky moves slowly, so its reflections only need making again now and then. */
+  private keepReflecting(): void {
+    const now = performance.now();
+    const every = this.chosen === 'low' ? 20_000 : 6_000;
+    if (now - this.reflected.at < every || this.outdoors < 0.01) return;
+    const { zenith, horizon, sunset } = this.sky.light;
+    const looked = [zenith.r, zenith.b, horizon.r, horizon.b, sunset]
+      .map((n) => n.toFixed(2))
+      .join();
+    if (looked === this.reflected.looked) return;
+    this.reflected = { at: now, looked };
+    this.reflectSky();
   }
 
-  /** The light at `k` of the way from indoors (as it always was) to the sunset. */
+  /** The light at `k` of the way from indoors (as it always was) to out under the sky. */
   private light(k: number): void {
     const { sun, skyGlow } = this.casino;
     const was = this.before.light;
+    const now = this.sky.light;
+    const flash = this.sky.flash * k;
     // The casino is dim between its pools of lamplight; the old look is bright all over.
     const fill = this.on ? THREE.MathUtils.lerp(0.88, 0.3, this.mood) : 1;
     const sky = this.on ? THREE.MathUtils.lerp(0.88, 0.42, this.mood) : 1;
-    sun.color.copy(was.sun).lerp(new THREE.Color('#ffb072'), k);
-    sun.intensity = THREE.MathUtils.lerp(was.sunPower * fill, 4.2, k);
-    skyGlow.color.copy(was.sky).lerp(new THREE.Color('#d9c4e0'), k);
+    // (The old look's paint is brighter, and takes less light.)
+    const sunny = this.on ? now.sunPower : 0.1 + now.sunPower * 0.42;
+    const glow = this.on ? now.skyPower : 0.15 + now.skyPower * 1.15;
+    sun.color.copy(was.sun).lerp(now.sun, k);
+    sun.intensity = THREE.MathUtils.lerp(was.sunPower * fill, sunny, k);
+    skyGlow.color.copy(was.sky).lerp(now.sky, k);
     skyGlow.groundColor
       .copy(was.ground)
       .lerp(new THREE.Color('#5a3a48'), this.on ? this.mood * 0.7 : 0)
-      .lerp(new THREE.Color('#5c4a5a'), k);
-    skyGlow.intensity = THREE.MathUtils.lerp(was.skyPower * sky, 0.95, k);
+      .lerp(now.ground, k);
+    skyGlow.intensity = THREE.MathUtils.lerp(was.skyPower * sky, glow, k) + flash * 1.6;
+    // In a shop at night it's the ceiling lights you see by, not the moon.
+    const dim = Math.max(0, was.skyPower * 1.05 - skyGlow.intensity) * this.shopping;
+    if (dim > 0) {
+      skyGlow.intensity += dim;
+      skyGlow.color.lerp(this.bulbs, 0.8 * this.shopping);
+      skyGlow.groundColor.lerp(this.bounce, 0.8 * this.shopping);
+    }
+    this.casino.aimSun(k > 0.5 ? now.toward : this.sunAtFirst);
+    // The old look's rooms fade into purple; out of doors everything fades into the sky.
+    const fog = this.scene.fog as THREE.Fog;
+    fog.color.copy(now.haze);
+    if (!this.on) fog.color.lerp(this.dusk, 1 - k);
+    this.casino.outside?.lampsLit(now.lamps);
+    for (const m of this.windows) m.emissiveIntensity = 0.06 + 0.8 * now.lamps;
+    if (this.wash) this.wash.opacity = now.lamps;
+    for (const l of this.neon) l.intensity = 26 * (0.25 + 0.75 * now.lamps);
+    if (this.on)
+      for (const c of this.canopyLights) c.light.intensity = c.was * (0.15 + 0.2 * now.lamps);
   }
+  private readonly dusk = new THREE.Color('#1a1026');
+  private readonly bulbs = new THREE.Color('#fff1dc');
+  private readonly bounce = new THREE.Color('#8d7f74');
 
   update(dt: number, outside: boolean, camera: THREE.Vector3, you: { x: number; z: number }): void {
-    if (!this.on) return;
-    clock.value = performance.now() / 1000; // (the water's)
-    this.city.position.copy(camera);
-    this.city.position.y -= this.cityDip;
     this.outdoors += ((outside ? 1 : 0) - this.outdoors) * (1 - Math.exp(-dt * 5));
-    this.light(this.outdoors);
-    this.aim(outside);
-    this.moveLamps(you);
     const shop = SHOP_INTERIORS.find(
       ({ x }) =>
         Math.abs(you.x - x) < STOREFRONT_WIDTH / 2 &&
         you.z > STOREFRONT_Z &&
         you.z < STOREFRONT_Z + SHOP_DEPTH,
     );
+    this.shopping += ((shop ? 1 : 0) - this.shopping) * (1 - Math.exp(-dt * 5));
+    this.light(this.outdoors);
+    const time = performance.now() / 1000;
+    this.sky.draw(time, (this.scene.fog as THREE.Fog).color);
+    if (!this.on) return;
+    clock.value = time; // (the water's)
+    this.keepReflecting();
+    this.moveLamps(you);
     showMirrors(this.fittings, this.detail === DETAIL.high ? (shop?.kind ?? null) : null);
     if (this.openFronts)
       this.openFronts.visible = !(you.z > STOREFRONT_Z && you.z < STOREFRONT_Z + SHOP_DEPTH);
@@ -438,7 +473,9 @@ export class RealLook {
       composer.setSize(size.x, size.y);
     }
     // Indoors only neon and lamps glow, not whoever's sitting under one.
-    if (this.glow) this.glow.threshold = THREE.MathUtils.lerp(1.7, 1, this.outdoors);
+    // Nor, by day, everything white in the sun: signs and road paint would be a blur.
+    const open = THREE.MathUtils.lerp(2.6, 1, this.sky.light.lamps);
+    if (this.glow) this.glow.threshold = THREE.MathUtils.lerp(1.7, open, this.outdoors);
     composer.renderToScreen = toScreen;
     composer.render();
   }
@@ -464,19 +501,25 @@ export class RealLook {
     for (const root of [...this.animals.keys()]) if (!here.has(root)) this.undress(root);
     for (const root of here) {
       let animal = this.animals.get(root);
-      if (!animal) this.animals.set(root, (animal = { swaps: new Map(), coats: [] }));
-      const { swaps, coats } = animal;
+      if (!animal)
+        this.animals.set(root, (animal = { swaps: new Map(), coats: [], small: [], far: false }));
+      const { swaps, coats, small, far } = animal;
       const found: THREE.Mesh[] = [];
       root.traverse((o) => {
         if (o instanceof THREE.Mesh && !Array.isArray(o.material) && !swaps.has(o)) found.push(o);
       });
       for (const mesh of found) {
+        if (mesh.userData.small && !small.includes(mesh)) {
+          small.push(mesh);
+          if (far) mesh.layers.disableAll();
+        }
         const old = mesh.material as THREE.Material;
         const real = critterMaterial(old);
         if (!real) continue;
         const coat = coatFor(mesh);
         if (coat) {
           coat.visible = false;
+          coat.matrixAutoUpdate = false; // (just where the part is)
           mesh.add(coat);
           coat.updateMatrixWorld(true); // (everything else is in its place already)
           coats.push(coat);
@@ -488,7 +531,8 @@ export class RealLook {
   }
 
   private undress(root: THREE.Object3D): void {
-    const { swaps, coats } = this.animals.get(root)!;
+    const { swaps, coats, small } = this.animals.get(root)!;
+    for (const mesh of small) mesh.layers.enable(0);
     for (const [mesh, old] of swaps) mesh.material = old;
     for (const coat of coats) {
       coat.removeFromParent();
@@ -500,11 +544,15 @@ export class RealLook {
   /** Only animals near enough to see it on have their coats drawn. */
   private showCoats(): void {
     const at = new THREE.Vector3();
-    for (const [root, { coats }] of this.animals) {
-      const near =
-        this.detail.fur &&
-        at.setFromMatrixPosition(root.matrixWorld).distanceTo(this.camera.position) < FUR_REACH + 1;
-      for (const coat of coats) coat.visible = near;
+    for (const [root, animal] of this.animals) {
+      const away = at.setFromMatrixPosition(root.matrixWorld).distanceTo(this.camera.position);
+      const near = this.detail.fur && away < FUR_REACH + 1;
+      for (const coat of animal.coats) coat.visible = near;
+      const far = away > SMALL_REACH;
+      if (far === animal.far) continue;
+      animal.far = far;
+      // (Not `visible`: faces switch that themselves.)
+      for (const mesh of animal.small) mesh.layers.set(far ? 1 : 0);
     }
   }
 
@@ -556,9 +604,6 @@ export class RealLook {
 
         this.lamps.push(o);
       });
-    const dome = named('sky');
-    if (dome) this.hidden.push(dome, ...dome.children);
-
     const lower = named('front-wall');
     const upper = named('front-wall-upper');
     if (lower) this.extra(this.pilasters(8.4, 0), lower);
@@ -597,11 +642,15 @@ export class RealLook {
     this.extra(roomLight, root);
     if (street) {
       this.extra(buildPalms(of('palm')), street);
+      this.extra(buildStreetPalms(of('streetPalm')), street);
       this.extra(buildTrees(of('tree')), street);
       this.extra(buildHedges(of('bush')), street);
       this.extra(this.displayCars(cars), street);
       this.extra(this.streetPaint(), street);
       this.extra(this.shopTrim(), street);
+      const wear = buildStreetWear();
+      this.wash = wear.wash;
+      this.extra(wear.root, street);
       const facades = buildFacades();
       this.openFronts = facades.getObjectByName(OPEN_FRONTS) ?? null;
       this.extra(facades, street);
@@ -614,7 +663,6 @@ export class RealLook {
       this.extra(fittings, named(`shop-${shop.kind}`) ?? root);
     }
     this.extra(buildSconces(root, CASINO_FLOOR), root);
-    this.extra(this.city, root);
   }
 
   private extra(o: THREE.Object3D, parent: THREE.Object3D): void {
@@ -707,14 +755,17 @@ export class RealLook {
   }
 
   private makeStandIn(m: THREE.Material): THREE.Material | undefined {
-    if (finishOf(m) === 'window' && m instanceof THREE.MeshBasicMaterial)
-      return plain('#8d8d94', 0.12, 0.1, {
+    if (finishOf(m) === 'window' && m instanceof THREE.MeshBasicMaterial) {
+      const glass = plain('#8d8d94', 0.12, 0.1, {
         map: m.map,
         emissive: '#ffffff',
         emissiveMap: m.map,
         emissiveIntensity: 0.55,
         envMapIntensity: 1.5,
       });
+      this.windows.push(glass);
+      return glass;
+    }
     if (m instanceof THREE.MeshBasicMaterial) {
       // Neon, lamps and lit signs shine. (The marquee's bulbs change color as they chase.)
       if (m.transparent && !m.map) return undefined;
@@ -1048,6 +1099,7 @@ export class RealLook {
     for (const x of [-11.6, 11.6]) {
       const neon = new THREE.PointLight('#ff5fb0', 26, 12, 1.8);
       neon.position.set(x, 4.5, ROAD.minZ - 5);
+      this.neon.push(neon);
       g.add(neon);
     }
     return g;
@@ -1061,12 +1113,29 @@ export class RealLook {
     const near = STREET_LAMPS.map((l) => ({ l, d: Math.hypot(l.x - you.x, l.z - you.z) })).sort(
       (a, b) => a.d - b.d,
     );
-    const cutoff = near[this.detail.streetLamps]?.d ?? Infinity;
+    const { lamps } = this.sky.light;
+    // At the wheel in the dark, the last of the lights is your headlights.
+    const car = lamps > 0.05 ? this.headlights : null;
+    const count = this.detail.streetLamps - (car ? 1 : 0);
+    const cutoff = near[count]?.d ?? Infinity;
     this.lampLights.forEach((light, i) => {
+      if (car && i === count) {
+        const [x, z] = [Math.sin(car.rotY), Math.cos(car.rotY)];
+        light.position.set(car.x + x * 2.9, car.y + 1.2, car.z + z * 2.9);
+        light.target.position.set(car.x + x * 14, car.y, car.z + z * 14);
+        light.distance = 34;
+        light.angle = 0.62;
+        light.color.set('#fff0cf');
+        light.intensity = 130 * lamps;
+        return;
+      }
+      light.distance = 13;
+      light.angle = 1.05;
+      light.color.set('#ffcf8a');
       const { l, d } = near[i]!;
       light.position.set(l.x + l.ax * 1.2, 5, l.z + l.az * 1.2);
       light.target.position.set(l.x + l.ax * 1.6, 0, l.z + l.az * 1.6);
-      light.intensity = 19 * THREE.MathUtils.clamp((cutoff - d) / 5, 0, 1);
+      light.intensity = 19 * lamps * THREE.MathUtils.clamp((cutoff - d) / 5, 0, 1);
     });
   }
 

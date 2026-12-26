@@ -35,6 +35,7 @@ import {
   type Doorway,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
+import { Heavens } from './heavens';
 import { addMechanic } from './modShop';
 import { buildShowroom } from './showroom';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
@@ -42,6 +43,7 @@ import { buildChipDowns, type ChipDownsScene } from './chipDowns';
 import { buildSpeedway, type SpeedwayScene } from './speedway';
 import { PARK_BOARD, buildTown } from './town';
 import { buildValetLot } from './valetLot';
+import { buildStreetThings, type SignalLights } from './streetThings';
 import { UPPER_WALL_HEIGHT } from './upstairs';
 import { finish, plant } from '../style/finish';
 import { Searchlight, addBladeSign } from './frontGlow';
@@ -65,6 +67,24 @@ const DOOR_POST = 0.3;
 /** People this close to the doors make them slide open. */
 const DOOR_SENSOR = 3.4;
 
+/** Every street lamp's glow, and the pool of light under it: they come on together at dusk. */
+let lampPaint: { halo: THREE.SpriteMaterial; pool: THREE.MeshBasicMaterial } | null = null;
+function lampGlow() {
+  if (lampPaint) return lampPaint;
+  const soft = {
+    map: glowTexture(),
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    fog: false, // (or far ones would glow the color of the fog)
+  };
+  return (lampPaint = {
+    halo: noOutline(new THREE.SpriteMaterial(soft)),
+    pool: noOutline(new THREE.MeshBasicMaterial(soft)),
+  });
+}
+let haloStrength = 1;
+
 export interface OutsideScene {
   /** Pieces that fade when they're between the camera and you. */
   fadeables: THREE.Object3D[];
@@ -82,6 +102,14 @@ export interface OutsideScene {
   speedway: SpeedwayScene;
   /** Chip Downs, the horse track: the horses run the race book's races. */
   downs: ChipDownsScene;
+  /** The town's traffic lights. */
+  signals: SignalLights;
+  /** The sky over it all, and the city on the horizon. */
+  heavens: Heavens;
+  /** How brightly the street lamps burn, 0 (day) to 1, and the searchlights with them. */
+  lampsLit(on: number): void;
+  /** How strong the painted halos round the lamps are, at their brightest. */
+  haloStrength(much: number): void;
   /** Animate: chasing marquee bulbs, the doors, and the sky following the camera. */
   update(
     time: number,
@@ -149,8 +177,8 @@ export function buildOutside(
   fadeables.push(...downs.fadeables);
   const parkBoard = street.getObjectByName(PARK_BOARD);
   if (parkBoard) fadeables.push(parkBoard);
-  const sky = buildSky();
-  root.add(sky);
+  const heavens = new Heavens();
+  root.add(heavens.root);
 
   return {
     fadeables,
@@ -161,12 +189,22 @@ export function buildOutside(
     houses,
     speedway,
     downs,
+    signals: street.userData.signals as SignalLights,
+    heavens,
+    lampsLit(on) {
+      lampGlow().halo.opacity = on * haloStrength;
+      lampGlow().pool.opacity = on * 0.35;
+      for (const s of searchlights) s.root.visible = on > 0.35;
+    },
+    haloStrength(much) {
+      haloStrength = much;
+    },
     update(time, dt, camera, people) {
       for (const shop of shops) shop.update(time);
       for (const b of bulbs) b.update(time);
       for (const s of searchlights) s.update(time);
       lower.doors.update(dt, people);
-      sky.position.copy(camera);
+      heavens.root.position.copy(camera);
     },
   };
 }
@@ -778,6 +816,9 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
 
   for (const lamp of STREET_LAMPS) addLampPost(g, lamp.x, lamp.z, lamp.ax, lamp.az);
   g.userData.shops = [...addShops(g, STOREFRONT_Z), buildShowroom(g), addMechanic(g)];
+  const things = buildStreetThings();
+  g.add(things.root);
+  g.userData.signals = things.signals;
   const town = buildTown(layout);
   g.add(town.root);
   // The camera stays out of the shut shops too: they're solid.
@@ -833,32 +874,11 @@ function addLampPost(g: THREE.Group, x: number, z: number, ax: number, az: numbe
       z: z + az * 1.2,
     },
   ).castShadow = false;
-  const halo = new THREE.Sprite(
-    noOutline(
-      new THREE.SpriteMaterial({
-        map: glowTexture(),
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      }),
-    ),
-  );
-  halo.name = 'halo';
+  const halo = new THREE.Sprite(lampGlow().halo);
   halo.scale.set(2.6, 2.6, 1);
   halo.position.set(x + ax * 1.2, 5.1, z + az * 1.2);
   g.add(halo);
-  const pool = new THREE.Mesh(
-    new THREE.PlaneGeometry(6, 6),
-    noOutline(
-      new THREE.MeshBasicMaterial({
-        map: glowTexture(),
-        transparent: true,
-        opacity: 0.35,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      }),
-    ),
-  );
+  const pool = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), lampGlow().pool);
   pool.rotation.x = -Math.PI / 2;
   pool.position.set(x + ax * 1.2, 0.02, z + az * 1.2);
   g.add(pool);
@@ -1129,14 +1149,6 @@ export interface CityColors {
   hazeStrength: number;
   ground: string;
 }
-const NIGHT_CITY: CityColors = {
-  far: '#3d2659',
-  farWindows: ['#7a5a96', '#8e6aa8'],
-  near: '#23153a',
-  haze: '196, 87, 122',
-  hazeStrength: 0.35,
-  ground: '#1a1026',
-};
 
 /**
  * The city beyond the town: a painted band of towers round the horizon, lit windows and
@@ -1144,7 +1156,7 @@ const NIGHT_CITY: CityColors = {
  * the same distance away), so it never fades into the fog, sits in the way, or blinks out
  * past the camera's reach the way solid towers out there would. One draw call.
  */
-export function buildCityBand(colors: CityColors = NIGHT_CITY): THREE.Mesh {
+export function buildCityBand(colors: CityColors): THREE.Mesh {
   const W = 2048;
   const H = 320;
   const tex = canvasTexture(W, H, (c, w, h) => {
@@ -1245,62 +1257,4 @@ export function buildCityBand(colors: CityColors = NIGHT_CITY): THREE.Mesh {
   // It's drawn with everything else culled or not: it's all round you.
   band.frustumCulled = false;
   return band;
-}
-
-/** The night sky: a big dome with a sunset glow at the horizon, stars and a moon. */
-function buildSky(): THREE.Mesh {
-  const tex = canvasTexture(1024, 512, (c, w, h) => {
-    const g = c.createLinearGradient(0, 0, 0, h / 2);
-    g.addColorStop(0, '#0d0620');
-    g.addColorStop(0.55, '#2b1450');
-    g.addColorStop(0.85, '#6b2f78');
-    g.addColorStop(1, '#c4577a');
-    c.fillStyle = g;
-    c.fillRect(0, 0, w, h / 2);
-    c.fillStyle = '#c4577a';
-    c.fillRect(0, h / 2, w, h / 2);
-    // Stars: a fixed pattern, so the sky looks the same every time.
-    let seed = 7;
-    const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-    for (let i = 0; i < 260; i++) {
-      const y = rand() * h * 0.4;
-      c.globalAlpha = 0.4 + rand() * 0.6;
-      c.fillStyle = '#fff6d8';
-      c.fillRect(rand() * w, y, 2, 2);
-    }
-    c.globalAlpha = 1;
-    // The moon, with a couple of craters.
-    c.shadowColor = '#fff3c2';
-    c.shadowBlur = 30;
-    c.fillStyle = '#fff3c2';
-    c.beginPath();
-    c.arc(w * 0.62, h * 0.16, 22, 0, Math.PI * 2);
-    c.fill();
-    c.shadowBlur = 0;
-    c.fillStyle = '#e8d9a0';
-    for (const [dx, dy, r] of [
-      [-7, -5, 5],
-      [8, 6, 4],
-    ] as const) {
-      c.beginPath();
-      c.arc(w * 0.62 + dx, h * 0.16 + dy, r, 0, Math.PI * 2);
-      c.fill();
-    }
-  });
-  const sky = new THREE.Mesh(
-    new THREE.SphereGeometry(150, 32, 16),
-    noOutline(
-      new THREE.MeshBasicMaterial({
-        map: tex,
-        side: THREE.BackSide,
-        fog: false,
-        depthWrite: false,
-      }),
-    ),
-  );
-  sky.name = 'sky';
-  sky.renderOrder = -1;
-  // The city round the horizon, moving with the sky.
-  sky.add(buildCityBand());
-  return sky;
 }

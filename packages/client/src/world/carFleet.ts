@@ -19,9 +19,17 @@ import {
   type CarSnapshot,
   type Circle,
   type MovingCar,
+  createRng,
+  isSmoking,
+  lookFor,
+  type Avatar,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { setOnGround } from '../cars/onGround';
+import { showBubble } from '../characters/bubble';
+import { buildCharacter, type CharacterLook } from '../characters/character';
+import { DentWork } from './dentWork';
+import { SkidMarks } from './skidMarks';
 import { dressCar, type CarDress } from './realCars';
 import { finish, type DisplayCar } from '../style/finish';
 import { SnapshotBuffer } from '../net/interpolation';
@@ -107,6 +115,71 @@ function addGlow(root: THREE.Group, glow: GlowId, W: number, L: number) {
   return [tube, light];
 }
 
+/** The markings and light bar of a police car. The bar's two halves are named, to flash. */
+function addPolice(root: THREE.Group, W: number, L: number, height: number, top: number): void {
+  const add = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
+    const mesh = addMesh(root, g, m, { x, y, z });
+    mesh.castShadow = false;
+    mesh.userData.always = true; // in either look
+    return mesh;
+  };
+  const side = noOutline(
+    new THREE.MeshBasicMaterial({
+      map: canvasTexture(512, 128, (c, w, h) => {
+        c.fillStyle = '#1b2a5c';
+        c.beginPath();
+        c.roundRect(0, 14, w, h - 28, 18);
+        c.fill();
+        c.fillStyle = PALETTE.gold;
+        c.fillRect(24, h - 34, w - 48, 6);
+        c.fillStyle = '#ffffff';
+        c.font = `900 66px ${FONT}`;
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText('🐾 POLICE', w / 2, h / 2);
+      }),
+      transparent: true,
+    }),
+  );
+  for (const sx of [-1, 1])
+    add(
+      new THREE.PlaneGeometry(L * 0.46, 0.5),
+      side,
+      sx * (W / 2 + 0.06),
+      top - 0.36,
+      0,
+    ).rotation.y = (sx * Math.PI) / 2;
+  add(new THREE.BoxGeometry(1.3, 0.08, 0.34), toon('#1e1628'), 0, height + 0.05, -L * 0.04);
+  for (const [name, sx, color] of [
+    ['siren-red', 1, '#ff2a2a'],
+    ['siren-blue', -1, '#2a5bff'],
+  ] as const)
+    add(
+      new THREE.BoxGeometry(0.56, 0.18, 0.3),
+      noOutline(new THREE.MeshBasicMaterial({ color })),
+      sx * 0.32,
+      height + 0.18,
+      -L * 0.04,
+    ).name = name;
+}
+
+/** The officer at the wheel: the same few faces, by the car. */
+export function officerLook(id: string): CharacterLook {
+  const { species, fur } = lookFor(createRng(id).next);
+  return {
+    species,
+    fur,
+    outfit: '#1b2a5c',
+    top: 'polo',
+    hat: 'cap',
+    hatColor: '#1b2a5c',
+    uniform: true,
+  };
+}
+
+/** Whoever's out for a drive in one of the town's cars: the same on every screen. */
+export const driverLook = (id: string): Avatar => lookFor(createRng(id).next);
+
 /** Draw a car after its own underglow. */
 export function overGlow(root: THREE.Object3D): void {
   root.traverse((o) => {
@@ -117,6 +190,40 @@ export function overGlow(root: THREE.Object3D): void {
 /** Everything about how a car's drawn, to tell when it needs building again. */
 export const lookKey = (model: CarModelId, look: CarLook): string =>
   [model, look.color, look.rims, look.glow].join();
+
+const SIREN = {
+  'siren-red': [new THREE.Color('#ff2a2a'), new THREE.Color('#5a1010')],
+  'siren-blue': [new THREE.Color('#3a7bff'), new THREE.Color('#101c5a')],
+} as const;
+/** Red and blue by turns, each a quick double blink. (Only bright paint: no real lamps.) */
+function flashSiren(root: THREE.Object3D, time: number, on: boolean): void {
+  const beat = (time * 2.4) % 1;
+  for (const [name, half] of [
+    ['siren-red', 0],
+    ['siren-blue', 0.5],
+  ] as const) {
+    const lamp = root.getObjectByName(name) as THREE.Mesh | undefined;
+    const t = (beat + half) % 1;
+    const lit = on && t < 0.42 && (t < 0.16 || t > 0.24);
+    (lamp?.material as THREE.MeshBasicMaterial | undefined)?.color.copy(SIREN[name][lit ? 0 : 1]);
+  }
+}
+
+/** Where a car's steering wheel is to whoever's in its seat, in their own space. */
+export function wheelFor(parts: CarParts): THREE.Vector3 | null {
+  return parts.seat && parts.wheel.clone().sub(parts.seat).divideScalar(parts.seatScale);
+}
+
+/** Sit a critter at a car's wheel, for good. */
+function driverAt(parts: CarParts, look: CharacterLook): void {
+  const rig = buildCharacter(look);
+  rig.root.name = 'at-the-wheel';
+  rig.setSitting(true, 0);
+  if (parts.seat) rig.root.position.copy(parts.seat);
+  rig.drive(wheelFor(parts));
+  rig.root.scale.setScalar(parts.seatScale);
+  parts.root.add(rig.root);
+}
 
 /** This much higher or lower (m), a car's on another road: over the bridge, or under it. */
 export const OTHER_ROAD = 2.5;
@@ -137,6 +244,14 @@ interface Entry {
   last: { x: number; z: number };
   /** How fast it's going (m/s, forward), from how it's moved. */
   speed: number;
+  /** Sideways (+ to its left), and how hard it's braking (m/s²). */
+  slide: number;
+  braking: number;
+  /** When it next lets out some smoke. */
+  puffAt: number;
+  /** Its dents, once it's had any, and which it's showing. */
+  dents: DentWork | null;
+  dentKey: string;
 }
 
 /** Build one car, pointing along +z (rotY 0), its wheels on the ground. */
@@ -364,6 +479,7 @@ export function buildCarMesh(modelId: CarModelId, color: string, mods: CarMods =
   const seat = low
     ? new THREE.Vector3(driverX, top - 0.55, front - 1.15)
     : new THREE.Vector3(driverX, top + sideH * 0.52 - 1.95 * seatScale, front - 0.9);
+  if (modelId === 'policecar') addPolice(root, W, L, model.height, top);
   const glow = mods.glow ? addGlow(root, mods.glow, W, L) : [];
   if (mods.glow) overGlow(root);
   return {
@@ -420,6 +536,10 @@ const HEADROOM = 3.9;
 /** Cars further than this from the camera aren't drawn (the fog hides them anyway). */
 const CAR_DRAWN_WITHIN = 130;
 
+/** Going sideways this fast (m/s), or braking between these (m/s²; any more's a crash), tires let go. */
+const SLIDING = 2.4;
+const BRAKING = { from: 14, to: 45 };
+
 export class CarFleet {
   private readonly cars = new Map<string, Entry>();
   private readonly group = new THREE.Group();
@@ -427,9 +547,16 @@ export class CarFleet {
   /** The car you're driving: drawn where your own driving puts it. */
   private mine: { id: string; x: number; z: number; rotY: number } | null = null;
 
+  private readonly marks: SkidMarks;
+  /** Where a car lets out a bit of smoke: off its tires, or (dark) from under its hood. */
+  onWisp: (at: THREE.Vector3, dark: boolean) => void = () => {};
+  /** A car's started to slide. */
+  onSkid: (at: { x: number; z: number }) => void = () => {};
+
   constructor(scene: THREE.Scene) {
     this.group.name = 'cars';
     scene.add(this.group);
+    this.marks = new SkidMarks(scene);
   }
 
   /** Replace every car (on joining a lobby). */
@@ -465,10 +592,17 @@ export class CarFleet {
         rolled: 0,
         last: { x: snap.x, z: snap.z },
         speed: 0,
+        slide: 0,
+        braking: 0,
+        puffAt: 0,
+        dents: null,
+        dentKey: '',
       };
       this.cars.set(snap.id, e);
       this.group.add(parts.root);
       if (this.real) this.dress(e);
+      if (snap.kind === 'police') driverAt(parts, officerLook(snap.id));
+      if (snap.kind === 'traffic' && snap.driver === snap.id) driverAt(parts, driverLook(snap.id));
       parts.root.position.set(snap.x, 0, snap.z);
       parts.root.rotation.y = snap.rotY;
     } else if (snap.x !== e.snap.x || snap.z !== e.snap.z || snap.rotY !== e.snap.rotY) {
@@ -476,6 +610,10 @@ export class CarFleet {
       if (!snap.driver) e.buffer.reset({ t: now, x: snap.x, z: snap.z, rotY: snap.rotY });
     }
     e.snap = snap;
+    // (Thrown out of it?)
+    if (snap.kind === 'traffic' && snap.driver !== snap.id)
+      e.parts.root.getObjectByName('at-the-wheel')?.removeFromParent();
+    this.bash(e);
     // Owned cars wear their owner's name.
     const label =
       (snap.kind === 'owned' || snap.kind === 'work') && snap.ownerName
@@ -486,6 +624,49 @@ export class CarFleet {
       e.parts.tag.position.y = CAR_MODELS[snap.model].height + 0.9;
       e.parts.root.add(e.parts.tag);
     }
+  }
+
+  /** Cars whose dents have changed: one's seen to each frame, as it's a lot of work. */
+  private readonly toBash = new Set<Entry>();
+
+  /** The car you're driving that's all ready to be dented, and in which look. */
+  private ready = '';
+
+  /** Get the car you're driving ready for a crash, a panel a frame, so there's no hitch at the bang. */
+  private getReady(): void {
+    const e = this.mine && this.cars.get(this.mine.id);
+    if (!e || !this.mine) return;
+    const key = `${this.mine.id} ${this.real} ${e.key}`;
+    if (key !== this.ready && !this.dentWork(e).prepare()) this.ready = key;
+  }
+
+  /** Show a car's dents, if they've changed. */
+  private bash(e: Entry, again = false): void {
+    const key = e.snap.dents?.join() ?? '';
+    if (key === e.dentKey && !again) return;
+    e.dentKey = key;
+    if (e.snap.dents || e.dents) this.toBash.add(e);
+  }
+
+  private bashOne(): void {
+    const [e] = this.toBash;
+    if (!e) return;
+    this.toBash.delete(e);
+    this.dentWork(e).show(e.snap.dents ?? null);
+  }
+
+  private dentWork(e: Entry): DentWork {
+    const { parts } = e;
+    return (e.dents ??= new DentWork(parts.root, CAR_MODELS[e.snap.model].length, () => {
+      const leave = new Set<THREE.Object3D>(parts.wheels);
+      const driver = parts.root.getObjectByName('at-the-wheel');
+      if (driver) leave.add(driver);
+      parts.root.traverse((o) => {
+        if (o instanceof THREE.Mesh && parts.glow.includes(o.material as THREE.MeshBasicMaterial))
+          leave.add(o);
+      });
+      return leave;
+    }));
   }
 
   /** What you're trying on a car at the mod shop: drawn like that, on your screen only. */
@@ -510,11 +691,15 @@ export class CarFleet {
   private dress(e: Entry): void {
     e.dress ??= dressCar(e.parts, e.snap.model, e.look.color, e.look.rims);
     e.dress.show(this.real);
+    if (e.dentKey) this.bash(e, true);
   }
 
   remove(id: string): void {
     const e = this.cars.get(id);
     if (!e) return;
+    this.toBash.delete(e);
+    e.dents?.dispose();
+    this.marks.stop(id);
     e.dress?.dispose();
     this.group.remove(e.parts.root);
     this.cars.delete(id);
@@ -575,11 +760,25 @@ export class CarFleet {
   }
 
   /** Where a car's driver sits in the world, if they're in an open car (null under a roof). */
-  seatOf(id: string): { x: number; y: number; z: number; rotY: number; scale: number } | null {
+  seatOf(id: string): {
+    x: number;
+    y: number;
+    z: number;
+    rotY: number;
+    scale: number;
+    wheel: THREE.Vector3 | null;
+  } | null {
     const parts = this.cars.get(id)?.parts;
     if (!parts?.seat) return null;
     const at = parts.root.localToWorld(parts.seat.clone());
-    return { x: at.x, y: at.y, z: at.z, rotY: parts.root.rotation.y, scale: parts.seatScale };
+    return {
+      x: at.x,
+      y: at.y,
+      z: at.z,
+      rotY: parts.root.rotation.y,
+      scale: parts.seatScale,
+      wheel: wheelFor(parts),
+    };
   }
 
   /** Other people's cars on the move, to run into (see bumpCars). */
@@ -599,6 +798,36 @@ export class CarFleet {
       });
     }
     return out;
+  }
+
+  /** How brightly everyone's lights shine: 1 by day, more after dark. */
+  lampGlow = 1;
+
+  /** Police cars whose officer's out on foot: nobody at the wheel. */
+  setOfficersOut(ids: Set<string>): void {
+    for (const [id, e] of this.cars) {
+      if (e.snap.kind !== 'police') continue;
+      const driver = e.parts.root.getObjectByName('at-the-wheel');
+      if (driver) driver.visible = !ids.has(id);
+    }
+  }
+
+  /** Police cars with their sirens on, for the sound of them and the map. */
+  sirens(): Array<{ x: number; z: number }> {
+    return [...this.cars.values()]
+      .filter((e) => e.snap.siren)
+      .map(({ parts }) => ({ x: parts.root.position.x, z: parts.root.position.z }));
+  }
+
+  /** How fast a car's going (m/s). */
+  speedOf(id: string): number {
+    return this.cars.get(id)?.speed ?? 0;
+  }
+
+  /** Something its driver has to say. */
+  say(id: string, text: string): void {
+    const e = this.cars.get(id);
+    if (e?.parts.root.visible) showBubble(e.parts.root, { text });
   }
 
   /** How high a car is (up on a hill, or the Pretzel's bridge). */
@@ -623,6 +852,27 @@ export class CarFleet {
     return out;
   }
 
+  /** The car this one's up against, if any, with it at `pose`. */
+  touching(id: string, pose: { x: number; z: number; rotY: number }): string | undefined {
+    const me = this.cars.get(id);
+    if (!me) return undefined;
+    const mine = carHull(pose, CAR_MODELS[me.snap.model].length);
+    let best: string | undefined;
+    let gap = 0.5;
+    for (const [other, e] of this.cars) {
+      const { position: p, rotation } = e.parts.root;
+      if (other === id || Math.abs(p.y - me.parts.root.position.y) > OTHER_ROAD) continue;
+      const { length } = CAR_MODELS[e.snap.model];
+      if (Math.hypot(p.x - pose.x, p.z - pose.z) > length + 5) continue;
+      for (const b of carHull({ x: p.x, z: p.z, rotY: rotation.y }, length))
+        for (const a of mine) {
+          const apart = Math.hypot(a.x - b.x, a.z - b.z) - a.r - b.r;
+          if (apart < gap) [best, gap] = [other, apart];
+        }
+    }
+    return best;
+  }
+
   /** The nearest car within reach of a point, and how far its body is. */
   nearest(x: number, z: number, reach: number): CarSnapshot | undefined {
     let best: CarSnapshot | undefined;
@@ -645,7 +895,39 @@ export class CarFleet {
   /** Further than usual from up in an aircraft: this many times. */
   farther = 1;
 
+  /** Sliding tires leave their mark, and smoke; so does an engine that's been stove in. */
+  private tires(id: string, e: Entry, time: number): void {
+    const { root } = e.parts;
+    // (Townsfolk out for a drive don't burn rubber.)
+    const calm = !!e.snap.driver?.startsWith('traffic-');
+    const sliding =
+      !calm &&
+      (Math.abs(e.slide) > SLIDING ||
+        (e.speed > 4 && e.braking > BRAKING.from && e.braking < BRAKING.to));
+    if (sliding) {
+      if (time > e.puffAt + 0.6) this.onSkid(root.position);
+      const back = -CAR_MODELS[e.snap.model].length * 0.32;
+      const wheels = [0.9, -0.9].map((x) => root.localToWorld(new THREE.Vector3(x, 0.02, back)));
+      const across = new THREE.Vector3(Math.cos(root.rotation.y), 0, -Math.sin(root.rotation.y));
+      this.marks.slide(id, wheels, across, time);
+      if (time >= e.puffAt) {
+        e.puffAt = time + 0.07;
+        this.onWisp(wheels[Math.random() < 0.5 ? 0 : 1]!.setY(root.position.y + 0.25), false);
+      }
+    } else {
+      this.marks.stop(id);
+      if (isSmoking(e.snap.dents) && time >= e.puffAt) {
+        e.puffAt = time + 0.3;
+        const hood = CAR_MODELS[e.snap.model].length * 0.34;
+        this.onWisp(root.localToWorld(new THREE.Vector3(0, 1.05, hood)), true);
+      }
+    }
+  }
+
   update(nowMs: number, time: number, dt: number): void {
+    this.marks.update(time);
+    this.bashOne();
+    this.getReady();
     for (const [id, e] of this.cars) {
       const root = e.parts.root;
       const v = this.viewer;
@@ -668,7 +950,16 @@ export class CarFleet {
       const forward = dx * Math.sin(root.rotation.y) + dz * Math.cos(root.rotation.y);
       e.rolled += forward / 0.42;
       // (A jump, like being sent home, isn't speed.)
-      if (dt > 0) e.speed += (Math.min(60, forward / dt) - e.speed) * Math.min(1, dt * 10);
+      if (dt > 0) {
+        const ease = Math.min(1, dt * 10);
+        const was = e.speed;
+        e.speed += (Math.min(60, forward / dt) - e.speed) * ease;
+        const left = dx * Math.cos(root.rotation.y) - dz * Math.sin(root.rotation.y);
+        const jumped = Math.hypot(dx, dz) > 4;
+        e.slide += ((jumped ? 0 : left / dt) - e.slide) * ease;
+        e.braking = was > 1 ? (was - e.speed) / dt : 0;
+        if (root.visible) this.tires(id, e, time);
+      }
       e.last = { x: p.x, z: p.z };
       for (const w of e.parts.wheels) w.rotation.x = e.rolled;
       if (e.parts.tag) {
@@ -684,6 +975,7 @@ export class CarFleet {
       // The door swings open during a break-in.
       const want = e.snap.breakIn ? -1.1 : 0;
       e.parts.door.rotation.y += (want - e.parts.door.rotation.y) * Math.min(1, dt * 6);
+      if (e.snap.kind === 'police') flashSiren(root, time, e.snap.siren === true);
       // Alarm: the lights flash.
       const flashing = time < e.alarmUntil && Math.floor(time * 6) % 2 === 0;
       e.parts.lights[0]!.color.set(
@@ -692,6 +984,10 @@ export class CarFleet {
       e.parts.lights[1]!.color.set(
         flashing ? '#ff2020' : time < e.alarmUntil ? '#401010' : '#ff5050',
       );
+      // (Only cars with somebody in them have their lights on.)
+      if (e.snap.driver) for (const l of e.parts.lights) l.color.multiplyScalar(this.lampGlow);
+      // Brake lights.
+      if (e.snap.driver && e.braking > 2.5) e.parts.lights[1]!.color.multiplyScalar(2.2);
     }
   }
 }

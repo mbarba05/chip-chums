@@ -47,6 +47,7 @@ import {
   type ErrorCode,
   pedestrians,
   pedestrianPose,
+  shiftTo,
 } from '@chip-chums/shared';
 import type { PlayerAccount } from './accounts/account';
 import { AccountService } from './accounts/service';
@@ -59,6 +60,7 @@ import { Airfield } from './cars/airfield';
 import { CarLot } from './cars/carLot';
 import { RangeKeeper } from './range';
 import { PaintballArena } from './paintball';
+import { Combat } from './combat';
 import { BodyKeeper, FOOD_HEALTH_PER_CASH } from './body';
 import { HomeKeeper } from './homes';
 import { ModTools } from './mods';
@@ -105,6 +107,9 @@ export const JUMP_COOLDOWN_MS = 600;
 const IN_CAR_BLOCKED = new Set<ClientMessage['type']>([
   'takeKeys',
   'slap',
+  'punch',
+  'shoot',
+  'buyGun',
   'move',
   'jump',
   'sit',
@@ -119,6 +124,8 @@ const IN_CAR_BLOCKED = new Set<ClientMessage['type']>([
   'sportsBet',
   'gymStart',
   'buyShake',
+  'startMission',
+  'vault',
 ]);
 
 export class GameServer {
@@ -174,7 +181,18 @@ export class GameServer {
       status: (session) => this.broadcastDrink(session),
       rested: (session) => {
         const lobby = this.lobbyOf(session);
-        if (lobby) this.carsFor(lobby).jobs.clearRests(session);
+        if (!lobby) return;
+        this.carsFor(lobby).jobs.clearRests(session);
+        this.carsFor(lobby).missions.clearRests(session);
+      },
+      sky: (session, { hour, weather }) => {
+        const lobby = this.lobbyOf(session);
+        if (!lobby) return;
+        lobby.sky = {
+          shift: hour === undefined ? lobby.sky.shift : shiftTo(this.now(), hour),
+          weather: weather === undefined ? lobby.sky.weather : weather === 'auto' ? null : weather,
+        };
+        lobby.broadcast({ type: 'sky', ...lobby.sky });
       },
     });
     this.lastSaveAt = this.now();
@@ -315,6 +333,10 @@ export class GameServer {
       const id = session.account.id;
       if (id) this.accounts.store.log(id, kind, 0, cashDelta, this.now());
     },
+    fainted: (session) => {
+      const lobby = this.lobbyOf(session);
+      if (lobby) this.carsFor(lobby).missions.fail(session, 'You were knocked out');
+    },
   });
   /** Splat Park's paintball match, per lobby (made when someone first signs up). */
   private readonly paintballs = new Map<string, PaintballArena>();
@@ -391,9 +413,11 @@ export class GameServer {
           const id = session.account.id;
           if (id) this.accounts.store.recordRaceTime(track, id, ms, this.now());
         },
+        hurt: (session, amount) => this.body.hurt(session, amount),
         bests: (track, limit) =>
           this.accounts.store.raceBests(track, limit).map(({ name, ms }) => ({ name, ms })),
       });
+      lot.traffic.on = this.npcsEnabled;
       this.carLots.set(lobby.id, lot);
     }
     return lot;
@@ -556,6 +580,9 @@ export class GameServer {
       case 'leaveRace':
       case 'startJob':
       case 'quitJob':
+      case 'startMission':
+      case 'quitMission':
+      case 'vault':
       case 'takeKeys':
       case 'deliverMail':
       case 'moveTake':
@@ -732,6 +759,14 @@ export class GameServer {
         return this.range.done(session);
       case 'slap':
         return this.onSlap(session, message.targetId);
+      case 'punch':
+        return this.combat.punch(session, message.targetId);
+      case 'buyGun':
+        return this.combat.buy(session, message.gun);
+      case 'drawGun':
+        return this.combat.draw(session, message.gun);
+      case 'shoot':
+        return this.combat.shoot(session, message.yaw, message.ends, message.hits);
       case 'emote': {
         const lobby = this.lobbyOf(session);
         if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
@@ -852,6 +887,13 @@ export class GameServer {
     if (session.asleep(now) || now < session.knockedUntil) return;
     if (now - session.lastSlapAt < SLAP_COOLDOWN_MS) return;
     if (targetId.startsWith('townie-')) return this.slapTownie(session, lobby, targetId, now);
+    if (targetId.startsWith('police-')) {
+      const reach = SLAP_THROW * slapThrowScale(this.body.strength(session));
+      if (!this.carsFor(lobby).police.slapped(session, targetId, reach))
+        return this.fail(session, 'too_far', 'Get closer');
+      session.lastSlapAt = now;
+      return;
+    }
     const target = lobby.members.get(targetId);
     if (!target || target === session)
       return this.fail(session, 'illegal_action', 'Nobody there to slap');
@@ -895,6 +937,24 @@ export class GameServer {
   /** When each slapped townsperson is back on their feet (so they can't be slapped again). */
   private readonly townieDownUntil = new Map<string, number>();
 
+  /** Punches and guns (see combat.ts). */
+  private readonly combat = new Combat({
+    now: () => this.now(),
+    fail: (session, code, why) => this.fail(session, code, why),
+    log: (session, kind, cashDelta) => {
+      const id = session.account.id;
+      if (id) this.accounts.store.log(id, kind, 0, cashDelta, this.now());
+    },
+    lobbyOf: (session) => this.lobbyOf(session),
+    police: (lobby) => this.carsFor(lobby).police,
+    areaOf: (lobby, session) => this.homesFor(lobby).areaOf(session),
+    strength: (session) => this.body.strength(session),
+    hurt: (session, amount) => this.body.hurt(session, amount),
+    busy: (lobby, session) => this.paintballs.get(lobby.id)?.playing(session) ?? false,
+    townieDownUntil: this.townieDownUntil,
+    floored: (lobby, by, townie) => this.carsFor(lobby).missions.floored(by, townie),
+  });
+
   /**
    * Slap one of the townsfolk outside. They follow the shared schedule (pedestrianPose), so
    * the server knows where they are; clocks drift a little, so being beside them any time in
@@ -933,6 +993,8 @@ export class GameServer {
       from: at,
       to: { x: to.x, z: to.z },
     });
+    this.carsFor(lobby).police.crime(session, 'slap');
+    this.carsFor(lobby).missions.floored(session, id);
   }
 
   private unperch(session: Session): void {
@@ -1303,12 +1365,14 @@ export class GameServer {
     for (const table of lobby.tables.values()) {
       session.send({ type: 'tableState', tableId: table.id, ...table.viewFor(session.id) });
     }
+    session.send({ type: 'sky', ...lobby.sky });
     this.carsFor(lobby).join(session);
     this.airfieldFor(lobby).join(session);
     this.homesFor(lobby).join(session);
     this.mods.tell(session);
     this.paintballs.get(lobby.id)?.hello(session);
     this.body.send(session, true);
+    this.combat.tell(session);
     for (const use of this.body.inUse())
       if (this.lobbies.lobbies.get(lobby.id)?.members.has(use.playerId))
         session.send({ type: 'gymUse', ...use });
@@ -1317,6 +1381,7 @@ export class GameServer {
   protected leaveLobby(session: Session): void {
     if (session.tableId) this.standUp(session);
     if (session.perchId) this.unperch(session);
+    session.gun = null;
     const lobby = this.lobbyOf(session);
     session.lobbyId = null;
     this.range.leave(session);

@@ -166,6 +166,10 @@ export class PlayerController {
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
       this.rotY += diff * Math.min(1, dt * 12);
     }
+    if (this.facing !== null && !this.seat) {
+      const diff = this.facing - this.rotY;
+      this.rotY += Math.atan2(Math.sin(diff), Math.cos(diff)) * Math.min(1, dt * 25);
+    }
     this.drop(dt);
     const target = moving ? this.pace(input) : 0;
     this.speed = THREE.MathUtils.lerp(this.speed, target, Math.min(1, dt * 10));
@@ -174,9 +178,12 @@ export class PlayerController {
       if (this.glide.t >= 1) this.glide = null;
     }
     this.sync();
+    this.rig.setAir(jumpOffset(this.now - this.jumpedAt));
     this.rig.animate(time, this.speed);
   }
 
+  /** Facing this way whichever way we walk (a gun's up), or null. */
+  facing: number | null = null;
   /** Out of breath (or too hurt) to run: walking only. */
   canSprint = true;
   /** Crouched (in paintball): creeping along. */

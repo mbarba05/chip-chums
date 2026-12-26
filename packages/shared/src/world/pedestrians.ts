@@ -34,6 +34,9 @@ import {
   LAMP_ROOM,
   SIGN_POSTS,
   STREET_LAMPS,
+  SIGNAL_POSTS,
+  CURB_THINGS,
+  POST_ROOM,
   type Circle,
   type SideStreet,
   STOREFRONT_Z,
@@ -427,8 +430,11 @@ const taken = new Set<BenchSpot>();
 function benchNear(home: House): BenchSpot {
   let best: BenchSpot | null = null;
   let bestLength = Infinity;
-  for (const b of BENCH_SPOTS) {
-    if (taken.has(b)) continue;
+  // No walk is shorter than the straight line: nearest first, and stop once none can beat it.
+  const straight = (b: BenchSpot) => Math.hypot(b.front.x - home.door.x, b.front.z - home.door.z);
+  const free = BENCH_SPOTS.filter((b) => !taken.has(b)).map((b) => ({ b, least: straight(b) }));
+  for (const { b, least } of free.sort((p, q) => p.least - q.least)) {
+    if (least >= bestLength) break;
     const length = pathLength(sidewalks().route(home.door, b.front));
     if (length < bestLength) [best, bestLength] = [b, length];
   }
@@ -685,6 +691,8 @@ const WINDOW_ROOM = 1.65;
 const POSTS: Circle[] = [
   ...SIGN_POSTS,
   ...STREET_LAMPS.map((l) => ({ x: l.x, z: l.z, r: LAMP_ROOM })),
+  ...SIGNAL_POSTS.map((p) => ({ x: p.x, z: p.z, r: POST_ROOM })),
+  ...CURB_THINGS.map((c) => ({ x: c.x, z: c.z, r: c.room })),
   ...TOWN_BENCHES.flatMap((b) => b.solid),
 ];
 function clearOfPosts(p: Point): void {

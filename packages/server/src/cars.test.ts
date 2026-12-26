@@ -120,7 +120,9 @@ describe('cars', () => {
     time += 500;
     a.send({ type: 'drive', seq: 1, x: street.x + 6, z: street.z, rotY: street.rotY, speed: 12 });
     server.tick();
-    expect(b.last('carMoves')!.cars).toEqual([
+    // (Less the police, who are on their way.)
+    const moved = b.last('carMoves')!.cars.filter((c) => !c.id.startsWith('police'));
+    expect(moved).toEqual([
       { id: street.id, x: street.x + 6, z: street.z, rotY: Math.round(street.rotY * 100) / 100 },
     ]);
     expect(b.last('positions')!.players[0]).toMatchObject({ id: a.session.id, x: street.x + 6 });

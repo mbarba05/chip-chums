@@ -54,6 +54,7 @@ export type SoundName =
   // Cars
   | 'honk'
   | 'alarm'
+  | 'alert'
   | 'pinSet'
   | 'pinMiss'
   | 'spark'
@@ -353,6 +354,9 @@ class SoundEngine {
       case 'alarm':
         this.carAlarm(out, t, (options.duration ?? 12_000) / 1000);
         break;
+      case 'alert': // another star: two stabs
+        for (const dt of [0, 0.16]) this.tone(out, t + dt, 0.13, 'square', 520, 390, 0.07);
+        break;
       case 'pinSet': // a pin clicks up into place
         this.clack(out, t, 1.4, 2600);
         this.tone(out, t + 0.03, 0.05, 'triangle', 1900, 2400, 0.06);
@@ -426,6 +430,85 @@ class SoundEngine {
     this.engine.osc.frequency.setTargetAtTime(hz, now, 0.08);
     this.engine.sub.frequency.setTargetAtTime(hz / 2, now, 0.08);
     this.engine.gain.gain.setTargetAtTime(0.05 + rev * 0.05, now, 0.1);
+  }
+
+  private siren: { osc: OscillatorNode; sweep: OscillatorNode; gain: GainNode } | null = null;
+  /** Police sirens, from wherever they are: one wail, as loud as the nearest. Empty: quiet. */
+  setSiren(cars: ReadonlyArray<{ x: number; z: number }>): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const loud = this.settings.muted
+      ? 0
+      : Math.max(0, ...cars.map((c) => distanceGain({ ...c, level: 0 }, this.ear)));
+    if (!this.siren) {
+      if (!loud) return;
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.value = 950;
+      // Up and down, over and over.
+      const sweep = ctx.createOscillator();
+      sweep.type = 'triangle';
+      sweep.frequency.value = 0.42;
+      const depth = ctx.createGain();
+      depth.gain.value = 380;
+      sweep.connect(depth).connect(osc.frequency);
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 1200;
+      filter.Q.value = 0.8;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      osc.connect(filter).connect(gain).connect(this.effects);
+      osc.start();
+      sweep.start();
+      this.siren = { osc, sweep, gain };
+    }
+    this.siren.gain.gain.setTargetAtTime(loud * 0.05, now, 0.15);
+    if (cars.length) return;
+    // Nobody's after anyone: done with it.
+    const { osc, sweep } = this.siren;
+    osc.stop(now + 1);
+    sweep.stop(now + 1);
+    this.siren = null;
+  }
+
+  private rainfall: { filter: BiquadFilterNode; gain: GainNode } | null = null;
+  /** Rain, 0 (none) to 1: a hiss out in it, a dull patter on the roof indoors. */
+  setRain(much: number, out: boolean): void {
+    const ctx = this.ctx;
+    if (!ctx || (!this.rainfall && much < 0.02)) return;
+    if (!this.rainfall) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noise;
+      src.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      src.connect(filter).connect(gain).connect(this.ambience);
+      src.start();
+      this.rainfall = { filter, gain };
+    }
+    const now = ctx.currentTime;
+    this.rainfall.gain.gain.setTargetAtTime(much * (out ? 0.16 : 0.07), now, 0.4);
+    this.rainfall.filter.frequency.setTargetAtTime(out ? 5200 : 500, now, 0.3);
+  }
+
+  /** Thunder from `far` meters off: a crack if it's near, a long low rumble if it isn't. */
+  thunder(far: number, out: boolean): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const near = Math.max(0, 1 - far / 1500);
+    const loud = (0.35 + 0.65 * near) * (out ? 1 : 0.45);
+    const t = ctx.currentTime;
+    if (near > 0.5 && out) this.hiss(this.ambience, t, 0.35, 'lowpass', 2400, 0.7, 0.5 * near);
+    for (const [after, dur, peak] of [
+      [0, 1.4, 0.9],
+      [0.5, 1.8, 0.6],
+      [1.3, 2, 0.35],
+    ] as const)
+      this.hiss(this.ambience, t + after, dur, 'lowpass', 90 + 160 * near, 0.6, peak * loud);
   }
 
   // ------------------------------------------------------------ setup

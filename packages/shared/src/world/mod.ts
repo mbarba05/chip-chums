@@ -6,6 +6,7 @@ import { DOWNS_WINDOW } from './downs';
 import {
   CASINO_FLOOR,
   JOB_BOARD,
+  SLICK,
   MAIL_TRUCK_SPOT,
   MOD_SHOP_SPOT,
   PAINT_DESK,
@@ -74,6 +75,8 @@ export const MOD_PLACES = {
   },
   park: middle('Park', PARK_GATE),
   range: middle('Chip Range', RANGE_GATE),
+  bank: station('bank', 'Acorn Bank'),
+  slick: { name: 'Slick', x: SLICK.x, z: SLICK.z + 1.7, level: 0, rotY: Math.PI },
   paintball: {
     name: 'Splat Park',
     x: PAINT_DESK.x,

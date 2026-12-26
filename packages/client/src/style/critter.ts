@@ -37,6 +37,11 @@ const COMMON = /* glsl */ `
     return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x),
                mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y);
   }
+  float noise31(vec3 p) {
+    float i = floor(p.z), f = fract(p.z);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(noise21(p.xy + i * 17.0), noise21(p.xy + (i + 1.0) * 17.0), f);
+  }
   // Laid on from whichever side the surface faces most.
   vec2 flatten3(vec3 p, vec3 n) {
     n = abs(n);
@@ -56,7 +61,7 @@ const rim = (strength: number) => /* glsl */ `
     pow(clamp(1.0 - abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 2.5);
   #include <opaque_fragment>`;
 
-type Patch = Partial<Record<'vertex' | 'color' | 'uniforms' | 'attributes', string>> & {
+type Patch = Partial<Record<'vertex' | 'color' | 'normal' | 'uniforms' | 'attributes', string>> & {
   rim?: number;
   /** Hair's shine: a soft band of light where it curves toward the light above you. */
   shine?: boolean;
@@ -77,6 +82,11 @@ function patched<T extends THREE.Material>(m: T, name: string, p: Patch): T {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${COMMON}${p.uniforms ?? ''}`)
       .replace('#include <map_fragment>', `#include <map_fragment>\n${p.color ?? ''}`);
+    if (p.normal)
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>\n${p.normal}`,
+      );
     if (p.shine)
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <opaque_fragment>',
@@ -109,8 +119,8 @@ function shared(key: string, make: () => THREE.Material): THREE.Material {
   return m;
 }
 
-const skin = (color: THREE.Color, side: THREE.Side) =>
-  patched(new THREE.MeshLambertMaterial({ color, side }), 'skin', {
+const skin = (color: THREE.Color, side: THREE.Side, vertexColors: boolean) =>
+  patched(new THREE.MeshLambertMaterial({ color, side, vertexColors }), 'skin', {
     uniforms: 'uniform float uCoats;',
     values: { uCoats: coats },
     color: /* glsl */ `
@@ -123,8 +133,8 @@ const skin = (color: THREE.Color, side: THREE.Side) =>
   });
 
 /** `length` and `scale`: how long the hairs are in the part's own units, and how big it's drawn. */
-const coat = (color: THREE.Color, length: number, scale: number) =>
-  patched(new THREE.MeshLambertMaterial({ color, alphaToCoverage: true }), 'coat', {
+const coat = (color: THREE.Color, length: number, scale: number, vertexColors: boolean) =>
+  patched(new THREE.MeshLambertMaterial({ color, vertexColors, alphaToCoverage: true }), 'coat', {
     uniforms:
       'uniform float uLong; uniform float uDense; varying float vLayer; varying float vBald;',
     attributes: 'attribute float bald;',
@@ -167,27 +177,92 @@ const hair = (color: THREE.Color, side: THREE.Side) =>
     rim: 0.35,
   });
 
-const cloth = (color: THREE.Color, side: THREE.Side) =>
-  patched(new THREE.MeshLambertMaterial({ color, side }), 'cloth', {
-    color: /* glsl */ `
-      // Knitted: rows of little Vs, fading out where they'd be too small to see.
-      vec2 knit = flatten3(vAt, vOut) * vec2(62.0, 48.0);
-      float blur = max(fwidth(knit.x), fwidth(knit.y));
-      float row = fract(knit.y + abs(fract(knit.x) - 0.5) * 0.9);
+/** Cloth hangs in folds: a bump map worked out on the spot. `folds` is how deep they are. */
+const folds = (deep: number) => /* glsl */ `
+  {
+    vec3 at = vAt * vec3(1.0, 0.62, 1.0);
+    float fold = noise31(at * 6.5 + 3.0) * 0.65 + noise31(at * 13.0) * 0.35;
+    vec3 across = dFdx(-vViewPosition), upward = dFdy(-vViewPosition);
+    vec3 r1 = cross(upward, normal), r2 = cross(normal, across);
+    float det = dot(across, r1);
+    vec3 grad = sign(det) * (dFdx(fold) * r1 + dFdy(fold) * r2);
+    normal = normalize(abs(det) * normal - ${deep.toFixed(3)} * grad);
+  }`;
+
+interface Weave {
+  /** The thread: sets `thread` (about 1), given `flat2`, where on the cloth it is. */
+  thread: string;
+  folds: number;
+  rim: number;
+}
+const WEAVES = {
+  // Jersey: fine rows, only seen up close.
+  cloth: {
+    thread: `vec2 j = flat2 * vec2(150.0, 110.0);
+      thread = 0.9 + 0.2 * smoothstep(0.1, 0.5, abs(fract(j.y + abs(fract(j.x) - 0.5) * 0.8) - 0.5));
+      thread = mix(thread, 1.0, smoothstep(0.25, 0.7, max(fwidth(j.x), fwidth(j.y))));`,
+    folds: 0.055,
+    rim: 0.35,
+  },
+  // Rows of chunky little Vs.
+  knit: {
+    thread: `vec2 j = flat2 * vec2(62.0, 48.0);
+      float row = fract(j.y + abs(fract(j.x) - 0.5) * 0.9);
       float stitch = smoothstep(0.0, 0.35, row) * (1.0 - smoothstep(0.7, 1.0, row));
-      stitch *= smoothstep(0.0, 0.14, abs(fract(knit.x + 0.5) - 0.5));
-      diffuseColor.rgb *= mix(0.68 + 0.42 * stitch, 0.92, smoothstep(0.25, 0.7, blur));
-      // Soft creases and wear.
-      diffuseColor.rgb *= 0.88 + 0.22 * noise21(flatten3(vAt, vOut) * vec2(5.0, 11.0));`,
-    rim: 0.45,
+      stitch *= smoothstep(0.0, 0.14, abs(fract(j.x + 0.5) - 0.5));
+      thread = mix(0.68 + 0.42 * stitch, 0.92, smoothstep(0.25, 0.7, max(fwidth(j.x), fwidth(j.y))));`,
+    folds: 0.03,
+    rim: 0.5,
+  },
+  // Slanting ribs, faded where it's rubbed.
+  denim: {
+    thread: `float rib = (flat2.x + flat2.y * 1.4) * 130.0;
+      thread = mix(0.82 + 0.36 * smoothstep(0.2, 0.6, abs(fract(rib) - 0.5) * 2.0), 1.0,
+        smoothstep(0.25, 0.7, fwidth(rib)));
+      thread *= 0.86 + 0.42 * smoothstep(0.35, 0.8, noise21(flat2 * vec2(7.0, 4.5) + 9.0));`,
+    folds: 0.05,
+    rim: 0.2,
+  },
+  // Smooth wool, with the faintest pinstripe.
+  suiting: {
+    thread: `float line = flat2.x * 26.0;
+      thread = 1.0 + 0.22 * (1.0 - smoothstep(0.02, 0.07, abs(fract(line) - 0.5))) *
+        (1.0 - smoothstep(0.05, 0.16, fwidth(line)));`,
+    folds: 0.035,
+    rim: 0.25,
+  },
+  canvas: {
+    thread: `vec2 j = flat2 * 120.0;
+      thread = mix(0.9 + 0.2 * step(0.5, fract((floor(j.x) + floor(j.y)) * 0.5)) , 1.0,
+        smoothstep(0.25, 0.7, max(fwidth(j.x), fwidth(j.y))));`,
+    folds: 0.045,
+    rim: 0.2,
+  },
+} as const satisfies Record<string, Weave>;
+
+const cloth = (color: THREE.Color, side: THREE.Side, kind: keyof typeof WEAVES) => {
+  const w = WEAVES[kind];
+  return patched(new THREE.MeshLambertMaterial({ color, side }), kind, {
+    color: `vec2 flat2 = flatten3(vAt, vOut); float thread = 1.0; { ${w.thread} }
+      diffuseColor.rgb *= thread * (0.9 + 0.18 * noise21(flat2 * vec2(5.0, 11.0)));`,
+    normal: folds(w.folds),
+    rim: w.rim,
+  });
+};
+
+/** Leather: creased, with a shine along the creases. */
+const leather = (color: THREE.Color, side: THREE.Side) =>
+  patched(new THREE.MeshStandardMaterial({ color, side, roughness: 0.42 }), 'leather', {
+    color: `vec2 flat2 = flatten3(vAt, vOut);
+      diffuseColor.rgb *= 0.8 + 0.4 * noise21(flat2 * 34.0) * noise21(flat2 * 9.0 + 4.0) + 0.1;`,
+    normal: folds(0.075),
   });
 
 const iris = (color: THREE.Color) =>
   patched(new THREE.MeshStandardMaterial({ color, roughness: 0.06 }), 'iris', {
-    // Wide and shallow, set into the white rather than a ball stuck on it.
-    vertex: 'transformed *= vec3(1.3, 1.3, 0.5);',
+    // (A cap on the front of the eyeball: see characters/face.ts.)
     color: /* glsl */ `
-      float r = length(vAt.xy) / 0.07;
+      float r = length(vAt.xy) / 0.071;
       float ray = noise21(vec2(atan(vAt.y, vAt.x) * 9.0, r * 2.0));
       diffuseColor.rgb *= (0.65 + 0.8 * ray) * mix(1.25, 0.75, r);
       diffuseColor.rgb *= smoothstep(0.42, 0.52, r) * (1.0 - 0.85 * smoothstep(0.82, 0.98, r));`,
@@ -198,7 +273,7 @@ export function critterMaterial(m: THREE.Material): THREE.Material | undefined {
   const { color } = m as THREE.MeshToonMaterial;
   const { side } = m;
   const kind = finishOf(m);
-  const key = `${kind}|${color?.getHexString()}|${side}`;
+  const key = `${kind}|${color?.getHexString()}|${side}|${m.vertexColors}`;
   if (kind === 'iris') {
     const tone = m.userData.iris as string;
     return shared(`iris|${tone}`, () => iris(new THREE.Color(tone)));
@@ -206,11 +281,17 @@ export function critterMaterial(m: THREE.Material): THREE.Material | undefined {
   if (!(m instanceof THREE.MeshToonMaterial) || m.transparent || m.map) return undefined;
   switch (kind) {
     case 'fur':
-      return shared(key, () => skin(color.clone(), side));
+      return shared(key, () => skin(color.clone(), side, m.vertexColors));
     case 'hair':
       return shared(key, () => hair(color.clone(), side));
     case 'cloth':
-      return shared(key, () => cloth(color.clone(), side));
+    case 'knit':
+    case 'denim':
+    case 'suiting':
+    case 'canvas':
+      return shared(key, () => cloth(color.clone(), side, kind));
+    case 'leather':
+      return shared(key, () => leather(color.clone(), side));
     case 'gloss':
       return shared(key, () => plain(color.clone(), 0.14));
     default:
@@ -225,6 +306,8 @@ function shells(from: THREE.BufferGeometry): THREE.InstancedBufferGeometry {
   const g = new THREE.InstancedBufferGeometry();
   g.index = from.index;
   for (const name of ['position', 'normal']) g.setAttribute(name, from.getAttribute(name));
+  const painted = from.getAttribute('color');
+  if (painted) g.setAttribute('color', painted);
   g.setAttribute(
     'bald',
     from.getAttribute('bald') ??
@@ -238,7 +321,7 @@ function shells(from: THREE.BufferGeometry): THREE.InstancedBufferGeometry {
 /** A coat of fur for one of an animal's parts, if it's furry and big enough to want one. */
 export function coatFor(mesh: THREE.Mesh): THREE.Mesh | undefined {
   const m = mesh.material as THREE.MeshToonMaterial;
-  if (Array.isArray(mesh.material) || finishOf(m) !== 'fur') return undefined;
+  if (Array.isArray(mesh.material) || finishOf(m) !== 'fur' || mesh.userData.bare) return undefined;
   if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
   const scale = Math.max(mesh.scale.x, mesh.scale.y, mesh.scale.z);
   const size = Math.round(scale * 50) / 50;
@@ -247,8 +330,9 @@ export function coatFor(mesh: THREE.Mesh): THREE.Mesh | undefined {
   // Long on a head, short on a paw.
   const length =
     Math.round((THREE.MathUtils.clamp(radius * 0.085, 0.014, 0.045) / scale) * 500) / 500;
-  const material = shared(`coat|${m.color.getHexString()}|${length}|${size}`, () =>
-    coat(m.color.clone(), length, size),
+  const material = shared(
+    `coat|${m.color.getHexString()}|${length}|${size}|${m.vertexColors}`,
+    () => coat(m.color.clone(), length, size, m.vertexColors),
   );
   const fur = new THREE.Mesh(shells(mesh.geometry), material);
   fur.name = 'coat';

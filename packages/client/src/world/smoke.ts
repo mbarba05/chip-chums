@@ -13,6 +13,8 @@ interface Puff {
   age: number;
   rise: THREE.Vector3;
   size: number;
+  /** How solid it starts (0.85 if not said). */
+  faint?: number;
 }
 
 export class Smoke {
@@ -62,6 +64,32 @@ export class Smoke {
     }
   }
 
+  /** One small puff: tires sliding, or (dark) an engine that's had it. */
+  wisp(at: THREE.Vector3Like, dark = false): void {
+    const material = noOutline(
+      new THREE.MeshBasicMaterial({
+        color: dark ? '#4a4550' : '#d9d4e6',
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      }),
+    );
+    const mesh = new THREE.Mesh(this.geometry, material);
+    const r = () => this.random() - 0.5;
+    mesh.position.set(at.x + r() * 0.3, at.y, at.z + r() * 0.3);
+    mesh.castShadow = false;
+    this.group.add(mesh);
+    const rise = new THREE.Vector3(r() * 0.6, dark ? 1.6 : 0.6, r() * 0.6);
+    this.puffs.push({
+      mesh,
+      material,
+      age: 0,
+      rise,
+      size: 0.2 + this.random() * 0.15,
+      faint: 0.45,
+    });
+  }
+
   update(dt: number): void {
     for (let i = this.puffs.length - 1; i >= 0; i--) {
       const p = this.puffs[i]!;
@@ -76,7 +104,7 @@ export class Smoke {
       p.mesh.visible = p.age >= 0;
       p.mesh.position.addScaledVector(p.rise, dt * (1 - t * 0.6));
       p.mesh.scale.setScalar(p.size * (1 + t * 2.2));
-      p.material.opacity = 0.85 * (1 - t) ** 1.5;
+      p.material.opacity = (p.faint ?? 0.85) * (1 - t) ** 1.5;
     }
   }
 

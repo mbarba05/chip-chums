@@ -40,7 +40,7 @@ import {
 import * as THREE from 'three';
 import { sound } from '../audio/sound';
 import { h } from '../ui/dom';
-import { noOutline, toon } from '../style/toon';
+import { buildMarker } from './marker';
 import type { MapPin } from '../ui/minimap';
 import type { InteractionPoint } from '../world/interactions';
 
@@ -93,29 +93,7 @@ export class JobClient {
     this.card = h('div', { className: 'job-hud', hidden: true });
     parent.append(this.card);
 
-    const gold = noOutline(toon('#ffd84d', { emissive: '#ffb000', emissiveIntensity: 0.5 }));
-    this.arrow = new THREE.Group();
-    const head = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.9, 4), gold);
-    head.rotation.x = Math.PI; // pointing down
-    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.8, 0.3), gold);
-    shaft.position.y = 0.8;
-    this.arrow.add(head, shaft);
-    this.arrow.visible = false;
-    scene.add(this.arrow);
-
-    this.spot = new THREE.Mesh(
-      new THREE.PlaneGeometry(1, 1),
-      new THREE.MeshBasicMaterial({
-        color: '#ffd84d',
-        transparent: true,
-        opacity: 0.4,
-        depthWrite: false,
-      }),
-    );
-    this.spot.rotation.x = -Math.PI / 2;
-    this.spot.position.y = 0.03;
-    this.spot.visible = false;
-    scene.add(this.spot);
+    ({ arrow: this.arrow, spot: this.spot } = buildMarker(scene));
   }
 
   get current(): JobView | null {

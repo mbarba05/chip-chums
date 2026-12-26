@@ -100,6 +100,65 @@ body {
   pointer-events: none;
 }
 
+/* Wanted by the police: stars under the money. */
+.wanted {
+  position: fixed;
+  top: 76px;
+  right: 18px;
+  display: flex;
+  gap: 2px;
+  padding: 2px 14px 6px;
+  border-radius: 16px;
+  background: rgba(26, 16, 38, 0.85);
+  border: 3px solid var(--gold);
+  font-size: 28px;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.18);
+  pointer-events: none;
+}
+
+.wanted .on {
+  color: var(--gold);
+}
+
+.wanted.searching .on {
+  animation: searching 0.8s steps(2, jump-none) infinite;
+}
+
+@keyframes searching {
+  to {
+    color: #a8842c;
+  }
+}
+
+.busted {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgba(12, 10, 24, 0.62);
+  font-size: 22px;
+  font-weight: 700;
+  pointer-events: none;
+  z-index: 40;
+}
+
+.busted[hidden],
+.wanted[hidden] {
+  display: none;
+}
+
+.busted strong {
+  font-size: clamp(64px, 14vw, 150px);
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #6fa8ff;
+  text-shadow: 0 6px 0 #1b2a5c;
+}
+
 /* At the speedway: under the race box, or the results. */
 body:has(.race-hud:not([hidden])) .toast {
   top: 150px;
@@ -2797,7 +2856,8 @@ body:has(.flight-hud:not([hidden])) .toast {
 /* ---- jobs: the card saying what to do next ---- */
 .job-hud {
   position: fixed;
-  top: 108px;
+  /* Under your health. */
+  top: 178px;
   left: 16px;
   display: flex;
   flex-direction: column;
@@ -2809,6 +2869,15 @@ body:has(.flight-hud:not([hidden])) .toast {
   color: #fff;
   font-size: 12px;
   pointer-events: none;
+}
+
+/* (Which moves down for a private lobby's invite code.) */
+.hud:has(.invite:not(:empty)) ~ .job-hud {
+  top: 278px;
+}
+
+.job-hud[hidden] {
+  display: none;
 }
 
 .job-head {
@@ -3100,6 +3169,26 @@ body:has(.flight-hud:not([hidden])) .toast {
 
 .minimap:hover {
   transform: scale(1.03);
+}
+
+/* The time and the weather, over the minimap. */
+.sky-clock {
+  position: fixed;
+  right: 16px;
+  bottom: 236px;
+  width: 212px;
+  text-align: center;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 800;
+  text-shadow:
+    0 1px 3px rgba(8, 4, 18, 0.9),
+    0 0 8px rgba(8, 4, 18, 0.7);
+  pointer-events: none;
+}
+
+.sky-clock[hidden] {
+  display: none;
 }
 
 /* Where you are (or how far the pin is), on the rim at the foot of the minimap. */
@@ -3742,4 +3831,192 @@ body:has(.flight-hud:not([hidden])) .toast {
 
 .hangar-words small {
   opacity: 0.8;
+}
+
+/* Guns: the crosshair, the ammo, the red flash when you're hit, and the stand's list. */
+.gun-hud {
+  position: fixed;
+  right: 24px;
+  bottom: 285px;
+  padding: 6px 16px;
+  border-radius: 14px;
+  background: rgba(26, 16, 38, 0.85);
+  border: 3px solid #ffd84d;
+  color: #fff;
+  font-size: 18px;
+  font-weight: 900;
+  white-space: pre;
+  pointer-events: none;
+}
+.gun-cross {
+  --open: 13px;
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.6),
+    var(--open) 0 0 0 #fff,
+    calc(var(--open) * -1) 0 0 0 #fff,
+    0 var(--open) 0 0 #fff,
+    0 calc(var(--open) * -1) 0 0 #fff;
+  pointer-events: none;
+}
+.gun-cross.hit {
+  background: #ff3d5a;
+  box-shadow:
+    0 0 0 3px #ff3d5a,
+    8px 8px 0 0 #ff3d5a,
+    -8px 8px 0 0 #ff3d5a,
+    8px -8px 0 0 #ff3d5a,
+    -8px -8px 0 0 #ff3d5a;
+}
+.gun-ouch {
+  position: fixed;
+  inset: 0;
+  opacity: 0;
+  box-shadow: inset 0 0 140px 30px rgba(255, 30, 50, 0.75);
+  pointer-events: none;
+}
+.gun-ouch.on {
+  animation: gun-ouch 0.5s ease-out;
+}
+@keyframes gun-ouch {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.gun-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  font-weight: 900;
+}
+.gun-row small {
+  display: block;
+  opacity: 0.7;
+}
+
+/* Missions: the clock on the card, the words when it's over, and the vault's dial. */
+.mission-clock {
+  font-size: 18px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.mission-clock:empty {
+  display: none;
+}
+
+.mission-clock.late {
+  color: #ff7a6b;
+}
+
+.mission-over {
+  background: none;
+  text-shadow: 0 2px 8px #000;
+}
+
+.mission-over strong {
+  font-size: clamp(40px, 8vw, 92px);
+  text-align: center;
+  color: #ff7a6b;
+  text-shadow: 0 5px 0 #4a1512;
+}
+
+.mission-over.won strong {
+  color: var(--gold);
+  text-shadow: 0 5px 0 #5a3a08;
+}
+
+.vault-face {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+.vault-turn {
+  touch-action: none;
+}
+
+.vault-ring {
+  position: relative;
+  width: 190px;
+  height: 190px;
+  border: 5px solid var(--ink);
+  border-radius: 50%;
+  background: radial-gradient(#6b727c, #3a3f47);
+}
+
+/* The pointer, at the top. */
+.vault-ring::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  top: -10px;
+  left: 50%;
+  translate: -50% 0;
+  border: 9px solid transparent;
+  border-top: 16px solid var(--gold);
+}
+
+.vault-dial {
+  position: absolute;
+  inset: 6px;
+}
+
+.vault-mark {
+  position: absolute;
+  inset: 0;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.vault-number {
+  position: absolute;
+  inset: 52px;
+  display: grid;
+  place-items: center;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: #22262c;
+  font-size: 30px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.vault-needle {
+  height: 16px;
+  border: 3px solid var(--ink);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.vault-needle-fill {
+  height: 100%;
+  width: 0;
+  background: #7fb0c8;
+}
+
+.vault-needle-fill.hot {
+  background: #3fc46a;
+}
+
+.vault-set {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  font-size: 22px;
 }

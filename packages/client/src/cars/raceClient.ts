@@ -38,7 +38,7 @@ import { setOnGround } from './onGround';
 import { TrialClient } from './trialClient';
 import { h } from '../ui/dom';
 import { buildCharacter } from '../characters/character';
-import { buildCarMesh } from '../world/carFleet';
+import { buildCarMesh, wheelFor } from '../world/carFleet';
 import { dressCar, type CarDress } from '../world/realCars';
 import { formatRaceTime, type SpeedwayScene } from '../world/speedway';
 
@@ -159,6 +159,7 @@ export class RaceClient {
           const driver = buildCharacter(lookFor(createRng(`rival:${rival.name}`).next));
           driver.setSitting(true, 0);
           driver.root.position.copy(parts.seat);
+          driver.drive(wheelFor(parts));
           driver.root.scale.setScalar(parts.seatScale);
           mesh.add(driver.root);
         }

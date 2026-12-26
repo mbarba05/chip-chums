@@ -6,6 +6,15 @@
  * (never just casts) incoming data with `parseClientMessage`. Server
  * messages are plain TypeScript types: the client trusts its own server.
  */
+import {
+  MISSION_IDS,
+  type MissionId,
+  type MissionRecord,
+  type MissionView,
+  type VaultView,
+} from '../world/missions';
+import { GUN_IDS, type GunId } from '../world/weapons';
+import { CAR_SIDES, type CarDents } from '../world/dents';
 import type { MoveItem } from '../world/moving';
 import type { BodyStats, BodyView, GymStation } from '../world/body';
 import { z } from 'zod';
@@ -20,6 +29,7 @@ import {
   type HomeListing,
   type HomeView,
 } from '../world/homes';
+import { WEATHERS, type SkySetting } from '../world/sky';
 import { MOD_MAX_GRANT, MOD_PLACE_IDS } from '../world/mod';
 import { SCRATCH_TICKET_IDS, type ScratchTicketId } from '../core/lottery';
 import { DRINK_IDS, type DrinkId, type DrinkStatus } from '../core/bar';
@@ -228,6 +238,21 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('emote'), emote: z.enum(EMOTES) }),
   /** Slap the player beside you (see slap.ts). */
   z.object({ type: z.literal('slap'), targetId: z.string().max(64) }),
+  /** Punch them: the first two of a run, before the big one (see weapons.ts). */
+  z.object({ type: z.literal('punch'), targetId: z.string().max(64) }),
+  /** Get a gun out (or put it away), buy one, and fire it: facing where, and who it hit. */
+  z.object({ type: z.literal('drawGun'), gun: z.enum(GUN_IDS).nullable() }),
+  z.object({ type: z.literal('buyGun'), gun: z.enum(GUN_IDS) }),
+  z.object({
+    type: z.literal('shoot'),
+    yaw: z.number().finite(),
+    /** Where each bullet ended up, for everyone to see. */
+    ends: z
+      .array(z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]))
+      .min(1)
+      .max(7),
+    hits: z.array(z.object({ id: z.string().max(64), n: z.number().int().min(1).max(7) })).max(7),
+  }),
   /** At the gym (see body.ts): start a set on a machine, finish it, or buy a protein shake. */
   z.object({ type: z.literal('gymStart'), spot: z.string().max(32) }),
   z.object({ type: z.literal('gymDone'), reps: z.number().int().min(0).max(1000) }),
@@ -310,7 +335,13 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   /** Press (on) and let go of (off) the horn: it blares for as long as it's held. */
   z.object({ type: z.literal('honk'), on: z.boolean().default(true) }),
   /** Your car just hit something: everyone hears the bang and sees the smoke. */
-  z.object({ type: z.literal('carCrash') }),
+  z.object({
+    type: z.literal('carCrash'),
+    /** Which part of it, how hard (0 to 1), and whose car it was, if it was one. */
+    side: z.enum(CAR_SIDES).optional(),
+    hard: z.number().min(0).max(1).optional(),
+    into: z.string().max(32).optional(),
+  }),
   /** Caught a moving car by the corner: another player's, or one of a race's rivals. */
   z.object({
     type: z.literal('carBump'),
@@ -335,6 +366,11 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('startJob'), job: z.enum(JOB_IDS) }),
   /** Clock off. */
   z.object({ type: z.literal('quitJob') }),
+  /** Take on a mission, beside Slick; or give it up. */
+  z.object({ type: z.literal('startMission'), mission: z.enum(MISSION_IDS) }),
+  z.object({ type: z.literal('quitMission') }),
+  /** At the bank's vault: start on the lock, how that went, or fill a bag. */
+  z.object({ type: z.literal('vault'), do: z.enum(['try', 'cracked', 'slipped', 'bag']) }),
   /** Valet: take a guest's keys, at their car by the front doors. */
   z.object({ type: z.literal('takeKeys'), carId: z.string().max(32) }),
   /** A mail carrier at a mailbox: post the letter for that house. */
@@ -355,6 +391,7 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
     rims: z.enum(RIM_IDS).nullable().optional(),
     glow: z.enum(GLOW_IDS).nullable().optional(),
     tune: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+    fix: z.literal(true).optional(),
   }),
   /** Sell one of your cars: at the dealership, or at home. */
   z.object({ type: z.literal('sellCar'), carId: z.string().max(32) }),
@@ -450,6 +487,12 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
       }),
       z.object({ op: z.literal('fixMe') }),
       z.object({ op: z.literal('restJobs') }),
+      z.object({
+        op: z.literal('sky'),
+        hour: z.number().min(0).lt(24).optional(),
+        /** 'auto': whatever it would be. */
+        weather: z.enum([...WEATHERS, 'auto']).optional(),
+      }),
     ]),
   }),
   /** Buy a new fur color at the salon, or an outfit at the clothing store. */
@@ -526,6 +569,15 @@ export interface AircraftView extends AirMove {
   hirer: string | null;
 }
 
+/** A police officer on foot. */
+export interface OfficerSnapshot {
+  id: string;
+  x: number;
+  z: number;
+  rotY: number;
+  doing: 'chase' | 'grab' | 'look' | 'back' | 'down' | 'shoot';
+}
+
 /** A car in the lobby, as everyone sees it. */
 export interface CarSnapshot extends CarMods {
   id: string;
@@ -537,9 +589,12 @@ export interface CarSnapshot extends CarMods {
   /**
    * Parked on the street (anyone can steal it), someone's own car, a guest's car
    * a valet is looking after (ownerId is the valet: only they can drive it), or one that
-   * comes with a job (the mail truck: ownerId is the carrier).
+   * comes with a job (the mail truck: ownerId is the carrier). Or one of the townsfolk's, out
+   * for a drive (its driver is the car's own id, until somebody takes it off them).
    */
-  kind: 'street' | 'owned' | 'valet' | 'work';
+  kind: 'street' | 'owned' | 'valet' | 'work' | 'police' | 'traffic';
+  /** A police car with its siren going. */
+  siren?: boolean;
   /** A valet guest's car: the guest beside it, or waiting at the valet stand for it. */
   guest?: ValetGuestView | null;
   /** The owner's name, for owned cars. */
@@ -550,6 +605,8 @@ export interface CarSnapshot extends CarMods {
   hotwiredBy: string | null;
   /** Someone's breaking in right now (door open, hood up). */
   breakIn: boolean;
+  /** How bashed about it is (not there: not at all). */
+  dents?: CarDents;
 }
 
 export interface PlayerSnapshot {
@@ -569,6 +626,8 @@ export interface PlayerSnapshot {
   perch: string | null;
   /** Which floor they're on (0 is the ground floor). */
   level: number;
+  /** The gun they've got out, if they have. */
+  gun?: GunId;
   /** The job they're working, if on a shift (they wear its uniform). */
   job?: JobId | null;
 }
@@ -639,6 +698,10 @@ export interface PlayerStats {
   cupsWon?: number;
   /** Best time-trial laps (missing: none). */
   trials?: TrialBests;
+  /** Guns bought at Chip Range (missing: none). */
+  guns?: GunId[];
+  /** Missions pulled off for Slick, and when he'll next have each (missing: none). */
+  missions?: MissionRecord;
 }
 
 export interface LeaderboardEntry {
@@ -759,10 +822,40 @@ export type ServerMessage =
   /** Someone got slapped: flying from `from` to `to` (where they now are). */
   | {
       type: 'slapped';
+      /** It was a shot that did it. */
+      shot?: true;
+      /** How long they're down (ms), if it's not the usual. */
+      downMs?: number;
       by: string;
       target: string;
       from: { x: number; z: number };
       to: { x: number; z: number };
+    }
+  /** Someone was punched, and shoved back to here. */
+  | { type: 'punched'; by: string; target: string; x: number; z: number }
+  /** The mission you're on, and what's next (null: none). */
+  | { type: 'mission'; mission: MissionView | null }
+  /** It's over: paid, or why not. */
+  | { type: 'missionOver'; mission: MissionId; won: boolean; pay: number; why?: string }
+  /** What you've done for Slick, and how long (ms) till he has each one again. */
+  | {
+      type: 'missionRecord';
+      won: MissionRecord['won'];
+      rest: Partial<Record<MissionId, number>>;
+    }
+  /** The bank's vault opened, shut, or has a bag less in it. */
+  | { type: 'vaultIs'; vault: VaultView }
+  /** The guns you own. */
+  | { type: 'guns'; owned: GunId[] }
+  /** Someone got a gun out, or put it away. */
+  | { type: 'gunDrawn'; id: string; gun: GunId | null }
+  /** Shots: who from (a player or an officer), where each bullet ended up, and who was hit. */
+  | {
+      type: 'shots';
+      by: string;
+      gun: GunId;
+      ends: Array<[number, number, number]>;
+      hit: string[];
     }
   | { type: 'restyled'; playerId: string; avatar: Avatar }
   /** Someone clocked on (job) or off (null): dress them in the uniform, or back in their own look. */
@@ -788,6 +881,17 @@ export type ServerMessage =
   | { type: 'chuteOpen'; playerId: string; at: ChutePose; crash: ChutePose | null }
   | { type: 'chuteGone'; playerId: string }
   | { type: 'carGone'; carId: string }
+  /** A player threw one of the townsfolk out of their car: they're here, and running. */
+  | { type: 'carjacked'; carId: string; by: string; x: number; z: number }
+  /**
+   * How wanted you are, and whether the police can see you. `why`: what's just happened.
+   * `looking`: they're on their way to an alarm you set off, not knowing it was you.
+   */
+  | { type: 'wanted'; stars: number; seen: boolean; why?: string; looking?: boolean }
+  /** Every police officer out of their car (each known by the car's id). Empty: none now. */
+  | { type: 'officers'; officers: OfficerSnapshot[] }
+  /** The police got you: what it cost, and whether they took the car. */
+  | { type: 'busted'; stars: number; fine: number; impounded: boolean }
   | { type: 'carMoves'; cars: Array<{ id: string; x: number; z: number; rotY: number }> }
   | { type: 'carCorrection'; seq: number; carId: string; x: number; z: number; rotY: number }
   | { type: 'theftStage'; carId: string; stage: TheftStage; timeLimitMs: number }
@@ -845,6 +949,8 @@ export type ServerMessage =
     }
   /** You're a mod: super speed and no damage, on or off. Never sent to anyone else. */
   | { type: 'modMenu'; speed: boolean; sturdy: boolean }
+  /** A mod's changed the time or the weather here (see sky.ts: the clock says the rest). */
+  | ({ type: 'sky' } & SkySetting)
   /** The mod menu put you here. */
   | { type: 'modMoved'; x: number; z: number; rotY: number; level: number }
   | { type: 'pong'; t: number; serverTime: number };

@@ -79,6 +79,9 @@ const NOISE = /* glsl */ `
   }
 `;
 
+/** How wet the streets are, 0 (dry) to 1 (pouring): the weather sets it (see skyShow.ts). */
+export const wetness = { value: 0 };
+
 interface SurfaceOptions {
   /** How many meters one copy of the texture covers. */
   tile: number;
@@ -118,6 +121,7 @@ export function surface(name: Surface, o: SurfaceOptions): THREE.MeshStandardMat
   const wet = (o.wet ?? 0).toFixed(2);
   const blotches = (o.blotches ?? 0.3).toFixed(2);
   m.onBeforeCompile = (shader) => {
+    shader.uniforms.uWet = wetness;
     if (paint) {
       paint.updateMatrix();
       shader.uniforms.uPaint = { value: paint };
@@ -148,6 +152,7 @@ export function surface(name: Surface, o: SurfaceOptions): THREE.MeshStandardMat
         '#include <common>',
         `#include <common>
         ${NOISE}
+        uniform float uWet;
         ${paint ? 'uniform sampler2D uPaint; varying vec2 vPaintUv;' : ''}`,
       )
       .replace(
@@ -163,13 +168,16 @@ export function surface(name: Surface, o: SurfaceOptions): THREE.MeshStandardMat
         diffuseColor.rgb = mix(diffuseColor.rgb, paintColor * 0.8, painted);`
             : ''
         }
-        float realWet = ${wet} * smoothstep(0.55, 0.68, realFbm(vRealPos.xz * 0.22));
-        diffuseColor.rgb *= 1.0 - 0.55 * realWet;`,
+        // Damp all over when it's wet, and puddles in the hollows that grow with the rain.
+        float realDamp = min(1.0, ${wet} * 1.4) * uWet;
+        float hollow = mix(0.66, 0.4, uWet);
+        float realWet = ${wet} * smoothstep(hollow, hollow + 0.13, realFbm(vRealPos.xz * 0.22));
+        diffuseColor.rgb *= (1.0 - 0.55 * realWet) * (1.0 - 0.25 * realDamp);`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.16, realWet);`,
+        roughnessFactor = mix(mix(roughnessFactor, 0.45, realDamp), 0.16, realWet);`,
       )
       .replace(
         '#include <normal_fragment_maps>',

@@ -129,6 +129,16 @@ export class RemotePlayers {
     return best;
   }
 
+  /** Every other player on their feet on the ground floor. */
+  standing(): Array<{ id: string; x: number; y: number; z: number }> {
+    return [...this.players]
+      .filter(([, r]) => !r.seat && !r.npc && r.level === 0 && r.rig.root.visible)
+      .map(([id, { rig }]) => {
+        const { x, y, z } = rig.root.position;
+        return { id, x, y, z };
+      });
+  }
+
   /** Their name, if they're here. */
   nameOf(id: string): string | undefined {
     return this.players.get(id)?.name;
@@ -258,7 +268,9 @@ export class RemotePlayers {
       if (!pose) continue;
       // Height follows from where they stand; the hop adds on top.
       r.feet = feetAt(this.area, pose.x, pose.z, r.level, r.feet);
-      const y = r.feet + jumpOffset(time - r.jumpedAt);
+      const hop = jumpOffset(time - r.jumpedAt);
+      const y = r.feet + hop;
+      r.rig.setAir(hop);
       r.rig.root.position.set(pose.x, y, pose.z);
       r.rig.root.rotation.y = pose.rotY;
       r.rig.animate(time, pose.speed);

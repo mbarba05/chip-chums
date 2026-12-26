@@ -92,6 +92,8 @@ export function showBubble(
   const isEmote = 'emote' in content;
   const sprite = bubbleSprite(isEmote ? EMOTE_ICONS[content.emote] : content.text, isEmote);
   character.add(sprite);
+  // Their mouth moves for as long as it'd take to say (seconds; see buildCharacter).
+  if (!isEmote) character.userData.say = Math.min(5, 0.6 + content.text.length * 0.055);
   const ms = isEmote
     ? 2000
     : Math.min(9000, 3500 + ('text' in content ? content.text.length * 60 : 0));

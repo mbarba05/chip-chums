@@ -6,6 +6,8 @@ import {
   type LobbyKind,
   type PlayerSnapshot,
   type ServerMessage,
+  NATURAL_SKY,
+  type SkySetting,
 } from '@chip-chums/shared';
 import type { Session } from './session';
 import { createTable } from './tables/createTable';
@@ -18,6 +20,8 @@ export class Lobby {
   readonly moved = new Set<string>();
   readonly layout: AreaLayout = CASINO_FLOOR;
   readonly tables = new Map<string, Table>();
+  /** The time and weather, if a mod's changed them. */
+  sky: SkySetting = NATURAL_SKY;
 
   constructor(
     readonly id: string,
@@ -82,6 +86,7 @@ export class Lobby {
       perch: session.perchId,
       level: session.level,
       job: session.job,
+      ...(session.gun ? { gun: session.gun } : {}),
     };
   }
 }

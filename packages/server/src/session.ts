@@ -1,3 +1,4 @@
+import type { GunId } from '@chip-chums/shared';
 import {
   DRINKS,
   SOBER,
@@ -37,6 +38,8 @@ export class Session {
   lastJumpAt = 0;
   /** Slapped flat: until then (server time) they're down, and their moves are ignored. */
   knockedUntil = 0;
+  /** The gun they've got out (see combat.ts). */
+  gun: GunId | null = null;
   lastSlapAt = 0;
   /** Server time (ms) of the last accepted movement update. */
   lastMoveAt = 0;

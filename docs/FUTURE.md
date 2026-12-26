@@ -107,6 +107,8 @@ Play money only, like everything else, and decided by the server so it can't be 
   alarm going off while you break in calls them over; a quiet, clean job may not. At the bank,
   a teller or a customer you don't keep calm calls it in. The same crime can go unnoticed or
   bring the whole force, depending on how you do it.
+- **Roadblocks:** from three stars, police cars parked across the road ahead of you. Waiting on a
+  bigger map: there aren’t enough ways round yet.
 - **Getting caught:** arrested, fined, and some time out (no casino) before you're back.
 
 ## Maybe someday

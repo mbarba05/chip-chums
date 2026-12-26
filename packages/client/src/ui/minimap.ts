@@ -10,6 +10,7 @@
  * (see setPin). The way there glows along the streets, and off the minimap's edge the waypoint
  * waits on the rim, on the side it's on.
  */
+import { routeTo } from '@chip-chums/shared';
 import { h } from './dom';
 import { MAP_COLORS, drawTownPicture, streetLabels } from './mapArt';
 import { badge, viewCone, waypointMark, wayLine, youMark } from './mapIcons';
@@ -33,7 +34,6 @@ import {
   type Landmark,
   type Point,
 } from './mapLogic';
-import { routeTo } from './route';
 
 /** The minimap's size on screen (CSS pixels). */
 const MINI_SIZE = 212;
@@ -156,12 +156,15 @@ export class TownMap {
   car: Point | null = null;
   /** Other players driving their own cars. */
   drivers: Point[] = [];
+  /** Police cars after somebody. */
+  police: Point[] = [];
   /** Other players up in the air. */
   pilots: Point[] = [];
   private get riders(): Array<[icon: string, Point[]]> {
     return [
       ['🚘', this.drivers],
       ['✈️', this.pilots],
+      [performance.now() % 700 < 350 ? '🚓' : '🚨', this.police],
     ];
   }
   private get places(): Landmark[] {

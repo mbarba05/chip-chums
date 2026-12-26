@@ -47,10 +47,14 @@ export interface InteractionPoint {
     | 'mail'
     | 'move'
     | 'range'
+    | 'guns'
     | 'paint'
     | 'gym'
     | 'workout'
-    | 'home';
+    | 'home'
+    | 'bank'
+    | 'slick'
+    | 'vault';
   /** Which floor it's on. */
   level: number;
 }
@@ -115,6 +119,10 @@ const STATION_TEXT: Record<
   gym: {
     label: () => 'buy a protein shake',
     detail: `Paw Power Gym · +${SHAKE_HEALTH} health · ${SHAKE_PRICE} cash`,
+  },
+  bank: {
+    label: () => 'talk to the teller',
+    detail: 'Acorn Bank · your nuts are safe with us',
   },
   mart: {
     label: () => 'shop at the Corner Mart',

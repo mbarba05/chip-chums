@@ -53,9 +53,11 @@ const shared = (() => {
   return () => (made ??= make());
 })();
 
-const paint = (color: string) =>
+/** `scuffs`: its panels say (in their colors) where the paint's come off. */
+const paint = (color: string, scuffs = false) =>
   noOutline(
     new THREE.MeshPhysicalMaterial({
+      vertexColors: scuffs,
       color: new THREE.Color(color).lerp(new THREE.Color('#20202a'), 0.12),
       metalness: 0.35,
       roughness: 0.38,
@@ -167,7 +169,7 @@ function buildShell(modelId: CarModelId, color: string, lights: CarParts['lights
   const low = modelId === 'roadster';
   const pickup = modelId === 'pickup';
   const bubble = modelId === 'bubble';
-  const body = paint(color);
+  const body = paint(color, true);
   const group = new THREE.Group();
   const cabin: THREE.Object3D[] = [];
   const mesh = (
@@ -380,6 +382,12 @@ function buildShell(modelId: CarModelId, color: string, lights: CarParts['lights
     0,
     false,
   );
+  group.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || o.material !== body) return;
+    const g = o.geometry as THREE.BufferGeometry;
+    const white = new Float32Array(g.getAttribute('position').count * 3).fill(1);
+    g.setAttribute('color', new THREE.BufferAttribute(white, 3));
+  });
   // Lights: the same materials the alarm flashes.
   const [head, tail] = lights;
   for (const x of [-1, 1]) {

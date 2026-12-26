@@ -32,8 +32,14 @@ function walk(points: [number, number][]): Placement {
 }
 
 describe('the shops you can go into', () => {
-  it('are the salon, the clothing store, the corner mart and the gym', () => {
-    expect(SHOP_INTERIORS.map((s) => s.kind).sort()).toEqual(['gym', 'mart', 'salon', 'tailor']);
+  it('are the salon, the clothing store, the corner mart, the gym and the bank', () => {
+    expect(SHOP_INTERIORS.map((s) => s.kind).sort()).toEqual([
+      'bank',
+      'gym',
+      'mart',
+      'salon',
+      'tailor',
+    ]);
   });
 
   it('has room to stand at every gym machine', () => {

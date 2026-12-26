@@ -108,6 +108,21 @@ export class ModPanel {
         button('Heal & sober up', { op: 'fixMe' }),
         button('Skip job waits', { op: 'restJobs' }),
       ),
+      h('h3', {}, 'Time and weather (for everyone here)'),
+      row(
+        button('🌅 Dawn', { op: 'sky', hour: 6.2 }),
+        button('☀️ Noon', { op: 'sky', hour: 12 }),
+        button('🌇 Sunset', { op: 'sky', hour: 18.2 }),
+        button('🌙 Night', { op: 'sky', hour: 22 }),
+      ),
+      row(
+        button('Clear', { op: 'sky', weather: 'clear' }),
+        button('Cloudy', { op: 'sky', weather: 'cloudy' }),
+        button('Rain', { op: 'sky', weather: 'rain' }),
+        button('Storm', { op: 'sky', weather: 'storm' }),
+        button('Fog', { op: 'sky', weather: 'fog' }),
+        button('Whatever comes', { op: 'sky', weather: 'auto' }),
+      ),
       h('h3', {}, 'Go to'),
       row(
         button('🏠 My house', { op: 'go', place: 'home' }),

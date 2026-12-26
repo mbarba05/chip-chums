@@ -6,10 +6,11 @@ import {
   SIDE_STREET_AREAS,
   TOWERS,
   TOWN_EDGE,
+  routeTo,
+  wayLength,
 } from '@chip-chums/shared';
 import { describe, expect, it } from 'vitest';
 import { LANDMARKS, type Point } from './mapLogic';
-import { routeTo, wayLength } from './route';
 
 const onStreet = (p: Point) =>
   (p.z > ROAD.minZ && p.z < ROAD.maxZ && Math.abs(p.x) <= TOWN_EDGE) ||
