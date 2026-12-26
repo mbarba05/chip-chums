@@ -65,6 +65,7 @@ export * from './world/trials';
 export * from './world/racers';
 export * from './world/routes';
 export * from './world/lanes';
+export * from './world/signals';
 export * from './world/police';
 export * from './world/sky';
 export * from './world/downs';

@@ -34,6 +34,9 @@ import {
   LAMP_ROOM,
   SIGN_POSTS,
   STREET_LAMPS,
+  SIGNAL_POSTS,
+  CURB_THINGS,
+  POST_ROOM,
   type Circle,
   type SideStreet,
   STOREFRONT_Z,
@@ -685,6 +688,8 @@ const WINDOW_ROOM = 1.65;
 const POSTS: Circle[] = [
   ...SIGN_POSTS,
   ...STREET_LAMPS.map((l) => ({ x: l.x, z: l.z, r: LAMP_ROOM })),
+  ...SIGNAL_POSTS.map((p) => ({ x: p.x, z: p.z, r: POST_ROOM })),
+  ...CURB_THINGS.map((c) => ({ x: c.x, z: c.z, r: c.room })),
   ...TOWN_BENCHES.flatMap((b) => b.solid),
 ];
 function clearOfPosts(p: Point): void {

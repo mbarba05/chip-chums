@@ -1690,8 +1690,6 @@ const SOLIDS: Solid[] = [
 
 /** How far a body keeps from a thin post: its own half width, and the post's. */
 export const POST_ROOM = 0.64;
-/** And from a street lamp, by its foot. */
-export const LAMP_ROOM = 0.8;
 
 /**
  * Posts: the street signs on their corners, the valet's sign, the start gantries, the
@@ -1725,6 +1723,148 @@ export const SIGN_POSTS: Circle[] = (
     [RANGE_GATE.maxX, RANGE_LOT.maxZ],
   ] as const
 ).map(([x, z]) => ({ x, z, r: POST_ROOM }));
+
+/** A junction with traffic lights, and which ways traffic comes into it (heading +x, -x, +z, -z). */
+export interface SignalCrossing {
+  x: number;
+  z: number;
+  /** Half the width of the road along x, and of the one along z. */
+  halfX: number;
+  halfZ: number;
+  ways: Array<{ along: 'x' | 'z'; dir: 1 | -1 }>;
+}
+const WAYS = {
+  east: { along: 'x', dir: 1 },
+  west: { along: 'x', dir: -1 },
+  up: { along: 'z', dir: 1 },
+  down: { along: 'z', dir: -1 },
+} as const;
+const MAIN_MIDDLE = (ROAD.minZ + ROAD.maxZ) / 2;
+export const SIGNAL_CROSSINGS: SignalCrossing[] = (
+  [
+    [MAPLE_STREET.at, MAIN_MIDDLE, ['east', 'west', 'down']],
+    [MAPLE_STREET.at, OAK_STREET.at, ['east', 'west', 'up', 'down']],
+    [WILLOW_STREET.at, OAK_STREET.at, ['east', 'west', 'down']],
+    [PINE_STREET.at, ELM_STREET.at, ['east', 'west', 'up', 'down']],
+    [BIRCH_STREET.at, ASH_STREET.at, ['east', 'west', 'up', 'down']],
+    [PINE_STREET.at, ASH_STREET.at, ['east', 'west', 'up', 'down']],
+  ] as const
+).map(([x, z, ways]) => ({
+  x,
+  z,
+  halfX: z === MAIN_MIDDLE ? (ROAD.maxZ - ROAD.minZ) / 2 : LANE_ROAD / 2,
+  halfZ: LANE_ROAD / 2,
+  ways: ways.map((w) => WAYS[w]),
+}));
+/** The posts the lights hang from: on the far right-hand corner, for each way in. */
+export const SIGNAL_POSTS = SIGNAL_CROSSINGS.flatMap((s) =>
+  s.ways.map(({ along, dir }) => {
+    // Right of (fx, fz) is (-fz, fx).
+    const [fx, fz] = along === 'x' ? [dir, 0] : [0, dir];
+    const [sx, sz] = [fx - fz, fz + fx];
+    return {
+      crossing: s,
+      along,
+      dir,
+      x: s.x + sx * (s.halfZ + 0.8),
+      z: s.z + sz * (s.halfX + 0.8),
+      r: 0.25,
+    };
+  }),
+);
+
+/** What stands along the curbs: you walk round it, and cars crash into it. */
+export type CurbKind = 'hydrant' | 'bin' | 'news' | 'meter' | 'mailbox' | 'pole' | 'palm';
+export interface CurbThing extends Circle {
+  kind: CurbKind;
+  /** Which way its front is: at the sidewalk, or the road for a meter. */
+  rotY: number;
+  /** How far a body keeps from its middle. */
+  room: number;
+}
+const CURB_SIZE: Record<CurbKind, { r: number; room: number }> = {
+  hydrant: { r: 0.25, room: 0.68 },
+  bin: { r: 0.32, room: 0.76 },
+  news: { r: 0.32, room: 0.76 },
+  meter: { r: 0.12, room: 0.58 },
+  mailbox: { r: 0.35, room: 0.8 },
+  pole: { r: 0.18, room: POST_ROOM },
+  palm: { r: 0.24, room: 0.68 },
+};
+/** How far in from the edge of the road they stand. */
+const CURB_IN = 0.62;
+const onMain = (kind: CurbKind, side: 'near' | 'far', x: number): CurbThing => ({
+  kind,
+  x,
+  z: side === 'near' ? ROAD.minZ - CURB_IN : ROAD.maxZ + CURB_IN,
+  rotY: (side === 'near') === (kind === 'meter') ? 0 : Math.PI,
+  ...CURB_SIZE[kind],
+});
+/** Along Main Street: clear of the valet's drive and lot, the car dealer's and the mod shop. */
+const MAIN_CURBS: CurbThing[] = [
+  ...[-91, -77, -49.5, -38.5, -16.5, 16.5, 38.5, 49.5, 63, 91].map((x) => onMain('palm', 'far', x)),
+  ...[-91, -35, -21, 21, 34, 49, 77].map((x) => onMain('palm', 'near', x)),
+  ...[-46, -36.3, -31.5, -24.5, 20, 24.5, 31.5, 36.3, 45.5].map((x) => onMain('meter', 'far', x)),
+  ...[-33, 26, 52.5].map((x) => onMain('hydrant', 'far', x)),
+  ...[-26.2, 12.4, 40.4, 82].map((x) => onMain('bin', 'far', x)),
+  ...[-40.4, 18.3, 43.8].map((x) => onMain('news', 'far', x)),
+  onMain('mailbox', 'far', -10.6),
+  ...[-26, 30.2].map((x) => onMain('bin', 'near', x)),
+  onMain('hydrant', 'near', 24),
+  onMain('news', 'near', 32),
+];
+/** And along the side streets, in front of the houses, wherever there's a gap for them. */
+const LANE_CURBS: CurbThing[] = SIDE_STREETS.flatMap((street, s) =>
+  ([-1, 1] as const).flatMap((side) => {
+    const homes = HOUSES.filter((h) => h.street === street.id).map((h) => {
+      const spot = (p: { x: number; z: number }) => (street.along === 'x' ? p.x : p.z);
+      return { h, gate: spot(h.gate), drive: spot(h.garage.door) };
+    });
+    const mine = homes.filter(({ h }) => {
+      const across = street.along === 'x' ? h.z - street.at : h.x - street.at;
+      return Math.sign(across) === side;
+    });
+    const at = (along: number) => streetPoint(street, along, side * (LANE_ROAD / 2 + CURB_IN));
+    const inTheWay = [
+      ...STREET_LAMPS,
+      ...SIDEWALK_BENCHES.map((b) => b.origin),
+      ...SIGN_POSTS,
+      ...SIGNAL_POSTS,
+    ];
+    const free = (along: number) =>
+      along > street.from + 5 &&
+      along < street.to - 5 &&
+      mine.some((m) => Math.abs(m.gate - along) < 8) &&
+      mine.every(
+        (m) => Math.abs(m.gate - along) > 1.7 && Math.abs(m.drive - along) > GARAGE_WIDTH / 2 + 1.1,
+      ) &&
+      SIDE_STREETS.every((o) => o.along === street.along || Math.abs(o.at - along) > 12) &&
+      inTheWay.every((o) => Math.hypot(o.x - at(along).x, o.z - at(along).z) > 2.4);
+    const out: CurbThing[] = [];
+    // (Power runs up one side only.)
+    const order = (
+      [
+        ['pole', side === 1 ? 28 : 0, 6],
+        ['hydrant', 70, 20 + side * 14],
+        ['bin', 62, 40 + side * 9],
+        ['mailbox', 150, 60 + side * 40],
+      ] as const
+    ).filter(([, every]) => every);
+    for (const [kind, every, first] of order)
+      for (let want = street.from + first + s; want < street.to; want += every) {
+        const along = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6]
+          .map((d) => want + d)
+          .find((a) => free(a) && out.every((o) => Math.hypot(o.x - at(a).x, o.z - at(a).z) > 2.4));
+        if (along === undefined) continue;
+        const rotY = street.along === 'z' ? (side * Math.PI) / 2 : side === 1 ? 0 : Math.PI;
+        out.push({ kind, ...at(along), rotY, ...CURB_SIZE[kind] });
+      }
+    return out;
+  }),
+);
+export const CURB_THINGS: CurbThing[] = [...MAIN_CURBS, ...LANE_CURBS];
+/** And from a street lamp, by its foot. */
+export const LAMP_ROOM = 0.8;
 
 /** Smaller solid things out and about: planters, posts, the rims of the fountain and pond. */
 const FIXTURES: Circle[] = [
@@ -1932,6 +2072,8 @@ export const CASINO_FLOOR: AreaLayout = {
     // Outside: lamp posts, and parked cars (two circles each)
     // (a lamp's foot is wider than its post).
     ...STREET_LAMPS.map((l) => ({ x: l.x, z: l.z, r: LAMP_ROOM })),
+    ...SIGNAL_POSTS.map((p) => ({ x: p.x, z: p.z, r: POST_ROOM })),
+    ...CURB_THINGS.map((c) => ({ x: c.x, z: c.z, r: c.room })),
     // The valet stand's podium, and the job board
     { x: VALET_STAND.x, z: VALET_STAND.z, r: 0.55 },
     { x: JOB_BOARD.x, z: JOB_BOARD.z, r: 0.6 },

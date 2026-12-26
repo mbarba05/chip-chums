@@ -48,7 +48,8 @@ export function finish<T extends THREE.Material>(material: T, name: Finish): T {
 
 /** A plant the realistic look grows in place of a cartoon one: on the piece at its middle. */
 export interface Plant {
-  kind: 'palm' | 'tree' | 'bush' | 'potted';
+  /** A street palm's tall enough to stand clear of the shop signs. */
+  kind: 'palm' | 'streetPalm' | 'tree' | 'bush' | 'potted';
   /** How far that piece's middle is above the ground. */
   up: number;
 }

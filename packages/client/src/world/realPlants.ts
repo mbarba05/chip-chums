@@ -102,12 +102,12 @@ function palmCrown(): THREE.BufferGeometry {
 }
 
 /** A leaning trunk, ringed and flared at the foot. */
-function palmTrunk(): THREE.BufferGeometry {
-  const g = new THREE.CylinderGeometry(0.13, 0.17, TRUNK, 12, 46).translate(0, TRUNK / 2, 0);
+function palmTrunk(tall = TRUNK): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(0.13, 0.17, tall, 12, 46).translate(0, tall / 2, 0);
   const p = g.attributes.position as THREE.BufferAttribute;
   for (let v = 0; v < p.count; v++) {
     const y = p.getY(v);
-    const t = y / TRUNK;
+    const t = y / tall;
     const ring = 1 + 0.09 * (Math.round(t * 46) % 2) + 0.7 * Math.exp(-y * 3);
     p.setX(v, p.getX(v) * ring + 0.55 * t * t);
     p.setZ(v, p.getZ(v) * ring);
@@ -182,6 +182,17 @@ export const buildPalms = (spots: PlantSpot[]) =>
     [palmTrunk(), plain('#6f5d49', 0.95)],
     [palmCrown(), leafy(frondTexture())],
   ]);
+
+/** The tall skinny ones along Main Street. */
+export const buildStreetPalms = (spots: PlantSpot[]) =>
+  grow(spots, [
+    [palmTrunk(STREET_TRUNK), plain('#75634e', 0.95)],
+    [
+      palmCrown().translate(0, -TRUNK, 0).scale(0.92, 0.92, 0.92).translate(0, STREET_TRUNK, 0),
+      leafy(frondTexture()),
+    ],
+  ]);
+const STREET_TRUNK = 11.4;
 
 /** A shade tree: a forked trunk under clumps of leaf cards. */
 export function buildTrees(spots: PlantSpot[]): THREE.Group {

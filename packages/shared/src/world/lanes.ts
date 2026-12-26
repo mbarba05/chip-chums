@@ -4,13 +4,16 @@
  * meter apart, made up a street at a time as a car goes along (the server's traffic.ts
  * drives it).
  */
-import { LANE_ROAD } from './layout';
+import { LANE_ROAD, type SignalCrossing } from './layout';
 import { JUNCTIONS, STREET_LINES, onLine } from './routes';
+import { signalsAt } from './signals';
 
 /** Where streets meet: all the ones that meet there together (a crossroads is one place). */
 const CROSSINGS = [...new Set(JUNCTIONS.map((j) => `${j.at.x},${j.at.z}`))].map((key) => {
   const here = JUNCTIONS.filter((j) => `${j.at.x},${j.at.z}` === key);
-  return { at: here[0]!.at, lines: [...new Set(here.flatMap((j) => j.lines))] };
+  const { at } = here[0]!;
+  const lights = signalsAt(at.x, at.z);
+  return { at, lines: [...new Set(here.flatMap((j) => j.lines))], lights };
 });
 
 /** How far right of the middle of the street they drive (m): clear of cars at the curb. */
@@ -34,10 +37,21 @@ export interface LanePoint {
   /** Take it slowly here: it's a bend. */
   bend?: boolean;
 }
+export interface LaneJunction {
+  id: number;
+  from: number;
+  to: number;
+  /** Its traffic lights, if it has any, and which way you come up to them. */
+  lights: SignalCrossing | null;
+  along: 'x' | 'z';
+  dir: 1 | -1;
+  /** Which way they turn there, if they do (left's across what's coming the other way). */
+  turn: 'left' | 'right' | null;
+}
 export interface LaneStretch {
   points: LanePoint[];
   /** The junction it goes through, and the points it's in it for. */
-  junction: { id: number; from: number; to: number } | null;
+  junction: LaneJunction | null;
   /** Where it leaves you. */
   end: LaneSpot;
 }
@@ -139,7 +153,23 @@ export function driveOn(
       points.push({ x: mix(a.x, c.x, b.x), z: mix(a.z, c.z, b.z), bend: true });
     }
   }
-  return { points, junction: { id, from: entry, to: points.length }, end: to };
+  const { lights } = CROSSINGS[id]!;
+  // Left of (fx, fz) is (fz, -fx).
+  const turned = STREET_LINES[to.line]!.along !== l.along;
+  const left = l.along === 'x' ? to.dir === -from.dir : to.dir === from.dir;
+  return {
+    points,
+    junction: {
+      id,
+      from: entry,
+      to: points.length,
+      lights,
+      along: l.along,
+      dir: from.dir,
+      turn: !turned ? null : left ? 'left' : 'right',
+    },
+    end: to,
+  };
 }
 
 let spots: LaneSpot[] | null = null;

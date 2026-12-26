@@ -46,6 +46,7 @@ import {
 import { FUR_REACH, coatFor, critterMaterial, setCoats } from '../style/critter';
 import { mergeStatic } from '../style/merge';
 import { OPEN_FRONTS, buildFacades } from './facades';
+import { buildStreetWear } from './streetWear';
 import { buildLandmarks, clock, water } from './landmarks';
 import { buildShopFittings, showMirrors } from './shopFittings';
 import { buildSconces } from './sconces';
@@ -62,7 +63,7 @@ import { buildCarMesh } from './carFleet';
 import type { CasinoScene } from './casino';
 import type { SkyShow } from './skyShow';
 import { HIDDEN_LAYER, dressCar } from './realCars';
-import { buildHedges, buildPalms, buildTrees } from './realPlants';
+import { buildHedges, buildPalms, buildStreetPalms, buildTrees } from './realPlants';
 
 /** What the cartoon look's plain colors are made of, where nothing says otherwise. */
 const MADE_OF: Record<string, Finish> = {
@@ -143,6 +144,8 @@ export class RealLook {
   private readonly ready = new Set<Graphics>();
   private preparing: Promise<void> | null = null;
   private readonly lampLights: THREE.SpotLight[] = [];
+  /** Light on the shop fronts, from their own signs. */
+  private wash: THREE.MeshBasicMaterial | null = null;
   /** Every animal about, and what's been swapped on it. */
   private readonly animals = new Map<THREE.Object3D, Animal>();
   private frame = 0;
@@ -404,6 +407,7 @@ export class RealLook {
     if (!this.on) fog.color.lerp(this.dusk, 1 - k);
     this.casino.outside?.lampsLit(now.lamps);
     for (const m of this.windows) m.emissiveIntensity = 0.06 + 0.8 * now.lamps;
+    if (this.wash) this.wash.opacity = now.lamps;
     for (const l of this.neon) l.intensity = 26 * (0.25 + 0.75 * now.lamps);
     if (this.on)
       for (const c of this.canopyLights) c.light.intensity = c.was * (0.15 + 0.2 * now.lamps);
@@ -608,11 +612,15 @@ export class RealLook {
     this.extra(roomLight, root);
     if (street) {
       this.extra(buildPalms(of('palm')), street);
+      this.extra(buildStreetPalms(of('streetPalm')), street);
       this.extra(buildTrees(of('tree')), street);
       this.extra(buildHedges(of('bush')), street);
       this.extra(this.displayCars(cars), street);
       this.extra(this.streetPaint(), street);
       this.extra(this.shopTrim(), street);
+      const wear = buildStreetWear();
+      this.wash = wear.wash;
+      this.extra(wear.root, street);
       const facades = buildFacades();
       this.openFronts = facades.getObjectByName(OPEN_FRONTS) ?? null;
       this.extra(facades, street);

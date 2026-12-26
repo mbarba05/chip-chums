@@ -24,6 +24,8 @@ import {
   ROAD,
   STREET,
   STREET_LAMPS,
+  SIGNAL_POSTS,
+  CURB_THINGS,
   TOWN_BENCHES,
   TOWN_EDGE,
   VALET_LOT,
@@ -190,6 +192,8 @@ export const DRIVE_AREAS: Rect[] = [
 /** Things a car can't drive through: it crashes into them instead. */
 export const CAR_OBSTACLES: Circle[] = [
   ...STREET_LAMPS,
+  ...SIGNAL_POSTS.map(({ x, z, r }) => ({ x, z, r })),
+  ...CURB_THINGS.map(({ x, z, r }) => ({ x, z, r })),
   ...TRACK_IDS.flatMap((t) => TRACKS[t].bales),
   ...BOARD_POSTS,
   ...BANK_BOULDERS,

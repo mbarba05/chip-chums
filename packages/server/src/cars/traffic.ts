@@ -1,7 +1,7 @@
 /**
  * The town's traffic: townsfolk out for a drive. They're real cars, driven here along the
  * lanes (shared lanes.ts): they stop for people, for each other and for whatever's in the way,
- * take turns at junctions, lean on the horn if you hold them up, then drive round you. Bump
+ * take turns at junctions and stop at red lights, lean on the horn if you hold them up, then drive round you. Bump
  * one and it spins out; walk up to one that's stopped and you can throw the driver out.
  * They only drive near players, and come and go where nobody can see.
  */
@@ -21,6 +21,8 @@ import {
   pedestrians,
   spinAngle,
   weatherAt,
+  signalColor,
+  type LaneJunction,
   type CarModelId,
   type LanePoint,
   type LaneSpot,
@@ -52,7 +54,7 @@ interface Driver {
   speed: number;
   cruise: number;
   end: LaneSpot;
-  junctions: Array<{ id: number; from: number; to: number }>;
+  junctions: LaneJunction[];
   /** Off to one side of the lane (m, + right), and where that's heading. */
   aside: number;
   /** Going round something: what, and until how far along. */
@@ -93,6 +95,8 @@ const BRAKE = 5;
 const GAS = 3.5;
 const BEND_SPEED = 5.5;
 const STOP_SHORT = 2.4;
+/** Where they wait at the lights: this far back from the junction, behind the crosswalk (m). */
+const STOP_LINE = 1.9;
 /** Held up this long: a honk (s); this long: round it, if the other lane's clear. */
 const HONK_AFTER = 2.5;
 const PASS_AFTER = 6;
@@ -116,8 +120,8 @@ export class Traffic {
   /** Whether there's any at all (tests of other things do without). */
   on = false;
   private readonly drivers: Driver[] = [];
-  /** Who's going through each junction: one at a time. */
-  private readonly turns = new Map<number, Driver>();
+  /** Who's going through each junction: one at a time, but for those in nobody's way at a green light. */
+  private readonly turns = new Map<number, Map<Driver, LaneJunction>>();
   private last = 0;
   private spawnAt = 0;
   private lookAt = 0;
@@ -152,7 +156,7 @@ export class Traffic {
     if (i < 0) return;
     const [d] = this.drivers.splice(i, 1);
     this.hush(d!);
-    for (const [id, who] of this.turns) if (who === d) this.turns.delete(id);
+    for (const who of this.turns.values()) who.delete(d!);
   }
 
   /** Caught by the corner: round it goes. */
@@ -293,8 +297,8 @@ export class Traffic {
       const n = d.path.length;
       d.path.push(...next.points);
       if (next.junction) {
-        const { id, from, to } = next.junction;
-        d.junctions.push({ id, from: n + from, to: n + to });
+        const { from, to } = next.junction;
+        d.junctions.push({ ...next.junction, from: n + from, to: n + to });
       }
       d.end = next.end;
     }
@@ -421,7 +425,7 @@ export class Traffic {
       if (d.path[Math.floor(d.s) + on]?.bend) want = Math.min(want, BEND_SPEED + on * 0.5);
     while (d.junctions[0] && d.s > d.junctions[0].to + nose) {
       const { id } = d.junctions.shift()!;
-      if (this.turns.get(id) === d) this.turns.delete(id);
+      this.turns.get(id)?.delete(d);
     }
     // Whatever's in the way.
     const reach = nose + 5 + d.speed ** 2 / (2 * BRAKE) + 6;
@@ -435,12 +439,20 @@ export class Traffic {
       const off = next.from - d.s - length / 2;
       // It's whoever's at the front of the queue that goes, and only if they can.
       const stuck = !!block && block.gap < off + length / 2 && block.speed < 1;
-      const mine = this.turns.get(next.id) === d;
-      if (mine && stuck && off > 0) this.turns.delete(next.id);
-      else if (off < 14 && !stuck && !this.turns.has(next.id)) this.turns.set(next.id, d);
-      if (off > -2 && this.turns.get(next.id) !== d) {
-        want = Math.min(want, toStop(off - 0.5));
-        held = off < 3;
+      const going = this.turns.get(next.id) ?? new Map<Driver, LaneJunction>();
+      this.turns.set(next.id, going);
+      // Where they wait for their turn, too.
+      const line = next.lights ? STOP_LINE : 0.5;
+      const red = this.redLight(d, next, off, now);
+      if (red) {
+        going.delete(d);
+        want = Math.min(want, toStop(off - STOP_LINE));
+        held = off < STOP_LINE + 3;
+      } else if (going.has(d) && stuck && off > 0) going.delete(d);
+      else if (off < 14 && !stuck && this.mayGo(next, going)) going.set(d, next);
+      if (!red && off > -2 && !going.has(d)) {
+        want = Math.min(want, toStop(off - line));
+        held = off < line + 3;
       }
     }
     if (block && d.speed < 0.5 && !held) this.wait(d, block.thing.id, things, now, dt);
@@ -461,6 +473,28 @@ export class Traffic {
       ...at,
       rotY: Math.atan2(front.x - back.x, front.z - back.z) - lean,
     });
+  }
+
+  /** Whether nobody going through the junction would be in their way. */
+  private mayGo(next: LaneJunction, going: Map<Driver, LaneJunction>): boolean {
+    for (const other of going.values()) {
+      if (!next.lights || other.along !== next.along) return false;
+      // Straight on behind one another's fine (a car slowing to turn could get clipped)...
+      if (other.dir === next.dir && (other.turn || next.turn)) return false;
+      // ...and so is passing, but not turning left across them.
+      if (other.dir !== next.dir && (other.turn === 'left' || next.turn === 'left')) return false;
+    }
+    return true;
+  }
+
+  /** Whether the lights are against them: not if they're too close to stop, or over the line. */
+  private redLight(d: Driver, { lights, along }: LaneJunction, off: number, now: number): boolean {
+    if (!lights || off > 45) return false;
+    const color = signalColor(lights, along, now);
+    if (color === 'green') return false;
+    const room = off - STOP_LINE;
+    const needed = d.speed ** 2 / (2 * BRAKE);
+    return room > (color === 'red' ? needed / 2 : needed) - 1.2;
   }
 
   private fast(car: Car, all: InTheWay[]): boolean {

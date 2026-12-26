@@ -1,11 +1,13 @@
 import {
   CAR_MODELS,
+  SIGNAL_CROSSINGS,
   STOLEN_CAR_RETURN_MS,
   carHull,
   clearView,
   hitsObstacle,
   onRoad,
   shiftTo,
+  signalColor,
 } from '@chip-chums/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MemoryAccountStore } from './accounts/memoryStore';
@@ -105,7 +107,7 @@ describe('traffic', () => {
     expect(bad).toEqual([]);
     expect(most).toBeGreaterThanOrEqual(6);
     expect(passed.size).toBeGreaterThan(3);
-    expect(moving / all).toBeGreaterThan(0.6);
+    expect(moving / all).toBeGreaterThan(0.5);
   });
   const before = new Map<string, { x: number; z: number }>();
 
@@ -129,6 +131,34 @@ describe('traffic', () => {
     stand(1000, 1000);
     run(2);
     expect(traffic()).toHaveLength(0);
+  });
+
+  it('waits at red lights, and goes on when they change', () => {
+    // By the lights at the end of Maple Lane.
+    stand(-60, 21);
+    const s = SIGNAL_CROSSINGS[0]!;
+    const inside = new Map<string, boolean>();
+    let ran = 0;
+    let crossed = 0;
+    let waited = 0;
+    run(240, undefined, () => {
+      for (const car of traffic()) {
+        const { length } = CAR_MODELS[car.model];
+        const nose = inFront(car, length / 2);
+        const main = Math.abs(Math.sin(car.rotY)) > 0.99;
+        const now = Math.abs(car.z - s.z) < 5 && Math.abs(nose.x - s.x) < 8;
+        const color = signalColor(s, 'x', time);
+        if (main && now && inside.get(car.id) === false) {
+          crossed++;
+          if (color === 'red') ran++;
+        }
+        if (main && !now && color === 'red' && Math.abs(nose.x - s.x) < 14) waited++;
+        inside.set(car.id, now);
+      }
+    });
+    expect(crossed).toBeGreaterThan(8);
+    expect(waited).toBeGreaterThan(30);
+    expect(ran).toBe(0);
   });
 
   it('stops for someone in the road, honks, then goes round them', () => {

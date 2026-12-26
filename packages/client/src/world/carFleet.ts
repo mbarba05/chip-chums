@@ -870,9 +870,12 @@ export class CarFleet {
   /** Sliding tires leave their mark, and smoke; so does an engine that's been stove in. */
   private tires(id: string, e: Entry, time: number): void {
     const { root } = e.parts;
+    // (Townsfolk out for a drive don't burn rubber.)
+    const calm = !!e.snap.driver?.startsWith('traffic-');
     const sliding =
-      Math.abs(e.slide) > SLIDING ||
-      (e.speed > 4 && e.braking > BRAKING.from && e.braking < BRAKING.to);
+      !calm &&
+      (Math.abs(e.slide) > SLIDING ||
+        (e.speed > 4 && e.braking > BRAKING.from && e.braking < BRAKING.to));
     if (sliding) {
       if (time > e.puffAt + 0.6) this.onSkid(root.position);
       const back = -CAR_MODELS[e.snap.model].length * 0.32;

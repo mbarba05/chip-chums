@@ -43,6 +43,7 @@ import { buildChipDowns, type ChipDownsScene } from './chipDowns';
 import { buildSpeedway, type SpeedwayScene } from './speedway';
 import { PARK_BOARD, buildTown } from './town';
 import { buildValetLot } from './valetLot';
+import { buildStreetThings, type SignalLights } from './streetThings';
 import { UPPER_WALL_HEIGHT } from './upstairs';
 import { finish, plant } from '../style/finish';
 import { Searchlight, addBladeSign } from './frontGlow';
@@ -101,6 +102,8 @@ export interface OutsideScene {
   speedway: SpeedwayScene;
   /** Chip Downs, the horse track: the horses run the race book's races. */
   downs: ChipDownsScene;
+  /** The town's traffic lights. */
+  signals: SignalLights;
   /** The sky over it all, and the city on the horizon. */
   heavens: Heavens;
   /** How brightly the street lamps burn, 0 (day) to 1, and the searchlights with them. */
@@ -186,6 +189,7 @@ export function buildOutside(
     houses,
     speedway,
     downs,
+    signals: street.userData.signals as SignalLights,
     heavens,
     lampsLit(on) {
       lampGlow().halo.opacity = on * haloStrength;
@@ -812,6 +816,9 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
 
   for (const lamp of STREET_LAMPS) addLampPost(g, lamp.x, lamp.z, lamp.ax, lamp.az);
   g.userData.shops = [...addShops(g, STOREFRONT_Z), buildShowroom(g), addMechanic(g)];
+  const things = buildStreetThings();
+  g.add(things.root);
+  g.userData.signals = things.signals;
   const town = buildTown(layout);
   g.add(town.root);
   // The camera stays out of the shut shops too: they're solid.
