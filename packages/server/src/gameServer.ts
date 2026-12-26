@@ -124,6 +124,8 @@ const IN_CAR_BLOCKED = new Set<ClientMessage['type']>([
   'sportsBet',
   'gymStart',
   'buyShake',
+  'startMission',
+  'vault',
 ]);
 
 export class GameServer {
@@ -179,7 +181,9 @@ export class GameServer {
       status: (session) => this.broadcastDrink(session),
       rested: (session) => {
         const lobby = this.lobbyOf(session);
-        if (lobby) this.carsFor(lobby).jobs.clearRests(session);
+        if (!lobby) return;
+        this.carsFor(lobby).jobs.clearRests(session);
+        this.carsFor(lobby).missions.clearRests(session);
       },
       sky: (session, { hour, weather }) => {
         const lobby = this.lobbyOf(session);
@@ -328,6 +332,10 @@ export class GameServer {
     log: (session, kind, cashDelta) => {
       const id = session.account.id;
       if (id) this.accounts.store.log(id, kind, 0, cashDelta, this.now());
+    },
+    fainted: (session) => {
+      const lobby = this.lobbyOf(session);
+      if (lobby) this.carsFor(lobby).missions.fail(session, 'You were knocked out');
     },
   });
   /** Splat Park's paintball match, per lobby (made when someone first signs up). */
@@ -572,6 +580,9 @@ export class GameServer {
       case 'leaveRace':
       case 'startJob':
       case 'quitJob':
+      case 'startMission':
+      case 'quitMission':
+      case 'vault':
       case 'takeKeys':
       case 'deliverMail':
       case 'moveTake':
@@ -941,6 +952,7 @@ export class GameServer {
     hurt: (session, amount) => this.body.hurt(session, amount),
     busy: (lobby, session) => this.paintballs.get(lobby.id)?.playing(session) ?? false,
     townieDownUntil: this.townieDownUntil,
+    floored: (lobby, by, townie) => this.carsFor(lobby).missions.floored(by, townie),
   });
 
   /**
@@ -982,6 +994,7 @@ export class GameServer {
       to: { x: to.x, z: to.z },
     });
     this.carsFor(lobby).police.crime(session, 'slap');
+    this.carsFor(lobby).missions.floored(session, id);
   }
 
   private unperch(session: Session): void {

@@ -2856,7 +2856,8 @@ body:has(.flight-hud:not([hidden])) .toast {
 /* ---- jobs: the card saying what to do next ---- */
 .job-hud {
   position: fixed;
-  top: 108px;
+  /* Under your health. */
+  top: 178px;
   left: 16px;
   display: flex;
   flex-direction: column;
@@ -2868,6 +2869,15 @@ body:has(.flight-hud:not([hidden])) .toast {
   color: #fff;
   font-size: 12px;
   pointer-events: none;
+}
+
+/* (Which moves down for a private lobby's invite code.) */
+.hud:has(.invite:not(:empty)) ~ .job-hud {
+  top: 278px;
+}
+
+.job-hud[hidden] {
+  display: none;
 }
 
 .job-head {
@@ -3894,4 +3904,119 @@ body:has(.flight-hud:not([hidden])) .toast {
 .gun-row small {
   display: block;
   opacity: 0.7;
+}
+
+/* Missions: the clock on the card, the words when it's over, and the vault's dial. */
+.mission-clock {
+  font-size: 18px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.mission-clock:empty {
+  display: none;
+}
+
+.mission-clock.late {
+  color: #ff7a6b;
+}
+
+.mission-over {
+  background: none;
+  text-shadow: 0 2px 8px #000;
+}
+
+.mission-over strong {
+  font-size: clamp(40px, 8vw, 92px);
+  text-align: center;
+  color: #ff7a6b;
+  text-shadow: 0 5px 0 #4a1512;
+}
+
+.mission-over.won strong {
+  color: var(--gold);
+  text-shadow: 0 5px 0 #5a3a08;
+}
+
+.vault-face {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+.vault-turn {
+  touch-action: none;
+}
+
+.vault-ring {
+  position: relative;
+  width: 190px;
+  height: 190px;
+  border: 5px solid var(--ink);
+  border-radius: 50%;
+  background: radial-gradient(#6b727c, #3a3f47);
+}
+
+/* The pointer, at the top. */
+.vault-ring::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  top: -10px;
+  left: 50%;
+  translate: -50% 0;
+  border: 9px solid transparent;
+  border-top: 16px solid var(--gold);
+}
+
+.vault-dial {
+  position: absolute;
+  inset: 6px;
+}
+
+.vault-mark {
+  position: absolute;
+  inset: 0;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.vault-number {
+  position: absolute;
+  inset: 52px;
+  display: grid;
+  place-items: center;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: #22262c;
+  font-size: 30px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.vault-needle {
+  height: 16px;
+  border: 3px solid var(--ink);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.vault-needle-fill {
+  height: 100%;
+  width: 0;
+  background: #7fb0c8;
+}
+
+.vault-needle-fill.hot {
+  background: #3fc46a;
+}
+
+.vault-set {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  font-size: 22px;
 }

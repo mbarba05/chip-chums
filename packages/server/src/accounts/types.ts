@@ -44,6 +44,7 @@ export type LedgerKind =
   | 'fine'
   | 'gun'
   | 'job'
+  | 'mission'
   | 'sports'
   | 'range'
   | 'paintball'

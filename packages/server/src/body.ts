@@ -49,6 +49,8 @@ export interface BodyHost {
   /** Everyone in the session's lobby. */
   broadcast(session: Session, message: ServerMessage): void;
   log(session: Session, kind: 'gym', cashDelta: number): void;
+  /** They've just fainted. */
+  fainted(session: Session): void;
 }
 
 interface Workout {
@@ -103,6 +105,7 @@ export class BodyKeeper {
         x: session.x,
         z: session.z,
       });
+      this.host.fainted(session);
     }
     this.send(session);
     return fainted;

@@ -282,6 +282,28 @@ const BADGES: Record<string, { color: string; draw: Picture }> = {
       c.fill();
     },
   },
+  '🏦': {
+    color: '#a87a1c',
+    draw(c) {
+      line(c, 0, -9.5, 9.5, -4, -9.5, -4);
+      c.fill();
+      for (const x of [-6.2, -2, 2.2, 6.4]) c.fillRect(x - 1.3, -2.6, 2.4, 7.8);
+      c.fillRect(-9.5, 6.2, 19, 2.8);
+    },
+  },
+  // Slick's shades.
+  '🕶️': {
+    color: '#3a3f55',
+    draw(c) {
+      c.lineWidth = 2;
+      line(c, -10, -3.6, 10, -3.6);
+      c.stroke();
+      for (const s of [-1, 1]) {
+        box(c, s * 5 - 4, -3.6, 8, 7.4, 3);
+        c.fill();
+      }
+    },
+  },
   '💪': {
     color: '#d9344a',
     draw(c) {

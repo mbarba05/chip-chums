@@ -83,6 +83,7 @@ import { Connection } from './net/connection';
 import { Knockouts } from './player/knockouts';
 import { Gunplay } from './player/gunplay';
 import { GunPanel } from './ui/gunPanel';
+import { MissionClient } from './missions/missionClient';
 import { RangeClient } from './world/rangeClient';
 import { PaintballClient } from './world/paintballClient';
 import { GymClient } from './world/gymClient';
@@ -281,6 +282,7 @@ export class Game {
   private paint!: PaintballClient;
   private guns!: Gunplay;
   private gunPanel!: GunPanel;
+  private missions!: MissionClient;
   private gym!: GymClient;
   private homes!: HomeClient;
   private modPanel!: ModPanel;
@@ -572,6 +574,18 @@ export class Game {
       toast: (text) => toast(uiEl, text),
       where: () => ({ x: this.player.x, z: this.player.z }),
     });
+    this.missions = new MissionClient(this.scene, uiEl, {
+      send: (message) => this.conn?.send(message),
+      toast: (text) => toast(uiEl, text),
+      now: () => this.clock.now(),
+      where: () => ({ x: this.player.x, z: this.player.z }),
+      stars: () => this.cars.stars,
+      townie: (id) => {
+        const root = this.townsfolk.find(id)?.rig.root;
+        return root ? { x: root.position.x, z: root.position.z, out: root.visible } : null;
+      },
+      vault: this.shopOf('bank')?.vault ?? null,
+    });
     this.shopPanel = new ShopPanel(
       uiEl,
       // The shop only offers values from the catalog, which the server checks again.
@@ -845,6 +859,7 @@ export class Game {
     this.jobsPanel.close();
     this.sportsPanel.close();
     this.jobs.reset();
+    this.missions.reset();
     this.moving.reset();
     this.clockOff();
     this.scratchCard.reset();
@@ -873,6 +888,7 @@ export class Game {
     this.homes.listen(conn);
     this.cars.listen(conn);
     this.air.listen(conn);
+    this.missions.listen(conn);
     conn.on('garage', () => this.air.fillShelf());
     conn.on('race', (m) => this.races.onRace(m.track, m.race));
     conn.on('racerMoves', (m) => this.races.onMoves(m.track, m.racers));
@@ -1658,7 +1674,7 @@ export class Game {
   /** Over-the-shoulder view of a table from a seat, looking at the felt. */
   /** A job's pin on the town map (the next mailbox), kept up to date; yours is left alone. */
   private syncJobPin(): void {
-    const want = this.jobs.mapPin();
+    const want = this.jobs.mapPin() ?? this.missions.mapPin();
     const have = this.townMap.currentPin;
     if (want) {
       if (have?.by !== 'job' || have.x !== want.x || have.z !== want.z) this.townMap.setPin(want);
@@ -1747,6 +1763,7 @@ export class Game {
     }
     if (inLobby) {
       this.jobs.frame(time);
+      this.missions.frame(time);
       this.moving.frame();
     }
     const knocked = this.knockouts.isDown(this.me, time);
@@ -1754,6 +1771,7 @@ export class Game {
       !inLobby ||
       driving ||
       this.cars.heist.open ||
+      this.missions.busy ||
       this.fitting.active ||
       knocked ||
       this.range.busy ||
@@ -2070,6 +2088,7 @@ export class Game {
     if (this.input.wasPressed('Backquote')) this.modPanel.toggle();
     this.drinkControls(conn);
     if (this.air.busy) return this.prompt.show(undefined);
+    if (this.missions.vaultPanel.open) return this.prompt.show(undefined);
     if (this.cars.isDriving || this.cars.heist.open) {
       const pose = this.cars.inWorkCar ? this.cars.drivingPose() : null;
       const stop = pose ? this.jobs.truckPoint(pose.x, pose.z) : undefined;
@@ -2161,6 +2180,7 @@ export class Game {
           ...free(this.interactions),
           ...this.jobs.mailPoints(),
           ...this.jobs.movePoints(),
+          ...this.missions.points(),
           ...this.rangeLanes,
           GUN_POINT,
           HEART_POINT,
@@ -2189,7 +2209,10 @@ export class Game {
     const atBar = near?.kind === 'bar';
     if (atBar && !this.atBar && bar) bar.greet(this.timer.getElapsed());
     this.atBar = atBar;
-    if (this.gunPanel.open) {
+    if (this.missions.panel.open) {
+      this.prompt.show(undefined);
+      if (near?.kind !== 'slick' || this.input.wasPressed('Escape')) this.missions.panel.close();
+    } else if (this.gunPanel.open) {
       this.prompt.show(undefined);
       this.gunPanel.update(this.cash, this.guns.owned);
       if (near?.kind !== 'guns' || this.input.wasPressed('Escape')) this.gunPanel.close();
@@ -2310,6 +2333,16 @@ export class Game {
         } else if (near.kind === 'guns') {
           this.guns.letGo();
           this.gunPanel.show(this.cash, this.guns.owned);
+        } else if (near.kind === 'slick') {
+          this.missions.panel.show();
+        } else if (near.kind === 'vault') {
+          this.missions.useVault();
+        } else if (near.kind === 'bank') {
+          const shop = this.shopOf('bank');
+          if (shop) {
+            shop.greet(this.timer.getElapsed());
+            showBubble(shop.worker.root, { text: 'The vault? Very safe. Please don’t touch it.' });
+          }
         } else if (near.kind === 'range') {
           conn.send({ type: 'rangeStart', lane: Number(near.id.replace('lane-', '')) });
         } else if (near.kind === 'move') {

@@ -20,6 +20,7 @@ import {
   DOWNS_WINDOW,
   FOUNTAIN,
   JOB_BOARD,
+  SLICK,
   SHOP_INTERIORS,
   SPEEDWAY,
   VALET_LOT,
@@ -151,6 +152,7 @@ const SHOP_PINS: Record<string, { icon: string; name: string }> = {
   mart: { icon: '🛒', name: 'Corner Mart' },
   tailor: { icon: '👕', name: 'Threads' },
   gym: { icon: '💪', name: 'Paw Power Gym' },
+  bank: { icon: '🏦', name: 'Acorn Bank' },
 };
 
 /** The places with a pin on the map. */
@@ -216,6 +218,7 @@ export const LANDMARKS: Landmark[] = [
     minor: true,
   },
   { icon: '📋', name: 'Job board', x: JOB_BOARD.x, z: JOB_BOARD.z, minor: true },
+  { icon: '🕶️', name: 'Slick', x: SLICK.x, z: SLICK.z, minor: true },
   ...SHOP_INTERIORS.map((s) => ({
     ...SHOP_PINS[s.kind]!,
     x: s.doorX,

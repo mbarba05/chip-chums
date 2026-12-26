@@ -52,6 +52,7 @@ import {
   RANGE_LINE_Z,
   RANGE_LOT,
   GUN_STAND,
+  SLICK_CRATES,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { buildPistol, buildShotgun, buildSmg } from './guns';
@@ -361,6 +362,38 @@ function addBerm(g: THREE.Group, minX: number, maxX: number, minZ: number, maxZ:
   }
 }
 
+/** Slick's corner: a few crates to lean on, one with its lid off. */
+function addSlicksCorner(g: THREE.Group): void {
+  const wood = toon('#9a6a3a');
+  const slat = toon('#7a5230');
+  const crate = (x: number, y: number, z: number, size: number, turn: number) => {
+    const c = new THREE.Group();
+    c.position.set(x, y + size / 2, z);
+    c.rotation.y = turn;
+    g.add(c);
+    addMesh(c, new THREE.BoxGeometry(size * 0.94, size * 0.94, size * 0.94), wood, {});
+    for (const s of [-1, 1])
+      for (const t of [-1, 1]) {
+        addMesh(c, new THREE.BoxGeometry(size, size * 0.12, size * 0.12), slat, {
+          y: s * size * 0.44,
+          z: t * size * 0.44,
+        });
+        addMesh(c, new THREE.BoxGeometry(size * 0.12, size, size * 0.12), slat, {
+          x: s * size * 0.44,
+          z: t * size * 0.44,
+        });
+        addMesh(c, new THREE.BoxGeometry(size * 0.12, size * 0.12, size), slat, {
+          x: s * size * 0.44,
+          y: t * size * 0.44,
+        });
+      }
+  };
+  const [big, small] = SLICK_CRATES;
+  crate(big!.x, 0, big!.z, 0.85, 0.2);
+  crate(big!.x + 0.05, 0.85, big!.z - 0.02, 0.6, -0.25);
+  crate(small!.x, 0, small!.z, 0.7, -0.3);
+}
+
 /** The gun stand: a counter under an awning, with what's for sale on the board behind it. */
 function addGunStand(g: THREE.Group): void {
   const s = new THREE.Group();
@@ -505,6 +538,7 @@ function addRange(g: THREE.Group): void {
     });
   }
   addGunStand(g);
+  addSlicksCorner(g);
   // The fence: chain-link round three sides, and the front either side of the gate.
   const post = toon('#8c93a3');
   const net = noOutline(

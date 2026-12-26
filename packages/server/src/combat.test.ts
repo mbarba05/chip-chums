@@ -172,7 +172,6 @@ describe('armed police', () => {
   function wanted(crimes: number): void {
     for (let i = 0; i < crimes; i++) lot().police.crime(a.session, 'carjack');
   }
-  const out = () => lot().police.officers().length > 0;
 
   it('shoot from three stars, and take you in once you drop', () => {
     wanted(3);
@@ -190,8 +189,24 @@ describe('armed police', () => {
   it('go down if they’re shot enough, for a while, and it’s a serious crime', () => {
     arm(a, 'shotgun');
     wanted(1);
-    expect(run(60, out)).toBe(true);
-    const id = a.last('officers')!.officers[0]?.id ?? '';
+    // (Out, and we've been told so: word of them only goes out every so often.)
+    const told = () => a.last('officers')?.officers.find((o) => lot().police.officerAt(o.id))?.id;
+    const found = run(60, () => {
+      // (Now and then they drive about without spotting her, and give up.)
+      if (!lot().police.stars(a.session.id)) wanted(1);
+      return !!told();
+    });
+    expect(found).toBe(true);
+    const id = told()!;
+    // Somewhere with a clear shot (they may have got out behind a lamp post).
+    const o = lot().police.officerAt(id)!;
+    for (let i = 0; i < 16; i++) {
+      const turn = (i / 16) * Math.PI * 2;
+      const from = { x: o.x - Math.sin(turn) * 4, z: o.z - Math.cos(turn) * 4 };
+      if (!couldHit(CASINO_FLOOR, 'shotgun', from, turn, o)) continue;
+      Object.assign(a.session, from);
+      break;
+    }
     const before = stars(a);
     const down = () => a.received('slapped').some((m) => m.target === id);
     for (let i = 0; i < 4 && !down(); i++) {

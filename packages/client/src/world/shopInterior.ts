@@ -19,6 +19,7 @@ import {
 import * as THREE from 'three';
 import { finish, plant } from '../style/finish';
 import { buildCharacter, type CharacterLook, type CharacterRig } from '../characters/character';
+import { buildVault, type VaultModel } from './vault';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 
 export interface ShopModel {
@@ -28,6 +29,8 @@ export interface ShopModel {
   blockers: THREE.Object3D[];
   /** The front wall and window, which fade while they're in the camera's way. */
   fadeables: THREE.Group[];
+  /** The bank's vault. */
+  vault?: VaultModel;
   update(time: number): void;
   greet(time: number): void;
   thank(time: number): void;
@@ -73,6 +76,15 @@ const WORKERS: Record<ShopInterior['kind'], CharacterLook> = {
     top: 'vest',
     fit: 'baggy',
   },
+  // A cat teller in a green blazer and round glasses.
+  bank: {
+    species: 'cat',
+    fur: '#d8c3a0',
+    outfit: '#1f6b45',
+    top: 'blazer',
+    eyewear: 'round',
+    eyewearColor: '#2b2440',
+  },
   // A raccoon clerk in a green polo and a cap.
   mart: {
     species: 'raccoon',
@@ -91,6 +103,7 @@ const THEMES: Record<
   salon: { wall: '#dff6f2', floor: ['#ffffff', '#2b2440'], trim: '#3cc6c0' },
   tailor: { wall: '#fff1d6', floor: ['#c98b52', '#b57a45'], trim: '#7b4bd1' },
   gym: { wall: '#e9e6f5', floor: ['#3a3a48', '#33333f'], trim: '#e8414b' },
+  bank: { wall: '#efe6d2', floor: ['#f3ecdc', '#dccfb2'], trim: '#1f6b45' },
   mart: { wall: '#f4fff0', floor: ['#ffffff', '#d7e6d2'], trim: '#2fae64' },
 };
 
@@ -161,7 +174,7 @@ export function buildShopInterior(
     128,
     (c, w, h) => {
       const [a, b] = theme.floor;
-      if (shop.kind === 'salon') {
+      if (shop.kind === 'salon' || shop.kind === 'bank') {
         for (let i = 0; i < 2; i++)
           for (let j = 0; j < 2; j++) {
             c.fillStyle = (i + j) % 2 ? a : b;
@@ -211,7 +224,11 @@ export function buildShopInterior(
   addMesh(
     g,
     new THREE.BoxGeometry(3.4, 1.05, 0.9),
-    swap({ salon: '#ffffff', mart: '#2fae64', tailor: '#8a5a3c', gym: '#2a1f3d' }[shop.kind]),
+    swap(
+      { salon: '#ffffff', mart: '#2fae64', tailor: '#8a5a3c', gym: '#2a1f3d', bank: '#6b4426' }[
+        shop.kind
+      ],
+    ),
     {
       x: counter.x,
       y: 0.525,
@@ -238,6 +255,7 @@ export function buildShopInterior(
   if (shop.kind === 'salon') furnishSalon(g, shop, left, right, front, back);
   else if (shop.kind === 'mart') furnishMart(g, shop, left, front);
   else if (shop.kind === 'gym') furnishGym(g, right, front);
+  else if (shop.kind === 'bank') furnishBank(g, shop, left, back);
   else furnishTailor(g, shop, left, right, front, back);
 
   return {
@@ -245,6 +263,7 @@ export function buildShopInterior(
     worker,
     blockers,
     fadeables,
+    ...(shop.kind === 'bank' && { vault: buildVault(g) }),
     update: (time) => worker.animate(time, 0),
     greet: (time) => worker.playEmote('wave', time),
     thank: (time) => worker.playEmote('cheer', time),
@@ -667,6 +686,26 @@ function furnishGym(g: THREE.Object3D, right: number, front: number): void {
     },
   );
   p.rotation.y = Math.PI / 2;
+}
+
+/** The bank: two writing desks along the left wall, a plant, and the gate beside the counter. */
+function furnishBank(g: THREE.Object3D, shop: ShopInterior, left: number, back: number): void {
+  const wood = swap('#6b4426');
+  const brass = swap(PALETTE.gold);
+  for (const dz of [2.6, 5.4]) {
+    const z = STOREFRONT_Z + dz;
+    const x = shop.x - 4.3;
+    addMesh(g, new THREE.BoxGeometry(0.8, 0.1, 1.5), wood, { x, y: 1.05, z });
+    addMesh(g, new THREE.BoxGeometry(0.5, 1, 1.2), wood, { x, y: 0.5, z });
+    addMesh(g, new THREE.BoxGeometry(0.3, 0.01, 0.42), swap('#ffffff'), { x, y: 1.11, z });
+  }
+  for (const y of [0.35, 1])
+    addMesh(g, new THREE.BoxGeometry(1.1, 0.08, 0.08), brass, {
+      x: shop.x + 0.75,
+      y,
+      z: back - 1.95,
+    });
+  addPlant(g, left + 1, back - 4.6);
 }
 
 function addPlant(g: THREE.Object3D, x: number, z: number): void {

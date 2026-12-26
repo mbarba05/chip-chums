@@ -53,6 +53,7 @@ import {
   type TheftStage,
   type TrackId,
 } from '@chip-chums/shared';
+import { Missions } from '../missions';
 import type { LedgerKind } from '../accounts/types';
 import { SERVER_CONFIG } from '../config';
 import type { Lobby } from '../lobby';
@@ -134,6 +135,9 @@ type CarMessage = Extract<
       | 'leaveRace'
       | 'startJob'
       | 'quitJob'
+      | 'startMission'
+      | 'quitMission'
+      | 'vault'
       | 'takeKeys'
       | 'deliverMail'
       | 'moveTake'
@@ -159,6 +163,8 @@ export class CarLot {
   readonly traffic: Traffic;
   /** Shifts at work (valets drive guests' cars, so jobs live with the cars). */
   readonly jobs: JobCenter;
+  /** Work for Slick (it's all cars and police, so it lives here too). */
+  readonly missions: Missions;
 
   constructor(
     private readonly lobby: Lobby,
@@ -203,6 +209,7 @@ export class CarLot {
       remove: (car) => this.remove(car),
     });
     this.jobs = new JobCenter(lobby, this, host);
+    this.missions = new Missions(lobby, this, host);
     const now = host.now();
     for (const c of [...STREET_CARS, ...HOME_CARS]) {
       const home = { x: c.x, z: c.z, rotY: c.rotY };
@@ -299,10 +306,12 @@ export class CarLot {
     session.send({ type: 'cupsWon', won: session.account.stats.cupsWon ?? 0 });
     session.send({ type: 'trialBests', bests: session.account.stats.trials ?? {} });
     if (session.account.id) session.send({ type: 'garage', garage });
+    this.missions.join(session);
   }
 
   /** A player left: get them out of any car, and take their own car home with them. */
   leave(session: Session): void {
+    this.missions.leave(session);
     this.police.clear(session.id);
     this.raceway.leave(session);
     this.jobs.leave(session);
@@ -509,6 +518,7 @@ export class CarLot {
       account.cash -= paid;
       this.host.log(session, 'fine', -paid);
     }
+    this.missions.fail(session, 'You were busted');
     return { fine: paid, impounded };
   }
 
@@ -537,6 +547,7 @@ export class CarLot {
   tick(now: number): void {
     this.raceway.tick(now);
     this.jobs.tick(now);
+    this.missions.tick(now);
     this.police.tick(now);
     this.traffic.tick(now);
     for (const car of [...this.cars.values()]) {
@@ -642,9 +653,21 @@ export class CarLot {
       case 'leaveRace':
         return this.raceway.leave(session);
       case 'startJob':
+        if (this.missions.on(session))
+          return this.host.fail(
+            session,
+            'illegal_action',
+            'Finish what you’re doing for Slick first',
+          );
         return this.jobs.start(session, message.job);
       case 'quitJob':
         return this.jobs.quit(session);
+      case 'startMission':
+        return this.missions.start(session, message.mission);
+      case 'quitMission':
+        return this.missions.quit(session);
+      case 'vault':
+        return this.missions.vault(session, message.do);
       case 'takeKeys':
         return this.jobs.takeKeys(session, message.carId);
       case 'deliverMail':
@@ -1125,6 +1148,15 @@ export class CarLot {
     this.update(car);
     if (look.color !== owned.color)
       this.police.clear(session.id, 'A fresh coat of paint: the police drove right past');
+  }
+
+  /** Slick's got the car he wanted: its driver's out, and it's gone (a street one, back home). */
+  handOver(car: Car): void {
+    this.hornOff(car);
+    car.hotwiredBy = null;
+    car.theft = null;
+    this.remove(car);
+    this.sendHome(car);
   }
 
   /** A stolen car that's been taken away: a street one goes back in its spot, when there's room. */

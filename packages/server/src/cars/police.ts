@@ -40,6 +40,7 @@ import {
   SLAP_REACH,
   SPIN_SECONDS,
   SHOP_INTERIORS,
+  hitsObstacle,
   SUSPECT_MS,
   SUSPECT_REACH,
   carHull,
@@ -203,6 +204,8 @@ const OUT_OF_SIGHT_MS = 3500;
 /** Back at the car: near enough to get in (m), or this long trying (ms). */
 const GET_IN = 2.3;
 const BACK_MS = 9000;
+/** They make sure of a clear run at you for this far (m). */
+const CLEAR_RUN = 24;
 /** How far ahead of you each car aims (s), so they cut you off instead of queueing up behind. */
 const LEAD = [0.25, 0.9, 0.5, 1.3, 0.7];
 
@@ -247,6 +250,14 @@ export class Police {
     }
     scene.culprits.set(session, 0);
     this.hint(session, 'Someone heard that alarm and called the police: get out of here!');
+  }
+
+  /** They know just where this one is (in the bank, say), so there's no waiting it out there. */
+  know(session: Session): void {
+    const w = this.wanted.get(session.id);
+    if (!w) return;
+    w.seenAt = this.host.now();
+    w.lastSeen = { x: session.x, z: session.z };
   }
 
   /** Is any police car watching them right now? */
@@ -887,7 +898,7 @@ export class Police {
       return;
     }
     p.planAt = now + PLAN_MS;
-    if (w?.seen && clearView(car, w.was)) {
+    if (w?.seen && clearView(car, w.was) && this.clearRun(car, w.was)) {
       p.way = [this.cutOff(p, w)];
       p.planAt = now + PLAN_MS / 4;
       return;
@@ -903,6 +914,21 @@ export class Police {
       if (spots.length) p.way = routeTo(car, spots[randomInt(spots.length)]!).slice(1);
       p.planAt = now + 4000;
     }
+  }
+
+  /**
+   * Nothing solid (a lamp post, a mailbox) between here and there, for the next stretch: cutting
+   * a corner over the sidewalk, there often is. Then it's better to keep to the road.
+   */
+  private clearRun(car: Car, to: Point): boolean {
+    const d = Math.hypot(to.x - car.x, to.z - car.z);
+    const rotY = Math.atan2(to.x - car.x, to.z - car.z);
+    const { length } = CAR_MODELS.policecar;
+    for (let far = 2; far < Math.min(d, CLEAR_RUN); far += 1.5) {
+      const at = { x: car.x + Math.sin(rotY) * far, z: car.z + Math.cos(rotY) * far, rotY };
+      if (hitsObstacle(at, length)) return false;
+    }
+    return true;
   }
 
   /** How far to steer (radians) round whatever's parked in front. */

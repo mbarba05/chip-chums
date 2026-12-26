@@ -1217,7 +1217,158 @@ export function buildShopFittings(shop: ShopInterior): THREE.Group {
     front: STOREFRONT_Z,
     back: STOREFRONT_Z + SHOP_DEPTH - 0.3,
   };
-  ({ salon, tailor, mart, gym })[shop.kind](room);
+  ({ salon, tailor, mart, gym, bank })[shop.kind](room);
   room.k.build(g, stuffs());
   return g;
+}
+
+/** The Acorn Bank: marble, dark wood and brass, and a rail in front of the vault. */
+function bank(r: Room): void {
+  const { g, k, left, right, front, back, shop } = r;
+  const marble = (base: string, vein: string, seed: number, [u, v]: [number, number], grid = 0) =>
+    canvasTexture(
+      512,
+      512,
+      (c, s) => {
+        c.fillStyle = base;
+        c.fillRect(0, 0, s, s);
+        const random = seeded(seed);
+        c.strokeStyle = vein;
+        for (let i = 0; i < 26; i++) {
+          c.globalAlpha = 0.1 + random() * 0.3;
+          c.lineWidth = 0.6 + random() * 2.4;
+          let [x, y] = [random() * s, random() * s];
+          c.beginPath();
+          c.moveTo(x, y);
+          for (let n = 0; n < 9; n++)
+            c.lineTo((x += 10 + random() * 34), (y += random() * 44 - 14));
+          c.stroke();
+        }
+        c.globalAlpha = 1;
+        if (!grid) return;
+        c.strokeStyle = '#8d8574';
+        c.lineWidth = 3;
+        for (let i = 0; i <= grid; i++) {
+          const at = (i * s) / grid;
+          c.strokeRect(at - 1, -4, 0.1, s + 8);
+          c.strokeRect(-4, at - 1, s + 8, 0.1);
+        }
+      },
+      [u, v],
+    );
+  // Dark panelling to the rail, warm plaster above.
+  wallCovering(
+    r,
+    lifted(
+      plain('#ffffff', 0.3, 0, { map: marble('#3f5a4a', '#a9c4b2', 5, [LONG / 2.4, 0.6]) }),
+      0.16,
+    ),
+    0,
+    1.35,
+  );
+  wallCovering(
+    r,
+    lifted(
+      surface('stucco', {
+        tile: 2.4,
+        bump: 0.15,
+        blotches: 0.04,
+        bare: true,
+        tint: new THREE.Color('#d8c7a0'),
+      }),
+      0.2,
+    ),
+    1.35,
+    SHOP_CEILING,
+  );
+  mouldings(r, 'wood', '#4a2e1c', [
+    [0.11, 0.22, 0.05],
+    [1.38, 0.1, 0.06],
+    [SHOP_CEILING - 0.12, 0.24, 0.12],
+  ]);
+  mouldings(r, 'metal', '#c79a4a', [[1.46, 0.025, 0.055]]);
+  ceiling(r, tinCeiling('#d9cfb8', '#f2ead6', '#a89c80'), 1.5);
+  lightPanels(r); // (hanging lamps get between you and the vault)
+  counter(r, '#5a3822', 'wood', '#2f4a3b');
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(right - left, LONG),
+    plain('#ffffff', 0.16, 0, {
+      map: marble('#e4dcc8', '#8f846c', 12, [(right - left) / 2.8, LONG / 2.8], 2),
+    }),
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.set(shop.x, 0.036, (front + 0.3 + back) / 2);
+  floor.receiveShadow = true;
+  g.add(floor);
+
+  // Brass bars along the teller's counter, with a gap to pass things through.
+  const { x: cx, z: cz } = shop.counter;
+  const [low, high] = [1.17, 2.35];
+  k.bar('metal', '#c79a4a', 0.03, [cx - 1.7, high, cz + 0.2], [cx + 1.7, high, cz + 0.2]);
+  for (let i = 0; i <= 17; i++) {
+    const x = cx - 1.7 + i * 0.2;
+    if (Math.abs(x - (cx - 0.4)) < 0.45) continue;
+    k.bar('metal', '#c79a4a', 0.011, [x, low, cz + 0.2], [x, high, cz + 0.2]);
+  }
+  // Writing desks, each with a pen, slips and a green-shaded lamp.
+  for (const dz of [2.6, 5.4]) {
+    const z = front + dz;
+    const x = shop.x - 4.35;
+    k.box('wood', '#5a3822', [0.62, 0.95, 1.2], [x, 0.5, z], 0.02);
+    k.box('gloss', '#2f4a3b', [0.8, 0.06, 1.5], [x, 1.02, z], 0.02);
+    k.box('matte', '#f4efe2', [0.24, 0.012, 0.34], [x + 0.1, 1.056, z - 0.2]);
+    k.box('matte', '#f4efe2', [0.2, 0.05, 0.12], [x - 0.12, 1.07, z + 0.15]);
+    k.bar('gloss', '#1c1c22', 0.008, [x + 0.12, 1.07, z - 0.1], [x + 0.2, 1.07, z - 0.28]);
+    k.post('metal', '#c79a4a', [0.07, 0.09, 0.03], [x - 0.15, 1.065, z + 0.5]);
+    k.post('metal', '#c79a4a', [0.012, 0.012, 0.32], [x - 0.15, 1.22, z + 0.5], 8);
+    k.box('gloss', '#1f7a4c', [0.16, 0.09, 0.36], [x - 0.12, 1.42, z + 0.5], 0.04);
+    k.box('glow', '#fff0c8', [0.12, 0.01, 0.3], [x - 0.12, 1.372, z + 0.5]);
+  }
+  // The rail and gate between the counter and the vault.
+  for (const y of [0.4, 0.98])
+    k.bar(
+      'metal',
+      '#c79a4a',
+      0.025,
+      [shop.x + 0.28, y, back - 1.95],
+      [shop.x + 1.3, y, back - 1.95],
+    );
+  for (let i = 0; i <= 5; i++) {
+    const x = shop.x + 0.32 + i * 0.19;
+    k.bar('metal', '#c79a4a', 0.012, [x, 0.06, back - 1.95], [x, 0.98, back - 1.95]);
+  }
+  // The founder, and the rates.
+  picture(r, [1.1, 1.4], [left, 2.55, front + 4], Math.PI / 2, '#8a6a2c', (c, w, h) => {
+    c.fillStyle = '#33473a';
+    c.fillRect(0, 0, w, h);
+    // An acorn in a top hat.
+    c.fillStyle = '#c98b4a';
+    c.beginPath();
+    c.ellipse(w / 2, h * 0.6, w * 0.22, h * 0.2, 0, 0, 7);
+    c.fill();
+    c.fillStyle = '#6b4426';
+    c.beginPath();
+    c.ellipse(w / 2, h * 0.47, w * 0.27, h * 0.08, 0, 0, 7);
+    c.fill();
+    c.fillStyle = '#17171d';
+    c.fillRect(w * 0.36, h * 0.2, w * 0.28, h * 0.21);
+    c.fillRect(w * 0.27, h * 0.39, w * 0.46, h * 0.035);
+    c.fillStyle = '#e9d9a8';
+    c.textAlign = 'center';
+    c.font = `700 22px ${FONT}`;
+    c.fillText('OUR FOUNDER', w / 2, h * 0.92, w * 0.8);
+  });
+  picture(r, [1.7, 1.1], [right, 2.5, front + 4.6], -Math.PI / 2, '#4a2e1c', (c, w, h) => {
+    c.fillStyle = '#16261d';
+    c.fillRect(0, 0, w, h);
+    c.fillStyle = '#e9c76a';
+    c.textAlign = 'center';
+    c.font = `900 26px ${FONT}`;
+    c.fillText('ACORN BANK', w / 2, h * 0.24, w * 0.86);
+    c.fillStyle = '#e8efe6';
+    c.font = `600 17px ${FONT}`;
+    ['SAVINGS · 2% a winter', 'NUT LOANS · ask inside', 'VAULT · very safe'].forEach((t, i) =>
+      c.fillText(t, w / 2, h * (0.46 + i * 0.19), w * 0.86),
+    );
+  });
 }

@@ -67,6 +67,7 @@ export * from './world/routes';
 export * from './world/lanes';
 export * from './world/signals';
 export * from './world/police';
+export * from './world/missions';
 export * from './world/sky';
 export * from './world/downs';
 export * from './world/homes';

@@ -148,6 +148,7 @@ export interface StationLayout extends OnLevel {
     | 'tailor'
     | 'mart'
     | 'gym'
+    | 'bank'
     | 'dealership'
     | 'food'
     | 'jobs'
@@ -488,7 +489,7 @@ export const STOREFRONTS = [
   { name: 'PIXEL ARCADE', color: '#7b4bd1', awning: '#3cc6c0' },
   { name: 'CRITTER CUTS', color: '#3cc6c0', awning: '#ffffff', station: 'salon' },
   { name: 'MOON DINER', color: '#4b8bff', awning: '#ffd84d' },
-  { name: 'ACORN BANK', color: '#d9a33a', awning: '#2fae64' },
+  { name: 'ACORN BANK', color: '#d9a33a', awning: '#2fae64', station: 'bank' },
   { name: 'PAW POWER GYM', color: '#e8414b', awning: '#2a1f3d', station: 'gym' },
   { name: 'CORNER MART', color: '#2fae64', awning: '#ffd84d', station: 'mart' },
   { name: 'THREADS', color: '#ffc83d', awning: '#4b8bff', station: 'tailor' },
@@ -511,7 +512,7 @@ export const SHOP_DEPTH = 13;
  * the counter (with a worker behind it), and the furniture in the way.
  */
 export interface ShopInterior {
-  kind: 'salon' | 'tailor' | 'mart' | 'gym';
+  kind: 'salon' | 'tailor' | 'mart' | 'gym' | 'bank';
   /** The storefront's center along the street, and its door. */
   x: number;
   doorX: number;
@@ -547,13 +548,24 @@ function shopInterior(kind: ShopInterior['kind'], i: number): ShopInterior {
               ),
               ...[front + 1.6, front + 3.2, front + 4.8].map((z) => ({ x: x - 4.8, z, r: 0.55 })),
             ]
-          : // Two round clothes racks, a mannequin, and the hat stand.
-            [
-              { x: x - 3.4, z: front + 2.8, r: 0.95 },
-              { x: x - 0.6, z: front + 2.8, r: 0.95 },
-              { x: x + 4.1, z: back - 1.4, r: 0.5 },
-              { x: x + 4.1, z: back - 3.2, r: 0.5 },
-            ];
+          : kind === 'bank'
+            ? // The vault at the back, the gate between it and the counter, two desks and a plant.
+              [
+                ...[-0.85, 0, 0.85].map((dx) => ({ x: x + 2.7 + dx, z: back - 1.2, r: 0.9 })),
+                { x: x + 0.75, z: back - 1.4, r: 0.6 },
+                { x: x + 0.8, z: back - 0.6, r: 0.6 },
+                { x: x + 4.45, z: back - 0.7, r: 0.6 },
+                { x: x - 4.2, z: front + 2.6, r: 0.75 },
+                { x: x - 4.2, z: front + 5.4, r: 0.75 },
+                { x: x - 4.3, z: back - 4.6, r: 0.5 },
+              ]
+            : // Two round clothes racks, a mannequin, and the hat stand.
+              [
+                { x: x - 3.4, z: front + 2.8, r: 0.95 },
+                { x: x - 0.6, z: front + 2.8, r: 0.95 },
+                { x: x + 4.1, z: back - 1.4, r: 0.5 },
+                { x: x + 4.1, z: back - 3.2, r: 0.5 },
+              ];
   return {
     kind,
     x,
@@ -610,6 +622,16 @@ function gymEquipment(x: number, front: number) {
 export const SHOP_INTERIORS: ShopInterior[] = STOREFRONTS.flatMap((shop, i) =>
   'station' in shop ? [shopInterior(shop.station, i)] : [],
 );
+/**
+ * The Acorn Bank, and its vault: a steel strongroom against the back wall, its front at
+ * `front`, and where you stand to work on it.
+ */
+export const BANK = SHOP_INTERIORS.find((s) => s.kind === 'bank')!;
+export const BANK_VAULT = {
+  x: BANK.x + 2.7,
+  front: STOREFRONT_Z + SHOP_DEPTH - 1.9,
+  spot: { x: BANK.x + 2.7, z: STOREFRONT_Z + SHOP_DEPTH - 3.2 },
+};
 /** The gym, and its machines. */
 export const GYM = SHOP_INTERIORS.find((s) => s.kind === 'gym')!;
 export const GYM_EQUIPMENT = gymEquipment(GYM.x, STOREFRONT_Z);
@@ -977,6 +999,13 @@ export const RANGE_FLOOR: Rect = {
   maxZ: RANGE_LOT.maxZ - 1,
 };
 /** The gun stand, in the corner of the yard: its counter, and where you stand to buy. */
+/** Slick, who's always got work going (see missions.ts): on Oak Street's quiet sidewalk. */
+export const SLICK = { x: -118, z: 100.7, rotY: 0 };
+/** What he's leaning on: crates. */
+export const SLICK_CRATES = [
+  { x: SLICK.x - 1.35, z: SLICK.z - 0.15, r: 0.6 },
+  { x: SLICK.x + 1.5, z: SLICK.z - 0.1, r: 0.5 },
+];
 export const GUN_STAND = { x: -107, z: 89, reach: 3 };
 export const RANGE_GATE: Rect = {
   minX: -134,
@@ -1870,6 +1899,9 @@ export const LAMP_ROOM = 0.8;
 const FIXTURES: Circle[] = [
   { ...FOUNTAIN, r: FOUNTAIN.r + 0.5 },
   { ...POND, r: POND.r + 0.35 },
+  // Slick, and his crates.
+  { x: SLICK.x, z: SLICK.z, r: 0.45 },
+  ...SLICK_CRATES,
   // The gun stand at the range.
   ...[-1.5, -0.5, 0.5, 1.5].map((dz) => ({ x: GUN_STAND.x, z: GUN_STAND.z + dz, r: 0.9 })),
   // The lamps behind the park's benches.
@@ -1927,7 +1959,9 @@ export const CASINO_FLOOR: AreaLayout = {
     ...SHOP_INTERIORS.map((shop): StationLayout => ({
       id: shop.kind,
       kind: shop.kind,
-      name: { salon: 'stylist', mart: 'clerk', tailor: 'tailor', gym: 'trainer' }[shop.kind],
+      name: { salon: 'stylist', mart: 'clerk', tailor: 'tailor', gym: 'trainer', bank: 'teller' }[
+        shop.kind
+      ],
       x: shop.counter.x,
       z: shop.counter.z - 1.2,
       rotY: Math.PI,

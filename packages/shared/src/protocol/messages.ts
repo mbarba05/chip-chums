@@ -6,6 +6,13 @@
  * (never just casts) incoming data with `parseClientMessage`. Server
  * messages are plain TypeScript types: the client trusts its own server.
  */
+import {
+  MISSION_IDS,
+  type MissionId,
+  type MissionRecord,
+  type MissionView,
+  type VaultView,
+} from '../world/missions';
 import { GUN_IDS, type GunId } from '../world/weapons';
 import { CAR_SIDES, type CarDents } from '../world/dents';
 import type { MoveItem } from '../world/moving';
@@ -359,6 +366,11 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('startJob'), job: z.enum(JOB_IDS) }),
   /** Clock off. */
   z.object({ type: z.literal('quitJob') }),
+  /** Take on a mission, beside Slick; or give it up. */
+  z.object({ type: z.literal('startMission'), mission: z.enum(MISSION_IDS) }),
+  z.object({ type: z.literal('quitMission') }),
+  /** At the bank's vault: start on the lock, how that went, or fill a bag. */
+  z.object({ type: z.literal('vault'), do: z.enum(['try', 'cracked', 'slipped', 'bag']) }),
   /** Valet: take a guest's keys, at their car by the front doors. */
   z.object({ type: z.literal('takeKeys'), carId: z.string().max(32) }),
   /** A mail carrier at a mailbox: post the letter for that house. */
@@ -688,6 +700,8 @@ export interface PlayerStats {
   trials?: TrialBests;
   /** Guns bought at Chip Range (missing: none). */
   guns?: GunId[];
+  /** Missions pulled off for Slick, and when he'll next have each (missing: none). */
+  missions?: MissionRecord;
 }
 
 export interface LeaderboardEntry {
@@ -819,6 +833,18 @@ export type ServerMessage =
     }
   /** Someone was punched, and shoved back to here. */
   | { type: 'punched'; by: string; target: string; x: number; z: number }
+  /** The mission you're on, and what's next (null: none). */
+  | { type: 'mission'; mission: MissionView | null }
+  /** It's over: paid, or why not. */
+  | { type: 'missionOver'; mission: MissionId; won: boolean; pay: number; why?: string }
+  /** What you've done for Slick, and how long (ms) till he has each one again. */
+  | {
+      type: 'missionRecord';
+      won: MissionRecord['won'];
+      rest: Partial<Record<MissionId, number>>;
+    }
+  /** The bank's vault opened, shut, or has a bag less in it. */
+  | { type: 'vaultIs'; vault: VaultView }
   /** The guns you own. */
   | { type: 'guns'; owned: GunId[] }
   /** Someone got a gun out, or put it away. */

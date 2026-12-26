@@ -16,7 +16,10 @@ export type Crime =
   | 'ramPolice'
   | 'slapPolice'
   | 'shooting'
-  | 'shootPolice';
+  | 'shootPolice'
+  | 'tipOff'
+  | 'bankAlarm'
+  | 'heist';
 
 /** What each crime adds: a hundred to a star. */
 export const CRIME_HEAT: Record<Crime, number> = {
@@ -29,6 +32,9 @@ export const CRIME_HEAT: Record<Crime, number> = {
   slapPolice: 100,
   shooting: 100,
   shootPolice: 150,
+  tipOff: 100,
+  bankAlarm: 200,
+  heist: 400,
 };
 export const CRIME_NEWS: Record<Crime, string> = {
   theft: 'The police saw you take that car!',
@@ -40,6 +46,9 @@ export const CRIME_NEWS: Record<Crime, string> = {
   slapPolice: 'You hit a police officer!',
   shooting: 'Shots fired! Someone called the police!',
   shootPolice: 'You shot at the police!',
+  tipOff: 'Somebody talked: the police are looking for you!',
+  bankAlarm: 'You set off the bank’s alarm!',
+  heist: 'The Acorn Bank’s being robbed! Every car in town’s on its way!',
 };
 export const MAX_STARS = 5;
 export const HEAT_PER_STAR = 100;

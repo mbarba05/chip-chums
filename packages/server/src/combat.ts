@@ -45,6 +45,8 @@ export interface CombatHost {
   busy(lobby: Lobby, session: Session): boolean;
   /** Until when each of the townsfolk is lying flat. */
   readonly townieDownUntil: Map<string, number>;
+  /** One of the townsfolk was knocked flat. */
+  floored(lobby: Lobby, by: Session, townie: string): void;
 }
 
 /** Being reported for shooting counts at most this often (ms), or one burst would be five stars. */
@@ -193,6 +195,7 @@ export class Combat {
     }
     lobby.broadcast({ type: 'shots', by: session.id, gun, ends: seen, hit });
     for (const m of after) lobby.broadcast(m);
+    for (const id of hit) if (id.startsWith('townie-')) this.host.floored(lobby, session, id);
     for (const [target, much] of hurt) this.host.hurt(target, much);
     if (!shotSomeone && !shotPolice && !police.watched(session)) return;
     if (now - (this.reported.get(session) ?? -Infinity) < REPORT_MS) return;
