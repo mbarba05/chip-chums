@@ -52,6 +52,7 @@ export * from './world/roofs';
 export * from './world/jobs';
 export * from './world/mail';
 export * from './world/slap';
+export * from './world/weapons';
 export * from './world/range';
 export * from './world/paintball';
 export * from './world/body';

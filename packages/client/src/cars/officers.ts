@@ -8,8 +8,10 @@ import { showBubble } from '../characters/bubble';
 import { buildCharacter, type CharacterRig } from '../characters/character';
 import { SnapshotBuffer } from '../net/interpolation';
 import { officerLook } from '../world/carFleet';
+import { gunModel } from '../player/gunplay';
 
 const SHOUTS: Partial<Record<OfficerSnapshot['doing'], string[]>> = {
+  shoot: ['Drop it!', 'Last warning!', 'Hold still!'],
   chase: ['Freeze!', 'Stop right there!', 'Paws where I can see them!', 'Get back here!'],
   grab: ['Gotcha!', 'You’re coming with me!'],
   look: ['Now, what’s all this?', 'Who set that off?'],
@@ -50,6 +52,12 @@ export class Officers {
         head.rotation.set(0, 0, 0);
         o.buffer.reset({ t: now, x, z, rotY });
       }
+      // Gun out to shoot, and away again once they're down or done.
+      const armed = doing === 'shoot';
+      if (armed !== (o.doing === 'shoot')) {
+        o.rig.hold(armed ? gunModel('pistol') : null);
+        o.rig.setStance(0, armed);
+      }
       o.doing = doing;
       const lines = SHOUTS[doing];
       if (lines) showBubble(o.rig.root, { text: lines[Math.floor(Math.random() * lines.length)]! });
@@ -69,6 +77,13 @@ export class Officers {
 
   rig(id: string): CharacterRig | undefined {
     return this.out.get(id)?.rig;
+  }
+
+  /** Everyone on their feet. */
+  standing(): Array<{ id: string; x: number; y: number; z: number }> {
+    return [...this.out]
+      .filter(([, o]) => o.doing !== 'down')
+      .map(([id, { rig }]) => ({ id, x: rig.root.position.x, y: 0, z: rig.root.position.z }));
   }
 
   downIds(): string[] {

@@ -7,7 +7,16 @@
  */
 import { DRIVE_AREAS } from './cars';
 
-export type Crime = 'theft' | 'carjack' | 'alarm' | 'slap' | 'ram' | 'ramPolice' | 'slapPolice';
+export type Crime =
+  | 'theft'
+  | 'carjack'
+  | 'alarm'
+  | 'slap'
+  | 'ram'
+  | 'ramPolice'
+  | 'slapPolice'
+  | 'shooting'
+  | 'shootPolice';
 
 /** What each crime adds: a hundred to a star. */
 export const CRIME_HEAT: Record<Crime, number> = {
@@ -18,6 +27,8 @@ export const CRIME_HEAT: Record<Crime, number> = {
   ram: 60,
   ramPolice: 70,
   slapPolice: 100,
+  shooting: 100,
+  shootPolice: 150,
 };
 export const CRIME_NEWS: Record<Crime, string> = {
   theft: 'The police saw you take that car!',
@@ -26,7 +37,9 @@ export const CRIME_NEWS: Record<Crime, string> = {
   slap: 'Someone called the police on you!',
   ram: 'Reckless driving!',
   ramPolice: 'You rammed a police car!',
-  slapPolice: 'You slapped a police officer!',
+  slapPolice: 'You hit a police officer!',
+  shooting: 'Shots fired! Someone called the police!',
+  shootPolice: 'You shot at the police!',
 };
 export const MAX_STARS = 5;
 export const HEAT_PER_STAR = 100;
@@ -64,6 +77,17 @@ export const DRAG_OUT_MS = 1100;
 /** From this many stars they'll ram you into a spin, but not again for this long (ms). */
 export const RAM_STARS = 2;
 export const RAM_AGAIN_MS = 8000;
+/**
+ * From this many stars they shoot. An officer stands still to, from this near (m); each shot
+ * takes this long to line up (ms), does this much, and is likelier to miss far off or if
+ * you're running. Out of health, you're busted.
+ */
+export const SHOOT_STARS = 3;
+export const OFFICER_RANGE = { from: 3, to: 13 };
+export const OFFICER_SHOT_MS = 950;
+export const OFFICER_DAMAGE = 9;
+export const officerAim = (d: number, speed: number): number =>
+  Math.max(0.15, 0.85 - d * 0.025 - speed * 0.045);
 /** What it costs you, for each star (or all you've got, if that's less). */
 export const FINE_PER_STAR = 100;
 

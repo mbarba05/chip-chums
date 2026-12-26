@@ -86,6 +86,7 @@ export class Lobby {
       perch: session.perchId,
       level: session.level,
       job: session.job,
+      ...(session.gun ? { gun: session.gun } : {}),
     };
   }
 }

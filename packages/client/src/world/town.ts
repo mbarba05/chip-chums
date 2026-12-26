@@ -51,8 +51,10 @@ import {
   RANGE_LANE_WIDTH,
   RANGE_LINE_Z,
   RANGE_LOT,
+  GUN_STAND,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
+import { buildPistol, buildShotgun, buildSmg } from './guns';
 import { bunkerParts, bunkerTargets } from './bunkers';
 import { firstHit, splatMaterial, splatOn } from './paintSplat';
 import { finish, plant } from '../style/finish';
@@ -359,6 +361,41 @@ function addBerm(g: THREE.Group, minX: number, maxX: number, minZ: number, maxZ:
   }
 }
 
+/** The gun stand: a counter under an awning, with what's for sale on the board behind it. */
+function addGunStand(g: THREE.Group): void {
+  const s = new THREE.Group();
+  s.position.set(GUN_STAND.x, 0, GUN_STAND.z);
+  s.rotation.y = -Math.PI / 2; // facing the yard
+  g.add(s);
+  const dark = toon('#2a1f3d');
+  addMesh(s, new THREE.BoxGeometry(4.2, 1.05, 0.8), toon('#9a6a3a'), { y: 0.525, z: 0.35 });
+  addMesh(s, new THREE.BoxGeometry(4.5, 0.1, 1), toon('#c48a4a'), { y: 1.1, z: 0.35 });
+  addMesh(s, new THREE.BoxGeometry(4.4, 3, 0.15), toon('#6b4426'), { y: 1.5, z: -0.8 });
+  for (const x of [-2.15, 2.15])
+    addMesh(s, new THREE.BoxGeometry(0.15, 3.1, 0.15), dark, { x, y: 1.55, z: 0.75 });
+  const awning = addMesh(s, new THREE.BoxGeometry(4.8, 0.12, 2.1), toon('#e8414b'), { y: 3.2 });
+  awning.rotation.x = 0.12;
+  [buildShotgun(), buildSmg(), buildPistol().group].forEach((gun, i) => {
+    gun.traverse((o) => (o.renderOrder = 0));
+    gun.scale.setScalar(2.6);
+    gun.position.set([-0.7, -0.9, 1.1][i]!, [2.3, 1.65, 1.9][i]!, -0.66);
+    gun.rotation.y = Math.PI / 2;
+    s.add(gun);
+  });
+  const sign = canvasTexture(512, 96, (c, cw, ch) => {
+    c.fillStyle = '#ffd84d';
+    c.fillRect(0, 0, cw, ch);
+    c.fillStyle = '#2a1f3d';
+    c.font = `900 60px ${FONT}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText('THE GUN STAND', cw / 2, ch / 2 + 4);
+  });
+  const board = noOutline(toon('#ffffff', { map: sign }));
+  addMesh(s, new THREE.PlaneGeometry(4, 0.75), board, { y: 3.75, z: 0.95 }).castShadow = false;
+  addMesh(s, new THREE.BoxGeometry(4.15, 0.9, 0.1), dark, { y: 3.75, z: 0.88 });
+}
+
 /**
  * Chip Range: a gravel yard behind a long wooden counter (the firing line), split into
  * lanes by low partitions with a number over each; a grassy range out front with distance
@@ -467,6 +504,7 @@ function addRange(g: THREE.Group): void {
       z: RANGE_LINE_Z - d - 0.05,
     });
   }
+  addGunStand(g);
   // The fence: chain-link round three sides, and the front either side of the gate.
   const post = toon('#8c93a3');
   const net = noOutline(

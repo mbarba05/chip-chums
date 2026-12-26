@@ -42,6 +42,10 @@ import {
   RANGE_LANES,
   RANGE_ROUND_MS,
   SLAP_COOLDOWN_MS,
+  COMBO_MS,
+  FAINT_MS,
+  GUN_STAND,
+  PUNCH_GAP_MS,
   MOD_SHOP_SPOT,
   MOD_SPEED,
   SLAP_DOWN_MS,
@@ -77,6 +81,8 @@ import { loadToken, saveToken } from './net/account';
 import { ServerClock } from './net/clock';
 import { Connection } from './net/connection';
 import { Knockouts } from './player/knockouts';
+import { Gunplay } from './player/gunplay';
+import { GunPanel } from './ui/gunPanel';
 import { RangeClient } from './world/rangeClient';
 import { PaintballClient } from './world/paintballClient';
 import { GymClient } from './world/gymClient';
@@ -149,7 +155,7 @@ interface FogRange {
 }
 
 const HINT =
-  'WASD walk · Shift sprint · Space jump · drag to look · scroll to zoom · E interact · F slap · M map · G old/new look · Enter chat · 1–6 emotes';
+  'WASD walk · Shift sprint · Space jump · drag to look · scroll to zoom · E interact · F fight · Q gun · M map · G old/new look · Enter chat · 1–6 emotes';
 const HOME_HINT =
   'B decorate · WASD walk · drag to look · scroll to zoom · E interact · Enter chat · 1–6 emotes';
 const DECORATE_HINT =
@@ -273,6 +279,8 @@ export class Game {
   /** A round at Chip Range, when you're shooting one. */
   private range!: RangeClient;
   private paint!: PaintballClient;
+  private guns!: Gunplay;
+  private gunPanel!: GunPanel;
   private gym!: GymClient;
   private homes!: HomeClient;
   private modPanel!: ModPanel;
@@ -485,6 +493,22 @@ export class Game {
       send: (message) => this.conn?.send(message),
     });
     this.scene.add(this.paint.group);
+    this.guns = new Gunplay(this.scene, this.renderer.domElement, uiEl, {
+      me: () => this.me,
+      rigOf: (id) => this.rigOf(id),
+      area: CASINO_FLOOR,
+      camera: this.camera,
+      bodies: () => [
+        ...this.remotes.standing(),
+        ...this.townsfolk.standing(),
+        ...this.cars.officers.standing(),
+      ],
+      cars: () => this.cars.fleet.hulls(0),
+      tellPosition: () => this.sendPosition(),
+      send: (message) => this.conn?.send(message),
+      toast: (text) => toast(this.ui, text),
+    });
+    this.gunPanel = new GunPanel(uiEl, (gun) => this.conn?.send({ type: 'buyGun', gun }));
     this.bodyHud = new BodyHud(uiEl);
     this.gym = new GymClient(uiEl, {
       rig: () => this.player.rig,
@@ -907,6 +931,7 @@ export class Game {
       this.clockOff();
       this.homes.reset();
       this.remotes.clear();
+      this.guns.forget();
       const now = performance.now();
       this.drinks.clear();
       this.perches.clear();
@@ -914,6 +939,7 @@ export class Game {
         if (p.perch) this.perches.set(p.id, p.perch);
         if (p.id === m.you) this.player.teleport(p.x, p.z, p.rotY, p.level, CASINO_FLOOR);
         else this.remotes.add(p, now);
+        if (p.gun) this.guns.onDrawn(p.id, p.gun);
         this.drinks.set(p.id, p.drink, this.timer.getElapsed());
       }
       this.profilePanel.setOnline(!conn.offline);
@@ -943,6 +969,7 @@ export class Game {
       this.remotes.add(m.player, performance.now());
       this.drinks.set(m.player.id, m.player.drink, this.timer.getElapsed());
       if (m.player.perch) this.perches.set(m.player.id, m.player.perch);
+      if (m.player.gun) this.guns.onDrawn(m.player.id, m.player.gun);
       // Already sitting somewhere (e.g. an NPC that was here before you)? Put them there.
       if (m.player.perch || m.player.tableId) this.applySeats();
       this.updatePlayerCount();
@@ -951,6 +978,7 @@ export class Game {
     });
     conn.on('playerLeft', (m) => {
       this.drinks.remove(m.playerId);
+      this.guns.forget(m.playerId);
       this.perches.delete(m.playerId);
       this.remotes.remove(m.playerId);
       this.updatePlayerCount();
@@ -1123,7 +1151,7 @@ export class Game {
       const rig = this.rigOf(m.playerId);
       if (!rig) return;
       const at = { x: m.x, z: m.z };
-      this.knockouts.start(m.playerId, at, at, time, rig.root.position.y);
+      this.knockouts.start(m.playerId, at, at, time, rig.root.position.y, FAINT_MS / 1000);
       showBubble(rig.root, { text: '😵' });
       if (m.playerId === this.me)
         toast(
@@ -1143,14 +1171,15 @@ export class Game {
         this.townsfolk.knock(m.target, m.to, time + SLAP_DOWN_MS / 1000);
       if (this.levelOf(m.by) === 0) this.townsfolk.scare(m.from, 11, time, m.target);
       const rig = this.rigOf(m.target);
-      this.rigOf(m.by)?.gesture('slap', time);
+      if (!m.shot) this.rigOf(m.by)?.gesture('slap', time);
       if (!rig) return;
       const mine = m.target === this.me;
-      this.knockouts.start(m.target, m.from, m.to, time, rig.root.position.y);
+      const down = (m.downMs ?? SLAP_DOWN_MS) / 1000;
+      this.knockouts.start(m.target, m.from, m.to, time, rig.root.position.y, down);
       showBubble(rig.root, { text: '💥' });
       const p = rig.root.position;
       const at = mine ? undefined : { x: p.x, z: p.z, level: this.remotes.levelOf(m.target) };
-      sound.play('slap', { at });
+      if (!m.shot) sound.play('slap', { at });
       window.setTimeout(() => {
         sound.play('thud', {
           at: mine ? undefined : { x: m.to.x, z: m.to.z, level: at?.level ?? 0 },
@@ -1158,6 +1187,29 @@ export class Game {
         if (rig) showBubble(rig.root, { text: '💫' });
       }, SLAP_FLIGHT_MS);
       if (mine) toast(this.ui, `💥 ${this.remotes.nameOf(m.by) ?? 'Someone'} slapped you!`);
+    });
+    conn.on('guns', (m) => {
+      const more = m.owned.length > this.guns.owned.length && this.gunPanel.open;
+      this.guns.owned = m.owned;
+      if (more) toast(this.ui, 'All yours! Q to get it out');
+    });
+    conn.on('gunDrawn', (m) => this.guns.onDrawn(m.id, m.gun));
+    conn.on('shots', (m) => {
+      this.guns.onShots(m);
+      const at = this.rigOf(m.by)?.root.position;
+      if (at) this.townsfolk.scare(at, 26, this.timer.getElapsed());
+    });
+    conn.on('punched', (m) => {
+      const time = this.timer.getElapsed();
+      const rig = this.rigOf(m.target);
+      if (m.by !== this.me) this.rigOf(m.by)?.gesture(Math.random() < 0.5 ? 'jab' : 'cross', time);
+      if (this.levelOf(m.by) === 0) this.townsfolk.scare(m, 9, time);
+      if (!rig) return;
+      rig.gesture('flinch', time);
+      showBubble(rig.root, { text: '💢' });
+      const mine = m.target === this.me;
+      sound.play('thud', mine ? {} : { at: { x: m.x, z: m.z, level: this.levelOf(m.target) } });
+      if (mine) this.player.teleport(m.x, m.z, this.player.rotY, this.player.level);
     });
     conn.on('emote', (m) => {
       const rig = this.rigOf(m.from);
@@ -1310,9 +1362,9 @@ export class Game {
   /** F: slap whoever's beside you (or swipe at thin air). */
   private trySlap(conn: Connection): void {
     const time = this.timer.getElapsed();
+    if (time - this.lastPunchAt < PUNCH_GAP_MS / 1000) return;
     if (time - this.lastSlapAt < SLAP_COOLDOWN_MS / 1000) return;
     if (this.player.seated || this.knockouts.isDown(this.me, time)) return;
-    this.lastSlapAt = time;
     const p = this.player;
     const player = this.remotes.nearestStanding(p.x, p.z, p.level, SLAP_REACH);
     const townie = p.level === 0 ? this.townsfolk.nearest(p.x, p.z, SLAP_REACH) : null;
@@ -1327,12 +1379,30 @@ export class Game {
       // Face them, then swing (the crack comes when the server says it landed).
       const them = this.rigOf(who.id)?.root.position;
       if (them) p.rotY = Math.atan2(them.x - p.x, them.z - p.z);
+      // Another player: two punches, then the big one.
+      if (who === player && this.punch(time) < 2) {
+        conn.send({ type: 'punch', targetId: who.id });
+        return;
+      }
+      this.punches = 0;
+      this.lastSlapAt = time;
       conn.send({ type: 'slap', targetId: who.id });
     } else {
-      this.player.rig.gesture('slap', time);
+      this.punch(time);
       sound.play('whoosh');
     }
   }
+  /** Throw the next punch of a run. Returns how many came before it. */
+  private punch(time: number): number {
+    const n = time - this.lastPunchAt < COMBO_MS / 1000 ? this.punches : 0;
+    if (n < 2) this.player.rig.gesture(n % 2 ? 'cross' : 'jab', time);
+    else this.player.rig.gesture('slap', time);
+    this.lastPunchAt = time;
+    this.punches = n >= 2 ? 0 : n + 1;
+    return n;
+  }
+  private punches = 0;
+  private lastPunchAt = -Infinity;
   private lastSlapAt = -Infinity;
   private readonly knockouts = new Knockouts();
 
@@ -1690,6 +1760,7 @@ export class Game {
       this.paint.out ||
       this.gym.busy ||
       this.homes.playing;
+    this.gunFrame(inLobby && !driving && !knocked, dt);
     // GTA-style: walking always goes the way the camera points, so dragging while walking
     // steers you (the critter turns smoothly). The camera stays wherever you leave it.
     // Running uses stamina; out of it (or badly hurt), you walk.
@@ -1706,6 +1777,7 @@ export class Game {
       if (at) [this.player.x, this.player.z] = [at.x, at.z];
     }
     this.knockouts.apply(this.me, this.player.rig, time);
+    this.guns.update(time, dt);
     if (this.fitting.active) {
       // Trying things on: drag or A/D turn your critter round on its spot.
       const key = (...codes: string[]) => (codes.some((c) => this.input.isDown(c)) ? 1 : 0);
@@ -2089,6 +2161,7 @@ export class Game {
           ...this.jobs.mailPoints(),
           ...this.jobs.movePoints(),
           ...this.rangeLanes,
+          GUN_POINT,
           HEART_POINT,
           ...(this.paint.playing ? [] : [this.paint.desk]),
           ...this.gym.points(this.me),
@@ -2115,7 +2188,11 @@ export class Game {
     const atBar = near?.kind === 'bar';
     if (atBar && !this.atBar && bar) bar.greet(this.timer.getElapsed());
     this.atBar = atBar;
-    if (this.cashierPanel.open) {
+    if (this.gunPanel.open) {
+      this.prompt.show(undefined);
+      this.gunPanel.update(this.cash, this.guns.owned);
+      if (near?.kind !== 'guns' || this.input.wasPressed('Escape')) this.gunPanel.close();
+    } else if (this.cashierPanel.open) {
       this.prompt.show(undefined);
       if (!atCashier || this.input.wasPressed('Escape')) this.cashierPanel.close();
     } else if (this.barPanel.open) {
@@ -2229,6 +2306,9 @@ export class Game {
           conn.send({ type: 'buyShake' });
         } else if (near.kind === 'paint') {
           conn.send({ type: 'paintJoin' });
+        } else if (near.kind === 'guns') {
+          this.guns.letGo();
+          this.gunPanel.show(this.cash, this.guns.owned);
         } else if (near.kind === 'range') {
           conn.send({ type: 'rangeStart', lane: Number(near.id.replace('lane-', '')) });
         } else if (near.kind === 'move') {
@@ -2258,6 +2338,29 @@ export class Game {
     this.orbit.setShot(null);
   }
 
+  /** Guns: only out in the open, on your feet, with nothing else in your paws. */
+  private gunFrame(free: boolean, dt: number): void {
+    const { player, guns } = this;
+    const can =
+      free &&
+      !player.seated &&
+      player.level === 0 &&
+      underTheSky(player.focus) &&
+      !this.homes.inside &&
+      !this.paint.playing &&
+      !this.range.busy &&
+      !this.gym.busy &&
+      !this.foodPanel.open &&
+      !this.moving.isCarrying(this.me);
+    if (!can) guns.putAway();
+    else if (this.holding && !guns.gun) {
+      if (this.input.wasPressed('KeyQ')) toast(this.ui, 'Your paws are full: X puts it down');
+    } else guns.controls(this.input, this.orbit.state.yaw + Math.PI, dt);
+    player.facing = guns.up ? this.orbit.state.yaw + Math.PI : null;
+    if (!this.paint.playing) player.aiming = guns.aiming;
+    this.orbit.shoulder = guns.aiming ? 1 : guns.gun ? 0.5 : 0;
+  }
+
   /** Tell the server where we are, if that's changed. */
   private sendPosition(): void {
     const { x, z, rotY } = this.player;
@@ -2267,6 +2370,18 @@ export class Game {
     this.lastSent = { x, z, rotY };
   }
 }
+
+/** Where you buy a gun. */
+const GUN_POINT: InteractionPoint = {
+  id: 'gun-stand',
+  x: GUN_STAND.x - 1.6,
+  z: GUN_STAND.z,
+  radius: 2.4,
+  label: 'see what’s for sale',
+  detail: 'The Gun Stand',
+  kind: 'guns',
+  level: 0,
+};
 
 /** A small stable number from a string (an id), for per-player variety. */
 function hashOf(text: string): number {

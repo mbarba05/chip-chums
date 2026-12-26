@@ -86,13 +86,14 @@ export class BodyKeeper {
     session.send({ type: 'body', body: view });
   }
 
-  /** Knock some health off; at nothing, they faint where they stand. */
-  hurt(session: Session, amount: number): void {
-    if (session.isNpc || session.modSturdy) return;
+  /** Knock some health off; at nothing, they faint where they stand. True if they did. */
+  hurt(session: Session, amount: number): boolean {
+    if (session.isNpc || session.modSturdy) return false;
     const body = this.of(session);
     body.health = Math.max(0, body.health - amount);
     session.account.dirty = true;
-    if (body.health <= 0) {
+    const fainted = body.health <= 0;
+    if (fainted) {
       body.health = FAINT_WAKE_HEALTH;
       session.knockedUntil = Math.max(session.knockedUntil, this.host.now() + FAINT_MS);
       this.stopWorkout(session);
@@ -104,6 +105,7 @@ export class BodyKeeper {
       });
     }
     this.send(session);
+    return fainted;
   }
 
   heal(session: Session, amount: number): void {

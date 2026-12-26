@@ -129,6 +129,16 @@ export class RemotePlayers {
     return best;
   }
 
+  /** Every other player on their feet on the ground floor. */
+  standing(): Array<{ id: string; x: number; y: number; z: number }> {
+    return [...this.players]
+      .filter(([, r]) => !r.seat && !r.npc && r.level === 0 && r.rig.root.visible)
+      .map(([id, { rig }]) => {
+        const { x, y, z } = rig.root.position;
+        return { id, x, y, z };
+      });
+  }
+
   /** Their name, if they're here. */
   nameOf(id: string): string | undefined {
     return this.players.get(id)?.name;

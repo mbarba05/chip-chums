@@ -60,6 +60,7 @@ import { Airfield } from './cars/airfield';
 import { CarLot } from './cars/carLot';
 import { RangeKeeper } from './range';
 import { PaintballArena } from './paintball';
+import { Combat } from './combat';
 import { BodyKeeper, FOOD_HEALTH_PER_CASH } from './body';
 import { HomeKeeper } from './homes';
 import { ModTools } from './mods';
@@ -106,6 +107,9 @@ export const JUMP_COOLDOWN_MS = 600;
 const IN_CAR_BLOCKED = new Set<ClientMessage['type']>([
   'takeKeys',
   'slap',
+  'punch',
+  'shoot',
+  'buyGun',
   'move',
   'jump',
   'sit',
@@ -401,6 +405,7 @@ export class GameServer {
           const id = session.account.id;
           if (id) this.accounts.store.recordRaceTime(track, id, ms, this.now());
         },
+        hurt: (session, amount) => this.body.hurt(session, amount),
         bests: (track, limit) =>
           this.accounts.store.raceBests(track, limit).map(({ name, ms }) => ({ name, ms })),
       });
@@ -743,6 +748,14 @@ export class GameServer {
         return this.range.done(session);
       case 'slap':
         return this.onSlap(session, message.targetId);
+      case 'punch':
+        return this.combat.punch(session, message.targetId);
+      case 'buyGun':
+        return this.combat.buy(session, message.gun);
+      case 'drawGun':
+        return this.combat.draw(session, message.gun);
+      case 'shoot':
+        return this.combat.shoot(session, message.yaw, message.ends, message.hits);
       case 'emote': {
         const lobby = this.lobbyOf(session);
         if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
@@ -912,6 +925,23 @@ export class GameServer {
 
   /** When each slapped townsperson is back on their feet (so they can't be slapped again). */
   private readonly townieDownUntil = new Map<string, number>();
+
+  /** Punches and guns (see combat.ts). */
+  private readonly combat = new Combat({
+    now: () => this.now(),
+    fail: (session, code, why) => this.fail(session, code, why),
+    log: (session, kind, cashDelta) => {
+      const id = session.account.id;
+      if (id) this.accounts.store.log(id, kind, 0, cashDelta, this.now());
+    },
+    lobbyOf: (session) => this.lobbyOf(session),
+    police: (lobby) => this.carsFor(lobby).police,
+    areaOf: (lobby, session) => this.homesFor(lobby).areaOf(session),
+    strength: (session) => this.body.strength(session),
+    hurt: (session, amount) => this.body.hurt(session, amount),
+    busy: (lobby, session) => this.paintballs.get(lobby.id)?.playing(session) ?? false,
+    townieDownUntil: this.townieDownUntil,
+  });
 
   /**
    * Slap one of the townsfolk outside. They follow the shared schedule (pedestrianPose), so
@@ -1329,6 +1359,7 @@ export class GameServer {
     this.mods.tell(session);
     this.paintballs.get(lobby.id)?.hello(session);
     this.body.send(session, true);
+    this.combat.tell(session);
     for (const use of this.body.inUse())
       if (this.lobbies.lobbies.get(lobby.id)?.members.has(use.playerId))
         session.send({ type: 'gymUse', ...use });
@@ -1337,6 +1368,7 @@ export class GameServer {
   protected leaveLobby(session: Session): void {
     if (session.tableId) this.standUp(session);
     if (session.perchId) this.unperch(session);
+    session.gun = null;
     const lobby = this.lobbyOf(session);
     session.lobbyId = null;
     this.range.leave(session);

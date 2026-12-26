@@ -18,6 +18,15 @@ import {
   GRAB_MS,
   GRAB_REACH,
   HEAT_PER_STAR,
+  OFFICER_DAMAGE,
+  OFFICER_DOWN_MS,
+  OFFICER_HEALTH,
+  OFFICER_RANGE,
+  OFFICER_SHOT_MS,
+  GUN_HEIGHT,
+  SHOOT_STARS,
+  officerAim,
+  shotReach,
   LOOK_MS,
   MAX_STARS,
   OFFICER_SPEED,
@@ -96,6 +105,9 @@ interface Officer extends Point {
   /** How long they've had hold of whoever it is (ms). */
   held: number;
   downUntil: number;
+  health: number;
+  /** When their next shot's lined up. */
+  shotAt: number;
   /** Since when they've been heading back to the car. */
   backAt: number;
   /** Held up by something (s): so off to one side for a bit. */
@@ -149,6 +161,8 @@ export interface PoliceHost {
   ram(by: Car, car: Car, turn: 1 | -1): boolean;
   /** Take the money and whatever they stole, and get them out of the car. Returns the fine paid. */
   arrest(session: Session, fine: number): { fine: number; impounded: boolean };
+  /** A shot's hit them. True if that was the last of their health. */
+  hurt(session: Session, amount: number): boolean;
 }
 
 /** Never more of them than this in one town, however many are wanted. */
@@ -236,7 +250,7 @@ export class Police {
   }
 
   /** Is any police car watching them right now? */
-  private watched(session: Session): boolean {
+  watched(session: Session): boolean {
     return this.outside(session) && this.patrols.some((p) => this.sees(p, session));
   }
 
@@ -327,6 +341,68 @@ export class Police {
     return true;
   }
 
+  /** Where an officer is, if they're out of the car and on their feet. */
+  officerAt(id: string): Point | null {
+    const o = this.patrols.find((p) => p.car.id === id)?.officer;
+    return o && o.doing !== 'down' ? { x: o.x, z: o.z } : null;
+  }
+
+  /** Someone's shot an officer: enough of that and they're down for a while. */
+  shot(by: Session, id: string, damage: number): void {
+    const o = this.patrols.find((p) => p.car.id === id)?.officer;
+    if (!o || o.doing === 'down') return;
+    o.health -= damage;
+    o.held = 0;
+    if (o.health > 0) return;
+    const from = { x: o.x, z: o.z };
+    const flat = slapLanding(this.lobby.layout, by, { ...from, level: 0 }, by.rotY, 1.5);
+    const to = { x: flat.x, z: flat.z };
+    Object.assign(o, { ...to, doing: 'down', health: OFFICER_HEALTH });
+    o.downUntil = this.host.now() + OFFICER_DOWN_MS;
+    this.lobby.broadcast({
+      type: 'slapped',
+      shot: true,
+      downMs: OFFICER_DOWN_MS,
+      by: by.id,
+      target: id,
+      from,
+      to,
+    });
+  }
+
+  /** An officer standing and shooting. False if they'd do better to run. */
+  private shootAt(o: Officer, id: string, w: Wanted, now: number): boolean {
+    const stars = starsFor(w.heat);
+    const { session, was } = w;
+    const [dx, dz] = [was.x - o.x, was.z - o.z];
+    const d = Math.hypot(dx, dz);
+    const { layout } = this.lobby;
+    if (stars < SHOOT_STARS || !w.seen || d < OFFICER_RANGE.from || d > OFFICER_RANGE.to)
+      return false;
+    // Not someone who's already down: go and get them.
+    if (now < session.knockedUntil) return false;
+    if (shotReach(layout, o, { x: dx / d, z: dz / d }, d) < d - 1) return false;
+    if (o.doing !== 'shoot') o.shotAt = now + OFFICER_SHOT_MS;
+    Object.assign(o, { doing: 'shoot', held: 0, rotY: Math.atan2(dx, dz) });
+    if (now < o.shotAt) return true;
+    o.shotAt = now + OFFICER_SHOT_MS;
+    const good = randomInt(1000) / 1000 < officerAim(d, w.speed);
+    // (A miss goes by one side or the other.)
+    const wide = good ? 0 : randomInt(2) ? 1.1 : -1.1;
+    const round = (n: number) => Math.round(n * 100) / 100;
+    this.lobby.broadcast({
+      type: 'shots',
+      by: id,
+      gun: 'pistol',
+      ends: [
+        [round(was.x + (dz / d) * wide), good ? GUN_HEIGHT : 1.9, round(was.z - (dx / d) * wide)],
+      ],
+      hit: good ? [session.id] : [],
+    });
+    if (good && this.host.hurt(session, OFFICER_DAMAGE)) this.bust(w, stars);
+    return true;
+  }
+
   private tell(w: Wanted, why?: string): void {
     const stars = starsFor(w.heat);
     const key = `${stars}:${w.seen}`;
@@ -347,7 +423,7 @@ export class Police {
   }
 
   /** Can they be seen (or caught) at all? Not indoors, at home, upstairs or in the air. */
-  private outside(session: Session): boolean {
+  outside(session: Session): boolean {
     const flying =
       session.carId !== null && ![...this.host.cars()].some((c) => c.id === session.carId);
     return (
@@ -561,6 +637,8 @@ export class Police {
       doing,
       held: 0,
       downUntil: 0,
+      health: OFFICER_HEALTH,
+      shotAt: 0,
       backAt: now,
       stuck: 0,
       aside: { until: 0, by: 0 },
@@ -573,7 +651,7 @@ export class Police {
     const { car } = p;
     if (now < o.downUntil) return;
     if (o.doing === 'down') o.doing = 'back';
-    const chasing = o.doing === 'chase' || o.doing === 'grab';
+    const chasing = o.doing === 'chase' || o.doing === 'grab' || o.doing === 'shoot';
     let to: Point = car;
     let speed: number = OFFICER_SPEED[0];
     let doing: Officer['doing'] = 'back';
@@ -595,6 +673,7 @@ export class Police {
       speed = 2.6;
       doing = 'look';
     }
+    if (doing === 'chase' && w && this.shootAt(o, car.id, w, now)) return;
     if (doing === 'chase' && w && this.grab(o, w, dt)) return;
     if (doing === 'back' && o.doing !== 'back') o.backAt = now;
     o.doing = doing === 'chase' && o.held > 0 ? 'grab' : doing;

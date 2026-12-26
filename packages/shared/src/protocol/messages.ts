@@ -6,6 +6,7 @@
  * (never just casts) incoming data with `parseClientMessage`. Server
  * messages are plain TypeScript types: the client trusts its own server.
  */
+import { GUN_IDS, type GunId } from '../world/weapons';
 import { CAR_SIDES, type CarDents } from '../world/dents';
 import type { MoveItem } from '../world/moving';
 import type { BodyStats, BodyView, GymStation } from '../world/body';
@@ -230,6 +231,21 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('emote'), emote: z.enum(EMOTES) }),
   /** Slap the player beside you (see slap.ts). */
   z.object({ type: z.literal('slap'), targetId: z.string().max(64) }),
+  /** Punch them: the first two of a run, before the big one (see weapons.ts). */
+  z.object({ type: z.literal('punch'), targetId: z.string().max(64) }),
+  /** Get a gun out (or put it away), buy one, and fire it: facing where, and who it hit. */
+  z.object({ type: z.literal('drawGun'), gun: z.enum(GUN_IDS).nullable() }),
+  z.object({ type: z.literal('buyGun'), gun: z.enum(GUN_IDS) }),
+  z.object({
+    type: z.literal('shoot'),
+    yaw: z.number().finite(),
+    /** Where each bullet ended up, for everyone to see. */
+    ends: z
+      .array(z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]))
+      .min(1)
+      .max(7),
+    hits: z.array(z.object({ id: z.string().max(64), n: z.number().int().min(1).max(7) })).max(7),
+  }),
   /** At the gym (see body.ts): start a set on a machine, finish it, or buy a protein shake. */
   z.object({ type: z.literal('gymStart'), spot: z.string().max(32) }),
   z.object({ type: z.literal('gymDone'), reps: z.number().int().min(0).max(1000) }),
@@ -547,7 +563,7 @@ export interface OfficerSnapshot {
   x: number;
   z: number;
   rotY: number;
-  doing: 'chase' | 'grab' | 'look' | 'back' | 'down';
+  doing: 'chase' | 'grab' | 'look' | 'back' | 'down' | 'shoot';
 }
 
 /** A car in the lobby, as everyone sees it. */
@@ -598,6 +614,8 @@ export interface PlayerSnapshot {
   perch: string | null;
   /** Which floor they're on (0 is the ground floor). */
   level: number;
+  /** The gun they've got out, if they have. */
+  gun?: GunId;
   /** The job they're working, if on a shift (they wear its uniform). */
   job?: JobId | null;
 }
@@ -668,6 +686,8 @@ export interface PlayerStats {
   cupsWon?: number;
   /** Best time-trial laps (missing: none). */
   trials?: TrialBests;
+  /** Guns bought at Chip Range (missing: none). */
+  guns?: GunId[];
 }
 
 export interface LeaderboardEntry {
@@ -788,10 +808,28 @@ export type ServerMessage =
   /** Someone got slapped: flying from `from` to `to` (where they now are). */
   | {
       type: 'slapped';
+      /** It was a shot that did it. */
+      shot?: true;
+      /** How long they're down (ms), if it's not the usual. */
+      downMs?: number;
       by: string;
       target: string;
       from: { x: number; z: number };
       to: { x: number; z: number };
+    }
+  /** Someone was punched, and shoved back to here. */
+  | { type: 'punched'; by: string; target: string; x: number; z: number }
+  /** The guns you own. */
+  | { type: 'guns'; owned: GunId[] }
+  /** Someone got a gun out, or put it away. */
+  | { type: 'gunDrawn'; id: string; gun: GunId | null }
+  /** Shots: who from (a player or an officer), where each bullet ended up, and who was hit. */
+  | {
+      type: 'shots';
+      by: string;
+      gun: GunId;
+      ends: Array<[number, number, number]>;
+      hit: string[];
     }
   | { type: 'restyled'; playerId: string; avatar: Avatar }
   /** Someone clocked on (job) or off (null): dress them in the uniform, or back in their own look. */

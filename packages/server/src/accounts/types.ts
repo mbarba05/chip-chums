@@ -42,6 +42,7 @@ export type LedgerKind =
   | 'lottery'
   | 'race'
   | 'fine'
+  | 'gun'
   | 'job'
   | 'sports'
   | 'range'

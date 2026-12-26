@@ -19,6 +19,8 @@ interface Knockout {
   facing: number;
   /** A little sideways roll, different each time (−1..1). */
   twist: number;
+  /** How long they're down altogether (s). */
+  down: number;
   /** Per-limb randomness so no two falls flop the same. */
   seed: number[];
 }
@@ -39,6 +41,7 @@ export class Knockouts {
     to: { x: number; z: number },
     time: number,
     y: number,
+    down = DOWN,
   ): void {
     const facing = Math.atan2(from.x - to.x, from.z - to.z);
     this.active.set(id, {
@@ -47,6 +50,7 @@ export class Knockouts {
       start: time,
       y,
       facing,
+      down,
       twist: Math.random() * 2 - 1,
       seed: Array.from({ length: 6 }, () => Math.random()),
     });
@@ -56,7 +60,7 @@ export class Knockouts {
   isDown(id: string | null, time: number): boolean {
     if (id === null) return false;
     const k = this.active.get(id);
-    return !!k && time - k.start < DOWN;
+    return !!k && time - k.start < k.down;
   }
 
   /** Where they are along the flight now (for the camera to follow, if it's you). */
@@ -76,7 +80,7 @@ export class Knockouts {
     if (!k) return false;
     const root = rig.root;
     const since = time - k.start;
-    if (since >= DOWN) {
+    if (since >= k.down) {
       this.active.delete(id);
       root.rotation.order = 'XYZ';
       root.rotation.x = root.rotation.z = 0;
@@ -106,7 +110,7 @@ export class Knockouts {
       // Thump: a bounce, a small rock side to side, then still. Then back up at the end.
       const down = since - FLIGHT;
       const bounce = Math.max(0, Math.sin(Math.min(down / 0.35, 1) * Math.PI)) * 0.3;
-      const left = DOWN - since;
+      const left = k.down - since;
       const up = left < GET_UP ? 1 - left / GET_UP : 0;
       const settle = Math.exp(-down * 4);
       root.position.set(at.x, k.y + 0.25 * (1 - up) + bounce, at.z);

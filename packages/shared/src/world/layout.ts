@@ -976,6 +976,8 @@ export const RANGE_FLOOR: Rect = {
   minZ: RANGE_LINE_Z + 0.7,
   maxZ: RANGE_LOT.maxZ - 1,
 };
+/** The gun stand, in the corner of the yard: its counter, and where you stand to buy. */
+export const GUN_STAND = { x: -107, z: 89, reach: 3 };
 export const RANGE_GATE: Rect = {
   minX: -134,
   maxX: -126,
@@ -1728,6 +1730,8 @@ export const SIGN_POSTS: Circle[] = (
 const FIXTURES: Circle[] = [
   { ...FOUNTAIN, r: FOUNTAIN.r + 0.5 },
   { ...POND, r: POND.r + 0.35 },
+  // The gun stand at the range.
+  ...[-1.5, -0.5, 0.5, 1.5].map((dz) => ({ x: GUN_STAND.x, z: GUN_STAND.z + dz, r: 0.9 })),
   // The lamps behind the park's benches.
   ...BENCHES.map((b) => ({ ...localPoint(b.origin, 0, -0.62), r: POST_ROOM })),
   // The cars in the showroom, their prices, and its plants.

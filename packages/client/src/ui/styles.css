@@ -3822,3 +3822,76 @@ body:has(.flight-hud:not([hidden])) .toast {
 .hangar-words small {
   opacity: 0.8;
 }
+
+/* Guns: the crosshair, the ammo, the red flash when you're hit, and the stand's list. */
+.gun-hud {
+  position: fixed;
+  right: 24px;
+  bottom: 285px;
+  padding: 6px 16px;
+  border-radius: 14px;
+  background: rgba(26, 16, 38, 0.85);
+  border: 3px solid #ffd84d;
+  color: #fff;
+  font-size: 18px;
+  font-weight: 900;
+  white-space: pre;
+  pointer-events: none;
+}
+.gun-cross {
+  --open: 13px;
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.6),
+    var(--open) 0 0 0 #fff,
+    calc(var(--open) * -1) 0 0 0 #fff,
+    0 var(--open) 0 0 #fff,
+    0 calc(var(--open) * -1) 0 0 #fff;
+  pointer-events: none;
+}
+.gun-cross.hit {
+  background: #ff3d5a;
+  box-shadow:
+    0 0 0 3px #ff3d5a,
+    8px 8px 0 0 #ff3d5a,
+    -8px 8px 0 0 #ff3d5a,
+    8px -8px 0 0 #ff3d5a,
+    -8px -8px 0 0 #ff3d5a;
+}
+.gun-ouch {
+  position: fixed;
+  inset: 0;
+  opacity: 0;
+  box-shadow: inset 0 0 140px 30px rgba(255, 30, 50, 0.75);
+  pointer-events: none;
+}
+.gun-ouch.on {
+  animation: gun-ouch 0.5s ease-out;
+}
+@keyframes gun-ouch {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.gun-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  font-weight: 900;
+}
+.gun-row small {
+  display: block;
+  opacity: 0.7;
+}

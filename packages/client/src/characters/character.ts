@@ -61,11 +61,19 @@ export interface CharacterRig {
   gesture(kind: Gesture, time: number): void;
 }
 
-export type Gesture = 'deal' | 'spin' | 'collect' | 'slap';
+export type Gesture = 'deal' | 'spin' | 'collect' | 'slap' | 'jab' | 'cross' | 'flinch';
 const { lerp } = THREE.MathUtils;
 const DOWN = new THREE.Vector3(0, -1, 0);
 const ACROSS = new THREE.Vector3(1, 0, 0);
-const GESTURE_SECONDS: Record<Gesture, number> = { deal: 1.1, spin: 0.9, collect: 1.0, slap: 0.45 };
+const GESTURE_SECONDS: Record<Gesture, number> = {
+  deal: 1.1,
+  spin: 0.9,
+  collect: 1.0,
+  slap: 0.45,
+  jab: 0.32,
+  cross: 0.36,
+  flinch: 0.4,
+};
 
 function heartShape(): THREE.Shape {
   const s = new THREE.Shape();
@@ -472,8 +480,14 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
         head.rotation.y = -0.45;
         const y = 1.2 * height;
         const front = torso.front;
-        reachFor(1, 0.17, y, front + 0.04);
-        reachFor(0, 0.13, y - 0.02, front + 0.3);
+        if (held.userData.gun) {
+          // A gun: out past the shoulder, so it can be seen from behind.
+          reachFor(1, 0.5, y + 0.12, front + 0.12);
+          reachFor(0, 0.42, y + 0.08, front + 0.36);
+        } else {
+          reachFor(1, 0.17, y, front + 0.04);
+          reachFor(0, 0.13, y - 0.02, front + 0.3);
+        }
       } else {
         // Held in front with the elbow bent.
         arms[1]!.rotation.set(lerp(-0.4, -2.2, sipping), 0, lerp(ARM_OUT, -0.3, sipping));
@@ -621,6 +635,24 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
           arms[1]!.rotation.x = -1.5 * ease;
           arms[1]!.rotation.z = ARM_OUT + 1.4 * swing * ease;
           pose.rotation.y = -0.6 * swing * ease;
+        } else if (g.kind === 'jab' || g.kind === 'cross') {
+          // Fists up, and one of them straight out, the shoulder going with it.
+          const i = g.kind === 'jab' ? 0 : 1;
+          const side = i ? 1 : -1;
+          const out = Math.sin(Math.min(1, t * 1.6) * Math.PI);
+          arms[1 - i]!.rotation.set(-0.9 * ease, 0, -side * ARM_OUT);
+          elbows[1 - i]!.rotation.x = lerp(ELBOW_REST, -1.9, ease);
+          arms[i]!.rotation.set(-1.5 * ease, 0, side * ARM_OUT * (1 - out));
+          elbows[i]!.rotation.x = lerp(-1.6 * ease, -0.05, out);
+          pose.rotation.y = side * 0.45 * out;
+          pose.rotation.x = 0.12 * out;
+        } else if (g.kind === 'flinch') {
+          // Rocked back, head snapping round.
+          pose.rotation.x = -0.3 * ease;
+          head.rotation.x = -0.35 * ease;
+          head.rotation.y = 0.5 * ease;
+          arms[0]!.rotation.z = -ARM_OUT - 0.5 * ease;
+          arms[1]!.rotation.z = ARM_OUT + 0.5 * ease;
         } else if (g.kind === 'spin') {
           // One big sweep, as if setting the wheel going.
           arms[1]!.rotation.x = -1.3 * ease;

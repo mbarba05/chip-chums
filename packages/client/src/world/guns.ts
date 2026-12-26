@@ -225,6 +225,118 @@ export function buildMarker(color = '#3cc6c0'): THREE.Group {
   return g;
 }
 
+/** A pump shotgun: a long barrel over its magazine, walnut stock and pump. */
+export function buildShotgun(): THREE.Group {
+  const g = new THREE.Group();
+  g.add(
+    part(
+      black(),
+      cutout(
+        [
+          [-0.1, -0.02],
+          [-0.1, 0.03],
+          [-0.08, 0.042],
+          [0.09, 0.042],
+          [0.1, 0.03],
+          [0.1, -0.02],
+        ],
+        0.036,
+        0.004,
+      ),
+      guard(0.024, -0.034, -0.03),
+      box(0.006, 0.026, 0.005, 0, -0.03, -0.032),
+      tube(0.0135, 0.0135, 0.1, 0.4, 0, -0.006),
+      box(0.005, 0.009, 0.007, 0, 0.044, 0.46),
+    ),
+    part(
+      steel(),
+      tube(0.0135, 0.0135, 0.09, 0.475, 0, 0.026),
+      tube(0.017, 0.017, 0.462, 0.478, 0, 0.026),
+      tube(0.016, 0.016, 0.388, 0.408, 0, -0.006),
+      box(0.004, 0.018, 0.06, -0.0175, 0.02, 0.01),
+    ),
+    part(
+      plain('#7a4424', 0.5),
+      cutout(
+        [
+          [-0.095, -0.018],
+          [-0.095, 0.028],
+          [-0.15, 0.012],
+          [-0.33, 0.004],
+          [-0.33, -0.1],
+          [-0.18, -0.045],
+          [-0.135, -0.055],
+        ],
+        0.034,
+        0.007,
+      ),
+      cutout(
+        [
+          [0.17, -0.028],
+          [0.17, 0.012],
+          [0.31, 0.012],
+          [0.31, -0.028],
+        ],
+        0.046,
+        0.007,
+      ),
+    ),
+    part(
+      plain('#1c1d22', 0.9),
+      box(0.036, 0.108, 0.012, 0, -0.048, -0.336),
+      ...[0, 1, 2, 3, 4].map((i) => box(0.0475, 0.03, 0.005, 0, -0.008, 0.195 + i * 0.022)),
+    ),
+  );
+  return g;
+}
+
+/** A little submachine gun: a boxy body, a long magazine down through the grip, a wire stock. */
+export function buildSmg(): THREE.Group {
+  const g = new THREE.Group();
+  g.add(
+    part(
+      black(),
+      cutout(
+        [
+          [-0.13, -0.012],
+          [-0.13, 0.04],
+          [-0.12, 0.05],
+          [0.125, 0.05],
+          [0.135, 0.04],
+          [0.135, -0.012],
+        ],
+        0.044,
+        0.004,
+      ),
+      cutout(
+        [
+          [-0.045, -0.01],
+          [0.005, -0.01],
+          [-0.004, -0.1],
+          [-0.052, -0.1],
+        ],
+        0.036,
+        0.004,
+      ),
+      guard(0.022, -0.028, 0.024),
+      box(0.006, 0.022, 0.005, 0, -0.024, 0.02),
+      new THREE.CylinderGeometry(0.014, 0.016, 0.07, 14).translate(0, -0.045, 0.1),
+      box(0.007, 0.016, 0.01, 0, 0.06, 0.115),
+      box(0.022, 0.012, 0.01, 0, 0.058, -0.11),
+    ),
+    part(
+      steel(),
+      box(0.028, 0.1, 0.034, 0, -0.145, -0.03),
+      tube(0.011, 0.011, 0.13, 0.2, 0, 0.022),
+      tube(0.0155, 0.0155, 0.195, 0.27, 0, 0.022),
+      box(0.003, 0.014, 0.06, -0.0225, 0.028, 0.02),
+      ...[-1, 1].map((x) => tube(0.004, 0.004, -0.27, -0.125, x * 0.016, 0.02, 8)),
+      box(0.04, 0.07, 0.008, 0, 0, -0.272),
+    ),
+  );
+  return g;
+}
+
 /** Give a marker its owner's color. */
 export function paintMarker(marker: THREE.Object3D, color: string): void {
   const m = marker.getObjectByName('accent') as THREE.Mesh | undefined;

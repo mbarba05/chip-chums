@@ -107,6 +107,8 @@ export interface CarLotHost {
   /** Save a racer's finishing time, and read a track's board (see Raceway). */
   recordTime(session: Session, track: TrackId, ms: number): void;
   bests(track: TrackId, limit: number): Array<{ name: string; ms: number }>;
+  /** Take health off someone. True if that was the last of it. */
+  hurt(session: Session, amount: number): boolean;
 }
 
 type CarMessage = Extract<
@@ -180,6 +182,7 @@ export class CarLot {
       remove: (car) => this.remove(car),
       changed: (car) => this.update(car),
       arrest: (session, fine) => this.arrest(session, fine),
+      hurt: (session, amount) => host.hurt(session, amount),
       ram: (by, car, turn) => {
         const t = host.now();
         if (t - (car.spunAt ?? -Infinity) < (SPIN_SECONDS + SPIN_SAFE_SECONDS) * 1000) return false;

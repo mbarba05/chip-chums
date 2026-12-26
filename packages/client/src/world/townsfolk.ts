@@ -411,6 +411,16 @@ export class Townsfolk {
     return best;
   }
 
+  /** Everyone out on their feet, running away or not. */
+  standing(): Array<{ id: string; x: number; y: number; z: number }> {
+    return this.folk
+      .filter((t) => t.rig.root.visible && !t.knocked && t.activity !== 'read')
+      .map((t) => {
+        const { x, y, z } = t.rig.root.position;
+        return { id: t.p.id, x, y, z };
+      });
+  }
+
   /** The ones lying flat right now (the knockout animation draws them). */
   downIds(): string[] {
     return this.folk.filter((f) => f.knocked && !f.knocked.from).map((f) => f.p.id);

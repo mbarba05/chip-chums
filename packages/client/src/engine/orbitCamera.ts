@@ -73,6 +73,7 @@ const smoothstep = (t: number) => t * t * (3 - 2 * t);
 export class OrbitCamera {
   state: OrbitState = { yaw: 0, pitch: 0.45, distance: 9 };
   private readonly target = new THREE.Vector3();
+  private readonly pivot = new THREE.Vector3();
   private readonly raycaster = new THREE.Raycaster();
   private currentDistance = this.state.distance;
   private shot: CameraShot | null = null;
@@ -125,13 +126,29 @@ export class OrbitCamera {
     this.state.pitch = Math.max(this.minPitch, this.state.pitch);
   }
 
+  /** Over the left shoulder, the side it's held (a gun's out): 0 not, 1 close in to aim. Eased toward. */
+  shoulder = 0;
+  private side = 0;
+
   update(focus: THREE.Vector3, dt: number): void {
     // Smoothly follow the focus point so walking feels soft, not rigid.
     this.target.lerp(focus, 1 - Math.exp(-dt * 14));
     if (this.target.distanceToSquared(focus) > 100) this.target.copy(focus);
 
     const dir = orbitOffset(this.state.yaw, this.state.pitch, 1);
-    let wanted = this.state.distance;
+    this.side += (this.shoulder - this.side) * Math.min(1, dt * 10);
+    if (this.side > 0.01) {
+      // The view slides to that side, so you're not standing in front of the crosshair.
+      const { yaw } = this.state;
+      const over = 1.15 * Math.min(1, this.side * 1.6);
+      this.pivot.set(-Math.cos(yaw) * over, 0.15 * this.side, Math.sin(yaw) * over);
+    } else this.pivot.set(0, 0, 0);
+    this.target.add(this.pivot);
+    let wanted = THREE.MathUtils.lerp(
+      this.state.distance,
+      Math.min(this.state.distance, 4.6),
+      this.side,
+    );
     if (this.reach) wanted = Math.max(0.6, Math.min(wanted, this.reach(this.target, dir)));
 
     // Pull the camera in front of any wall between it and the player. Looking
@@ -169,6 +186,7 @@ export class OrbitCamera {
       pos.lerp(this.lastShot.position, k);
       look.lerp(this.lastShot.lookAt, k);
     }
+    this.target.sub(this.pivot);
     this.camera.position.copy(pos);
     this.camera.lookAt(look);
     const near = this.blend > 0 ? NEAR.shot : NEAR.orbit;
