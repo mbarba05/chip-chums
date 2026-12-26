@@ -201,6 +201,8 @@ export class RealLook {
   private readonly sunAtFirst: THREE.Vector3;
   /** 0 indoors → 1 out in the sunset. */
   private outdoors = 0;
+  /** 1 in one of the shops on Main Street, which have their lights on whatever the hour. */
+  private shopping = 0;
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -405,6 +407,13 @@ export class RealLook {
       .lerp(new THREE.Color('#5a3a48'), this.on ? this.mood * 0.7 : 0)
       .lerp(now.ground, k);
     skyGlow.intensity = THREE.MathUtils.lerp(was.skyPower * sky, glow, k) + flash * 1.6;
+    // In a shop at night it's the ceiling lights you see by, not the moon.
+    const dim = Math.max(0, was.skyPower * 1.05 - skyGlow.intensity) * this.shopping;
+    if (dim > 0) {
+      skyGlow.intensity += dim;
+      skyGlow.color.lerp(this.bulbs, 0.8 * this.shopping);
+      skyGlow.groundColor.lerp(this.bounce, 0.8 * this.shopping);
+    }
     this.casino.aimSun(k > 0.5 ? now.toward : this.sunAtFirst);
     // The old look's rooms fade into purple; out of doors everything fades into the sky.
     const fog = this.scene.fog as THREE.Fog;
@@ -418,9 +427,18 @@ export class RealLook {
       for (const c of this.canopyLights) c.light.intensity = c.was * (0.15 + 0.2 * now.lamps);
   }
   private readonly dusk = new THREE.Color('#1a1026');
+  private readonly bulbs = new THREE.Color('#fff1dc');
+  private readonly bounce = new THREE.Color('#8d7f74');
 
   update(dt: number, outside: boolean, camera: THREE.Vector3, you: { x: number; z: number }): void {
     this.outdoors += ((outside ? 1 : 0) - this.outdoors) * (1 - Math.exp(-dt * 5));
+    const shop = SHOP_INTERIORS.find(
+      ({ x }) =>
+        Math.abs(you.x - x) < STOREFRONT_WIDTH / 2 &&
+        you.z > STOREFRONT_Z &&
+        you.z < STOREFRONT_Z + SHOP_DEPTH,
+    );
+    this.shopping += ((shop ? 1 : 0) - this.shopping) * (1 - Math.exp(-dt * 5));
     this.light(this.outdoors);
     const time = performance.now() / 1000;
     this.sky.draw(time, (this.scene.fog as THREE.Fog).color);
@@ -428,12 +446,6 @@ export class RealLook {
     clock.value = time; // (the water's)
     this.keepReflecting();
     this.moveLamps(you);
-    const shop = SHOP_INTERIORS.find(
-      ({ x }) =>
-        Math.abs(you.x - x) < STOREFRONT_WIDTH / 2 &&
-        you.z > STOREFRONT_Z &&
-        you.z < STOREFRONT_Z + SHOP_DEPTH,
-    );
     showMirrors(this.fittings, this.detail === DETAIL.high ? (shop?.kind ?? null) : null);
     if (this.openFronts)
       this.openFronts.visible = !(you.z > STOREFRONT_Z && you.z < STOREFRONT_Z + SHOP_DEPTH);

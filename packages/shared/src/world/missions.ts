@@ -109,7 +109,7 @@ export const PARCEL_TIP_OFF = 2;
 /** Cracking the vault: no quicker than this, and no longer (ms). */
 export const VAULT_CRACK_MS = { min: 3000, max: 50_000 };
 /** The teller's on the phone to the police this long after it opens (ms): be gone by then. */
-export const VAULT_CALL_MS = 12_000;
+export const VAULT_CALL_MS = 20_000;
 /** Filling a bag takes this long (ms). */
 export const VAULT_BAG_MS = 1800;
 /** It locks itself again this long after it's opened (ms), and can't be tried again for a while. */

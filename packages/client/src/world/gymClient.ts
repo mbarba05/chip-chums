@@ -41,11 +41,10 @@ const LIFT_REST_MS = 650;
 /** One press of the bar (down to the chest and back up), and one punch, in seconds. */
 const REP_SECONDS = 0.9;
 const PUNCH_SECONDS = 0.28;
-/** Lying on the bench: how high the back is, and where the shoulders are along the body. */
-const BENCH_BACK_Y = 0.88;
-const SHOULDER_HEIGHT = 1.3;
+/** Lying on the bench: how high the middle of the body is. */
+const BENCH_BACK_Y = 0.81;
 /** Arm length (shoulder to paw), for where the bar sits in the paws. */
-const ARM_REACH = 0.66;
+const ARM_REACH = 0.68;
 
 interface GymSet {
   machine: Equipment;
@@ -309,7 +308,8 @@ export class GymClient {
   /** Lying on the bench, pressing the bar up from the chest. */
   private poseBench(rig: CharacterRig, e: Equipment, time: number, mine: boolean): void {
     // On our back along the bench, head at the rack, shoulders under the bar.
-    rig.root.position.set(e.x, BENCH_BACK_Y, e.z - 0.45 + SHOULDER_HEIGHT);
+    rig.root.position.set(e.x, BENCH_BACK_Y, e.z - 0.45 + rig.arms[0]!.position.y);
+    rig.setFists(true);
     rig.root.rotation.set(-Math.PI / 2, 0, 0);
     // Feet down either side of the end of the bench.
     rig.legs.forEach((leg, i) => leg.rotation.set(0.1, 0, (i ? 1 : -1) * 0.25));
@@ -342,6 +342,7 @@ export class GymClient {
   /** Squared up to the bag, paws up, jabbing. */
   private poseBag(rig: CharacterRig, e: Equipment, time: number, mine: boolean): void {
     rig.root.rotation.y = e.rotY;
+    rig.setFists(true);
     let m = this.motion.get(e.id);
     // Someone else's set: a punch every so often.
     if (!mine) {
@@ -371,6 +372,7 @@ export class GymClient {
     this.posed.delete(spotId);
     if (!rig) return;
     rig.root.rotation.x = 0;
+    rig.setFists(false);
     for (const leg of rig.legs) leg.rotation.set(0, 0, 0);
     if (GYM_EQUIPMENT.find((e) => e.id === spotId)?.station === 'bench') this.rackBar();
   }

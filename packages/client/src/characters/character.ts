@@ -67,6 +67,8 @@ export interface CharacterRig {
   setStance(crouch: number, aim: boolean): void;
   /** How they feel, until told otherwise (what they're doing can show on their face as well). */
   setMood(mood: Mood): void;
+  /** Keep the paws closed (round a bar, or to punch a bag), until told otherwise. */
+  setFists(closed: boolean): void;
   /** Off the ground: how high (m), so that they jump rather than stroll through the air. */
   setAir(height: number): void;
   /** Knocked flat (something else has hold of the body): just the face. */
@@ -417,6 +419,7 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
   let drunk = 0;
   let mood: Mood = 'calm';
   let air = 0;
+  let clenched = false;
   /** How fast they're turning (radians a second), smoothed out, and a look around while idle. */
   const turn = { was: NaN, rate: 0, at: 0 };
   const glance = { yaw: 0, to: 0, next: 0 };
@@ -441,7 +444,7 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
             : stance.aim || (mood === 'calm' && speed > 7)
               ? 'angry'
               : mood;
-    const fists = doing === 'jab' || doing === 'cross' || playing === 'angry';
+    const fists = clenched || doing === 'jab' || doing === 'cross' || playing === 'angry';
     hands.forEach(({ open, fist }, i) => {
       fist.visible =
         fists || (sitting && wheel !== null) || (held !== null && (i === 1 || stance.aim));
@@ -635,6 +638,9 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
     },
     setMood(next) {
       mood = next;
+    },
+    setFists(closed) {
+      clenched = closed;
     },
     setAir(height) {
       air = height;
