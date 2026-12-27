@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { CAR_MODELS, HOME_CARS, STREET_CARS, carHull, onRoad } from './cars';
+import { CAR_MODELS, HOME_CARS, STREET_CARS, carHull, hitsObstacle, onRoad } from './cars';
 import { BANK, BANK_VAULT, CASINO_FLOOR, SLICK, SLICK_CRATES } from './layout';
 import {
+  BOAT_REACH,
+  BOAT_SPOTS,
   CAR_DROP,
+  CRATE_REACH,
+  CRATE_SPOTS,
   PARCEL_REACH,
   PARCEL_STOPS,
   SLICK_TALK,
@@ -56,6 +60,21 @@ describe('where missions take you', () => {
       expect(road).toBe(true);
     },
   );
+
+  it('leaves room to drive up to every crate, and every spot the boat waits at', () => {
+    const { length } = CAR_MODELS.pickup;
+    for (const [spots, reach] of [
+      [CRATE_SPOTS, CRATE_REACH],
+      [BOAT_SPOTS, BOAT_REACH],
+    ] as const)
+      for (const { x, z } of spots)
+        for (const dx of [-reach / 2, 0, reach / 2]) {
+          const pose = { x: x + dx, z, rotY: Math.PI / 2 };
+          // (The boat's are at the water's edge: from the land side.)
+          if (spots === BOAT_SPOTS && dx < 0) continue;
+          expect(onRoad(pose, length) && !hitsObstacle(pose, length), `${x},${z}`).toBe(true);
+        }
+  });
 
   it('gives longer for further', () => {
     const [a, b, c] = [

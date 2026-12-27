@@ -5,8 +5,16 @@
  */
 import {
   BANK_VAULT,
+  BOAT_REACH,
+  BOAT_SPOTS,
+  BOAT_WAITS_MS,
   CAR_DROP,
   CAR_MODEL_IDS,
+  CHEESE_LEAST,
+  CRATE_CALL_MS,
+  CRATE_LOAD_MS,
+  CRATE_REACH,
+  CRATE_SPOTS,
   MISSIONS,
   PARCELS,
   PARCEL_HEAD_START,
@@ -23,6 +31,7 @@ import {
   VAULT_OPEN_MS,
   VAULT_REST_MS,
   atVault,
+  cheeseBruise,
   inBank,
   parcelTime,
   pedestrianPose,
@@ -51,7 +60,12 @@ interface Mission {
   stops: Stop[];
   endsAt?: number;
   bags: number;
-  /** When the police will hear about the bank (once they have: not there). */
+  /** Smuggling: where the crate is, where the boat is, the car it's on, and what it's worth. */
+  crate?: Point;
+  boat?: Point;
+  car?: Car;
+  worth: number;
+  /** When the police will hear about it (once they have: not there). */
   callAt?: number | undefined;
   /** When they started on the lock, or can fill the next bag. */
   since: number;
@@ -104,6 +118,7 @@ export class Missions {
       step: 'back',
       stops: [],
       bags: 0,
+      worth: 0,
       since: 0,
       rest: null,
       told: '',
@@ -126,6 +141,11 @@ export class Missions {
       if (!who) return no('Everybody’s indoors: try again in a bit');
       m.townie = { id: who.id, name: who.name };
       m.step = 'find';
+    } else if (id === 'smuggle') {
+      m.crate = CRATE_SPOTS[randomInt(CRATE_SPOTS.length)]!;
+      m.boat = BOAT_SPOTS[randomInt(BOAT_SPOTS.length)]!;
+      m.worth = MISSIONS.smuggle.pay;
+      m.step = 'load';
     } else {
       if ([...this.going.values()].some((o) => o.id === 'bank'))
         return no('Somebody’s already on the bank job');
@@ -139,7 +159,7 @@ export class Missions {
 
   quit(session: Session): void {
     const m = this.going.get(session.id);
-    if (m) this.call(m); // (that doesn't unrob the bank)
+    if (m) this.call(m); // (that doesn't undo it)
     this.fail(session, 'You walked away from it');
   }
 
@@ -148,6 +168,7 @@ export class Missions {
     const m = this.going.get(session.id);
     if (!m) return;
     this.going.delete(session.id);
+    this.unload(m);
     // (Once the vault's been open, the bank job's done for a good while, win or lose.)
     if (m.id === 'bank' && (m.step === 'grab' || m.step === 'back')) this.restFrom(session, m.id);
     this.over(m, false, 0, why);
@@ -157,6 +178,7 @@ export class Missions {
     const { session } = m;
     const { account } = session;
     this.going.delete(session.id);
+    this.unload(m);
     const record = this.record(session);
     record.won[m.id] = (record.won[m.id] ?? 0) + 1;
     this.restFrom(session, m.id);
@@ -183,6 +205,7 @@ export class Missions {
     // (Leaving doesn't get anyone another go at the bank.)
     if (m.id === 'bank' && (m.step === 'grab' || m.step === 'back')) this.restFrom(session, m.id);
     this.going.delete(session.id);
+    this.unload(m);
   }
 
   // ---------------------------------------------------------------- what's saved
@@ -256,11 +279,11 @@ export class Missions {
     this.tell(m);
   }
 
-  /** The police hear about the bank, if they haven't yet. */
+  /** The police hear about it, if they haven't yet. */
   private call(m: Mission): void {
     if (m.callAt === undefined) return;
     m.callAt = undefined;
-    this.lot.police.crime(m.session, 'heist');
+    this.lot.police.crime(m.session, m.id === 'bank' ? 'heist' : 'smuggling');
   }
 
   /** The lock got the better of them, and the alarm's gone off. */
@@ -268,6 +291,51 @@ export class Missions {
     this.vaultRestUntil = this.host.now() + VAULT_REST_MS;
     this.lot.police.crime(m.session, 'bankAlarm');
     this.fail(m.session, 'The bank’s alarm went off');
+  }
+
+  // ---------------------------------------------------------------- the cheese
+
+  /** The crate comes off the car it was on. */
+  private unload(m: Mission): void {
+    const { car } = m;
+    if (!car?.cargo) return;
+    delete car.cargo;
+    if (this.lot.cars.has(car.id)) this.lot.changed(car);
+  }
+
+  /** The car it's on took a knock. */
+  bumped(car: Car, hard: number): void {
+    for (const m of this.going.values())
+      if (m.car === car) m.worth = Math.max(CHEESE_LEAST, m.worth - cheeseBruise(hard));
+  }
+
+  private smuggle(m: Mission, now: number): void {
+    const { session } = m;
+    const car = this.lot.drivenBy(session);
+    if (m.step === 'load') {
+      const fit =
+        car && !car.theft && ['street', 'owned', 'traffic'].includes(car.kind) && !car.cargo;
+      if (!fit || !near(car, m.crate!, CRATE_REACH)) return void (m.rest = null);
+      if (!m.rest || !near(car, m.rest, 0.15)) m.rest = { x: car.x, z: car.z, at: now };
+      if (now - m.rest.at < PARKED_MS + CRATE_LOAD_MS) return;
+      m.car = car;
+      car.cargo = true;
+      this.lot.changed(car);
+      m.step = 'run';
+      m.endsAt = now + BOAT_WAITS_MS + parcelTime(car, m.boat!);
+      m.callAt = now + CRATE_CALL_MS;
+      return;
+    }
+    if (this.lot.cars.get(m.car!.id) !== m.car) {
+      this.call(m);
+      return this.fail(session, 'You lost the crate');
+    }
+    m.step = car === m.car ? 'run' : 'return';
+    // (No stopping, and no need to lose the police: the boat's quicker than they are.)
+    if (m.step === 'run' && near(m.car!, m.boat!, BOAT_REACH)) {
+      this.call(m);
+      this.win(m, m.worth);
+    }
   }
 
   // ---------------------------------------------------------------- along the way
@@ -318,7 +386,11 @@ export class Missions {
     if (m.step === 'crack' && now - m.since > VAULT_CRACK_MS.max + 2000) return this.slipped(m);
     if (m.callAt !== undefined && now >= m.callAt) this.call(m);
     if (m.step === 'grab' && m.bags && !inBank(session)) m.step = 'back';
-    if (m.endsAt && now > m.endsAt) return this.fail(session, 'Out of time');
+    if (m.endsAt && now > m.endsAt) {
+      this.call(m);
+      return this.fail(session, m.id === 'smuggle' ? 'The boat’s sailed' : 'Out of time');
+    }
+    if (m.id === 'smuggle') return this.smuggle(m, now);
     const clean = !police.stars(session.id) && m.callAt === undefined;
     if (m.step === 'steal' || m.step === 'deliver') {
       const car = this.lot.drivenBy(session);
@@ -352,7 +424,14 @@ export class Missions {
     if (m.endsAt) v.endsAt = m.endsAt;
     if (m.callAt) v.callAt = m.callAt;
     if (m.id === 'bank') v.bags = m.bags;
-    if (m.step === 'steal') {
+    if (m.id === 'smuggle') v.worth = m.worth;
+    if (m.step === 'load') {
+      v.at = m.crate!;
+      const since = m.rest?.at ?? Infinity;
+      if (this.host.now() - since >= PARKED_MS) v.loadAt = since + PARKED_MS + CRATE_LOAD_MS;
+    } else if (m.step === 'run') v.at = { x: m.boat!.x, z: m.boat!.z };
+    else if (m.step === 'return') v.at = { x: Math.round(m.car!.x), z: Math.round(m.car!.z) };
+    else if (m.step === 'steal') {
       // The nearest one, as they go (kept to whole meters: it's only a pin).
       const { session } = m;
       const far = (c: Car) => Math.hypot(c.x - session.x, c.z - session.z);

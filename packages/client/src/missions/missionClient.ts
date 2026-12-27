@@ -30,6 +30,7 @@ import type { MapPin } from '../ui/minimap';
 import { MissionPanel } from '../ui/missionPanel';
 import { VaultPanel } from '../ui/vaultPanel';
 import type { InteractionPoint } from '../world/interactions';
+import { CheeseBoat, buildCrate } from '../world/cheese';
 import type { VaultModel } from '../world/vault';
 
 type Point = { x: number; z: number };
@@ -57,6 +58,13 @@ const LINES = {
   take: ['Easy money. Off you go.', 'I never saw you.', 'Don’t scratch it.'],
   paid: ['Pleasure doing business.', 'Knew you had it in you.', 'Now make yourself scarce.'],
 };
+/** What his cousin on the boat says. */
+const COUSIN = {
+  good: ['Not a bruise on it!', 'Lovely. Tell Slick we’re even.', 'Smells expensive. Bye!'],
+  bad: ['What did you do to it?!', 'It’s practically grated!', 'I’ll take it. Barely.'],
+};
+/** The boat's worth drawing from this near (m). */
+const BOAT_SEEN = 140;
 const pick = (lines: readonly string[]) => lines[Math.floor(Math.random() * lines.length)]!;
 
 /** Minutes and seconds left. */
@@ -84,6 +92,15 @@ export function objective(m: MissionView, stars: number, townieOut = true): [str
         `Find ${m.townie!.name} and knock them flat`,
         townieOut ? 'F when you’re beside them' : 'They’ve gone indoors: wait for them',
       ];
+    case 'load':
+      return [
+        'Pick up the cheese at Chip Freight',
+        m.loadAt ? 'Strapping it on: don’t move' : 'Bring a car, and stop beside the crate',
+      ];
+    case 'run':
+      return ['Get the cheese to the boat', `Worth ${m.worth} cash: mind the bumps`];
+    case 'return':
+      return ['Get back in the car', 'The cheese is still on it'];
     case 'vault':
       return ['Get to the vault at the Acorn Bank', 'It’s on Main Street, across from the casino'];
     case 'crack':
@@ -113,6 +130,10 @@ export class MissionClient {
   readonly vaultPanel: VaultPanel;
   private readonly slick: CharacterRig;
   private readonly marker: ReturnType<typeof buildMarker>;
+  private readonly crate = buildCrate();
+  private readonly boat = new CheeseBoat();
+  /** The scene's clock, as of the last frame (s). */
+  private time = 0;
   private readonly title = h('strong', {});
   private readonly line = h('div', { className: 'job-line' });
   private readonly note = h('small', {});
@@ -167,7 +188,8 @@ export class MissionClient {
     this.slick.root.position.set(SLICK.x, 0, SLICK.z);
     this.slick.root.rotation.y = SLICK.rotY;
     this.group.add(this.slick.root);
-    scene.add(this.group);
+    this.crate.visible = false;
+    scene.add(this.group, this.crate, this.boat.root);
   }
 
   get current(): MissionView | null {
@@ -196,6 +218,7 @@ export class MissionClient {
 
   reset(): void {
     this.onMission(null);
+    this.boat.hide();
     this.panel.close();
     this.overEl.hidden = true;
     this.vault = { open: false, bags: VAULT_BAGS };
@@ -208,6 +231,10 @@ export class MissionClient {
     if (mission?.step !== 'crack') this.vaultPanel.close();
     else if (was?.step !== 'crack') this.vaultPanel.start();
     if (mission?.step !== 'grab') this.bagAt = null;
+    // The crate waits at the end of its stack; the boat, once you've got it.
+    this.crate.visible = mission?.step === 'load';
+    if (mission?.step === 'load') this.crate.position.set(mission.at!.x, 0, mission.at!.z + 2.8);
+    if (mission?.step === 'run' && was?.step === 'load') this.boat.wait(mission.at!);
     if (!mission) {
       this.card.hidden = this.marker.arrow.visible = this.marker.spot.visible = false;
       this.card.hidden = true;
@@ -219,13 +246,19 @@ export class MissionClient {
       sound.play('yourTurn');
     } else if (was.step !== mission.step || was.place !== mission.place) sound.play('yourTurn');
     if ((mission.bags ?? 0) > (was?.bags ?? 0)) sound.play('register');
+    if (mission.loadAt && !was?.loadAt) sound.play('chips');
   }
 
   private onOver(m: { mission: MissionId; won: boolean; pay: number; why?: string }): void {
     const { name } = MISSIONS[m.mission];
+    if (m.mission === 'smuggle') {
+      this.boat.sail(this.time, m.won);
+      const lines = m.pay > MISSIONS.smuggle.pay * 0.7 ? COUSIN.good : COUSIN.bad;
+      if (m.won) showBubble(this.boat.captain.root, { text: pick(lines) });
+    }
     if (m.won) {
       sound.play('bigWin');
-      showBubble(this.slick.root, { text: pick(LINES.paid) });
+      if (m.mission !== 'smuggle') showBubble(this.slick.root, { text: pick(LINES.paid) });
     } else {
       sound.play('fold');
       // (BUSTED has the screen to itself.)
@@ -306,7 +339,12 @@ export class MissionClient {
   // ---------------------------------------------------------------- every frame
 
   frame(time: number): void {
+    this.time = time;
     const you = this.host.where();
+    const { root } = this.boat;
+    if (Math.hypot(you.x - root.position.x, you.z - root.position.z) < BOAT_SEEN || this.mission)
+      this.boat.update(time);
+    else this.boat.hide();
     const far = Math.hypot(you.x - SLICK.x, you.z - SLICK.z);
     this.group.visible = far < SEEN;
     if (this.group.visible) this.slick.animate(time, 0);
@@ -347,10 +385,10 @@ export class MissionClient {
     const call = m.callAt ? m.callAt - this.host.now() : null;
     write(
       this.clock,
-      left !== null
-        ? `⏱ ${countdown(left)}`
-        : call !== null
-          ? `📞 Police called in ${countdown(call)}`
+      call !== null
+        ? `📞 Police called in ${countdown(call)}`
+        : left !== null
+          ? `⏱ ${countdown(left)}`
           : '',
     );
     this.clock.classList.toggle('late', left !== null && left < 10_000);
@@ -368,13 +406,14 @@ export class MissionClient {
     const working = m?.step === 'crack' || m?.step === 'grab';
     arrow.visible = show && !working;
     arrow.scale.setScalar(m?.step === 'vault' ? 0.6 : 1);
-    spot.visible = arrow.visible && m?.step !== 'steal' && m?.step !== 'find';
+    spot.visible =
+      arrow.visible && m?.step !== 'steal' && m?.step !== 'find' && m?.step !== 'return';
     if (!show || !at) return;
     const bob = Math.sin(time * 4) * 0.25;
     arrow.position.set(at.x, (m?.step === 'back' ? 4 : 3.3) + bob, at.z);
     arrow.rotation.y = time * 2;
     spot.position.set(at.x, 0.04, at.z);
-    const size = m?.step === 'vault' ? 1.6 : 4;
+    const size = m?.step === 'vault' ? 1.6 : m?.step === 'run' ? 9 : m?.step === 'load' ? 6 : 4;
     spot.scale.set(m?.step === 'deliver' ? 6 : size, m?.step === 'deliver' ? 2.8 : size, 1);
     spot.material.opacity = 0.3 + Math.sin(time * 5) * 0.12;
   }

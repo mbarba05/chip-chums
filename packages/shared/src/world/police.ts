@@ -18,6 +18,7 @@ export type Crime =
   | 'shooting'
   | 'shootPolice'
   | 'tipOff'
+  | 'smuggling'
   | 'bankAlarm'
   | 'heist';
 
@@ -33,6 +34,7 @@ export const CRIME_HEAT: Record<Crime, number> = {
   shooting: 100,
   shootPolice: 150,
   tipOff: 100,
+  smuggling: 300,
   bankAlarm: 200,
   heist: 400,
 };
@@ -47,6 +49,7 @@ export const CRIME_NEWS: Record<Crime, string> = {
   shooting: 'Shots fired! Someone called the police!',
   shootPolice: 'You shot at the police!',
   tipOff: 'Somebody talked: the police are looking for you!',
+  smuggling: 'The night watchman saw you: the police are after that crate!',
   bankAlarm: 'You set off the bank’s alarm!',
   heist: 'The Acorn Bank’s being robbed! Every car in town’s on its way!',
 };

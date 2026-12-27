@@ -94,6 +94,8 @@ export interface Car extends Pose, CarMods {
   lastCrashAt?: number;
   /** When it last hit another car's corner, and when it was last spun out itself. */
   dents?: CarDents;
+  /** There's a crate of cheese strapped to it. */
+  cargo?: boolean;
   lastBumpAt?: number;
   spunAt?: number;
   /** A valet guest's car: the guest beside it, or waiting at the stand for it. */
@@ -252,6 +254,7 @@ export class CarLot {
       ...(car.guest ? { guest: car.guest } : {}),
       ...(car.siren ? { siren: true } : {}),
       ...(car.dents ? { dents: car.dents } : {}),
+      ...(car.cargo ? { cargo: true } : {}),
     };
   }
 
@@ -261,6 +264,7 @@ export class CarLot {
 
   /** A knock on one side of a car. */
   private dent(car: Car, side: CarSide, hard: number): void {
+    if (car.cargo) this.missions.bumped(car, hard);
     const next = dented(car.dents, side, hard);
     if (car.dents && String(next) === String(car.dents)) return;
     car.dents = next;
