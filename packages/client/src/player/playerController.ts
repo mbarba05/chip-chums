@@ -10,11 +10,15 @@ import {
   ROOF_LEVEL,
   SPRINT_SPEED,
   WALK_SPEED,
+  FLOAT,
+  SEA_Y,
   floorHeight,
   bridgeStops,
   feetAt,
   heightAt,
+  paceInSea,
   stepMovement,
+  swimming,
   type AreaLayout,
 } from '@chip-chums/shared';
 import * as THREE from 'three';
@@ -59,7 +63,9 @@ export class PlayerController {
   /** Where the camera should look: the chair while seated, otherwise the player (not the hop). */
   get focus(): { x: number; y: number; z: number } {
     const at = this.seat ?? this;
-    return { x: at.x, y: this.seat?.y ?? this.groundY(), z: at.z };
+    const y = this.seat?.y ?? this.groundY();
+    // (Swimming, your feet hang well down: the camera follows your head.)
+    return { x: at.x, y: this.inDeep ? Math.max(y, SEA_Y - 0.8) : y, z: at.z };
   }
 
   /** Up in the air (flying, or under a parachute): how high. */
@@ -68,7 +74,29 @@ export class PlayerController {
   /** At the wheel: how high the car is. */
   riding: number | null = null;
 
-  /** Stepping down off a taller roof: still this far up, on the way down. */
+  /** Out of your depth, and swimming. */
+  get inDeep(): boolean {
+    return (
+      this.level === 0 &&
+      Boolean(this.area.outdoors) &&
+      !this.seat &&
+      this.aloft === null &&
+      this.riding === null &&
+      swimming(this.x, this.z)
+    );
+  }
+
+  /** Off the pier: in the air until you hit the water. */
+  private diving = false;
+  /** You've just gone in. */
+  onSplash: () => void = () => {};
+  dive(from: number): void {
+    this.dropping = from - heightAt(this.area, this.x, this.z, this.level);
+    this.diving = true;
+    this.sync();
+  }
+
+  /** Stepping down off a taller roof (or diving): still this far up, on the way down. */
   private dropping = 0;
   private wasY = 0;
 
@@ -85,6 +113,15 @@ export class PlayerController {
   private drop(dt: number): void {
     const up = this.level === ROOF_LEVEL && this.aloft === null;
     const y = up ? heightAt(this.area, this.x, this.z, this.level) : 0;
+    if (this.diving && this.dropping <= FLOAT) {
+      this.diving = false;
+      this.onSplash();
+    }
+    if (!up && this.dropping > 0 && this.inDeep) {
+      // Quick through the air, then slowed by the water.
+      this.dropping = Math.max(0, this.dropping - (this.diving ? 5 : 2.5) * dt);
+      return;
+    }
     if (!up) this.dropping = 0;
     else if (this.wasY - y > 0.8) this.dropping += this.wasY - y;
     this.dropping = Math.max(0, this.dropping - 11 * dt);
@@ -93,7 +130,8 @@ export class PlayerController {
 
   /** Start a hop. False if we can't right now (seated, mid-air, frozen). */
   jump(): boolean {
-    if (this.seat || this.frozen || this.now - this.jumpedAt < JUMP_SECONDS) return false;
+    if (this.seat || this.frozen || this.inDeep || this.now - this.jumpedAt < JUMP_SECONDS)
+      return false;
     this.jumpedAt = this.now;
     return true;
   }
@@ -178,7 +216,8 @@ export class PlayerController {
       if (this.glide.t >= 1) this.glide = null;
     }
     this.sync();
-    this.rig.setAir(jumpOffset(this.now - this.jumpedAt));
+    this.rig.setAir(this.diving ? 0.35 : jumpOffset(this.now - this.jumpedAt));
+    this.rig.setSwim(this.inDeep && !this.diving);
     this.rig.animate(time, this.speed);
   }
 
@@ -195,7 +234,10 @@ export class PlayerController {
   private pace(input: Input): number {
     if (this.crouching) return WALK_SPEED * CROUCH_SPEED * this.speedScale;
     if (this.aiming) return WALK_SPEED * AIM_SPEED * this.speedScale;
-    return (input.sprinting && this.canSprint ? SPRINT_SPEED : WALK_SPEED) * this.speedScale;
+    const fast = input.sprinting && this.canSprint;
+    const pace = fast ? SPRINT_SPEED : WALK_SPEED;
+    const wet = this.level === 0 && this.area.outdoors;
+    return (wet ? paceInSea(this.x, this.z, pace, fast, !this.canSprint) : pace) * this.speedScale;
   }
 
   private sync(): void {

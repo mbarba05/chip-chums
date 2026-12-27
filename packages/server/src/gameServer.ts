@@ -38,6 +38,7 @@ import {
   type Avatar,
   keepToGround,
   levelOf,
+  swimming,
   tryMove,
   type Circle,
   type OnLevel,
@@ -116,6 +117,7 @@ const IN_CAR_BLOCKED = new Set<ClientMessage['type']>([
   'nudge',
   'perch',
   'rideWheel',
+  'pierLadder',
   'ringStart',
   'buyDrink',
   'restyle',
@@ -568,6 +570,8 @@ export class GameServer {
     // The same rule the client walks by: walls, obstacles on this floor, stair railings.
     const next = tryMove(area, session, target.x, target.z);
     if (distance > maxDistance || !next) return correct();
+    if (!session.homeOf && next.level === 0 && swimming(next.x, next.z))
+      this.body.swam(session, distance);
     session.x = next.x;
     session.z = next.z;
     session.level = next.level;
@@ -756,6 +760,7 @@ export class GameServer {
       case 'jump':
         return this.onJump(session);
       case 'rideWheel':
+      case 'pierLadder':
       case 'ringStart':
       case 'ringThrow':
       case 'ringDone': {
@@ -763,6 +768,7 @@ export class GameServer {
         if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
         const pier = this.pierFor(lobby);
         if (message.type === 'rideWheel') return pier.ride(session);
+        if (message.type === 'pierLadder') return pier.ladder(session);
         if (message.type === 'ringStart') return pier.start(session);
         if (message.type === 'ringDone') return pier.finish(session);
         return pier.throwRing(session, message.aim, message.power);

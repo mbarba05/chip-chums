@@ -21,6 +21,7 @@ import {
 import { onDownsRail } from './downs';
 import { onGrass } from './grass';
 import { onRoof, roofAt, roofStep } from './roofs';
+import { besidePier, feetInSea, inSea } from './sea';
 import { BRIDGE, groundUnder, standHeight, terrainHeight } from './speedway';
 
 /** Walking speed in world units per second. Below the server's limit, with headroom for jitter. */
@@ -65,14 +66,16 @@ export function floorHeight(area: AreaLayout, level: number): number {
 
 /**
  * How high someone standing here is: a floor's height, partway up the stairs, or (out of
- * doors, on the ground) on a hill at the speedway.
+ * doors, on the ground) on a hill at the speedway or down in the sea.
  */
 export function heightAt(area: AreaLayout, x: number, z: number, level: number): number {
   if (level === ROOF_LEVEL) return roofAt(x, z)?.y ?? 0;
   const on = stairsAt(area, x, z);
   if (!on) {
     const floor = floorHeight(area, level);
-    return level === 0 && area.outdoors ? floor + terrainHeight(x, z) + standHeight(x, z) : floor;
+    return level === 0 && area.outdoors
+      ? floor + terrainHeight(x, z) + standHeight(x, z) + feetInSea(x, z)
+      : floor;
   }
   const bottom = floorHeight(area, on.stairs.from);
   return bottom + (floorHeight(area, on.stairs.to) - bottom) * on.progress;
@@ -94,12 +97,12 @@ export function feetAt(
     : heightAt(area, x, z, level);
 }
 
-/** Out on the grass beside a street, clear of whatever's built on it. */
-const overGrass = (area: AreaLayout, x: number, z: number, level: number, r = BODY_RADIUS) =>
-  level === 0 && Boolean(area.outdoors) && onGrass(x, z, r);
+/** Out on the grass beside a street, clear of whatever's built on it, or in the sea. */
+const openGround = (area: AreaLayout, x: number, z: number, level: number, r = BODY_RADIUS) =>
+  level === 0 && Boolean(area.outdoors) && (onGrass(x, z, r) || inSea(x, z));
 
 /**
- * Kept to a floor's ground, like clampToBounds. The grass counts too. (Off the edge of the grass
+ * Kept to a floor's ground, like clampToBounds. The grass and sea count too. (Off their edges
  * the nearest of the regions may be a street away: you don't get moved there, just refused.)
  */
 export function keepToGround(
@@ -108,7 +111,9 @@ export function keepToGround(
   z: number,
   level = 0,
 ): { x: number; z: number } {
-  if (overGrass(area, x, z, level)) return { x, z };
+  if (openGround(area, x, z, level)) return { x, z };
+  // (Nor up onto the pier, out of the water beside it.)
+  if (level === 0 && area.outdoors && besidePier(x, z)) return { x, z };
   const p = clampToBounds(area, x, z, level);
   return Math.hypot(p.x - x, p.z - z) > 1 && level === 0 && area.outdoors ? { x, z } : p;
 }
@@ -119,7 +124,7 @@ function onGround(area: AreaLayout, x: number, z: number, level: number, slack =
     regionsOn(area, level).some(
       (r) =>
         x >= r.minX - slack && x <= r.maxX + slack && z >= r.minZ - slack && z <= r.maxZ + slack,
-    ) || overGrass(area, x, z, level, slack ? 0 : BODY_RADIUS)
+    ) || openGround(area, x, z, level, slack ? 0 : BODY_RADIUS)
   );
 }
 

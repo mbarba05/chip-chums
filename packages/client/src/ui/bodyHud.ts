@@ -43,7 +43,7 @@ export class BodyHud {
       ),
       h(
         'div',
-        { className: 'body-bar', title: 'Stamina: for running' },
+        { className: 'body-bar', title: 'Stamina: for running and swimming' },
         h('span', {}, '⚡'),
         this.staminaTrack,
       ),
@@ -71,9 +71,9 @@ export class BodyHud {
     this.levels.title = `Endurance level ${e} · Strength level ${s} (train at Paw Power Gym) · Health ${body.health} of ${body.maxHealth}`;
   }
 
-  /** One frame: drain while running, refill after. Returns whether you can run now. */
-  frame(sprinting: boolean, dt: number): boolean {
-    this.stamina = stepStamina(this.stamina, sprinting, this.body.endurance, dt);
+  /** One frame: drain while running or swimming, refill after. Returns whether you can run now. */
+  frame(sprinting: boolean, dt: number, swimming = false): boolean {
+    this.stamina = stepStamina(this.stamina, sprinting, this.body.endurance, dt, swimming);
     const max = staminaMax(this.body.endurance);
     this.staminaFill.style.width = `${(this.stamina.value / max) * 100}%`;
     this.staminaFill.classList.toggle('low', this.stamina.winded);

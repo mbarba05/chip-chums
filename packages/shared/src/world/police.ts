@@ -7,6 +7,7 @@
  */
 import { DRIVE_AREAS } from './cars';
 import { onGrass } from './grass';
+import { inSea, onPier } from './sea';
 
 export type Crime =
   | 'theft'
@@ -110,7 +111,7 @@ export const BLOCK_CARS = [0, 0, 0, 2, 3, 3] as const;
 /** What it costs you, for each star (or all you've got, if that's less). */
 export const FINE_PER_STAR = 100;
 
-/** Can you see from here to there, along the streets and the open grass? (Not through buildings.) */
+/** Can you see from here to there, along the streets, the open grass and out to sea? (Not through buildings.) */
 export function clearView(a: { x: number; z: number }, b: { x: number; z: number }): boolean {
   const d = Math.hypot(b.x - a.x, b.z - a.z);
   const steps = Math.ceil(d / 3);
@@ -119,7 +120,9 @@ export function clearView(a: { x: number; z: number }, b: { x: number; z: number
     const z = a.z + ((b.z - a.z) * i) / steps;
     if (
       !DRIVE_AREAS.some((r) => x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) &&
-      !onGrass(x, z)
+      !onGrass(x, z) &&
+      !inSea(x, z) &&
+      !onPier(x, z)
     )
       return false;
   }

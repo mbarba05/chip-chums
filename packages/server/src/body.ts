@@ -16,6 +16,7 @@ import {
   SEATED_REGEN,
   SHAKE_HEALTH,
   SHAKE_PRICE,
+  SWIM_XP_M,
   bodyView,
   fitnessLevel,
   freshBody,
@@ -61,6 +62,8 @@ interface Workout {
 
 export class BodyKeeper {
   private readonly workouts = new Map<Session, Workout>();
+  /** How far each has swum since it last counted for anything (m). */
+  private readonly lengths = new WeakMap<Session, number>();
   private readonly lastCrashHurt = new WeakMap<Session, number>();
   /** The health last sent to each player, to only send changes. */
   private readonly sent = new WeakMap<Session, string>();
@@ -138,6 +141,20 @@ export class BodyKeeper {
       body.health = Math.min(most, body.health + HEALTH_REGEN * (seated ? SEATED_REGEN : 1));
       this.send(s);
     }
+  }
+
+  /** Swimming's exercise: every so far builds a little endurance. */
+  swam(session: Session, distance: number): void {
+    if (session.isNpc) return;
+    const far = (this.lengths.get(session) ?? 0) + distance;
+    this.lengths.set(session, far % SWIM_XP_M);
+    if (far < SWIM_XP_M) return;
+    const body = this.of(session);
+    const could = mostHealth(body);
+    body.enduranceXp += Math.floor(far / SWIM_XP_M);
+    body.health += mostHealth(body) - could;
+    session.account.dirty = true;
+    this.send(session);
   }
 
   // ---------------------------------------------------------------- the gym
