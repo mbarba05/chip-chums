@@ -14,6 +14,7 @@ import {
   BITE_COOLDOWN_MS,
   FOOD_STALLS,
   MART_STALL,
+  PIER_STALL,
   FRIDGE,
   KITCHEN,
   findFood,
@@ -93,6 +94,7 @@ import { Gunplay } from './player/gunplay';
 import { GunPanel } from './ui/gunPanel';
 import { MissionClient } from './missions/missionClient';
 import { RangeClient } from './world/rangeClient';
+import { IceCreamSeller } from './world/iceCreamStall';
 import { RingToss } from './world/ringToss';
 import { PaintballClient } from './world/paintballClient';
 import { GymClient } from './world/gymClient';
@@ -302,6 +304,7 @@ export class Game {
   private decorView = false;
   private bodyHud!: BodyHud;
   private rings!: RingToss;
+  private iceCream!: IceCreamSeller;
   /** Where whoever's on the big wheel is sat, moved along each frame (by player). */
   private readonly wheelSeats = new Map<string, WheelSeat>();
   /** Each lane at Chip Range: step up and press E. */
@@ -494,6 +497,7 @@ export class Game {
       this.conn?.send({ type: 'rangeShot', t, hit }),
     );
     this.scene.add(this.range.group);
+    this.iceCream = new IceCreamSeller(this.scene);
     this.rings = new RingToss(this.scene, this.renderer.domElement, uiEl, (m) =>
       this.conn?.send(m),
     );
@@ -1095,7 +1099,7 @@ export class Game {
       if (m.playerId !== this.me) return;
       const food = findFood(m.stall, m.item)?.item;
       this.foodPanel.close();
-      this.casino.food?.thank(m.stall, this.timer.getElapsed());
+      this.cookAt(m.stall)?.playEmote('cheer', this.timer.getElapsed());
       const atHome = m.stall === FRIDGE.id || m.stall === KITCHEN.id;
       if (m.stall === MART_STALL.id) this.shopOf('mart')?.thank(this.timer.getElapsed());
       if (!atHome) sound.play('register');
@@ -1704,6 +1708,11 @@ export class Game {
     return !!(status?.held || status?.food);
   }
 
+  /** Who serves at a food stall. */
+  private cookAt(stall: string): CharacterRig | undefined {
+    return stall === PIER_STALL.id ? this.iceCream.rig : this.casino.food?.cooks.get(stall);
+  }
+
   private stationShot(kind: 'cashier' | 'bar' | 'dealership'): CameraShot | null {
     const s = CASINO_FLOOR.stations.find((x) => x.kind === kind);
     if (!s) return null;
@@ -1830,6 +1839,7 @@ export class Game {
       this.homes.playing;
     this.turnWheel();
     this.rings.update(time, dt, this.player);
+    this.iceCream.update(time, this.player);
     this.gunFrame(inLobby && !driving && !knocked, dt);
     // GTA-style: walking always goes the way the camera points, so dragging while walking
     // steers you (the critter turns smoothly). The camera stays wherever you leave it.
@@ -2372,10 +2382,10 @@ export class Game {
         } else if (near.kind === 'food') {
           const stall = near.id.slice('food-'.length);
           this.foodPanel.show(stall, this.cash);
-          const cook = this.casino.food?.cooks.get(stall);
+          const cook = this.cookAt(stall);
           if (cook) {
-            this.casino.food?.greet(stall, this.timer.getElapsed());
-            const line = FOOD_STALLS.find((s) => s.id === stall)?.greeting;
+            cook.playEmote('wave', this.timer.getElapsed());
+            const line = [...FOOD_STALLS, PIER_STALL].find((s) => s.id === stall)?.greeting;
             if (line) showBubble(cook.root, { text: line });
           }
         } else if (near.kind === 'jobs') {

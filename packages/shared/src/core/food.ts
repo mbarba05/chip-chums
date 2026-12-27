@@ -123,10 +123,28 @@ export const FOOD_STALLS: FoodStall[] = [
   },
 ];
 
+/** The ice cream stall out on the pier: sold like the food court's (its place is in pier.ts). */
+export const PIER_STALL: FoodStall = {
+  id: 'pier',
+  name: 'PIER SCOOPS',
+  color: '#ff8fb1',
+  awning: '#fff1d6',
+  cook: { species: 'cat', fur: '#f5f0e6', outfit: '#8fe3c8' },
+  greeting: 'Quick, before it melts! Which one?',
+  menu: [
+    { id: 'pop', name: 'Rainbow Pop', price: 5, icon: '🌈', sober: 4 },
+    { id: 'strawberry', name: 'Strawberry Cone', price: 7, icon: '🍓', sober: 5 },
+    { id: 'mint', name: 'Mint Cone', price: 7, icon: '🌿', sober: 5 },
+    { id: 'choc', name: 'Choc-Vanilla Double', price: 11, icon: '🍫', sober: 9 },
+    { id: 'pileup', name: 'Triple Pile-Up', price: 16, icon: '🍦', sober: 16 },
+  ],
+};
+
 /** Anything you can be handed, wherever it's from: a stall, the mart, or your own kitchen. */
 export const findFood = (stall: string, item: string) => {
   const from: Array<Pick<FoodStall, 'id' | 'name' | 'menu'>> = [
     ...FOOD_STALLS,
+    PIER_STALL,
     MART_STALL,
     FRIDGE,
     KITCHEN,

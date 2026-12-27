@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { FOOD_STALLS, bitesOf } from './food';
+import { FOOD_STALLS, PIER_STALL, bitesOf } from './food';
 import { MART_SNACKS } from './mart';
 
-const everything = [...FOOD_STALLS.flatMap((s) => s.menu), ...MART_SNACKS];
+const everything = [...FOOD_STALLS.flatMap((s) => s.menu), ...PIER_STALL.menu, ...MART_SNACKS];
 
 describe('bites', () => {
   it('takes at least three bites to finish anything, and at most eight', () => {

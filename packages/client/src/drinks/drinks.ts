@@ -5,9 +5,10 @@
  * The server sends a status when anything changes; between updates, how drunk
  * someone is wears off locally with the same rule the server uses.
  */
-import { findFood, type DrinkStatus } from '@chip-chums/shared';
+import { PIER_STALL, findFood, type DrinkStatus } from '@chip-chums/shared';
 import { showBubble } from '../characters/bubble';
 import type { CharacterRig } from '../characters/character';
+import { buildHeldCone } from '../characters/coneHeld';
 import { buildGlass, type DrinkGlass } from '../characters/drinkGlass';
 import { buildHeldFood, type HeldFood } from '../characters/foodHeld';
 import { bitten, drinkStateAt, sipped } from './drinkLogic';
@@ -91,7 +92,10 @@ export class Drinks {
       entry.glass = null;
       const key = `${food.stall}:${food.item}`;
       if (!entry.food || entry.food.key !== key || entry.rig !== rig) {
-        entry.food = buildHeldFood(key, findFood(food.stall, food.item)?.item?.icon ?? '🍪');
+        entry.food =
+          food.stall === PIER_STALL.id
+            ? buildHeldCone(key, food.item)
+            : buildHeldFood(key, findFood(food.stall, food.item)?.item?.icon ?? '🍪');
         rig.hold(entry.food.group);
       }
       entry.food.setFill(food.fill);
