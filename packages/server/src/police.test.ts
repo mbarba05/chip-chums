@@ -8,6 +8,7 @@ import {
   STREET_CARS,
   THEFT_MIN_MS,
   carHull,
+  clearView,
   hitsObstacle,
   loseAfter,
   onRoad,
@@ -114,6 +115,31 @@ describe('the police', () => {
     // And they go away again.
     run(40);
     expect(patrols()).toHaveLength(0);
+  });
+
+  it('turn up well away from you and out of sight, one at a time', () => {
+    const c = joined();
+    const car = steal(c);
+    for (let i = 0; i < 3; i++) lot().police.crime(c.session, 'theft');
+    const go = tour(c, car, 16);
+    const known = new Set<string>();
+    let came = -Infinity;
+    run(60, undefined, () => {
+      const fresh = patrols().filter((p) => !known.has(p.id));
+      for (const p of fresh) {
+        known.add(p.id);
+        const d = Math.hypot(p.x - car.x, p.z - car.z);
+        expect(d).toBeGreaterThan(75);
+        // (Further than that they're not drawn; a roadblock goes up just inside it.)
+        if (d < 112) expect(clearView(p, car)).toBe(false);
+      }
+      if (fresh.length === 1) {
+        expect(time - came).toBeGreaterThan(1000);
+        came = time;
+      }
+      go();
+    });
+    expect(known.size).toBeGreaterThan(1);
   });
 
   it('never fine you more than you have', () => {
@@ -430,7 +456,15 @@ describe('the police', () => {
       const car = steal(c);
       for (let i = 0; i < crimes; i++) lot().police.crime(c.session, 'theft');
       const go = tour(c, car, 12);
-      run(60, () => c.received('spunOut').length > 0, go);
+      // (Someone's always pointing them the right way, so it's a chase the whole time.)
+      run(
+        60,
+        () => c.received('spunOut').length > 0,
+        () => {
+          go();
+          lot().police.know(c.session);
+        },
+      );
       return c.received('spunOut').some((m) => m.carId === car.id);
     };
     expect(rammed(1)).toBe(false);

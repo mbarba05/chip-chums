@@ -14,16 +14,20 @@ import {
 import { isWalkable } from './movement';
 
 describe('mailboxes', () => {
-  it('stands one by every house, between its door and the street, in reach of the sidewalk', () => {
+  it('stands one by every house, between its door and the street, a step up the path', () => {
     expect(MAILBOXES).toHaveLength(HOUSES.length);
     for (const h of HOUSES) {
       const box = mailboxFor(h.id)!;
-      // Nearer the gate than the door is, and a step or two from the gate.
-      const toGate = Math.hypot(box.x - h.gate.x, box.z - h.gate.z);
-      expect(toGate, h.id).toBeLessThan(MAILBOX_REACH - 0.3);
-      expect(toGate).toBeLessThan(Math.hypot(h.door.x - h.gate.x, h.door.z - h.gate.z));
-      // And you can stand at the gate to reach it.
-      expect(isWalkable(CASINO_FLOOR, h.gate.x, h.gate.z), h.id).toBe(true);
+      const deep = Math.hypot(h.door.x - h.gate.x, h.door.z - h.gate.z);
+      const step = {
+        x: h.gate.x + ((h.door.x - h.gate.x) / deep) * 1.3,
+        z: h.gate.z + ((h.door.z - h.gate.z) / deep) * 1.3,
+      };
+      expect(Math.hypot(box.x - step.x, box.z - step.z), h.id).toBeLessThan(MAILBOX_REACH - 0.3);
+      expect(isWalkable(CASINO_FLOOR, step.x, step.z), h.id).toBe(true);
+      // On the other side of the path from the garage, so it's never in the driveway.
+      const { door } = h.garage;
+      expect(Math.hypot(box.x - door.x, box.z - door.z), h.id).toBeGreaterThan(4);
     }
   });
 

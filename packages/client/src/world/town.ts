@@ -1088,28 +1088,21 @@ function addHouse(g: THREE.Group, house: House): void {
   }
   addMesh(h, new THREE.BoxGeometry(1.2, 0.2, 2.2), toon('#b9b4cc'), { x: front + 0.6, y: 0.1 });
   addMesh(h, new THREE.SphereGeometry(0.16, 10, 8), glow, { x: front + 0.15, y: 2.9, z: -1.1 });
-  // A path from the door to the sidewalk, and a mailbox by it.
+  // A path from the door to the sidewalk, and a mailbox by the porch (see mailboxOf).
   const pathLength = HOUSE_YARD;
   flat(h, pathLength, 1.4, noOutline(toon('#b9b4cc')), front + pathLength / 2, 0, 0.01);
   const post = toon(PALETTE.woodDark);
   addMesh(h, new THREE.BoxGeometry(0.12, 1.1, 0.12), post, {
-    x: front + pathLength - 0.6,
+    x: depth / 2 + 1.3,
     y: 0.55,
-    z: -Math.sign(gz) * 1.4,
+    z: -Math.sign(gz) * 2,
   });
   addMesh(h, new THREE.BoxGeometry(0.6, 0.4, 0.35), toon(house.roof), {
-    x: front + pathLength - 0.6,
+    x: depth / 2 + 1.3,
     y: 1.25,
-    z: -Math.sign(gz) * 1.4,
+    z: -Math.sign(gz) * 2,
   });
   addGarage(h, house, front, gz);
-  // A picket fence along the front of the yard, open at the path.
-  const white = toon('#f3f0ff');
-  const fenceX = front + pathLength - 0.2;
-  for (let pz = -width / 2 - 1; pz <= width / 2 + 1.01; pz += 0.7) {
-    if (Math.abs(pz) < 1 || Math.abs(pz - gz) < GARAGE_WIDTH / 2 + 0.2) continue;
-    addMesh(h, new THREE.BoxGeometry(0.1, 0.8, 0.1), white, { x: fenceX, y: 0.4, z: pz });
-  }
   // Bushes either side of the door.
   const leaf = finish(toon('#3fbf6e'), 'hidden');
   for (const bz of [-1.6, 1.6].filter((z) => !onGarageSide(z)))

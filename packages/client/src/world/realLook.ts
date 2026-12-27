@@ -1244,6 +1244,7 @@ export class RealLook {
         if (o instanceof THREE.Mesh && !o.layers.isEnabled(0)) unseen.push(o);
       });
       for (const o of unseen) o.removeFromParent();
+      parts.root.scale.setScalar(1); // (the matrix has how big it is)
       parts.root.applyMatrix4(car.matrix);
       all.add(parts.root);
     }

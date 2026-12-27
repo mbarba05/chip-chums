@@ -13,7 +13,6 @@ import {
   CEDAR_STREET,
   ELM_STREET,
   HOUSE_DEPTH,
-  HOUSE_YARD,
   HOUSES,
   MAPLE_STREET,
   OAK_STREET,
@@ -51,13 +50,14 @@ const STREET_NAMES: Record<string, string> = {
 
 /**
  * Where a house's mailbox stands, in the world. The house is drawn facing local +x, turned
- * by rotY − π/2; the box is 0.6 m short of the yard's front edge and 1.4 m to the side of
- * the path (see town.ts).
+ * by rotY − π/2; the box is by the porch, on the other side of the path from the garage, so
+ * the rest of the yard is open (see town.ts).
  */
 export function mailboxOf(house: House): Mailbox {
-  const lx = HOUSE_DEPTH / 2 + 0.02 + HOUSE_YARD - 0.6;
-  const lz = 1.4;
   const a = house.rotY - Math.PI / 2;
+  const lx = HOUSE_DEPTH / 2 + 1.3;
+  const { door } = house.garage;
+  const lz = -2 * Math.sign((door.x - house.x) * Math.sin(a) + (door.z - house.z) * Math.cos(a));
   return {
     houseId: house.id,
     address: `${house.id.replace('house-', '')} ${STREET_NAMES[house.street] ?? house.street}`,

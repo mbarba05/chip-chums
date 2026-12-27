@@ -1,16 +1,14 @@
 /**
  * What the realistic look adds to the houses and shop fronts: window frames with rooms behind
- * the glass, panelled doors, porches, gutters, corner boards and fences.
+ * the glass, panelled doors, porches, gutters, and corner boards.
  *
  * Every house is the same kit (one for a garage on the left, one on the right), so they're
  * drawn as instances, each in its own colors.
  */
 import {
-  GARAGE_WIDTH,
   HOUSES,
   HOUSE_DEPTH,
   HOUSE_WIDTH,
-  HOUSE_YARD,
   SHOP_INTERIORS,
   STOREFRONTS,
   STOREFRONT_Z,
@@ -208,25 +206,6 @@ function houseKit(g: 1 | -1): Kit {
       .translate(FRONT + reach / 2 + 0.08, 3.6, 0),
   );
   put(kit, 'stone', box(0.4, 0.1, 2.0, FRONT + 1.35, 0.05, 0));
-
-  // The fence: rails, and pickets between (and points on top of) the ones already there.
-  const fence = FRONT + HOUSE_YARD - 0.2;
-  const gap = (z: number) => Math.abs(z) < 1 || Math.abs(z - g * 2.6) < GARAGE_WIDTH / 2 + 0.2;
-  const first = -SIDE - 1;
-  const spots = Array.from({ length: 32 }, (_, i) => first + i * 0.35).filter(
-    (z) => z <= SIDE + 1.01,
-  );
-  for (const [i, z] of spots.entries()) {
-    if (gap(z)) continue;
-    if (i % 2) put(kit, 'trim', box(0.06, 0.8, 0.1, fence, 0.4, z));
-    put(
-      kit,
-      'trim',
-      new THREE.ConeGeometry(0.075, 0.12, 4).rotateY(Math.PI / 4).translate(fence, 0.86, z),
-    );
-    if (spots[i + 1] !== undefined && !gap(spots[i + 1]!))
-      for (const y of [0.25, 0.62]) put(kit, 'trim', box(0.05, 0.08, 0.36, fence, y, z + 0.175));
-  }
   return kit;
 }
 

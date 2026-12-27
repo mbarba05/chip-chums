@@ -4,7 +4,7 @@
  * hidden (by layer) while the shell shows. Trucks keep their boxy shape, in
  * glossy paint.
  */
-import { CAR_MODELS, RIMS, type CarModelId, type RimId } from '@chip-chums/shared';
+import { CAR_DESIGNS, RIMS, type CarModelId, type RimId } from '@chip-chums/shared';
 import * as THREE from 'three';
 import {
   mergeGeometries,
@@ -165,7 +165,7 @@ interface Shell {
 
 function buildShell(modelId: CarModelId, color: string, lights: CarParts['lights']): Shell {
   const s = shared();
-  const { length: L, height } = CAR_MODELS[modelId];
+  const { length: L, height } = CAR_DESIGNS[modelId];
   const low = modelId === 'roadster';
   const pickup = modelId === 'pickup';
   const bubble = modelId === 'bubble';

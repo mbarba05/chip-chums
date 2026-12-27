@@ -51,6 +51,7 @@ import {
   TRACK_IDS,
   surfaceAt,
 } from './speedway';
+import { GRASS_PACE, onGrass } from './grass';
 
 import type { AircraftId } from './aircraft';
 import type { CarMods } from './carMods';
@@ -80,7 +81,14 @@ export interface CarModel {
   blurb: string;
 }
 
-export const CAR_MODELS: Record<CarModelId, CarModel> = {
+/**
+ * How big cars are, against the size they're drawn up at (CAR_DESIGNS): small enough to turn
+ * round in a street, and to get by one another in it.
+ */
+export const CAR_SCALE = 0.85;
+
+/** Every car at the size it's drawn up at. Only what draws one needs these. */
+export const CAR_DESIGNS: Record<CarModelId, CarModel> = {
   bubble: {
     id: 'bubble',
     name: 'Bubble',
@@ -168,8 +176,16 @@ export const CAR_MODELS: Record<CarModelId, CarModel> = {
   },
 };
 
+/** Every car, at the size it is on the street. */
+export const CAR_MODELS = Object.fromEntries(
+  Object.entries(CAR_DESIGNS).map(([id, m]) => [
+    id,
+    { ...m, length: m.length * CAR_SCALE, height: m.height * CAR_SCALE },
+  ]),
+) as Record<CarModelId, CarModel>;
+
 /** Half a car's width: how close its middle may come to a curb. */
-export const CAR_HALF_WIDTH = 1.05;
+export const CAR_HALF_WIDTH = 1.05 * CAR_SCALE;
 /** Shift gives a little more top speed. */
 export { BOOST };
 /** Reverse is slower than forward. */
@@ -179,7 +195,8 @@ export const CAR_REACH = 3.2;
 
 /**
  * Where cars may drive: Main Street and the side streets, sidewalks and all, and the beach
- * (it's a cartoon town). Lamp posts and benches are solid, though.
+ * (it's a cartoon town). Lamp posts and benches are solid, though. The grass beside the
+ * streets as well: see grass.ts.
  */
 export const DRIVE_AREAS: Rect[] = [
   { minX: MAIN_WEST, maxX: MAIN_EAST, minZ: STREET.minZ, maxZ: STREET.maxZ },
@@ -259,12 +276,15 @@ export function carHull(pose: { x: number; z: number; rotY: number }, length: nu
 const inside = (r: Rect, x: number, z: number, inset: number) =>
   x >= r.minX + inset && x <= r.maxX - inset && z >= r.minZ + inset && z <= r.maxZ - inset;
 
-/** On the road: every part of the car is over somewhere cars may drive. */
+const paved = (x: number, z: number) => DRIVE_AREAS.some((r) => inside(r, x, z, 0));
+
+/** On the road, or the grass beside it: every part of the car is over somewhere cars may drive. */
 export function onRoad(pose: { x: number; z: number; rotY: number }, length: number): boolean {
-  return carHull(pose, length).every((c) =>
-    // A hull circle may straddle two areas (at the corner of Maple Lane).
-    DRIVE_AREAS.some((r) => inside(r, c.x, c.z, c.r * 0.9)),
-  );
+  return carHull(pose, length).every((c) => {
+    const r = c.r * 0.9;
+    // (A hull circle may straddle two areas, at the corner of Maple Lane.)
+    return DRIVE_AREAS.some((a) => inside(a, c.x, c.z, r)) || onGrass(c.x, c.z, r);
+  });
 }
 
 const overlaps = (a: Circle[], b: Circle[]) =>
@@ -298,8 +318,9 @@ export function stepCar(
   dt: number,
   others: Circle[][] = [],
 ): CarStep {
-  // Grass (and, a little, dirt) at the speedway holds a car back.
-  const top = model.maxSpeed * (input.boost ? BOOST : 1) * SURFACE_PACE[surfaceAt(pose.x, pose.z)];
+  // Grass holds a car back (and at the speedway, a little, dirt).
+  const pace = paved(pose.x, pose.z) ? SURFACE_PACE[surfaceAt(pose.x, pose.z)] : GRASS_PACE;
+  const top = model.maxSpeed * (input.boost ? BOOST : 1) * pace;
   let speed = pose.speed;
   const throttle = Math.max(-1, Math.min(1, input.throttle));
   if (input.handbrake) speed -= Math.sign(speed) * Math.min(Math.abs(speed), HANDBRAKE * dt);

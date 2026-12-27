@@ -141,7 +141,7 @@ describe('running into a moving car', () => {
   });
 
   it('eases you apart side by side, without costing you speed', () => {
-    const rub = bumpCars({ ...at, speed: 20 }, L, [{ ...ahead(0, 1.8), speed: 20, length: L }])!;
+    const rub = bumpCars({ ...at, speed: 20 }, L, [{ ...ahead(0, 1.6), speed: 20, length: L }])!;
     expect(rub).toMatchObject({ speed: 20, force: 0, spun: [] });
     // Pushed right, away from the one on the left.
     const p = trackPoint(TRACKS.oval, 5, -0.1);

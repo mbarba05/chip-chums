@@ -36,7 +36,7 @@ import {
   type DrinkId,
   PROTOCOL_VERSION,
   type Avatar,
-  clampToBounds,
+  keepToGround,
   levelOf,
   tryMove,
   type Circle,
@@ -563,7 +563,7 @@ export class GameServer {
       (session.modSpeed ? MOD_SPEED : 1);
     const maxDistance = speed * elapsed + SERVER_CONFIG.moveTolerance;
     const area = this.homesFor(lobby).areaOf(session);
-    const target = clampToBounds(area, message.x, message.z, session.level);
+    const target = keepToGround(area, message.x, message.z, session.level);
     const distance = Math.hypot(target.x - session.x, target.z - session.z);
     // The same rule the client walks by: walls, obstacles on this floor, stair railings.
     const next = tryMove(area, session, target.x, target.z);

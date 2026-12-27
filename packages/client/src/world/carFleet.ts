@@ -8,7 +8,9 @@
  * flashes its lights.
  */
 import {
+  CAR_DESIGNS,
   CAR_MODELS,
+  CAR_SCALE,
   GLOWS,
   RIMS,
   carHull,
@@ -259,11 +261,12 @@ interface Entry {
 
 /** Build one car, pointing along +z (rotY 0), its wheels on the ground. */
 export function buildCarMesh(modelId: CarModelId, color: string, mods: CarMods = {}): CarParts {
-  const model = CAR_MODELS[modelId];
+  const model = CAR_DESIGNS[modelId];
   const L = model.length;
   const W = 2;
   const root = new THREE.Group();
   root.name = `car-${modelId}`;
+  root.scale.setScalar(CAR_SCALE);
   const paint = toon(color);
   const trim = toon('#2a1838');
   const glass = noOutline(toon('#9fe3ff'));
@@ -630,7 +633,7 @@ export class CarFleet {
         : null;
     if (label && !e.parts.tag) {
       e.parts.tag = ownerTag(label);
-      e.parts.tag.position.y = CAR_MODELS[snap.model].height + 0.9;
+      e.parts.tag.position.y = CAR_DESIGNS[snap.model].height + 0.9;
       e.parts.root.add(e.parts.tag);
     }
   }
@@ -666,7 +669,7 @@ export class CarFleet {
 
   private dentWork(e: Entry): DentWork {
     const { parts } = e;
-    return (e.dents ??= new DentWork(parts.root, CAR_MODELS[e.snap.model].length, () => {
+    return (e.dents ??= new DentWork(parts.root, CAR_DESIGNS[e.snap.model].length, () => {
       const leave = new Set<THREE.Object3D>(parts.wheels);
       const driver = parts.root.getObjectByName('at-the-wheel');
       if (driver) leave.add(driver);
@@ -786,7 +789,7 @@ export class CarFleet {
       y: at.y,
       z: at.z,
       rotY: parts.root.rotation.y,
-      scale: parts.seatScale,
+      scale: parts.seatScale * CAR_SCALE,
       wheel: wheelFor(parts),
     };
   }
@@ -916,7 +919,7 @@ export class CarFleet {
         (e.speed > 4 && e.braking > BRAKING.from && e.braking < BRAKING.to));
     if (sliding) {
       if (time > e.puffAt + 0.6) this.onSkid(root.position);
-      const back = -CAR_MODELS[e.snap.model].length * 0.32;
+      const back = -CAR_DESIGNS[e.snap.model].length * 0.32;
       const wheels = [0.9, -0.9].map((x) => root.localToWorld(new THREE.Vector3(x, 0.02, back)));
       const across = new THREE.Vector3(Math.cos(root.rotation.y), 0, -Math.sin(root.rotation.y));
       this.marks.slide(id, wheels, across, time);
@@ -928,7 +931,7 @@ export class CarFleet {
       this.marks.stop(id);
       if (isSmoking(e.snap.dents) && time >= e.puffAt) {
         e.puffAt = time + 0.3;
-        const hood = CAR_MODELS[e.snap.model].length * 0.34;
+        const hood = CAR_DESIGNS[e.snap.model].length * 0.34;
         this.onWisp(root.localToWorld(new THREE.Vector3(0, 1.05, hood)), true);
       }
     }
@@ -957,13 +960,14 @@ export class CarFleet {
         e.cargo.visible = root.visible;
         e.cargo.position.copy(root.position);
         e.cargo.quaternion.copy(root.quaternion);
+        e.cargo.scale.copy(root.scale);
       }
       // Spin the wheels by how far it rolled (backwards in reverse).
       const p = root.position;
       const dx = p.x - e.last.x;
       const dz = p.z - e.last.z;
       const forward = dx * Math.sin(root.rotation.y) + dz * Math.cos(root.rotation.y);
-      e.rolled += forward / 0.42;
+      e.rolled += forward / (0.42 * CAR_SCALE);
       // (A jump, like being sent home, isn't speed.)
       if (dt > 0) {
         const ease = Math.min(1, dt * 10);
@@ -981,7 +985,7 @@ export class CarFleet {
         e.parts.tag.visible = id !== this.untagged;
         // Up out of the way of a driver whose head sticks out of the top.
         const { seat } = e.parts;
-        const roof = CAR_MODELS[e.snap.model].height + 0.9;
+        const roof = CAR_DESIGNS[e.snap.model].height + 0.9;
         const height = e.cargo ? Math.max(roof, crateSpot(e.snap.model).y + 2) : roof;
         const open = seat && e.parts.seatScale === 1 && e.snap.driver;
         e.parts.tag.position.y = open ? Math.max(height, seat.y + HEADROOM) : height;

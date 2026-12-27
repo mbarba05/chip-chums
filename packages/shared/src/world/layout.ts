@@ -1456,6 +1456,12 @@ export const forSale = (house: House): boolean => house.parked !== 'garage';
 
 /** Chip Park, off the east end of Main Street: lawns, a fountain, a pond and benches. */
 export const PARK: Rect = { minX: 56, maxX: 96, minZ: STOREFRONT_Z + 2, maxZ: 78 };
+/** The trees on the grass between the speedway's fence and Freight Road. */
+export const VERGE_TREES = Array.from({ length: 13 }, (_, i) => ({
+  x: SPEEDWAY.maxX + 6 + (i % 2) * 5,
+  z: 92 + i * 10.6,
+}));
+
 /** The park's gate from Main Street's sidewalk; hedges line the rest of its front. */
 export const PARK_GATE: Rect = { minX: 72, maxX: 80, minZ: STREET.maxZ - 1, maxZ: PARK.minZ + 1 };
 export const FOUNTAIN: Circle = { x: 76, z: 52, r: 2.8 };

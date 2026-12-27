@@ -2,7 +2,7 @@
  * For smuggling cheese (see the shared missions.ts): the crate, on its own or strapped to a
  * car, and the boat that's waiting for it, with Slick's cousin aboard.
  */
-import { CAR_MODELS, type CarModelId } from '@chip-chums/shared';
+import { CAR_DESIGNS, type CarModelId } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { buildCharacter, type CharacterRig } from '../characters/character';
 import { finish } from '../style/finish';
@@ -63,7 +63,7 @@ export function buildCrate(): THREE.Group {
 
 /** Where on a car the crate rides: the roof, a pickup's bed, or an open car's trunk. */
 export function crateSpot(model: CarModelId): { y: number; z: number } {
-  const { length, height } = CAR_MODELS[model];
+  const { length, height } = CAR_DESIGNS[model];
   if (model === 'pickup') return { y: 1.17, z: -length * 0.27 };
   if (model === 'roadster') return { y: 0.97, z: -length * 0.34 };
   return { y: height + 0.02, z: -length * 0.04 };
