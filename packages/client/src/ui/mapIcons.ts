@@ -116,6 +116,54 @@ const BADGES: Record<string, { color: string; draw: Picture }> = {
       }
     },
   },
+  // The beach: a sunshade in the sand.
+  '🏖️': {
+    color: '#d9a03a',
+    draw(c) {
+      c.rotate(0.35);
+      c.beginPath();
+      c.arc(0, -1, 9, Math.PI, 0);
+      c.fill();
+      box(c, -0.9, -2, 1.8, 11, 0.9);
+      c.fill();
+      c.rotate(-0.35);
+      box(c, -10, 8, 20, 2.4, 1.2);
+      c.fill();
+    },
+  },
+  // The pier's big wheel.
+  '🎡': {
+    color: '#d9668a',
+    draw(c) {
+      c.lineWidth = 1.8;
+      disc(c, 0, -1.5, 7.5);
+      c.stroke();
+      line(c, -5.5, 10, 0, -1.5, 5.5, 10);
+      c.stroke();
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        disc(c, Math.sin(a) * 7.5, -1.5 + Math.cos(a) * 7.5, 2);
+        c.fill();
+      }
+    },
+  },
+  // Chip Freight: containers, stacked.
+  '📦': {
+    color: '#8a6a48',
+    draw(c, cut) {
+      for (const [x, y] of [
+        [-9.6, 1],
+        [0.6, 1],
+        [-4.5, -6.6],
+      ] as const) {
+        c.fillStyle = '#ffffff';
+        box(c, x, y, 9, 6.6, 0.8);
+        c.fill();
+        c.fillStyle = cut;
+        for (const k of [2.4, 4.4, 6.4]) c.fillRect(x + k - 0.4, y + 1.2, 0.8, 4.2);
+      }
+    },
+  },
   // The airfield, and anyone flying: a plane from above.
   '✈️': {
     color: '#2f7fc4',

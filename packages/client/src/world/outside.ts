@@ -11,7 +11,6 @@
  */
 import { buildShopInterior, type ShopModel } from './shopInterior';
 import {
-  MAPLE_LANE,
   DEALERSHIP,
   MOD_SHOP,
   SHOP_DEPTH,
@@ -21,6 +20,10 @@ import {
   STOREFRONTS,
   STOREFRONT_WIDTH,
   STOREFRONT_Z,
+  LANE_ROAD,
+  MAIN_EAST,
+  MAIN_JUNCTIONS,
+  MAIN_WEST,
   TOWN_EDGE,
   ROOF_COOLERS,
   shopHeight,
@@ -43,6 +46,7 @@ import { buildChipDowns, type ChipDownsScene } from './chipDowns';
 import { buildSpeedway, type SpeedwayScene } from './speedway';
 import { PARK_BOARD, buildTown } from './town';
 import { buildValetLot } from './valetLot';
+import { GRASS_ENDS, buildOutskirts, type Outskirts } from './outskirts';
 import { buildStreetThings, type SignalLights } from './streetThings';
 import { UPPER_WALL_HEIGHT } from './upstairs';
 import { finish, plant } from '../style/finish';
@@ -104,6 +108,8 @@ export interface OutsideScene {
   downs: ChipDownsScene;
   /** The town's traffic lights. */
   signals: SignalLights;
+  /** The beach and the freight yard. */
+  outskirts: Outskirts;
   /** The sky over it all, and the city on the horizon. */
   heavens: Heavens;
   /** How brightly the street lamps burn, 0 (day) to 1, and the searchlights with them. */
@@ -190,6 +196,7 @@ export function buildOutside(
     speedway,
     downs,
     signals: street.userData.signals as SignalLights,
+    outskirts: street.userData.outskirts as Outskirts,
     heavens,
     lampsLit(on) {
       lampGlow().halo.opacity = on * haloStrength;
@@ -709,11 +716,20 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
     m.castShadow = false;
     return m;
   };
-  const LONG = TOWN_EDGE * 2 + 20;
+  const LONG = MAIN_EAST - MAIN_WEST;
+  const middle = (MAIN_WEST + MAIN_EAST) / 2;
 
   // Grass under everything, then sidewalks and the road on top.
   // (And out past the woods, further than anyone can see from the air.)
-  flat(2400, 2400, noOutline(finish(toon('#22382c'), 'grass')), 0, 180, -0.12);
+  // The land ends at the beach (outskirts.ts has the sand, and the sea).
+  flat(
+    1200 - GRASS_ENDS,
+    2400,
+    noOutline(finish(toon('#22382c'), 'grass')),
+    (1200 + GRASS_ENDS) / 2,
+    180,
+    -0.12,
+  );
   const tiles = (repeat: [number, number]) =>
     canvasTexture(
       64,
@@ -732,7 +748,7 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
     LONG,
     nearDepth,
     noOutline(finish(toon('#ffffff', { map: tiles([LONG / 2, nearDepth / 2]) }), 'sidewalk')),
-    0,
+    middle,
     front + nearDepth / 2,
     0.004,
   );
@@ -741,7 +757,7 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
     LONG,
     farDepth,
     noOutline(finish(toon('#ffffff', { map: tiles([LONG / 2, farDepth / 2]) }), 'sidewalk')),
-    0,
+    middle,
     ROAD.maxZ + farDepth / 2,
     0.004,
   );
@@ -765,7 +781,7 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
     LONG,
     roadDepth,
     noOutline(finish(toon('#ffffff', { map: asphalt }), 'road')),
-    0,
+    middle,
     (ROAD.minZ + ROAD.maxZ) / 2,
     0.002,
   );
@@ -788,21 +804,20 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
   const driveLeft = VALET_DRIVE.x - VALET_DRIVE.rx - 0.3;
   const driveRight = VALET_DRIVE.x + VALET_DRIVE.rx + 0.3;
   for (const [a, b] of [
-    [-LONG / 2, driveLeft],
-    [driveRight, LONG / 2],
+    [MAIN_WEST, driveLeft],
+    [driveRight, MAIN_EAST],
   ] as const)
     addMesh(g, new THREE.BoxGeometry(b - a, 0.08, 0.3), curb, {
       x: (a + b) / 2,
       y: 0.04,
       z: ROAD.minZ,
     }).castShadow = false;
-  // The far curb stops where Maple Lane turns off.
-  const laneLeft = MAPLE_LANE.x - MAPLE_LANE.roadWidth / 2;
-  const laneRight = MAPLE_LANE.x + MAPLE_LANE.roadWidth / 2;
-  for (const [a, b] of [
-    [-LONG / 2, laneLeft],
-    [laneRight, LONG / 2],
-  ] as const)
+  // The far curb stops where the side streets turn off.
+  const turnings = [...MAIN_JUNCTIONS].sort((a, b) => a - b);
+  for (const [a, b] of [MAIN_WEST - LANE_ROAD / 2, ...turnings].map(
+    (x, i) =>
+      [x + LANE_ROAD / 2, (turnings[i] ?? MAIN_EAST + LANE_ROAD / 2) - LANE_ROAD / 2] as const,
+  ))
     addMesh(g, new THREE.BoxGeometry(b - a, 0.08, 0.3), curb, {
       x: (a + b) / 2,
       y: 0.04,
@@ -823,7 +838,11 @@ function buildStreet(front: number, doorX: number, layout: AreaLayout): THREE.Gr
   g.add(town.root);
   // The camera stays out of the shut shops too: they're solid.
   g.userData.houses = [...town.blockers, ...(g.userData.solidShops as THREE.Object3D[])];
-  addRoadblocks(g);
+  const outskirts = buildOutskirts();
+  g.add(outskirts.root);
+  g.userData.outskirts = outskirts;
+  (g.userData.houses as THREE.Object3D[]).push(...outskirts.blockers);
+  addMainStreetEnd(g);
   addHedgesAndTrees(g, front, layout);
   return g;
 }
@@ -1017,8 +1036,8 @@ function addShops(g: THREE.Group, frontZ: number): ShopModel[] {
   return open;
 }
 
-/** Striped barriers at both ends of Main Street: more of the town opens later. */
-function addRoadblocks(g: THREE.Group): void {
+/** Striped barriers across the east end of Main Street, with arrows round the corner. */
+function addMainStreetEnd(g: THREE.Group): void {
   const stripes = canvasTexture(128, 32, (c, w, h) => {
     for (let s = 0; s < 6; s++) {
       c.fillStyle = s % 2 ? '#ffffff' : '#ff7a2a';
@@ -1033,23 +1052,21 @@ function addRoadblocks(g: THREE.Group): void {
   const board = toon('#ffffff', { map: stripes });
   const leg = toon('#2a1838');
   const sign = canvasTexture(512, 192, (c, w, h) => {
-    c.beginPath();
-    c.roundRect(6, 6, w - 12, h - 12, 20);
-    c.fillStyle = '#ff7a2a';
-    c.fill();
-    c.lineWidth = 8;
-    c.strokeStyle = PALETTE.ink;
-    c.stroke();
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.fillStyle = PALETTE.ink;
-    c.font = `900 62px ${FONT}`;
-    c.fillText('ROAD CLOSED', w / 2, h * 0.38);
-    c.font = `900 36px ${FONT}`;
-    c.fillText('more town coming soon!', w / 2, h * 0.72);
+    c.fillStyle = '#ffd84d';
+    c.fillRect(0, 0, w, h);
+    // Chevrons pointing left (coming along the street), to Freight Road.
+    c.strokeStyle = '#1d1b22';
+    c.lineWidth = 34;
+    for (let x = 80; x < w; x += 118) {
+      c.beginPath();
+      c.moveTo(x + 54, -10);
+      c.lineTo(x - 40, h / 2);
+      c.lineTo(x + 54, h + 10);
+      c.stroke();
+    }
   });
-  for (const side of [-1, 1]) {
-    const x = side * (TOWN_EDGE + 0.9);
+  {
+    const x = MAIN_EAST + 0.4;
     for (let z = STREET.minZ; z <= STREET.maxZ + 0.1; z += 3.4) {
       const b = new THREE.Group();
       b.position.set(x, 0, z + 1.7);
@@ -1063,12 +1080,12 @@ function addRoadblocks(g: THREE.Group): void {
       new THREE.PlaneGeometry(4, 1.5),
       noOutline(toon('#ffffff', { map: sign })),
       {
-        x: x + side * 0.05,
+        x: x - 0.15,
         y: 2.4,
         z: (ROAD.minZ + ROAD.maxZ) / 2,
       },
     );
-    plate.rotation.y = -side * (Math.PI / 2);
+    plate.rotation.y = -Math.PI / 2;
     addMesh(g, new THREE.CylinderGeometry(0.08, 0.08, 1.6, 8), leg, {
       x,
       y: 0.8,

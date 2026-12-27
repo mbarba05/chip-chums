@@ -1,4 +1,3 @@
-import { SPEEDWAY } from './speedway';
 import { describe, expect, it } from 'vitest';
 import {
   CASINO_FLOOR,
@@ -9,7 +8,7 @@ import {
   POND,
   ROAD,
   STOREFRONT_Z,
-  TOWN_EDGE,
+  MAIN_EAST,
   extentOfLevel,
   SEAT_REACH,
   clampToBounds,
@@ -344,7 +343,7 @@ describe('the town', () => {
     for (const house of HOUSES) expect(isWalkable(area, house.x, house.z)).toBe(false);
     expect(isWalkable(area, FOUNTAIN.x, FOUNTAIN.z)).toBe(false);
     expect(isWalkable(area, POND.x, POND.z)).toBe(false);
-    expect(isWalkable(area, TOWN_EDGE + 2, 26)).toBe(false);
+    expect(isWalkable(area, MAIN_EAST + 2, 26)).toBe(false);
     // The park's hedge: only the gate leads in from the sidewalk.
     expect(isWalkable(area, 60, PARK.minZ - 1)).toBe(false);
   });
@@ -352,8 +351,8 @@ describe('the town', () => {
   it('leaves the town out of what NPCs path over, so their grid stays small', () => {
     const venue = extentOfLevel(area, 0);
     expect(venue.maxX - venue.minX).toBeLessThan(90);
-    // The town reaches out to the far fence of the speedway.
-    expect(extentOfLevel(area, 0, true).maxX).toBe(SPEEDWAY.maxX);
+    // The town reaches out to the far side of Freight Road.
+    expect(extentOfLevel(area, 0, true).maxX).toBe(MAIN_EAST);
   });
 
   it('puts the salon and clothing store doors on the far sidewalk, within reach', () => {

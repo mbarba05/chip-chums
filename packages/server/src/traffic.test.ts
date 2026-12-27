@@ -128,7 +128,8 @@ describe('traffic', { timeout: 30_000 }, () => {
     let most = 0;
     run(40, undefined, () => (most = Math.max(most, traffic().length)));
     expect(most).toBeGreaterThan(1);
-    expect(most).toBeLessThanOrEqual(5);
+    // (Up to four near you, and one or two more on their way off.)
+    expect(most).toBeLessThanOrEqual(7);
     stand(1000, 1000);
     run(2);
     expect(traffic()).toHaveLength(0);

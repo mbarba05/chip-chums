@@ -1821,6 +1821,7 @@ export class Game {
     this.casino.setViewLevel(this.onRoof ? 0 : this.player.level);
     this.casino.outside?.downs.update(this.clock.now(), dt, focus);
     this.casino.outside?.signals.update(this.clock.now());
+    this.casino.outside?.outskirts.update(this.clock.now());
     this.casino.outside?.update(time, dt, this.camera.position, [
       focus,
       ...this.remotes.positions(),

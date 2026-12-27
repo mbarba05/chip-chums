@@ -42,7 +42,8 @@ import {
   STOREFRONT_Z,
   STOREFRONTS,
   TOWN_BENCHES,
-  TOWN_EDGE,
+  MAIN_EAST,
+  MAIN_WEST,
   localPoint,
   storefrontAt,
   streetPoint,
@@ -63,7 +64,8 @@ type Line = [Point, Point];
 /** Main Street's sidewalks run along these lines; the casino's crosswalk joins them. */
 const MAIN_NORTH = (ROAD.maxZ + STOREFRONT_Z) / 2;
 const MAIN_SOUTH = ROAD.minZ - 2;
-const WALK_EDGE = TOWN_EDGE - 4;
+const WALK_WEST = MAIN_WEST + 4;
+const WALK_EAST = MAIN_EAST - 4;
 
 /** How far round the fountain its path runs. */
 const FOUNTAIN_RING = FOUNTAIN.r + 2.7;
@@ -74,12 +76,12 @@ const WALK_OFFSET = LANE_ROAD / 2 + LANE_SIDEWALK / 2;
 function sidewalkLines(): Line[] {
   const lines: Line[] = [
     [
-      { x: -WALK_EDGE, z: MAIN_NORTH },
-      { x: WALK_EDGE, z: MAIN_NORTH },
+      { x: WALK_WEST, z: MAIN_NORTH },
+      { x: WALK_EAST, z: MAIN_NORTH },
     ],
     [
-      { x: -WALK_EDGE, z: MAIN_SOUTH },
-      { x: WALK_EDGE, z: MAIN_SOUTH },
+      { x: WALK_WEST, z: MAIN_SOUTH },
+      { x: WALK_EAST, z: MAIN_SOUTH },
     ],
     // The crosswalk from the casino's doors.
     [
@@ -140,9 +142,9 @@ function sidewalkLines(): Line[] {
       { x, z: ash.at - WALK_OFFSET },
       { x, z: ash.at + WALK_OFFSET },
     ]);
-  // And Sunset Boulevard, at the tops of Spruce and Juniper Lanes and by Airport Road.
+  // And Sunset Boulevard, at the tops of Spruce and Juniper Lanes by Airport Road and at King Street.
   const sunset = sideOf('sunset');
-  for (const id of ['spruce', 'juniper', 'airport'])
+  for (const id of ['spruce', 'juniper', 'airport', 'king'])
     lines.push([
       { x: sideOf(id).at, z: sunset.at - WALK_OFFSET },
       { x: sideOf(id).at, z: sunset.at + WALK_OFFSET },
@@ -695,16 +697,23 @@ const POSTS: Circle[] = [
   ...CURB_THINGS.map((c) => ({ x: c.x, z: c.z, r: c.room })),
   ...TOWN_BENCHES.flatMap((b) => b.solid),
 ];
-function clearOfPosts(p: Point): void {
+/**
+ * Moves `p` sideways (along their right hand, `right`) out of any post it's in: always to the
+ * side of it that `path` goes by, so nobody stepping aside flips from one side to the other.
+ */
+function clearOfPosts(p: Point, path: Point, right: Point): void {
   for (const o of POSTS) {
     const dx = p.x - o.x;
     const dz = p.z - o.z;
     const r = o.r + 0.02;
     if (Math.abs(dx) >= r || Math.abs(dz) >= r) continue;
-    const d = Math.hypot(dx, dz);
-    if (d >= r || d < 1e-6) continue;
-    p.x = o.x + (dx / d) * r;
-    p.z = o.z + (dz / d) * r;
+    if (Math.hypot(dx, dz) >= r) continue;
+    const across = dx * right.x + dz * right.z;
+    const along = dx * right.z - dz * right.x;
+    const side = (path.x - o.x) * right.x + (path.z - o.z) * right.z < 0 ? -1 : 1;
+    const by = side * Math.sqrt(r * r - along * along) - across;
+    p.x += right.x * by;
+    p.z += right.z * by;
   }
 }
 
@@ -745,6 +754,6 @@ export function pedestrianPose(p: Pedestrian, seconds: number): PedestrianPose {
   const w = Math.max(-PATH_ROOM, Math.min(PATH_ROOM, walking)) * free;
   const s = Math.max(-WINDOW_ROOM, Math.min(WINDOW_ROOM, standing)) * still;
   const to = { x: x + rx * w + stillX * s, z: z + rz * w + stillZ * s };
-  if (activity === 'walk') clearOfPosts(to);
+  if (activity === 'walk') clearOfPosts(to, at, { x: rx, z: rz });
   return { ...to, rotY, activity, speed };
 }

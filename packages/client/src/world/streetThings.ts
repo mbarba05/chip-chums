@@ -196,26 +196,28 @@ function addWires(p: Pieces): void {
   }
 }
 
-function addPalms(g: THREE.Group): void {
+/** A tall palm, like the ones along the streets. */
+export function addPalm(g: THREE.Object3D, x: number, z: number): void {
   const leaf = finish(toon('#3fbf6e'), 'hidden');
   const bark = finish(toon('#7a5a3a'), 'hidden');
-  for (const { kind, x, z } of CURB_THINGS) {
-    if (kind !== 'palm') continue;
-    plant(
-      addMesh(g, new THREE.CylinderGeometry(0.13, 0.2, 11, 8), bark, { x, y: 5.5, z }),
-      'streetPalm',
-      5.5,
-    );
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const frond = addMesh(g, new THREE.ConeGeometry(0.3, 2, 4), leaf, {
-        x: x + Math.sin(a) * 0.85,
-        y: 10.95,
-        z: z + Math.cos(a) * 0.85,
-      });
-      frond.rotation.set(Math.cos(a) * 1.95, 0, -Math.sin(a) * 1.95);
-    }
+  plant(
+    addMesh(g, new THREE.CylinderGeometry(0.13, 0.2, 11, 8), bark, { x, y: 5.5, z }),
+    'streetPalm',
+    5.5,
+  );
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const frond = addMesh(g, new THREE.ConeGeometry(0.3, 2, 4), leaf, {
+      x: x + Math.sin(a) * 0.85,
+      y: 10.95,
+      z: z + Math.cos(a) * 0.85,
+    });
+    frond.rotation.set(Math.cos(a) * 1.95, 0, -Math.sin(a) * 1.95);
   }
+}
+
+function addPalms(g: THREE.Group): void {
+  for (const { kind, x, z } of CURB_THINGS) if (kind === 'palm') addPalm(g, x, z);
 }
 
 /** Traffic lights: the posts and arms stand still, the lamps change. */

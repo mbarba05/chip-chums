@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ASH_STREET,
   PAINTBALL_LOT,
-  WEST_END,
   CASINO_FLOOR,
   HOUSES,
   HOUSE_DEPTH,
@@ -11,6 +9,7 @@ import {
   SIDE_STREET_AREAS,
   LANE_ROAD,
   MAIL_TRUCK_SPOT,
+  PAINT_FIELD,
   POST_OFFICE,
   POST_OFFICE_BAY,
   POST_OFFICE_YARD,
@@ -100,17 +99,13 @@ describe('the neighborhoods', () => {
         DRIVE_AREAS.some((r) => x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ),
       ).toBe(true);
     }
-    // Oak Street's west end and the corner of Birch Lane are closed off; its east
-    // end runs through the gate into the speedway, which has a fence round it.
-    expect(isWalkable(CASINO_FLOOR, WEST_END - 3, 110)).toBe(false);
+    // Oak Street's east end runs through the gate into the speedway, which has a fence round it.
     expect(isWalkable(CASINO_FLOOR, 50, 110)).toBe(true);
     expect(isWalkable(CASINO_FLOOR, 50, 170)).toBe(false); // outside the fence, past the stands
     expect(isWalkable(CASINO_FLOOR, 50, 140)).toBe(true); // along the front of the stands
     expect(isWalkable(CASINO_FLOOR, 270, 120)).toBe(false); // past the fence out east
     expect(isWalkable(CASINO_FLOOR, -6, 196)).toBe(false); // between the yards off Birch
-    expect(isWalkable(CASINO_FLOOR, ASH_STREET.to + 4, ASH_STREET.at)).toBe(false); // Ash's east end
-    expect(isWalkable(CASINO_FLOOR, WEST_END - 3, 170)).toBe(false); // Elm's west end is fenced
-    expect(isWalkable(CASINO_FLOOR, -190, 83)).toBe(false); // the netting between deck and field
+    expect(isWalkable(CASINO_FLOOR, -190, PAINT_FIELD.maxZ + 1)).toBe(false); // the netting between deck and field
     expect(isWalkable(CASINO_FLOOR, 6, 92)).toBe(false); // inside the post office
   });
 

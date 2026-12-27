@@ -1,4 +1,5 @@
 import {
+  PAINT_DECK,
   PAINT_DESK,
   PAINT_FEE,
   PAINT_FIELD,
@@ -229,9 +230,9 @@ describe('paintball', () => {
     const a = player('Ann');
     expect(fighters().has(a.session.id)).toBe(true);
     // Out through the gap in the netting onto the deck.
-    Object.assign(a.session, { x: -199, z: 84.2, level: 0 });
+    Object.assign(a.session, { x: -199, z: PAINT_DECK.minZ + 0.2, level: 0 });
     time += 200;
-    a.send({ type: 'move', x: -199, z: 84.6, rotY: 0, seq: 1 });
+    a.send({ type: 'move', x: -199, z: PAINT_DECK.minZ + 0.6, rotY: 0, seq: 1 });
     expect(a.last('paintMatch')!.match).toBeNull();
   });
 

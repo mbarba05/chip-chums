@@ -12,7 +12,6 @@ import {
   AIRFIELD,
   DEALERSHIP,
   HANGAR,
-  TOWERS,
   MOD_SHOP,
   SHOWROOM,
   POST_OFFICE,
@@ -24,7 +23,14 @@ import {
   SHOP_INTERIORS,
   SPEEDWAY,
   VALET_LOT,
-  WEST_END,
+  MAIN_EAST,
+  MAIN_WEST,
+  BEACH,
+  BIG_WHEEL,
+  DOWNTOWN,
+  FREIGHT_YARD,
+  PIER,
+  PIER_HEAD,
   PAINTBALL_LOT,
   RANGE_LOT,
   CASINO_FLOOR,
@@ -32,14 +38,13 @@ import {
   PARK,
   SIDE_STREETS,
   STREET,
-  TOWN_EDGE,
   roomOf,
   streetArea,
   type Rect,
 } from '@chip-chums/shared';
 
 /** The world area the map covers (x and z, in meters): the whole town, with a margin. */
-export const MAP_BOUNDS = { minX: WEST_END - 14, maxX: 270, minZ: -78, maxZ: 470 };
+export const MAP_BOUNDS = { minX: PIER_HEAD.minX - 16, maxX: 340, minZ: -78, maxZ: 470 };
 /** Picture pixels per meter. */
 export const MAP_SCALE = 5;
 
@@ -101,14 +106,6 @@ export function onRim(
 const within = (r: Rect, p: Point) =>
   p.x >= r.minX && p.x <= r.maxX && p.z >= r.minZ && p.z <= r.maxZ;
 
-/** Among the towers. */
-const DOWNTOWN: Rect = {
-  minX: Math.min(...TOWERS.map((t) => t.minX)) - 2,
-  maxX: Math.max(...TOWERS.map((t) => t.maxX)) + 2,
-  minZ: Math.min(...TOWERS.map((t) => t.minZ)),
-  maxZ: Math.max(...TOWERS.map((t) => t.maxZ)),
-};
-
 /** Where you are, in a word or two: the place, or else the street (null out in between). */
 export function placeName(p: Point): string | null {
   const shop = SHOP_INTERIORS.find((s) => within(s.room, p));
@@ -125,7 +122,11 @@ export function placeName(p: Point): string | null {
     [VALET_LOT, 'Valet lot'],
     [{ ...AIRFIELD, minZ: HANGAR.minZ }, 'Chip Field'],
     [DOWNTOWN, 'Downtown'],
-    [{ ...STREET, minX: -TOWN_EDGE, maxX: TOWN_EDGE }, 'Main Street'],
+    [FREIGHT_YARD, 'Chip Freight'],
+    [BEACH, 'Chip Beach'],
+    [PIER, 'The pier'],
+    [PIER_HEAD, 'The pier'],
+    [{ ...STREET, minX: MAIN_WEST, maxX: MAIN_EAST }, 'Main Street'],
   ];
   const place = places.find(([r]) => within(r, p));
   if (place) return place[1];
@@ -178,6 +179,14 @@ export const LANDMARKS: Landmark[] = [
     name: 'Downtown',
     x: (DOWNTOWN.minX + DOWNTOWN.maxX) / 2,
     z: (DOWNTOWN.minZ + DOWNTOWN.maxZ) / 2,
+  },
+  { icon: '🏖️', name: 'Chip Beach', x: (BEACH.minX + BEACH.maxX) / 2, z: 215 },
+  { icon: '🎡', name: 'The Pier', x: BIG_WHEEL.x, z: BIG_WHEEL.z },
+  {
+    icon: '📦',
+    name: 'Chip Freight',
+    x: (FREIGHT_YARD.minX + FREIGHT_YARD.maxX) / 2,
+    z: (FREIGHT_YARD.minZ + FREIGHT_YARD.maxZ) / 2,
   },
   { icon: '🌳', name: 'Chip Park', x: FOUNTAIN.x, z: FOUNTAIN.z },
   {

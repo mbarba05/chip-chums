@@ -5,7 +5,8 @@ import {
   ROAD,
   SIDE_STREET_AREAS,
   TOWERS,
-  TOWN_EDGE,
+  MAIN_EAST,
+  MAIN_WEST,
   routeTo,
   wayLength,
 } from '@chip-chums/shared';
@@ -13,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 import { LANDMARKS, type Point } from './mapLogic';
 
 const onStreet = (p: Point) =>
-  (p.z > ROAD.minZ && p.z < ROAD.maxZ && Math.abs(p.x) <= TOWN_EDGE) ||
+  (p.z > ROAD.minZ && p.z < ROAD.maxZ && p.x >= MAIN_WEST && p.x <= MAIN_EAST) ||
   SIDE_STREET_AREAS.some(
     (r) => p.x >= r.minX - 1 && p.x <= r.maxX + 1 && p.z >= r.minZ - 1 && p.z <= r.maxZ + 1,
   );

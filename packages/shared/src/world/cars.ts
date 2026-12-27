@@ -27,7 +27,14 @@ import {
   SIGNAL_POSTS,
   CURB_THINGS,
   TOWN_BENCHES,
-  TOWN_EDGE,
+  MAIN_EAST,
+  MAIN_WEST,
+  BEACH,
+  BEACH_PALMS,
+  FREIGHT_AISLES,
+  FREIGHT_GATES,
+  LIFEGUARDS,
+  SUNSHADES,
   VALET_LOT,
   type Circle,
   type Rect,
@@ -171,11 +178,11 @@ export const REVERSE = 0.4;
 export const CAR_REACH = 3.2;
 
 /**
- * Where cars may drive: Main Street and the side streets, sidewalks and all
+ * Where cars may drive: Main Street and the side streets, sidewalks and all, and the beach
  * (it's a cartoon town). Lamp posts and benches are solid, though.
  */
 export const DRIVE_AREAS: Rect[] = [
-  { minX: -TOWN_EDGE, maxX: TOWN_EDGE, minZ: STREET.minZ, maxZ: STREET.maxZ },
+  { minX: MAIN_WEST, maxX: MAIN_EAST, minZ: STREET.minZ, maxZ: STREET.maxZ },
   ...SIDE_STREET_AREAS,
   VALET_LOT,
   MOD_SHOP_BAY,
@@ -187,6 +194,9 @@ export const DRIVE_AREAS: Rect[] = [
   POST_OFFICE_MOUTH,
   AIRFIELD_WAY,
   AIRFIELD,
+  BEACH,
+  ...FREIGHT_AISLES,
+  ...FREIGHT_GATES,
 ];
 
 /** Things a car can't drive through: it crashes into them instead. */
@@ -197,6 +207,9 @@ export const CAR_OBSTACLES: Circle[] = [
   ...TRACK_IDS.flatMap((t) => TRACKS[t].bales),
   ...BOARD_POSTS,
   ...BANK_BOULDERS,
+  ...BEACH_PALMS,
+  ...SUNSHADES,
+  ...LIFEGUARDS,
   ...TOWN_BENCHES.flatMap((b) => b.obstacles).filter((o) =>
     DRIVE_AREAS.some((r) => o.x >= r.minX && o.x <= r.maxX && o.z >= r.minZ && o.z <= r.maxZ),
   ),
