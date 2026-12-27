@@ -1,6 +1,9 @@
 import {
   BANK,
   BANK_VAULT,
+  CHEESE_LEAST,
+  CRATE_CALL_MS,
+  CRATE_LOAD_MS,
   CAR_DROP,
   FINE_PER_STAR,
   MISSIONS,
@@ -11,6 +14,7 @@ import {
   VAULT_CALL_MS,
   VAULT_CRACK_MS,
   VAULT_OPEN_MS,
+  cheeseBruise,
   pedestrianPose,
   pedestrians,
   type MissionId,
@@ -171,6 +175,123 @@ describe('a quiet word', () => {
     toSlick(a);
     pass(100);
     expect(over(a)).toMatchObject({ won: true, pay: MISSIONS.lesson.pay });
+  });
+});
+
+describe('hot cheese', () => {
+  /** In a stolen car, wherever. */
+  const drive = (c: FakeClient, at: { x: number; z: number }) => {
+    const car = [...lot().cars.values()].find((o) => o.kind === 'street' && !o.driver)!;
+    Object.assign(car, { hotwiredBy: c.session.id, driver: c.session.id });
+    c.session.carId = car.id;
+    move(c, car, at);
+    return car;
+  };
+  const move = (c: FakeClient, car: object, at: { x: number; z: number }) => {
+    Object.assign(car, { x: at.x, z: at.z, rotY: Math.PI / 2 });
+    put(c, at);
+  };
+  const load = (c: FakeClient) => {
+    start(c, 'smuggle');
+    const car = drive(c, doing(c)!.at!);
+    pass(100);
+    pass(700);
+    pass(CRATE_LOAD_MS + 100);
+    return car;
+  };
+  const crash = (c: FakeClient, hard: number) => {
+    time += 1000;
+    c.send({ type: 'carCrash', side: 'front', hard });
+  };
+
+  it('needs a car, stopped by the crate for a bit', () => {
+    start(a, 'smuggle');
+    const { at } = doing(a)!;
+    put(a, at!);
+    pass(5000);
+    pass(5000);
+    expect(doing(a)?.step).toBe('load');
+    const car = drive(a, at!);
+    pass(100);
+    pass(700);
+    expect(doing(a)?.loadAt).toBeGreaterThan(time);
+    // Moving again starts it over.
+    move(a, car, { x: at!.x + 1, z: at!.z });
+    pass(CRATE_LOAD_MS);
+    expect(doing(a)?.step).toBe('load');
+    pass(700);
+    pass(CRATE_LOAD_MS);
+    expect(doing(a)?.step).toBe('run');
+    expect(a.last('carUpdate')?.car).toMatchObject({ id: car.id, cargo: true });
+  });
+
+  it('brings three stars, and pays at the boat with the police still after you', () => {
+    const had = cash(a);
+    const car = load(a);
+    expect(stars(a)).toBe(0);
+    pass(CRATE_CALL_MS + 100);
+    expect(stars(a)).toBe(3);
+    const { at } = doing(a)!;
+    move(a, car, at!);
+    pass(100);
+    expect(over(a)).toMatchObject({ mission: 'smuggle', won: true, pay: MISSIONS.smuggle.pay });
+    expect(cash(a)).toBe(had + MISSIONS.smuggle.pay);
+    expect(stars(a)).toBe(3);
+    expect(car.cargo).toBeUndefined();
+  });
+
+  it('is worth less for every knock, but never nothing', () => {
+    const car = load(a);
+    crash(a, 1);
+    pass(100);
+    expect(doing(a)?.worth).toBe(MISSIONS.smuggle.pay - cheeseBruise(1));
+    crash(a, 0);
+    pass(100);
+    expect(doing(a)?.worth).toBe(MISSIONS.smuggle.pay - cheeseBruise(1) - cheeseBruise(0));
+    // (Even once the car can't look any worse.)
+    for (let i = 0; i < 12; i++) crash(a, 1);
+    move(a, car, doing(a)!.at!);
+    pass(100);
+    expect(over(a)).toMatchObject({ won: true, pay: CHEESE_LEAST });
+  });
+
+  it('stays on the car if you get out, and is lost with it', () => {
+    const car = load(a);
+    a.session.carId = null;
+    car.driver = null;
+    pass(100);
+    expect(doing(a)).toMatchObject({ step: 'return' });
+    a.session.carId = car.id;
+    car.driver = a.session.id;
+    pass(100);
+    expect(doing(a)?.step).toBe('run');
+    a.session.carId = null;
+    car.driver = null;
+    lot().remove(car);
+    pass(100);
+    expect(over(a)).toMatchObject({ won: false, why: 'You lost the crate' });
+  });
+
+  it('comes off the car when you’re busted, give up, or miss the boat', () => {
+    const car = load(a);
+    pass(doing(a)!.endsAt! - time + 100);
+    expect(over(a)).toMatchObject({ won: false, why: 'The boat’s sailed' });
+    expect(car.cargo).toBeUndefined();
+    lot().police.clear(a.session.id);
+    a.session.carId = null;
+    toSlick(a);
+    const again = load(a);
+    a.send({ type: 'quitMission' });
+    expect(again.cargo).toBeUndefined();
+    // (No getting out of it by giving up.)
+    expect(stars(a)).toBe(3);
+    lot().police.clear(a.session.id);
+    a.session.carId = null;
+    toSlick(a);
+    const last = load(a);
+    (lot() as unknown as { arrest(s: unknown, fine: number): void }).arrest(a.session, 0);
+    expect(over(a)).toMatchObject({ won: false, why: 'You were busted' });
+    expect(last.cargo).toBeUndefined();
   });
 });
 

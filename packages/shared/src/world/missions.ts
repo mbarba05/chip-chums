@@ -1,7 +1,7 @@
 /**
  * Missions: shady work for Slick, a raccoon who hangs about at the quiet end of Oak Street.
- * Steal a car to order, run parcels against the clock, teach somebody a lesson, or crack the
- * vault at the Acorn Bank and get away with it. One at a time, and not while you're on a shift
+ * Steal a car to order, run parcels against the clock, teach somebody a lesson, smuggle cheese
+ * across town to a boat, or crack the vault at the Acorn Bank and get away with it. One at a time, and not while you're on a shift
  * at a proper job. Get busted (or flattened) and you've blown it. The server keeps track of it
  * all (its missions.ts); your side shows you where to go.
  */
@@ -11,6 +11,7 @@ import {
   BANK,
   BANK_VAULT,
   DEALERSHIP,
+  FREIGHT_AISLES,
   OAK_STREET,
   PARK_GATE,
   POST_OFFICE,
@@ -19,7 +20,7 @@ import {
   VALET_LOT,
 } from './layout';
 
-export const MISSION_IDS = ['wheels', 'parcels', 'lesson', 'bank'] as const;
+export const MISSION_IDS = ['wheels', 'parcels', 'lesson', 'smuggle', 'bank'] as const;
 export type MissionId = (typeof MISSION_IDS)[number];
 
 export interface MissionInfo {
@@ -61,6 +62,15 @@ export const MISSIONS: Record<MissionId, MissionInfo> = {
     pay: 200,
     payLine: '200 cash',
     restMs: 5 * 60_000,
+  },
+  smuggle: {
+    name: 'Hot Cheese',
+    emoji: '🧀',
+    blurb:
+      'A crate of untaxed cheese, at Chip Freight. Get it to my cousin’s boat before it sails. Every bump bruises it.',
+    pay: 700,
+    payLine: 'Up to 700 cash, less for every bump',
+    restMs: 8 * 60_000,
   },
   bank: {
     name: 'The Acorn Job',
@@ -106,6 +116,31 @@ export const PARCEL_HEAD_START = 30_000;
 /** Somebody talks after this many: the police come looking. */
 export const PARCEL_TIP_OFF = 2;
 
+/** The crate's in one of these places, beside the stacks at Chip Freight. */
+export const CRATE_SPOTS: Array<{ x: number; z: number }> = [0, 1, 2, 3].flatMap((i) =>
+  [5, 6, 7].map((row) => ({
+    x: (FREIGHT_AISLES[i]!.maxX + FREIGHT_AISLES[i + 1]!.minX) / 2,
+    z: (FREIGHT_AISLES[row]!.minZ + FREIGHT_AISLES[row]!.maxZ) / 2,
+  })),
+);
+/** Stopped this near it (m), it's on your roof after this long (ms). */
+export const CRATE_REACH = 5;
+export const CRATE_LOAD_MS = 2500;
+/** The night watchman's on the phone this long after that (ms). */
+export const CRATE_CALL_MS = 9000;
+/** Where the boat might be waiting: on the sand, this near (m), at any speed you like. */
+export const BOAT_REACH = 6;
+export const BOAT_SPOTS = [
+  { x: -337, z: 36 },
+  { x: -337, z: 214 },
+  { x: -337, z: 294 },
+] as const;
+/** The boat waits this much longer than a brisk drive takes (ms). */
+export const BOAT_WAITS_MS = 15_000;
+/** What a knock takes off the cheese (`hard` 0 to 1), and what it's worth at the very worst. */
+export const cheeseBruise = (hard: number): number => Math.round((30 + 70 * hard) / 5) * 5;
+export const CHEESE_LEAST = 250;
+
 /** Cracking the vault: no quicker than this, and no longer (ms). */
 export const VAULT_CRACK_MS = { min: 3000, max: 50_000 };
 /** The teller's on the phone to the police this long after it opens (ms): be gone by then. */
@@ -126,6 +161,10 @@ export type MissionStep =
   | 'drop'
   /** Find who it is, and flatten them. */
   | 'find'
+  /** Bring a car to the crate; get it to the boat; get back in the car that it's on. */
+  | 'load'
+  | 'run'
+  | 'return'
   /** To the vault; crack it; fill the bags. */
   | 'vault'
   | 'crack'
@@ -148,6 +187,10 @@ export interface MissionView {
   /** The server's clock when time's up. */
   endsAt?: number;
   bags?: number;
+  /** The server's clock when the crate will be on. */
+  loadAt?: number;
+  /** What the cheese is still worth. */
+  worth?: number;
   /** The server's clock when the police will hear about it. */
   callAt?: number;
 }

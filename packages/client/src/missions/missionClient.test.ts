@@ -8,6 +8,12 @@ describe('the mission card', () => {
     expect(objective({ id: 'bank', step: 'back', bags: 3 }, 0)[1]).toMatch('900');
   });
 
+  it('lets you take the cheese to the boat with the police after you', () => {
+    const m = { id: 'smuggle', step: 'run', worth: 640 } as const;
+    expect(objective(m, 3)[0]).toMatch(/boat/);
+    expect(objective(m, 3)[1]).toMatch('640');
+  });
+
   it('says when who you’re after has gone indoors', () => {
     const m = { id: 'lesson', step: 'find', townie: { id: 'townie-1', name: 'Pip' } } as const;
     expect(objective(m, 0, true)[0]).toMatch('Pip');

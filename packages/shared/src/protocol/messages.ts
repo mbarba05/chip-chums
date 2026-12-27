@@ -607,6 +607,8 @@ export interface CarSnapshot extends CarMods {
   breakIn: boolean;
   /** How bashed about it is (not there: not at all). */
   dents?: CarDents;
+  /** There's a crate of cheese strapped to it. */
+  cargo?: boolean;
 }
 
 export interface PlayerSnapshot {

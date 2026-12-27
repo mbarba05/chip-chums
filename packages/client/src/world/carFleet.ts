@@ -28,6 +28,7 @@ import * as THREE from 'three';
 import { setOnGround } from '../cars/onGround';
 import { showBubble } from '../characters/bubble';
 import { buildCharacter, type CharacterLook } from '../characters/character';
+import { buildCargo, crateSpot } from './cheese';
 import { DentWork } from './dentWork';
 import { SkidMarks } from './skidMarks';
 import { dressCar, type CarDress } from './realCars';
@@ -252,6 +253,8 @@ interface Entry {
   /** Its dents, once it's had any, and which it's showing. */
   dents: DentWork | null;
   dentKey: string;
+  /** The crate on it (kept apart from the car, which gets dented and dressed up). */
+  cargo: THREE.Group | null;
 }
 
 /** Build one car, pointing along +z (rotY 0), its wheels on the ground. */
@@ -597,6 +600,7 @@ export class CarFleet {
         puffAt: 0,
         dents: null,
         dentKey: '',
+        cargo: null,
       };
       this.cars.set(snap.id, e);
       this.group.add(parts.root);
@@ -614,6 +618,11 @@ export class CarFleet {
     if (snap.kind === 'traffic' && snap.driver !== snap.id)
       e.parts.root.getObjectByName('at-the-wheel')?.removeFromParent();
     this.bash(e);
+    if (snap.cargo && !e.cargo) this.group.add((e.cargo = buildCargo(snap.model)));
+    else if (!snap.cargo && e.cargo) {
+      this.group.remove(e.cargo);
+      e.cargo = null;
+    }
     // Owned cars wear their owner's name.
     const label =
       (snap.kind === 'owned' || snap.kind === 'work') && snap.ownerName
@@ -702,6 +711,7 @@ export class CarFleet {
     this.marks.stop(id);
     e.dress?.dispose();
     this.group.remove(e.parts.root);
+    if (e.cargo) this.group.remove(e.cargo);
     this.cars.delete(id);
     if (this.mine?.id === id) this.mine = null;
   }
@@ -943,6 +953,11 @@ export class CarFleet {
           setOnGround(root, s.x, s.z, s.rotY, dt);
         }
       }
+      if (e.cargo) {
+        e.cargo.visible = root.visible;
+        e.cargo.position.copy(root.position);
+        e.cargo.quaternion.copy(root.quaternion);
+      }
       // Spin the wheels by how far it rolled (backwards in reverse).
       const p = root.position;
       const dx = p.x - e.last.x;
@@ -966,7 +981,8 @@ export class CarFleet {
         e.parts.tag.visible = id !== this.untagged;
         // Up out of the way of a driver whose head sticks out of the top.
         const { seat } = e.parts;
-        const height = CAR_MODELS[e.snap.model].height + 0.9;
+        const roof = CAR_MODELS[e.snap.model].height + 0.9;
+        const height = e.cargo ? Math.max(roof, crateSpot(e.snap.model).y + 2) : roof;
         const open = seat && e.parts.seatScale === 1 && e.snap.driver;
         e.parts.tag.position.y = open ? Math.max(height, seat.y + HEADROOM) : height;
       }
