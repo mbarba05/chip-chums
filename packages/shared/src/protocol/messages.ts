@@ -16,6 +16,7 @@ import {
 import { GUN_IDS, type GunId } from '../world/weapons';
 import { CAR_SIDES, type CarDents } from '../world/dents';
 import type { MoveItem } from '../world/moving';
+import type { RingRoundView } from '../world/pier';
 import type { BodyStats, BodyView, GymStation } from '../world/body';
 import { z } from 'zod';
 import {
@@ -310,6 +311,15 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('getProfile') }),
   /** Sit on a bar stool or lounge couch ('stand' gets up). */
   z.object({ type: z.literal('perch'), seatId: z.string().max(32) }),
+  /** Get on the big wheel ('stand' gets off), and play the ring toss beside it. */
+  z.object({ type: z.literal('rideWheel') }),
+  z.object({ type: z.literal('ringStart') }),
+  z.object({
+    type: z.literal('ringThrow'),
+    aim: z.number().min(-1).max(1),
+    power: z.number().min(0).max(1),
+  }),
+  z.object({ type: z.literal('ringDone') }),
   /** Buy a drink at the bar (paid in cash). */
   z.object({ type: z.literal('buyDrink'), drink: z.enum(DRINK_IDS) }),
   /** Take a sip of the drink in your hand. */
@@ -698,6 +708,8 @@ export interface PlayerStats {
   body?: BodyStats;
   /** Chip Cups won at the speedway (missing: none). */
   cupsWon?: number;
+  /** Giant plushes won at the ring toss (missing: none). */
+  plushWon?: number;
   /** Best time-trial laps (missing: none). */
   trials?: TrialBests;
   /** Guns bought at Chip Range (missing: none). */
@@ -913,6 +925,19 @@ export type ServerMessage =
   | { type: 'raceRecords'; track: TrackId; records: Array<{ name: string; ms: number }> }
   /** How many Chip Cups you've won (each is a trophy for your home). */
   | { type: 'cupsWon'; won: number }
+  | { type: 'plushWon'; won: number }
+  /** The round at the pier's ring toss (null: nobody's playing), and each ring thrown. */
+  | { type: 'ringRound'; round: RingRoundView | null }
+  | { type: 'ringThrown'; playerId: string; aim: number; power: number; hit: number | null }
+  /** How your round went. */
+  | {
+      type: 'ringResult';
+      score: number;
+      hits: number;
+      prize: number;
+      plush: boolean;
+      best: number;
+    }
   /** Your best time-trial laps, when you join and as you beat them. */
   | { type: 'trialBests'; bests: TrialBests }
   /** You're in a time trial (with bronze, silver and gold to beat), or it's over (track null). */

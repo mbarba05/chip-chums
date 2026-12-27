@@ -343,8 +343,12 @@ export class HomeKeeper {
         const have = home.owned[m.item] ?? 0;
         if (m.op === 'buy') {
           if (have >= MAX_OF_ONE) return no(`${MAX_OF_ONE} of those is plenty`);
-          if (won && have >= (account.stats.cupsWon ?? 0))
-            return no(`Win ${have ? 'another' : 'a'} Chip Cup at the speedway to get one`);
+          if (won && have >= (account.stats[won] ?? 0))
+            return no(
+              won === 'cupsWon'
+                ? `Win ${have ? 'another' : 'a'} Chip Cup at the speedway to get one`
+                : `Win ${have ? 'another' : 'one'} at the ring toss, on the pier`,
+            );
           if (account.cash < price) return no(`${name} costs ${price} cash`, 'insufficient_chips');
           account.cash -= price;
           this.host.log(session, -price);

@@ -5,7 +5,6 @@
 import {
   BEACH,
   BEACH_PALMS,
-  BIG_WHEEL,
   CONTAINER,
   CONTAINERS,
   FREIGHT_GATES,
@@ -24,7 +23,10 @@ import * as THREE from 'three';
 import { finish, plant } from '../style/finish';
 import { seeded } from '../style/kit';
 import { mergeStatic } from '../style/merge';
-import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
+import { PALETTE, addMesh, noOutline, toon } from '../style/toon';
+import { BigWheel } from './bigWheel';
+import { addRingStall } from './ringStall';
+import { board } from './signBoard';
 import { addPalm } from './streetThings';
 
 /** Where the land stops being grass and is sand instead: the ground's cut off here. */
@@ -251,140 +253,24 @@ function addPier(g: THREE.Group): void {
       noOutline(new THREE.MeshBasicMaterial({ map: sign })),
       { x: at + s * 0.17, y: 6, z: mid },
     ).rotation.y = (s * Math.PI) / 2;
-  // Stalls either side of the wheel.
-  for (const [z, awning, text] of [
-    [PIER_HEAD.minZ + 2.4, '#e8414b', 'ICE CREAM'],
-    [PIER_HEAD.maxZ - 2.4, '#4b8bff', 'RING TOSS'],
-  ] as const) {
-    const side = z < mid ? 1 : -1;
-    const x = PIER_HEAD.maxX - 5;
-    addMesh(g, new THREE.BoxGeometry(4.4, 2.6, 2), toon('#fff1d6'), { x, y: 1.3, z });
-    addMesh(g, new THREE.BoxGeometry(3.4, 1.1, 0.1), toon('#3a2850'), {
-      x,
-      y: 1.75,
-      z: z + side * 1.01,
-    });
-    const top = addMesh(g, new THREE.BoxGeometry(4.8, 0.12, 1.5), toon(awning), {
-      x,
-      y: 2.75,
-      z: z + side * 1.4,
-    });
-    top.rotation.x = side * 0.3;
-    addMesh(
-      g,
-      new THREE.PlaneGeometry(4, 0.8),
-      noOutline(new THREE.MeshBasicMaterial({ map: board(text, awning, 512, 102) })),
-      { x, y: 3.35, z: z + side * 0.95 },
-    ).rotation.y = side > 0 ? 0 : Math.PI;
-  }
-}
-
-/** Words on a painted board with a gold edge. */
-function board(text: string, color: string, w: number, h: number): THREE.CanvasTexture {
-  return canvasTexture(w, h, (c) => {
-    c.fillStyle = color;
-    c.fillRect(0, 0, w, h);
-    c.strokeStyle = PALETTE.gold;
-    c.lineWidth = h * 0.07;
-    c.strokeRect(h * 0.06, h * 0.06, w - h * 0.12, h * 0.88);
-    c.font = `900 ${h * 0.56}px ${FONT}`;
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.fillStyle = PALETTE.cream;
-    c.fillText(text, w / 2, h * 0.53, w * 0.9);
+  // Ice cream, across from the ring toss (see ringToss.ts).
+  const x = PIER_HEAD.maxX - 5;
+  const z = PIER_HEAD.minZ + 2.4;
+  addMesh(g, new THREE.BoxGeometry(4.4, 2.6, 2), toon('#fff1d6'), { x, y: 1.3, z });
+  addMesh(g, new THREE.BoxGeometry(3.4, 1.1, 0.1), toon('#3a2850'), { x, y: 1.75, z: z + 1.01 });
+  const top = addMesh(g, new THREE.BoxGeometry(4.8, 0.12, 1.5), toon('#e8414b'), {
+    x,
+    y: 2.75,
+    z: z + 1.4,
   });
-}
-
-/** The big wheel, face on to the beach, with its cabins always hanging level. */
-class BigWheel {
-  readonly root = new THREE.Group();
-  private readonly turning = new THREE.Group();
-  private readonly cabins: THREE.InstancedMesh[] = [];
-  private readonly count = 12;
-  private readonly m = new THREE.Matrix4();
-
-  constructor() {
-    const { x, z, r } = BIG_WHEEL;
-    const hub = r + 1.7;
-    this.root.position.set(x, 0, z);
-    const white = toon('#f3f0ff');
-    const stand = new THREE.Group();
-    // Two pairs of legs up to the hub, in line with what's solid at its foot.
-    for (const sx of [-1.5, 1.5])
-      for (const sz of [-4, 4]) {
-        const leg = addMesh(
-          stand,
-          new THREE.CylinderGeometry(0.16, 0.24, Math.hypot(hub, sz), 8),
-          white,
-          { x: sx, y: hub / 2, z: sz / 2 },
-        );
-        leg.rotation.x = -Math.atan2(sz, hub);
-      }
-    const axle = addMesh(stand, new THREE.CylinderGeometry(0.4, 0.4, 3.6, 12), toon('#e8414b'), {
-      y: hub,
-    });
-    axle.rotation.z = Math.PI / 2;
-    addMesh(stand, new THREE.BoxGeometry(4.2, 0.5, 8.6), toon('#4b6fd0'), { y: 0.25 });
-    mergeStatic(stand);
-    this.root.add(stand);
-
-    this.turning.position.y = hub;
-    const lamp = noOutline(new THREE.MeshBasicMaterial({ color: '#ffe27a' }));
-    for (const sx of [-0.9, 0.9]) {
-      const rim = addMesh(this.turning, new THREE.TorusGeometry(r, 0.11, 6, 48), white, { x: sx });
-      rim.rotation.y = Math.PI / 2;
-      for (let i = 0; i < this.count; i++) {
-        const a = (i / this.count) * Math.PI * 2;
-        const spoke = addMesh(this.turning, new THREE.BoxGeometry(0.1, r, 0.1), white, {
-          x: sx,
-          y: (Math.cos(a) * r) / 2,
-          z: (Math.sin(a) * r) / 2,
-        });
-        spoke.rotation.x = a;
-        for (const k of [0, 1 / 3, 2 / 3]) {
-          const b = a + (k / this.count) * Math.PI * 2;
-          addMesh(this.turning, new THREE.SphereGeometry(0.15, 6, 4), lamp, {
-            x: sx * 1.12,
-            y: Math.cos(b) * r,
-            z: Math.sin(b) * r,
-          }).castShadow = false;
-        }
-      }
-    }
-    mergeStatic(this.turning);
-    this.root.add(this.turning);
-
-    for (const [geometry, painted] of [
-      [new THREE.BoxGeometry(1.3, 0.8, 1.7).translate(0, -1.5, 0), true],
-      [new THREE.ConeGeometry(1.25, 0.6, 8).translate(0, -0.15, 0), true],
-      [new THREE.BoxGeometry(0.08, 1.1, 1.5).translate(0, -0.75, 0), false],
-    ] as const) {
-      const mesh = new THREE.InstancedMesh(geometry, toon('#ffffff'), this.count);
-      mesh.castShadow = true;
-      // (They move about inside it: always drawn if the wheel is.)
-      mesh.frustumCulled = false;
-      if (painted)
-        for (let i = 0; i < this.count; i++)
-          mesh.setColorAt(i, new THREE.Color(SHADES[i % SHADES.length]!));
-      this.cabins.push(mesh);
-      this.root.add(mesh);
-    }
-    this.root.traverse((o) => (o.userData.dynamic = true));
-    this.update(0);
-  }
-
-  update(now: number): void {
-    // Once round every minute and a half.
-    const turn = ((now % 90_000) / 90_000) * Math.PI * 2;
-    this.turning.rotation.x = turn;
-    const { r } = BIG_WHEEL;
-    for (let i = 0; i < this.count; i++) {
-      const a = (i / this.count) * Math.PI * 2 + turn;
-      this.m.makeTranslation(0, r + 1.7 + Math.cos(a) * r, Math.sin(a) * r);
-      for (const c of this.cabins) c.setMatrixAt(i, this.m);
-    }
-    for (const c of this.cabins) c.instanceMatrix.needsUpdate = true;
-  }
+  top.rotation.x = 0.3;
+  addMesh(
+    g,
+    new THREE.PlaneGeometry(4, 0.8),
+    noOutline(new THREE.MeshBasicMaterial({ map: board('ICE CREAM', '#e8414b', 512, 102) })),
+    { x, y: 3.35, z: z + 0.95 },
+  );
+  addRingStall(g);
 }
 
 // ------------------------------------------------------------------ the freight yard

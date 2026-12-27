@@ -47,6 +47,8 @@ export interface InteractionPoint {
     | 'mail'
     | 'move'
     | 'range'
+    | 'ride'
+    | 'rings'
     | 'guns'
     | 'paint'
     | 'gym'

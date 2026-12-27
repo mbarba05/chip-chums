@@ -39,6 +39,14 @@ import {
   HOMES_FROM,
   RANGE_AMMO,
   RANGE_FEE,
+  RINGS,
+  RING_FEE,
+  RING_SPOT,
+  CABIN_BENCH,
+  WHEEL_FARE,
+  WHEEL_GATE,
+  onWheel,
+  wheelSeat,
   RANGE_LANES,
   RANGE_ROUND_MS,
   SLAP_COOLDOWN_MS,
@@ -85,6 +93,7 @@ import { Gunplay } from './player/gunplay';
 import { GunPanel } from './ui/gunPanel';
 import { MissionClient } from './missions/missionClient';
 import { RangeClient } from './world/rangeClient';
+import { RingToss } from './world/ringToss';
 import { PaintballClient } from './world/paintballClient';
 import { GymClient } from './world/gymClient';
 import { HomeClient } from './world/homeClient';
@@ -161,6 +170,7 @@ const HOME_HINT =
   'B decorate · WASD walk · drag to look · scroll to zoom · E interact · Enter chat · 1–6 emotes';
 const DECORATE_HINT =
   'Mouse look · click or E move things · right-click or X put away · R or wheel turn · Q catalogue · B done';
+const WHEEL_HINT = 'Esc to get off · drag to look round · Enter chat · 1–6 emotes';
 const PERCHED_HINT = 'Esc or WASD to stand up · drag to look · Enter chat · 1–6 emotes';
 /** How often to re-sync the server clock while in a lobby. */
 const PING_INTERVAL_MS = 10_000;
@@ -291,6 +301,9 @@ export class Game {
   /** Seeing the room through our own eyes, to decorate it. */
   private decorView = false;
   private bodyHud!: BodyHud;
+  private rings!: RingToss;
+  /** Where whoever's on the big wheel is sat, moved along each frame (by player). */
+  private readonly wheelSeats = new Map<string, WheelSeat>();
   /** Each lane at Chip Range: step up and press E. */
   private readonly rangeLanes: InteractionPoint[] = RANGE_LANES.map((l) => ({
     id: `lane-${l.lane}`,
@@ -481,6 +494,9 @@ export class Game {
       this.conn?.send({ type: 'rangeShot', t, hit }),
     );
     this.scene.add(this.range.group);
+    this.rings = new RingToss(this.scene, this.renderer.domElement, uiEl, (m) =>
+      this.conn?.send(m),
+    );
     this.scene.add(this.loveTree.group);
     this.paint = new PaintballClient(this.camera, this.renderer.domElement, uiEl, {
       me: () => this.me,
@@ -860,6 +876,7 @@ export class Game {
     this.sportsPanel.close();
     this.jobs.reset();
     this.missions.reset();
+    this.rings.reset();
     this.moving.reset();
     this.clockOff();
     this.scratchCard.reset();
@@ -889,6 +906,7 @@ export class Game {
     this.cars.listen(conn);
     this.air.listen(conn);
     this.missions.listen(conn);
+    this.rings.listen(conn, () => this.me);
     conn.on('garage', () => this.air.fillShelf());
     conn.on('race', (m) => this.races.onRace(m.track, m.race));
     conn.on('racerMoves', (m) => this.races.onMoves(m.track, m.racers));
@@ -1481,7 +1499,7 @@ export class Game {
         this.tableView = null;
       }
     }
-    this.hint.textContent = myPerch ? PERCHED_HINT : HINT;
+    this.hint.textContent = onWheel(this.myPerch) ? WHEEL_HINT : myPerch ? PERCHED_HINT : HINT;
     const wasAt = this.myTable?.id;
     this.myTable = mine?.table ?? null;
     sound.setSeated(this.myTable !== null);
@@ -1517,8 +1535,17 @@ export class Game {
   }
 
   /** Where a player sits if they're on a bar stool or couch. */
-  private perchSeat(playerId: string): { x: number; z: number; rotY: number; lift: number } | null {
+  private perchSeat(
+    playerId: string,
+  ): { x: number; y?: number; z: number; rotY: number; lift: number } | null {
     const id = this.perches.get(playerId);
+    const cabin = id && wheelSeat(id, this.clock.now());
+    if (cabin) {
+      const at = { ...cabin, lift: sitLift(CABIN_BENCH) };
+      this.wheelSeats.set(playerId, at);
+      return at;
+    }
+    this.wheelSeats.delete(playerId);
     const seat = this.seatBy(id);
     return seat ? { x: seat.x, z: seat.z, rotY: seat.rotY, lift: sitLift(seat.height) } : null;
   }
@@ -1536,6 +1563,13 @@ export class Game {
   private standShot(perch: string | null): CameraShot | null {
     this.standView = null;
     this.player.rig.root.visible = true;
+    const cabin = perch && wheelSeat(perch, this.clock.now());
+    if (cabin) {
+      const { rotY } = cabin;
+      this.standView = { eye: wheelEye(cabin), yaw: rotY, pitch: -0.08, facing: rotY };
+      this.player.rig.root.visible = false;
+      return this.standViewShot();
+    }
     const seat = this.seatBy(perch);
     if (!seat) return null;
     const stand = GRANDSTANDS.find((s) => standRow(s, seat.x, seat.z) >= 0);
@@ -1643,6 +1677,21 @@ export class Game {
     v.yaw = v.facing + Math.max(-2, Math.min(2, turn));
     v.pitch = Math.max(-0.9, Math.min(0.9, v.pitch - dy * sens));
     this.orbit.setShot(this.standViewShot());
+  }
+
+  /** Round they go: whoever's on the big wheel, and your view if you're on it. */
+  private turnWheel(): void {
+    for (const [id, seat] of this.wheelSeats) {
+      const cabin = wheelSeat(this.perches.get(id) ?? '', this.clock.now());
+      if (!cabin) {
+        this.wheelSeats.delete(id);
+        continue;
+      }
+      Object.assign(seat, cabin);
+      if (id !== this.me || !this.standView) continue;
+      this.standView.eye.copy(wheelEye(cabin));
+      this.orbit.setShot(this.standViewShot());
+    }
   }
 
   private get myPerch(): string | null {
@@ -1775,9 +1824,12 @@ export class Game {
       this.fitting.active ||
       knocked ||
       this.range.busy ||
+      this.rings.busy ||
       this.paint.out ||
       this.gym.busy ||
       this.homes.playing;
+    this.turnWheel();
+    this.rings.update(time, dt, this.player);
     this.gunFrame(inLobby && !driving && !knocked, dt);
     // GTA-style: walking always goes the way the camera points, so dragging while walking
     // steers you (the critter turns smoothly). The camera stays wherever you leave it.
@@ -2000,6 +2052,16 @@ export class Game {
 
   /** On a bar stool or couch: E orders from a stool, Esc or WASD stands up. */
   private perchedFrame(conn: Connection, seatId: string): void {
+    if (onWheel(seatId)) {
+      // (Only Esc: a stray key would have you off at the top.)
+      this.prompt.show(undefined);
+      const t = performance.now();
+      if (this.input.wasPressed('Escape') && t - this.lastStandAt > 800) {
+        this.lastStandAt = t;
+        conn.send({ type: 'stand' });
+      }
+      return;
+    }
     const onStool = seatId.startsWith('stool');
     const order = this.interactions.find((p) => p.kind === 'bar');
     if (this.barPanel.open) {
@@ -2050,9 +2112,9 @@ export class Game {
     return this.player.level === ROOF_LEVEL;
   }
 
-  /** How high up we are: flying, or on a rooftop (0 on the ground, or indoors). */
+  /** How high up we are: flying, on a rooftop or the big wheel (0 on the ground, or indoors). */
   private get lookout(): number {
-    return this.onRoof ? this.player.focus.y : this.air.height;
+    return this.onRoof || onWheel(this.myPerch) ? this.player.focus.y : this.air.height;
   }
 
   /** Up in the air the haze draws back, so there's a town to look down on. */
@@ -2082,6 +2144,9 @@ export class Game {
   }
   private readonly visibility: Visibility;
   private readonly groundHaze = new WeakMap<THREE.Fog, FogRange>();
+
+  /** The camera's still over the ring toss counter. */
+  private ringView = false;
 
   private lobbyFrame(dt: number): void {
     const conn = this.conn;
@@ -2163,6 +2228,21 @@ export class Game {
       if (this.input.wasPressed('Escape') && this.range.escape()) conn.send({ type: 'rangeDone' });
       return;
     }
+    // At the ring toss: throwing, nothing else (Esc to stop early).
+    if (this.rings.busy) {
+      this.prompt.show(undefined);
+      this.player.rig.root.visible = false;
+      this.orbit.setShot(this.rings.shot());
+      this.ringView = true;
+      this.rings.controls(this.input, dt, this.timer.getElapsed());
+      if (this.input.wasPressed('Escape')) conn.send({ type: 'ringDone' });
+      return;
+    }
+    if (this.ringView) {
+      this.ringView = false;
+      this.player.rig.root.visible = true;
+      this.orbit.setShot(null);
+    }
     const taken = new Set(this.perches.values());
     const free = (points: InteractionPoint[]) =>
       points.filter((p) => p.kind !== 'seat' || !taken.has(p.id));
@@ -2184,6 +2264,8 @@ export class Game {
           ...this.missions.points(),
           ...this.rangeLanes,
           GUN_POINT,
+          WHEEL_POINT,
+          RINGS_POINT,
           HEART_POINT,
           ...(this.paint.playing ? [] : [this.paint.desk]),
           ...this.gym.points(this.me),
@@ -2346,6 +2428,10 @@ export class Game {
           }
         } else if (near.kind === 'range') {
           conn.send({ type: 'rangeStart', lane: Number(near.id.replace('lane-', '')) });
+        } else if (near.kind === 'ride') {
+          conn.send({ type: 'rideWheel' });
+        } else if (near.kind === 'rings') {
+          conn.send({ type: 'ringStart' });
         } else if (near.kind === 'move') {
           conn.send({ type: near.id === 'take' ? 'moveTake' : 'movePut' });
         } else if (near.kind === 'mail') {
@@ -2415,6 +2501,32 @@ const GUN_POINT: InteractionPoint = {
   label: 'see what’s for sale',
   detail: 'The Gun Stand',
   kind: 'guns',
+  level: 0,
+};
+
+type WheelSeat = { x: number; y: number; z: number; rotY: number; lift: number };
+/** Your eyes, sat in a cabin. */
+const wheelEye = (seat: { x: number; y: number; z: number }) =>
+  new THREE.Vector3(seat.x, seat.y + CABIN_BENCH + 0.95, seat.z);
+
+const WHEEL_POINT: InteractionPoint = {
+  id: 'big-wheel',
+  x: WHEEL_GATE.x,
+  z: WHEEL_GATE.z,
+  radius: WHEEL_GATE.reach,
+  label: 'ride the big wheel',
+  detail: `${WHEEL_FARE} cash · stay on as long as you like`,
+  kind: 'ride',
+  level: 0,
+};
+const RINGS_POINT: InteractionPoint = {
+  id: 'ring-toss',
+  x: RING_SPOT.x,
+  z: RING_SPOT.z,
+  radius: RING_SPOT.reach,
+  label: 'play the ring toss',
+  detail: `${RING_FEE} cash · ${RINGS} rings · gold wins a plush`,
+  kind: 'rings',
   level: 0,
 };
 

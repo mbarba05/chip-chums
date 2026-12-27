@@ -117,8 +117,8 @@ export interface FurnitureDef {
   seats?: Array<{ x: number; z: number; height: number }>;
   /** What you can do at it. */
   use?: HomeUse;
-  /** It can't be bought: you get one for each Chip Cup you win. */
-  won?: true;
+  /** It can't be bought: you get one for each you've won (a Chip Cup, a ring toss plush). */
+  won?: 'cupsWon' | 'plushWon';
 }
 /** What furniture can do. Guests can use some of it too (see GUEST_USES). */
 export type HomeUse = 'sleep' | 'dress' | 'tv' | 'arcade' | 'trophies' | 'fish' | 'snack' | 'cook';
@@ -166,7 +166,8 @@ export const FURNITURE = {
   aquarium: { name: 'Fish tank', icon: '🐠', price: 500, w: 1.6, d: 0.65, use: 'fish' },
   arcade: { name: 'Arcade cabinet', icon: '🕹️', price: 900, w: 0.95, d: 1, use: 'arcade' },
   trophies: { name: 'Trophy case', icon: '🏆', price: 1200, w: 1.3, d: 0.55, use: 'trophies' },
-  chipcup: { name: 'Chip Cup', icon: '🏁', price: 0, w: 0.8, d: 0.8, won: true },
+  chipcup: { name: 'Chip Cup', icon: '🏁', price: 0, w: 0.8, d: 0.8, won: 'cupsWon' },
+  plush: { name: 'Giant plush', icon: '🧸', price: 0, w: 1, d: 0.9, won: 'plushWon' },
   rug: { name: 'Round rug', icon: '🟣', price: 60, w: 2.8, d: 2.8, flat: true },
   longrug: { name: 'Long rug', icon: '🟥', price: 90, w: 3.4, d: 2.2, flat: true },
 } as const satisfies Record<string, FurnitureDef>;

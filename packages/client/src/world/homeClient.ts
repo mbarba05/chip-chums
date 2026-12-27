@@ -141,7 +141,7 @@ export class HomeClient {
     this.crossName,
   );
   /** Choosing things by looking at them, in first person. */
-  private cupsWon = 0;
+  private readonly won = { cupsWon: 0, plushWon: 0 };
   decorating = false;
   /** What the mouse did since the last frame. */
   private clicked: 'use' | 'back' | 'escape' | null = null;
@@ -180,7 +180,7 @@ export class HomeClient {
       visit: (ownerId) => send({ type: 'homeEnter', ownerId, by: 'door' }),
     });
     this.shelf = new DecoratePanel(ui, {
-      cupsWon: () => this.cupsWon,
+      won: (what) => this.won[what],
       picture: (item) => furniturePictures().get(item),
       sell: (item) => {
         if (this.held?.item === item) this.hold(null);
@@ -251,10 +251,11 @@ export class HomeClient {
   // ---------------------------------------------------------------- what the server says
 
   listen(conn: Connection): void {
-    conn.on('cupsWon', (m) => {
-      this.cupsWon = m.won;
-      if (this.mine) this.shelf.update(this.mine);
-    });
+    for (const what of ['cupsWon', 'plushWon'] as const)
+      conn.on(what, (m) => {
+        this.won[what] = m.won;
+        if (this.mine) this.shelf.update(this.mine);
+      });
     conn.on('myHome', (m) => {
       const before = this.mine;
       this.mine = m.home;

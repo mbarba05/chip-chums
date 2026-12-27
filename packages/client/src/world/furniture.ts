@@ -363,6 +363,27 @@ export function drawFurniture(k: Kit, item: FurnitureId): void {
         cup(k, [x, y, 0], big, x === 0.42 ? '#d3d7e0' : '#f2b93b');
       box('glow', '#fff0c4', [1.1, 0.02, 0.06], [0, 1.93, 0.1]);
       return;
+    case 'plush': {
+      // A teddy bear as big as you are, sat down.
+      const ball = (c: string, r: number, x: number, y: number, z: number) =>
+        k.add('cloth', new THREE.SphereGeometry(r, 18, 14).translate(x, y, z), c);
+      const [fur, pale] = ['#c78a4b', '#f3dcb4'];
+      ball(fur, 0.36, 0, 0.36, -0.05);
+      ball(pale, 0.26, 0, 0.36, 0.1);
+      ball(fur, 0.31, 0, 0.92, -0.02);
+      ball(pale, 0.14, 0, 0.85, 0.22);
+      ball(DARK, 0.045, 0, 0.9, 0.345);
+      for (const s of [-1, 1]) {
+        ball(fur, 0.12, s * 0.24, 1.18, -0.03);
+        ball(pale, 0.07, s * 0.24, 1.18, 0.05);
+        ball(DARK, 0.04, s * 0.12, 0.99, 0.25);
+        ball(fur, 0.14, s * 0.37, 0.5, 0.05);
+        ball(fur, 0.17, s * 0.24, 0.17, 0.24);
+        ball(pale, 0.1, s * 0.24, 0.17, 0.35);
+        box('cloth', '#d9344a', [0.16, 0.12, 0.05], [s * 0.1, 0.65, 0.27], 0.02);
+      }
+      return;
+    }
     case 'chipcup':
       // The big one: on a plinth, with a checkered band and a chip on the front.
       box('wood', WALNUT, [0.7, 0.5, 0.7], [0, 0.25, 0], 0.04);

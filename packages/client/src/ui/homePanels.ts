@@ -211,8 +211,8 @@ export class DecoratePanel extends SidePanel {
     private readonly host: {
       /** What a piece looks like (a picture's address), if there's one. */
       picture(item: FurnitureId): string | undefined;
-      /** How many Chip Cups you've won (one trophy each). */
-      cupsWon(): number;
+      /** How many Chip Cups or ring toss plushes you've won (one each for your home). */
+      won(what: 'cupsWon' | 'plushWon'): number;
       sell(item: FurnitureId): void;
       /** Take one in hand: one you have put away, or to try before buying it. */
       place(item: FurnitureId): void;
@@ -299,8 +299,8 @@ export class DecoratePanel extends SidePanel {
         const spare = putAway(home, id);
         const have = home.owned[id] ?? 0;
         const picture = this.host.picture(id);
-        // One for each cup won.
-        const toWin = f.won === true && have >= this.host.cupsWon();
+        // One for each won.
+        const toWin = !!f.won && have >= this.host.won(f.won);
         return h(
           'div',
           { className: 'home-item' },
@@ -317,7 +317,9 @@ export class DecoratePanel extends SidePanel {
               have
                 ? `${have - spare} in the room · ${spare} put away`
                 : toWin
-                  ? 'Win the Chip Cup at the speedway to get one'
+                  ? f.won === 'cupsWon'
+                    ? 'Win the Chip Cup at the speedway to get one'
+                    : 'Ring the gold bottle on the pier to get one'
                   : f.won
                     ? 'You won this!'
                     : 'You don’t have one',

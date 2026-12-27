@@ -4020,3 +4020,40 @@ body:has(.flight-hud:not([hidden])) .toast {
   gap: 12px;
   font-size: 22px;
 }
+
+/* ------------------------------------------------------------ the ring toss */
+
+.ring-meter {
+  position: fixed;
+  right: 16%;
+  top: 50%;
+  width: 44px;
+  height: 320px;
+  transform: translateY(-50%);
+  overflow: hidden;
+  border: 4px solid #ffd84d;
+  border-radius: 16px;
+  background: rgba(26, 16, 38, 0.85);
+  pointer-events: none;
+}
+.ring-meter[hidden] {
+  display: none;
+}
+.ring-fill {
+  position: absolute;
+  inset: auto 0 0;
+  height: 0;
+  background: linear-gradient(#ff5fb0, #ffb0d8);
+}
+.ring-band {
+  position: absolute;
+  inset-inline: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 216, 77, 0.38);
+  border-block: 2px solid #ffd84d;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 900;
+}
