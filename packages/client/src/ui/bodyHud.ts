@@ -4,7 +4,7 @@
  */
 import {
   LOW_HEALTH,
-  MAX_HEALTH,
+  START_HEALTH,
   shownLevel,
   staminaMax,
   stepStamina,
@@ -15,10 +15,14 @@ import { h } from './dom';
 export class BodyHud {
   private readonly healthFill = h('div', { className: 'body-fill health' });
   private readonly staminaFill = h('div', { className: 'body-fill stamina' });
+  private readonly healthTrack = h('div', { className: 'body-track' }, this.healthFill);
+  private readonly staminaTrack = h('div', { className: 'body-track' }, this.staminaFill);
+  private readonly healthLeft = h('span', { className: 'body-left' });
   private readonly levels = h('div', { className: 'body-levels' });
   private readonly el: HTMLElement;
   body: BodyView = {
-    health: MAX_HEALTH,
+    health: START_HEALTH,
+    maxHealth: START_HEALTH,
     endurance: 0,
     strength: 0,
     enduranceNext: 0,
@@ -34,13 +38,14 @@ export class BodyHud {
         'div',
         { className: 'body-bar', title: 'Health' },
         h('span', {}, '❤️'),
-        h('div', { className: 'body-track' }, this.healthFill),
+        this.healthTrack,
+        this.healthLeft,
       ),
       h(
         'div',
         { className: 'body-bar', title: 'Stamina: for running' },
         h('span', {}, '⚡'),
-        h('div', { className: 'body-track' }, this.staminaFill),
+        this.staminaTrack,
       ),
       this.levels,
     );
@@ -54,12 +59,16 @@ export class BodyHud {
 
   set(body: BodyView): void {
     this.body = body;
-    this.healthFill.style.width = `${(body.health / MAX_HEALTH) * 100}%`;
+    this.healthFill.style.width = `${(body.health / body.maxHealth) * 100}%`;
+    this.healthLeft.textContent = `${body.health}`;
+    // The bars get longer as you get fitter.
+    this.healthTrack.style.width = `${body.maxHealth * 0.75}px`;
+    this.staminaTrack.style.width = `${staminaMax(body.endurance) * 0.7}px`;
     this.healthFill.classList.toggle('low', body.health < LOW_HEALTH);
     const e = shownLevel(body.endurance);
     const s = shownLevel(body.strength);
     this.levels.textContent = `🏃 ${e}  💪 ${s}`;
-    this.levels.title = `Endurance level ${e} · Strength level ${s} (train at Paw Power Gym)`;
+    this.levels.title = `Endurance level ${e} · Strength level ${s} (train at Paw Power Gym) · Health ${body.health} of ${body.maxHealth}`;
   }
 
   /** One frame: drain while running, refill after. Returns whether you can run now. */

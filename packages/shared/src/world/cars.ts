@@ -513,10 +513,12 @@ export const HOME_CARS: typeof STREET_CARS = HOUSES.flatMap((house, i) => {
 
 /**
  * Where your own car is parked when you arrive: along the near curb, outside the dealership
- * (and not across the mod shop's way in).
+ * (and not across the mod shop's way in), then on up the street. The first one free, so no two
+ * are ever in the same place; there's one for everybody a lobby holds.
  */
 export const PARKING_SPOTS: Array<{ x: number; z: number; rotY: number }> = [
-  50, 56, 68, 74, 80, 44, 38, 62,
+  50, 56, 68, 74, 80, 44, 38, 62, 98, 104, 110, 116, 122, 128, 134, 140, 146, 152, 158, 164, 170,
+  176, 182, 188,
 ].map((x) => ({ x, z: ROAD.minZ + 1.3, rotY: -Math.PI / 2 }));
 
 // ------------------------------------------------------------------ owning cars

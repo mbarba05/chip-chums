@@ -11,8 +11,9 @@ import { canvasTexture } from '../style/toon';
 export const HEART_TREE = PARK_TREES[1]!;
 export const HEART_FACES = Math.PI;
 /** How high up the trunk its middle is. */
-export const HEART_Y = 1.4;
-const SIZE = 0.5;
+export const HEART_Y = 1.8;
+export const HEART_SIZE = 1.35;
+const SIZE = HEART_SIZE;
 
 type Point = readonly [number, number];
 /** Letters as straight knife cuts, in a box 1 wide and 1 high. */
@@ -172,10 +173,10 @@ export function buildCarving(below: number, above: number, material: THREE.Mater
   const round = SIZE / ((below + above) / 2);
   const mesh = new THREE.Mesh(
     new THREE.CylinderGeometry(
-      above + 0.006,
-      below + 0.006,
+      above + 0.012,
+      below + 0.012,
       SIZE,
-      20,
+      32,
       1,
       true,
       HEART_FACES - round / 2,

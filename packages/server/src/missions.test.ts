@@ -225,18 +225,18 @@ describe('hot cheese', () => {
     expect(a.last('carUpdate')?.car).toMatchObject({ id: car.id, cargo: true });
   });
 
-  it('brings three stars, and pays at the boat with the police still after you', () => {
+  it('brings two stars, and pays at the boat, which is the end of it for the police too', () => {
     const had = cash(a);
     const car = load(a);
     expect(stars(a)).toBe(0);
     pass(CRATE_CALL_MS + 100);
-    expect(stars(a)).toBe(3);
+    expect(stars(a)).toBe(2);
     const { at } = doing(a)!;
     move(a, car, at!);
     pass(100);
     expect(over(a)).toMatchObject({ mission: 'smuggle', won: true, pay: MISSIONS.smuggle.pay });
     expect(cash(a)).toBe(had + MISSIONS.smuggle.pay);
-    expect(stars(a)).toBe(3);
+    expect(stars(a)).toBe(0);
     expect(car.cargo).toBeUndefined();
   });
 
@@ -284,7 +284,7 @@ describe('hot cheese', () => {
     a.send({ type: 'quitMission' });
     expect(again.cargo).toBeUndefined();
     // (No getting out of it by giving up.)
-    expect(stars(a)).toBe(3);
+    expect(stars(a)).toBe(2);
     lot().police.clear(a.session.id);
     a.session.carId = null;
     toSlick(a);

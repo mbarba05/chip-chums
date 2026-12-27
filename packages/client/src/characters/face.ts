@@ -434,6 +434,9 @@ export function buildFace(head: THREE.Object3D, look: FaceLook): Face {
         at,
       );
       iris.name = 'iris';
+      // Drawn from as far off as the whites are (they're joined up, so they count as bigger):
+      // or the eyes would go blank (see Visibility).
+      iris.userData.sizeAs = EYE.x + EYE.r;
       irises.push(iris);
       addMesh(head, new THREE.SphereGeometry(0.017, 8, 6), glint, {
         x: at.x + 0.035,

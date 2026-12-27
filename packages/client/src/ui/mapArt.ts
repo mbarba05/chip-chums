@@ -523,7 +523,11 @@ export function drawTownPicture(): HTMLCanvasElement {
   circle(c, LIGHTHOUSE, LIGHTHOUSE.r + 0.6, '#f3f0ff');
   circle(c, LIGHTHOUSE, LIGHTHOUSE.r - 0.8, '#e8414b');
   for (const p of BEACH_PALMS) tree(c, p, 2, '#4a9652');
-  for (const t of PARK_TREES) tree(c, t, 2.3, '#4a9652');
+  for (const t of PARK_TREES) {
+    // (The one with the heart in it is twice the size, and in blossom.)
+    const grand = t.r > 1;
+    tree(c, t, grand ? 5 : 2.3, grand ? '#ff9ec7' : '#4a9652');
+  }
   return canvas;
 }
 

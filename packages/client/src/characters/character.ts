@@ -573,10 +573,11 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
   trimShadows(root);
   mergePieces(body);
   mergePieces(head);
-  // What's too small to see from across the street (the realistic look leaves it out there).
+  // What's too small to see from across the street (the realistic look leaves it out there). Not
+  // the pupils: the whites of the eyes still show from there, and look blank without them.
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
-    if (worldRadius(o) < 0.1) o.userData.small = true;
+    if (worldRadius(o) < 0.1 && o.name !== 'iris') o.userData.small = true;
     // Most pieces never move on the part they're on: no need to work out where they are again.
     if (MOVES.has(o.name) || o === tail) return;
     o.updateMatrix();

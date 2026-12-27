@@ -65,7 +65,8 @@ import { mergeStatic } from '../style/merge';
 import { seeded } from '../style/kit';
 import { FONT, PALETTE, addMesh, canvasTexture, noOutline, toon } from '../style/toon';
 import { buildDisplayCar } from './carFleet';
-import { HEART_SPAN, HEART_TREE, buildCarving } from './carving';
+import { HEART_TREE } from './carving';
+import { addGrandTree } from './grandTree';
 import { addModShop } from './modShop';
 import { addNorthSide } from './northSide';
 import { parkPaths, pathEdges } from './parkPaths';
@@ -1182,6 +1183,7 @@ function addPark(g: THREE.Group, layout: AreaLayout): void {
   const leaf = finish(toon('#3fbf6e'), 'hidden');
   const dark = finish(toon('#2f9a57'), 'hidden');
   for (const t of PARK_TREES) {
+    if (t === HEART_TREE) continue; // (one of a kind)
     const trunk = addMesh(
       g,
       new THREE.CylinderGeometry(0.35, 0.45, 2.8, 8),
@@ -1192,13 +1194,7 @@ function addPark(g: THREE.Group, layout: AreaLayout): void {
     addMesh(g, new THREE.IcosahedronGeometry(2.3, 0), leaf, { x: t.x, y: 4, z: t.z });
     addMesh(g, new THREE.IcosahedronGeometry(1.5, 0), dark, { x: t.x + 0.7, y: 5.4, z: t.z - 0.3 });
   }
-  // The heart cut into one of them (the realistic look carves its own tree: see realPlants.ts).
-  const trunkAt = (y: number) => 0.45 - (0.1 * y) / 2.8;
-  const heart = buildCarving(trunkAt(HEART_SPAN[0]), trunkAt(HEART_SPAN[1]), cartoon('#ffffff'));
-  noOutline(heart.material as THREE.Material);
-  heart.position.set(HEART_TREE.x, 0, HEART_TREE.z);
-  heart.userData.dynamic = true; // (merging would lose how it's laid over the bark)
-  g.add(heart);
+  addGrandTree(g);
   for (const seat of layout.seats) if (seat.kind === 'bench') addBenchSeat(g, seat);
   addParkHedges(g);
   addParkSign(g, gateX);

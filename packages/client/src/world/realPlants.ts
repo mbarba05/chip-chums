@@ -1,6 +1,7 @@
 /** Palm trees and leafy hedges for the realistic look: leaf pictures on bent cards, instanced. */
 import * as THREE from 'three';
-import { HEART_SPAN, HEART_TREE, buildCarving } from './carving';
+import { HEART_TREE } from './carving';
+import { CLUMPS, grandCarving, grandWood } from './grandTree';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { canvasTexture, noOutline } from '../style/toon';
 import type { PlantSpot } from '../style/finish';
@@ -54,7 +55,8 @@ function frondTexture(): THREE.CanvasTexture {
   });
 }
 
-function leafTexture(): THREE.CanvasTexture {
+/** Leaves: green ones, or pink blossom. */
+function leafTexture(blossom = false): THREE.CanvasTexture {
   return canvasTexture(256, 256, (c, w, h) => {
     const rand = random(5);
     for (let i = 0; i < 150; i++) {
@@ -63,9 +65,11 @@ function leafTexture(): THREE.CanvasTexture {
       c.save();
       c.translate(w / 2 + Math.cos(a) * d, h / 2 + Math.sin(a) * d);
       c.rotate(rand() * 7);
-      c.fillStyle = `hsl(${95 + rand() * 30}, ${32 + rand() * 20}%, ${15 + rand() * 20}%)`;
+      c.fillStyle = blossom
+        ? `hsl(${333 + rand() * 14}, ${55 + rand() * 25}%, ${62 + rand() * 24}%)`
+        : `hsl(${95 + rand() * 30}, ${32 + rand() * 20}%, ${15 + rand() * 20}%)`;
       c.beginPath();
-      c.ellipse(0, 0, 13, 6, 0, 0, Math.PI * 2);
+      c.ellipse(0, 0, blossom ? 11 : 13, blossom ? 8 : 6, 0, 0, Math.PI * 2);
       c.fill();
       c.restore();
     }
@@ -137,7 +141,6 @@ function grow(
     m.castShadow = m.receiveShadow = true;
     group.add(m);
   }
-  group.userData.at = at;
   return group;
 }
 
@@ -194,8 +197,41 @@ export const buildStreetPalms = (spots: PlantSpot[]) =>
   ]);
 const STREET_TRUNK = 11.4;
 
+/** The grand old tree in the park, in blossom (see grandTree.ts). */
+function buildGrandTree(): THREE.Group {
+  const rand = random(17);
+  const group = new THREE.Group();
+  const cards: THREE.BufferGeometry[] = [];
+  const middle = new THREE.Vector3(0, 6.4, 0);
+  for (const { at, r } of CLUMPS)
+    for (let i = 0; i < 30; i++) {
+      const out = new THREE.Vector3(rand() * 2 - 1, rand() * 2 - 1, rand() * 2 - 1).normalize();
+      const card = new THREE.PlaneGeometry(1.5, 1.5);
+      card.lookAt(out);
+      const p = at.clone().addScaledVector(out, r * 0.8);
+      card.translate(p.x, p.y, p.z);
+      const lit = p.clone().sub(middle).normalize();
+      const n = card.attributes.normal as THREE.BufferAttribute;
+      for (let v = 0; v < n.count; v++) n.setXYZ(v, lit.x, lit.y, lit.z);
+      cards.push(card);
+    }
+  for (const [geometry, material] of [
+    [grandWood(), plain('#5a4335', 0.95)],
+    [mergeGeometries(cards)!, leafy(leafTexture(true))],
+  ] as const) {
+    const m = new THREE.Mesh(geometry, material);
+    m.position.set(HEART_TREE.x, 0, HEART_TREE.z);
+    m.castShadow = m.receiveShadow = true;
+    group.add(m);
+  }
+  group.add(grandCarving(plain('#ffffff', 0.95)));
+  return group;
+}
+
 /** A shade tree: a forked trunk under clumps of leaf cards. */
-export function buildTrees(spots: PlantSpot[]): THREE.Group {
+export function buildTrees(all: PlantSpot[]): THREE.Group {
+  const grand = (s: PlantSpot) => Math.hypot(s.x - HEART_TREE.x, s.z - HEART_TREE.z) < 0.1;
+  const spots = all.filter((s) => !grand(s));
   const rand = random(9);
   const wood: THREE.BufferGeometry[] = [
     new THREE.CylinderGeometry(0.2, 0.34, 3, 9).translate(0, 1.5, 0),
@@ -239,15 +275,6 @@ export function buildTrees(spots: PlantSpot[]): THREE.Group {
     [mergeGeometries(wood)!, plain('#4f3f33', 0.95)],
     [mergeGeometries(cards)!, leafy(leaves())],
   ]);
-  // The heart cut into one of them, whatever size it grew to.
-  const i = spots.findIndex((s) => Math.hypot(s.x - HEART_TREE.x, s.z - HEART_TREE.z) < 0.1);
-  if (i >= 0) {
-    const matrix = (trees.userData.at as THREE.Matrix4[])[i]!;
-    const size = new THREE.Vector3().setFromMatrixScale(matrix);
-    const trunk = (y: number) => (0.34 - (0.14 * y) / size.y / 3) * size.x;
-    const heart = buildCarving(trunk(HEART_SPAN[0]), trunk(HEART_SPAN[1]), plain('#ffffff', 0.95));
-    heart.position.setFromMatrixPosition(matrix);
-    trees.add(heart);
-  }
+  if (spots.length < all.length) trees.add(buildGrandTree());
   return trees;
 }

@@ -92,6 +92,12 @@ describe('leaving out what cannot be seen', () => {
     expect(drawn(eye, { speck: 0.004 })).toEqual(['near']);
   });
 
+  it('keeps a little thing as long as what it belongs with (or eyes would lose their pupils)', () => {
+    const { things, drawn } = build();
+    things.speck.userData.sizeAs = 0.5;
+    expect(drawn(eye, { speck: 0.004 })).toEqual(['near', 'speck']);
+  });
+
   it('puts everything back afterwards, even if drawing goes wrong', () => {
     const { sight, things, scene } = build();
     const bad = () => {

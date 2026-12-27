@@ -213,9 +213,10 @@ export class Visibility {
     if (!geometry.boundingSphere) geometry.computeBoundingSphere();
     if (!geometry.boundingBox) geometry.computeBoundingBox();
     const { center, radius } = geometry.boundingSphere!;
+    const sizeAs = (mesh.userData.sizeAs as number | undefined) ?? 0;
     const now = {
       matrix: mesh.matrixWorld.clone(),
-      radius: radius * mesh.matrixWorld.getMaxScaleOnAxis(),
+      radius: Math.max(radius, sizeAs) * mesh.matrixWorld.getMaxScaleOnAxis(),
       middle: center,
       // (What's on a critter goes when the critter goes.)
       room: onCritter

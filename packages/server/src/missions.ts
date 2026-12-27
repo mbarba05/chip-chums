@@ -331,10 +331,12 @@ export class Missions {
       return this.fail(session, 'You lost the crate');
     }
     m.step = car === m.car ? 'run' : 'return';
-    // (No stopping, and no need to lose the police: the boat's quicker than they are.)
+    // (No stopping, and no need to lose the police first.)
     if (m.step === 'run' && near(m.car!, m.boat!, BOAT_REACH)) {
-      this.call(m);
+      m.callAt = undefined;
       this.win(m, m.worth);
+      // No crate, no case.
+      this.lot.police.clear(session.id, 'The cheese has sailed: the police have nothing on you');
     }
   }
 

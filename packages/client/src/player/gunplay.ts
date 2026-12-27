@@ -183,7 +183,11 @@ export class Gunplay {
     if (!rig) return;
     const held = this.out.get(m.by);
     if (held) held.upUntil = this.time + LOWERED_AFTER;
-    const ends = m.ends.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+    // An officer's shots go to where whoever they're after is on this screen, not a moment ago.
+    const { aimedAt } = m;
+    const now = aimedAt && this.host.rigOf(aimedAt.id)?.root.position;
+    const [dx, dz] = now ? [now.x - aimedAt.x, now.z - aimedAt.z] : [0, 0];
+    const ends = m.ends.map(([x, y, z]) => new THREE.Vector3(x + dx, y, z + dz));
     const soft = new Set(m.hit.length ? ends.keys() : []);
     this.show.fire(this.muzzle(rig, m.gun), ends, soft);
     const { x, z } = rig.root.position;

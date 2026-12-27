@@ -1,4 +1,5 @@
 import {
+  START_HEALTH,
   CASINO_FLOOR,
   PAINTS,
   carWork,
@@ -374,7 +375,7 @@ describe('inside', () => {
     stand(a, { x: o.x - 6.1, z: o.z - 5 });
     a.send({ type: 'homeSleep' });
     expect(a.session.drunkLevel(time)).toBe(0);
-    expect(a.session.account.stats.body!.health).toBe(100);
+    expect(a.session.account.stats.body!.health).toBe(START_HEALTH);
     expect(a.session.asleep(time)).toBe(true);
     time += 5000;
     const first = a.session.avatar!;

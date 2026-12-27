@@ -25,6 +25,7 @@ import {
   liftZoneCenter,
   type GymStation,
   shownLevel,
+  HEALTH_PER_LEVEL,
 } from '@chip-chums/shared';
 import { sound } from '../audio/sound';
 import type { CharacterRig } from '../characters/character';
@@ -398,7 +399,7 @@ export class GymClient {
     const trains = GYM_INFO[m.station].trains;
     this.host.toast(
       m.leveled
-        ? `🎉 ${trains[0]!.toUpperCase()}${trains.slice(1)} up to level ${shownLevel(level)}! (+${m.xp} xp, ${m.reps} reps)`
+        ? `🎉 ${trains[0]!.toUpperCase()}${trains.slice(1)} up to level ${shownLevel(level)}! +${HEALTH_PER_LEVEL} health${trains === 'endurance' ? ', and more stamina' : ', and a harder slap'}`
         : `💪 Set done: ${m.reps} reps, +${m.xp} ${trains} xp`,
     );
     sound.play(m.leveled ? 'chips' : 'register');

@@ -7,10 +7,23 @@ import {
   SIGNAL_CROSSINGS,
   SIGNAL_POSTS,
   STREET_LAMPS,
+  SIDE_STREET_AREAS,
+  ROAD,
 } from './layout';
 import { isWalkable } from './movement';
 import { sidewalks } from './pedestrians';
 import { signalColor, signalsAt } from './signals';
+
+describe('street lamps', () => {
+  it('stand beside the streets, never out in one where another joins it', () => {
+    const inRoad = STREET_LAMPS.filter((l) =>
+      [{ ...ROAD, minX: -300, maxX: 290 }, ...SIDE_STREET_AREAS].some(
+        (r) => l.x > r.minX && l.x < r.maxX && l.z > r.minZ && l.z < r.maxZ,
+      ),
+    );
+    expect(inRoad).toEqual([]);
+  });
+});
 
 describe('traffic lights', () => {
   it('never let both ways go at once, and give each a turn', () => {

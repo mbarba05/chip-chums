@@ -6,7 +6,8 @@
 import * as THREE from 'three';
 import type { CameraShot } from '../engine/orbitCamera';
 import { canvasTexture, noOutline } from '../style/toon';
-import { HEART_TREE, HEART_Y, glowCarvings } from './carving';
+import { HEART_SIZE, HEART_TREE, HEART_Y, glowCarvings } from './carving';
+import { FallingBlossom } from './grandTree';
 import type { InteractionPoint } from './interactions';
 
 /** Where you stand to look at it: on the fountain's side. */
@@ -14,8 +15,8 @@ export const HEART_POINT: InteractionPoint = {
   id: 'heart-tree',
   kind: 'heart',
   x: HEART_TREE.x,
-  z: HEART_TREE.z - 1.7,
-  radius: 1.9,
+  z: HEART_TREE.z - 2.5,
+  radius: 2.3,
   label: 'look at the carving',
   detail: 'Somebody was here…',
   level: 0,
@@ -23,11 +24,15 @@ export const HEART_POINT: InteractionPoint = {
 const LEAVE: InteractionPoint = { ...HEART_POINT, label: 'step back', detail: 'or walk away' };
 
 const SHOT: CameraShot = {
-  position: new THREE.Vector3(HEART_TREE.x + 0.05, HEART_Y + 0.12, HEART_TREE.z - 2),
-  lookAt: new THREE.Vector3(HEART_TREE.x, HEART_Y + 0.03, HEART_TREE.z - 0.3),
+  position: new THREE.Vector3(HEART_TREE.x + 0.15, HEART_Y + 0.15, HEART_TREE.z - 4.6),
+  lookAt: new THREE.Vector3(HEART_TREE.x, HEART_Y + 0.08, HEART_TREE.z - 0.9),
 };
 /** Seconds for the hearts to come and go. */
 const FADE = 1.2;
+/** The show's laid out for a heart half a meter across, on a trunk a third of one thick. */
+const K = HEART_SIZE / 0.5;
+/** After dark, the carving has a soft glow of its own. */
+const NIGHT_GLOW = 0.4;
 const BEAT = 1.5;
 const COLORS = ['#ff5c8a', '#ff8fb3', '#ff3b5c', '#ffd1e0', '#ffc46b'];
 
@@ -70,6 +75,7 @@ interface Floater {
 
 export class LoveTree {
   readonly group = new THREE.Group();
+  readonly blossom = new FallingBlossom();
   looking = false;
   private readonly floaters: Floater[] = [];
   private readonly ripples: THREE.Sprite[] = [];
@@ -97,9 +103,9 @@ export class LoveTree {
       const side = i % 2 ? 1 : -1;
       this.floaters.push({
         sprite: sprite(full, COLORS[i % COLORS.length]!),
-        x: across ? (Math.random() - 0.5) * 0.5 : side * (0.34 + Math.random() * 0.5),
-        z: -0.45 - Math.random() * 0.5,
-        size: across ? 0.04 : 0.05 + Math.random() * 0.08,
+        x: (across ? (Math.random() - 0.5) * 0.5 : side * (0.34 + Math.random() * 0.5)) * K,
+        z: -1.15 - Math.random() * 0.7,
+        size: (across ? 0.04 : 0.05 + Math.random() * 0.08) * K,
         seconds: 4 + Math.random() * 3,
         offset: Math.random(),
       });
@@ -131,18 +137,20 @@ export class LoveTree {
     return LEAVE;
   }
 
-  update(dt: number): void {
-    if (!this.looking && this.love === 0) return;
+  update(dt: number, time: number, you: { x: number; z: number }, night: number): void {
+    this.blossom.update(time, you, night);
+    const soft = night * NIGHT_GLOW * (0.75 + 0.25 * heartbeat(time));
+    if (!this.looking && this.love === 0) return glowCarvings(soft);
     this.time += dt;
     this.love = THREE.MathUtils.clamp(this.love + (this.looking ? dt : -dt) / FADE, 0, 1);
     this.group.visible = this.love > 0;
     const beat = heartbeat(this.time);
-    glowCarvings(this.love * (0.35 + 0.65 * beat));
+    glowCarvings(Math.max(soft, this.love * (0.35 + 0.65 * beat)));
     for (const f of this.floaters) {
       const t = (this.time / f.seconds + f.offset) % 1;
       f.sprite.position.set(
-        f.x + Math.sin((t * 2 + f.offset) * Math.PI * 2) * 0.07,
-        HEART_Y - 0.9 + t * 1.9,
+        f.x + Math.sin((t * 2 + f.offset) * Math.PI * 2) * 0.07 * K,
+        HEART_Y + (-0.6 + t * 1.6) * K,
         f.z,
       );
       f.sprite.scale.setScalar(f.size * (1 + 0.15 * beat));
@@ -152,8 +160,8 @@ export class LoveTree {
     // Each beat sends an outline of the heart rippling out from the bark.
     this.ripples.forEach((s, i) => {
       const t = ((((this.time / BEAT - 0.15) / 2 + i / 2) % 1) + 1) % 1;
-      s.position.set(0, HEART_Y, -0.42);
-      s.scale.setScalar(0.55 + t * 1.1);
+      s.position.set(0, HEART_Y, -1.1);
+      s.scale.setScalar((0.55 + t * 1.1) * K);
       s.material.opacity = this.love * (1 - t) ** 2 * 0.6;
     });
   }
