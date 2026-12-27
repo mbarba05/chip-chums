@@ -13,8 +13,8 @@ import {
   PIER,
   PIER_HEAD,
   SHORE_X,
-  SPEEDWAY,
   SUNSHADES,
+  VERGE_TREES,
   WAREHOUSES,
   type Rect,
   type Warehouse,
@@ -451,9 +451,7 @@ function addWarehouse(g: THREE.Group, w: Warehouse, i: number): void {
 function addVerge(g: THREE.Group): void {
   const leaf = finish(toon('#3f9f5e'), 'hidden');
   const bark = finish(toon(PALETTE.woodDark), 'hidden');
-  for (let i = 0; i < 13; i++) {
-    const x = SPEEDWAY.maxX + 6 + (i % 2) * 5;
-    const z = 92 + i * 10.6;
+  for (const { x, z } of VERGE_TREES) {
     plant(
       addMesh(g, new THREE.CylinderGeometry(0.28, 0.4, 2.8, 8), bark, { x, y: 1.4, z }),
       'tree',

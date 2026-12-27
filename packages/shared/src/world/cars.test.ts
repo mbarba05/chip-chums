@@ -18,6 +18,7 @@ import {
 import {
   BIRCH_STREET,
   CASINO_FLOOR,
+  HOUSES,
   LANE_ROAD,
   MAIL_TRUCK_SPOT,
   MAPLE_LANE,
@@ -27,6 +28,7 @@ import {
   STREET,
   STREET_LAMPS,
 } from './layout';
+import { GRASS_PACE } from './grass';
 import { isWalkable } from './movement';
 
 const sedan = CAR_MODELS.sedan;
@@ -66,6 +68,22 @@ describe('driving', () => {
     expect(drive(east, { ...idle, steer: 1 }, 1).rotY).toBe(east.rotY);
     expect(drive(east, left, 1).rotY).toBeGreaterThan(east.rotY);
     expect(drive(east, { ...left, throttle: -1 }, 1).rotY).toBeLessThan(east.rotY);
+  });
+
+  it('drives over the grass beside a street, a bit slower, and round behind the houses', () => {
+    // Two houses next door to each other, and the gap between them.
+    const [a, b] = HOUSES.filter((h) => h.street === 'birch' && h.x > 8).sort((p, q) => p.z - q.z);
+    const gap = { x: a!.x, z: (a!.z + b!.z) / 2, rotY: Math.PI / 2 };
+    expect(onRoad(gap, sedan.length)).toBe(true);
+    expect(onRoad({ ...gap, z: a!.z }, sedan.length)).toBe(false);
+    let car: CarPose = { ...gap, x: a!.x - 3, speed: 0 };
+    let fastest = 0;
+    for (let i = 0; i < 120; i++) {
+      car = stepCar(car, { throttle: 1, steer: 0, boost: false }, sedan, 1 / 60);
+      fastest = Math.max(fastest, car.speed);
+    }
+    expect(car.x).toBeGreaterThan(a!.x + 5);
+    expect(fastest).toBeLessThanOrEqual(sedan.maxSpeed * GRASS_PACE + 0.2);
   });
 
   it('drives up onto the sidewalk, but stops at the edge of the street', () => {

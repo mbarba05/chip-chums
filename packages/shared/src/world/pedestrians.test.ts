@@ -101,10 +101,11 @@ describe('the neighborhoods', () => {
     }
     // Oak Street's east end runs through the gate into the speedway, which has a fence round it.
     expect(isWalkable(CASINO_FLOOR, 50, 110)).toBe(true);
-    expect(isWalkable(CASINO_FLOOR, 50, 170)).toBe(false); // outside the fence, past the stands
+    expect(isWalkable(CASINO_FLOOR, 51.5, 170)).toBe(false); // up against the fence, past the stands
     expect(isWalkable(CASINO_FLOOR, 50, 140)).toBe(true); // along the front of the stands
-    expect(isWalkable(CASINO_FLOOR, 270, 120)).toBe(false); // past the fence out east
-    expect(isWalkable(CASINO_FLOOR, -6, 196)).toBe(false); // between the yards off Birch
+    expect(isWalkable(CASINO_FLOOR, 263, 120)).toBe(false); // hard up against the fence out east
+    expect(isWalkable(CASINO_FLOOR, 275, 120)).toBe(true); // the grass between it and Freight Road
+    for (const h of HOUSES) expect(isWalkable(CASINO_FLOOR, h.x, h.z), h.id).toBe(false);
     expect(isWalkable(CASINO_FLOOR, -190, PAINT_FIELD.maxZ + 1)).toBe(false); // the netting between deck and field
     expect(isWalkable(CASINO_FLOOR, 6, 92)).toBe(false); // inside the post office
   });

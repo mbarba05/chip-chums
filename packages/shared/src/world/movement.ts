@@ -19,6 +19,7 @@ import {
   type Stairs,
 } from './layout';
 import { onDownsRail } from './downs';
+import { onGrass } from './grass';
 import { onRoof, roofAt, roofStep } from './roofs';
 import { BRIDGE, groundUnder, standHeight, terrainHeight } from './speedway';
 
@@ -93,10 +94,32 @@ export function feetAt(
     : heightAt(area, x, z, level);
 }
 
+/** Out on the grass beside a street, clear of whatever's built on it. */
+const overGrass = (area: AreaLayout, x: number, z: number, level: number, r = BODY_RADIUS) =>
+  level === 0 && Boolean(area.outdoors) && onGrass(x, z, r);
+
+/**
+ * Kept to a floor's ground, like clampToBounds. The grass counts too. (Off the edge of the grass
+ * the nearest of the regions may be a street away: you don't get moved there, just refused.)
+ */
+export function keepToGround(
+  area: AreaLayout,
+  x: number,
+  z: number,
+  level = 0,
+): { x: number; z: number } {
+  if (overGrass(area, x, z, level)) return { x, z };
+  const p = clampToBounds(area, x, z, level);
+  return Math.hypot(p.x - x, p.z - z) > 1 && level === 0 && area.outdoors ? { x, z } : p;
+}
+
 /** Inside one of a floor's regions (the bounds included), or within `slack` of one. */
 function onGround(area: AreaLayout, x: number, z: number, level: number, slack = 0): boolean {
-  return regionsOn(area, level).some(
-    (r) => x >= r.minX - slack && x <= r.maxX + slack && z >= r.minZ - slack && z <= r.maxZ + slack,
+  return (
+    regionsOn(area, level).some(
+      (r) =>
+        x >= r.minX - slack && x <= r.maxX + slack && z >= r.minZ - slack && z <= r.maxZ + slack,
+    ) || overGrass(area, x, z, level, slack ? 0 : BODY_RADIUS)
   );
 }
 
@@ -351,7 +374,7 @@ function stride(
   level = 0,
 ): Placement {
   const from = { x, z, level };
-  let next = clampToBounds(area, x + dx, z + dz, level);
+  let next = keepToGround(area, x + dx, z + dz, level);
   // Push out of any obstacle on this floor (a few passes handle overlapping circles).
   for (let pass = 0; pass < 3; pass++) {
     let pushed = false;
@@ -359,7 +382,7 @@ function stride(
     for (const b of near.boxes) {
       if (fromBox(b, next.x, next.z) >= SOLID_GAP) continue;
       const out = outOfBox(b, next.x, next.z);
-      next = clampToBounds(area, out.x, out.z, level);
+      next = keepToGround(area, out.x, out.z, level);
       pushed = true;
     }
     for (const o of near.circles) {
@@ -369,7 +392,7 @@ function stride(
       if (d < o.r) {
         const nx = d > 1e-6 ? ox / d : 1;
         const nz = d > 1e-6 ? oz / d : 0;
-        next = clampToBounds(area, o.x + nx * (o.r + 1e-3), o.z + nz * (o.r + 1e-3), level);
+        next = keepToGround(area, o.x + nx * (o.r + 1e-3), o.z + nz * (o.r + 1e-3), level);
         pushed = true;
       }
     }

@@ -93,6 +93,8 @@ interface Wanted {
   toldAt: number;
   /** When there can next be a roadblock for them. */
   blockAt: number;
+  /** When the next police car may turn up. */
+  nextCarAt: number;
   /** When being chased next counts against them. */
   worseAt: number;
   /** What the client was last told. */
@@ -180,15 +182,19 @@ export interface PoliceHost {
 
 /** Never more of them than this in one town, however many are wanted. */
 const MOST_CARS = 8;
-/** They turn up this far from where you were last seen (m). */
-const ARRIVE = { from: 45, to: 85 };
+/** They turn up this far from where you were last seen (m), and no nearer than that to anyone. */
+const ARRIVE = { from: 80, to: 135 };
+/** One at a time, this long apart (ms), by stars: they come at you one by one, not all at once. */
+const ARRIVE_EVERY_MS = [3500, 3500, 3500, 3500, 2000, 1500] as const;
+/** Nobody sees one turn up: cars are drawn from this far off (m). */
+const IN_VIEW = 130;
 /** And no further than this to drive (m), if there's anywhere: the next street over can be miles round. */
-const SHORT_DRIVE = 120;
+const SHORT_DRIVE = 170;
 /** Two never turn up nearer each other than this (m). */
 const APART = 24;
-/** Someone going at least this fast (m/s) is headed off: this share of cars turn up in front. */
+/** Someone going at least this fast (m/s) is headed off: this share (%) turn up in front, by stars. */
 const HEAD_OFF_SPEED = 8;
-const HEAD_OFF = 70;
+const HEAD_OFF = [40, 40, 40, 45, 65, 80] as const;
 /**
  * Out of sight but tearing through town, people ring in with which way they went, this often
  * (ms), from this many stars. It only tells the police where to look: the time to lose them still runs.
@@ -206,7 +212,7 @@ const BLOCK_AGAIN_MS = 25_000;
 /** Getting nowhere this long (s), whatever it tries: it's jammed in, so another takes over. */
 const JAMMED = 7;
 /** Further behind than this (m), a police car gives up its place to another. */
-const LEFT_BEHIND = 120;
+const LEFT_BEHIND = 150;
 /** Being chased this long adds HEAT_PER_CHASE, up to four stars: the fifth has to be earned. */
 const CHASE_MS = 40_000;
 const HEAT_PER_CHASE = 50;
@@ -332,6 +338,7 @@ export class Police {
         rammedAt: -Infinity,
         toldAt: now,
         blockAt: now + 8000,
+        nextCarAt: 0,
         worseAt: now + CHASE_MS,
         told: '',
       };
@@ -460,7 +467,7 @@ export class Police {
     if (!dt || (!this.wanted.size && !this.patrols.length && !this.scenes.length)) return;
     for (const w of [...this.wanted.values()]) this.watch(w, now, dt);
     for (const s of [...this.scenes]) this.investigate(s, now, dt);
-    this.muster();
+    this.muster(now);
     for (const w of this.wanted.values()) this.blockRoad(w, now);
     for (const p of [...this.patrols]) this.drive(p, now, dt);
     this.showOfficers();
@@ -590,7 +597,7 @@ export class Police {
   }
 
   /** Send as many cars as the stars call for: ones already out and idle first. */
-  private muster(): void {
+  private muster(now: number): void {
     for (const w of this.wanted.values()) {
       const need = POLICE_CARS[starsFor(w.heat)]!;
       let have = this.patrols.filter((p) => p.after === w.session.id && !p.block).length;
@@ -600,7 +607,11 @@ export class Police {
           idle.after = w.session.id;
           idle.car.siren = true;
           this.host.changed(idle.car);
-        } else if (!this.arrive(w.lastSeen, { after: w.session.id }, w.going)) break;
+          continue;
+        }
+        if (now < w.nextCarAt) break;
+        if (!this.arrive(w.lastSeen, { after: w.session.id }, w)) break;
+        w.nextCarAt = now + ARRIVE_EVERY_MS[starsFor(w.heat)]!;
       }
     }
   }
@@ -689,8 +700,11 @@ export class Police {
     if (chasing >= POLICE_CARS[starsFor(w.heat)]!) this.standDown(p, now);
   }
 
-  /** Where a police car could turn up: on a street, not too near, out of everybody's sight if it can. */
-  private arrival(near: Point, going?: Point): (Point & { rotY: number }) | null {
+  /**
+   * Where a police car could turn up: on a street, not too near, and out of everybody's sight.
+   * Nowhere like that just now? Then none does, till there is.
+   */
+  private arrival(near: Point, going?: Point, headOff = 0): (Point & { rotY: number }) | null {
     const people = [...this.lobby.members.values()].filter((m) => !m.isNpc);
     const spots = streetSpots()
       .map((s) => ({ s, d: Math.hypot(s.x - near.x, s.z - near.z) }))
@@ -698,22 +712,23 @@ export class Police {
         ({ s, d }) =>
           d >= ARRIVE.from &&
           d <= ARRIVE.to &&
+          !people.some((p) => Math.hypot(p.x - s.x, p.z - s.z) < ARRIVE.from) &&
           !this.patrols.some((p) => Math.hypot(p.car.x - s.x, p.car.z - s.z) < APART),
       );
     const hidden = spots.filter(
-      ({ s }) => !people.some((p) => Math.hypot(p.x - s.x, p.z - s.z) < 90 && clearView(p, s)),
+      ({ s }) => !people.some((p) => Math.hypot(p.x - s.x, p.z - s.z) < IN_VIEW && clearView(p, s)),
     );
     // Someone going fast is mostly met from in front: from behind they'd never be caught.
     const speed = going ? Math.hypot(going.x, going.z) : 0;
     const ahead =
-      going && speed > HEAD_OFF_SPEED && randomInt(100) < HEAD_OFF
+      going && speed > HEAD_OFF_SPEED && randomInt(100) < headOff
         ? hidden.filter(
             ({ s, d }) => (s.x - near.x) * going.x + (s.z - near.z) * going.z > 0.5 * d * speed,
           )
         : [];
     // (Otherwise from any of them, so they come at you from all sides.)
     let best: { s: Point; way: Point[]; long: number } | null = null;
-    for (const from of [ahead, hidden, spots]) {
+    for (const from of [ahead, hidden]) {
       const left = [...from];
       while (left.length && (best?.long ?? Infinity) > SHORT_DRIVE) {
         const { s } = left.splice(randomInt(left.length), 1)[0]!;
@@ -731,9 +746,9 @@ export class Police {
     return { x: best.s.x, z: best.s.z, rotY: Math.atan2(to.x - best.s.x, to.z - best.s.z) };
   }
 
-  private arrive(near: Point, job: { after?: string; scene?: Scene }, going?: Point): boolean {
+  private arrive(near: Point, job: { after?: string; scene?: Scene }, w?: Wanted): boolean {
     if (this.patrols.length >= MOST_CARS) return false;
-    const pose = this.arrival(near, going);
+    const pose = this.arrival(near, w?.going, HEAD_OFF[starsFor(w?.heat ?? 0)]);
     const car = pose && this.host.spawn(pose);
     if (!car) return false;
     this.patrolOf(car, job);
