@@ -17,7 +17,10 @@ import {
   PARK,
   SIDE_STREET_AREAS,
   STREET,
-  TOWN_EDGE,
+  MAIN_EAST,
+  MAIN_WEST,
+  BEACH,
+  PIER,
   type Circle,
   type Rect,
 } from './layout';
@@ -100,7 +103,7 @@ export const AIR_BOOST = 1.25;
 /** As high as they go (m). */
 export const CEILING = 140;
 /** As far out as they go. */
-export const SKY: Rect = { minX: -340, maxX: 370, minZ: -190, maxZ: 560 };
+export const SKY: Rect = { minX: -470, maxX: 400, minZ: -190, maxZ: 560 };
 /** How near to an aircraft you can climb in. */
 export const AIRCRAFT_REACH = 4.5;
 /** Left empty this long, away from its stand, an aircraft's flown back there (ms). */
@@ -315,12 +318,14 @@ export function stepChute(at: ChutePose, dx: number, dz: number, dt: number): Ch
 
 /** Open ground you might come down on: never indoors, or on somebody's game. */
 const LANDING_GROUND: Rect[] = [
-  { ...STREET, minX: -TOWN_EDGE, maxX: TOWN_EDGE },
+  { ...STREET, minX: MAIN_WEST, maxX: MAIN_EAST },
   ...SIDE_STREET_AREAS,
   AIRFIELD,
   AIRFIELD_WAY,
   PARK,
   SPEEDWAY,
+  BEACH,
+  PIER,
 ];
 
 /** The nearest spot to stand on, out of doors: where a pilot gets out, or a parachute lands. */

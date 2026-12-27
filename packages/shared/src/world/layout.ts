@@ -480,7 +480,7 @@ export const ROAD = { minZ: 23, maxZ: 36 };
 
 // ------------------------------------------------------------------ the town
 
-/** Main Street runs on past the casino this far each way; then the road is closed. */
+/** The middle of town, with the casino and the shops, is this far along Main Street each way. */
 export const TOWN_EDGE = 100;
 
 /** The shops facing the casino across Main Street, left to right (seen from the casino). */
@@ -637,8 +637,14 @@ export const GYM = SHOP_INTERIORS.find((s) => s.kind === 'gym')!;
 export const GYM_EQUIPMENT = gymEquipment(GYM.x, STOREFRONT_Z);
 
 /** The rest of Main Street, either side of the casino's stretch. */
-const MAIN_STREET_WEST: Rect = { ...STREET, minX: -TOWN_EDGE, maxX: STREET.minX + 1 };
-const MAIN_STREET_EAST: Rect = { ...STREET, minX: STREET.maxX - 1, maxX: TOWN_EDGE };
+/**
+ * Main Street's two ends, well past the shops: it runs out onto the beach in the west, and to
+ * the corner of Freight Road in the east.
+ */
+export const MAIN_WEST = -310;
+export const MAIN_EAST = 300;
+const MAIN_STREET_WEST: Rect = { ...STREET, minX: MAIN_WEST, maxX: STREET.minX + 1 };
+const MAIN_STREET_EAST: Rect = { ...STREET, minX: STREET.maxX - 1, maxX: MAIN_EAST };
 
 /**
  * A side street: a road with a sidewalk either side. Maple Lane runs north off
@@ -666,16 +672,22 @@ export const LANE_ROAD = 14;
 export const LANE_SIDEWALK = 3;
 const LANE_HALF = LANE_ROAD / 2 + LANE_SIDEWALK;
 
-/** The west end of town: Oak, Elm and Ash Streets run out this far, then they're fenced off. */
-export const WEST_END = -236;
+/**
+ * The ring road: Beach Drive down the west coast and Freight Road down the east side, between
+ * Main Street and Sunset Boulevard. Every street across town runs into one or both.
+ */
+const BEACH_DRIVE_X = -300;
+const FREIGHT_ROAD_X = 290;
+const WEST_JOIN = BEACH_DRIVE_X + LANE_ROAD / 2;
+const EAST_JOIN = FREIGHT_ROAD_X - LANE_ROAD / 2;
 export const OAK_STREET: SideStreet = {
   id: 'oak',
   name: 'OAK ST',
   along: 'x',
   at: 110,
-  from: WEST_END,
+  from: WEST_JOIN,
   to: 46,
-  joins: { from: false, to: false },
+  joins: { from: true, to: false },
   openEnd: true,
 };
 export const MAPLE_STREET: SideStreet = {
@@ -703,15 +715,15 @@ export const BIRCH_STREET: SideStreet = {
   to: ASH_STREET_Z - LANE_ROAD / 2,
   joins: { from: true, to: true },
 };
-/** Elm Street: across the north of the new block, from its fenced west end into Birch Lane. */
+/** Elm Street: across the north of the new block, from Beach Drive into Birch Lane. */
 export const ELM_STREET: SideStreet = {
   id: 'elm',
   name: 'ELM ST',
   along: 'x',
   at: 170,
-  from: WEST_END,
+  from: WEST_JOIN,
   to: BIRCH_STREET.at - LANE_ROAD / 2,
-  joins: { from: false, to: true },
+  joins: { from: true, to: true },
 };
 /** Cedar Lane: Maple Lane carried on across Oak Street, up to Elm Street. */
 export const CEDAR_STREET: SideStreet = {
@@ -743,15 +755,15 @@ export const WILLOW_STREET: SideStreet = {
   to: ELM_STREET.at - LANE_ROAD / 2,
   joins: { from: true, to: true },
 };
-/** Ash Street: across the top of town, from its fenced west end past the top of Birch Lane. */
+/** Ash Street: right across town, from Beach Drive past the back of the speedway to Freight Road. */
 export const ASH_STREET: SideStreet = {
   id: 'ash',
   name: 'ASH ST',
   along: 'x',
   at: ASH_STREET_Z,
-  from: WEST_END,
-  to: BIRCH_STREET.at + LANE_ROAD / 2 + 22,
-  joins: { from: false, to: false },
+  from: WEST_JOIN,
+  to: EAST_JOIN,
+  joins: { from: true, to: true },
 };
 /** Pine Lane: Willow Lane carried on across Elm Street, up to Ash Street. */
 export const PINE_STREET: SideStreet = {
@@ -769,8 +781,8 @@ export const SUNSET_STREET: SideStreet = {
   name: 'SUNSET BLVD',
   along: 'x',
   at: 310,
-  from: WEST_END,
-  to: 214,
+  from: MAIN_WEST,
+  to: MAIN_EAST,
   joins: { from: false, to: false },
 };
 /** Juniper and Spruce Lanes: Birch and Pine Lanes carried on across Ash Street, up to Sunset. */
@@ -792,6 +804,122 @@ export const SPRUCE_STREET: SideStreet = {
   to: SUNSET_STREET.at - LANE_ROAD / 2,
   joins: { from: true, to: true },
 };
+export const BEACH_DRIVE: SideStreet = {
+  id: 'beach',
+  name: 'BEACH DR',
+  along: 'z',
+  at: BEACH_DRIVE_X,
+  from: ROAD.maxZ,
+  to: SUNSET_STREET.at - LANE_ROAD / 2,
+  joins: { from: true, to: true },
+};
+export const FREIGHT_ROAD: SideStreet = {
+  ...BEACH_DRIVE,
+  id: 'freight',
+  name: 'FREIGHT RD',
+  at: FREIGHT_ROAD_X,
+};
+/** Palm Avenue: a second way between Main Street and Oak Street, out west. */
+export const PALM_AVENUE: SideStreet = {
+  ...MAPLE_STREET,
+  id: 'palm',
+  name: 'PALM AVE',
+  at: -176,
+};
+/** King Street: from Ash Street up into downtown. */
+export const KING_STREET: SideStreet = { ...JUNIPER_STREET, id: 'king', name: 'KING ST', at: 225 };
+
+/** The beach, off Beach Drive and the end of Main Street, down to the water's edge. */
+export const BEACH: Rect = { minX: -342, maxX: -306, minZ: 8, maxZ: 304 };
+/** Where the sand goes under the sea. */
+export const SHORE_X = -345;
+/** The pier: a boardwalk out over the water, wider at its end, where the big wheel is. */
+export const PIER: Rect = { minX: -396, maxX: -338, minZ: 136, maxZ: 146 };
+export const PIER_HEAD: Rect = { minX: -424, maxX: -394, minZ: 126, maxZ: 156 };
+export const BIG_WHEEL = { x: -411, z: 141, r: 12 };
+/** What's on the sand: palms along the back, sunshades nearer the water, lifeguards' huts. */
+export const BEACH_PALMS: Circle[] = [
+  56, 73, 90, 107, 124, 158, 175, 192, 209, 226, 243, 260, 277, 294,
+].map((z, i) => ({ x: -313 - (i % 3) * 1.6, z, r: 0.24 }));
+export const SUNSHADES: Circle[] = [
+  52, 61, 70, 84, 97, 105, 116, 165, 173, 186, 199, 207, 221, 234, 247, 254, 268, 283,
+].map((z, i) => ({ x: -330 + ((i * 7) % 5) * 1.5, z, r: 0.12 }));
+export const LIFEGUARDS: Circle[] = [78, 180, 262].map((z) => ({ x: -335, z, r: 1.7 }));
+
+/**
+ * Chip Freight: a yard of shipping containers between Main Street's east end and the speedway.
+ * You can drive the aisles between the stacks (and lose somebody in them): what isn't an aisle
+ * is a stack. In from Main Street by two gates, and from Freight Road by one.
+ */
+export const FREIGHT_YARD: Rect = { minX: 118, maxX: 254, minZ: 46, maxZ: 77 };
+const AISLE = 7;
+const STACK = { long: 25, deep: 5 };
+const AISLES_X = [0, 1, 2, 3, 4].map((i) => FREIGHT_YARD.minX + i * (AISLE + STACK.long));
+const AISLES_Z = [0, 1, 2].map((i) => FREIGHT_YARD.minZ + i * (AISLE + STACK.deep));
+export const FREIGHT_GATES: Rect[] = [
+  ...[AISLES_X[1]!, AISLES_X[3]!].map((x) => ({
+    minX: x,
+    maxX: x + AISLE,
+    minZ: STREET.maxZ - 3,
+    maxZ: FREIGHT_YARD.minZ + 3,
+  })),
+  {
+    minX: AISLES_X[4]! + AISLE - 3,
+    maxX: FREIGHT_ROAD_X - LANE_HALF + 3,
+    minZ: AISLES_Z[1]!,
+    maxZ: AISLES_Z[1]! + AISLE,
+  },
+];
+export const FREIGHT_AISLES: Rect[] = [
+  ...AISLES_X.map((x) => ({ ...FREIGHT_YARD, minX: x, maxX: x + AISLE })),
+  ...AISLES_Z.map((z) => ({
+    ...FREIGHT_YARD,
+    maxX: AISLES_X[4]! + AISLE,
+    minZ: z,
+    maxZ: z + AISLE,
+  })),
+];
+export const CONTAINER = { long: 12.1, wide: 2.4, high: 2.6 };
+/** The containers: each spot in a stack, and how many stand on it. */
+export const CONTAINERS: Array<{ x: number; z: number; high: number }> = AISLES_X.slice(0, 4)
+  .flatMap((x) => AISLES_Z.slice(0, 2).map((z) => ({ x: x + AISLE, z: z + AISLE })))
+  .flatMap((stack, s) =>
+    [0, 1, 2, 3].map((i) => ({
+      x: stack.x + STACK.long * (i % 2 ? 0.75 : 0.25),
+      z: stack.z + STACK.deep * (i > 1 ? 0.75 : 0.25),
+      high: 1 + ((s * 5 + i * 7 + (s >> 1)) % 3),
+    })),
+  );
+
+/** Warehouses: along Main Street's east end, and down the far side of Freight Road. */
+export interface Warehouse extends Rect {
+  height: number;
+  color: string;
+  /** Which way its doors face. */
+  rotY: number;
+}
+const WAREHOUSE_COLORS = ['#8a4b3c', '#5f7388', '#9a8f7c', '#4f6f62', '#7c6a8a'];
+export const WAREHOUSES: Warehouse[] = [
+  ...[118, 150, 182, 214, 246, 278].map((x) => ({
+    minX: x - 14,
+    maxX: x + 14,
+    minZ: -9,
+    maxZ: STREET.minZ - 1,
+    rotY: 0,
+  })),
+  ...[64, 100, 136, 172, 208, 244, 280].map((z) => ({
+    minX: FREIGHT_ROAD_X + LANE_HALF + 1,
+    maxX: FREIGHT_ROAD_X + LANE_HALF + 25,
+    minZ: z - 15,
+    maxZ: z + 15,
+    rotY: -Math.PI / 2,
+  })),
+].map((w, i) => ({
+  ...w,
+  height: 7 + ((i * 3) % 4),
+  color: WAREHOUSE_COLORS[i % WAREHOUSE_COLORS.length]!,
+}));
+
 /**
  * Chip Field, the airfield: a runway (east–west) and the apron in front of it where the
  * aircraft stand (see aircraft.ts), in off Sunset Boulevard up Airport Road. Its hangar and
@@ -821,8 +949,10 @@ export const LIGHTHOUSE = { x: 164, z: 418, r: 2.4, height: 17 };
 export interface Tower extends Rect {
   height: number;
   color: string;
+  /** Which way its front is. */
+  rotY: number;
 }
-export const TOWERS: Tower[] = (
+const DOWNTOWN_TOWERS: Tower[] = (
   [
     [62, -1, 16, 16, 18, '#c77b58'],
     [84, -1, 18, 18, 30, '#5b7fa6'],
@@ -846,8 +976,90 @@ export const TOWERS: Tower[] = (
     maxZ: side > 0 ? front + d : front,
     height,
     color,
+    rotY: side > 0 ? Math.PI : 0,
   };
 });
+/**
+ * Hotels and flats out along the new streets, lower than downtown: the middle of the front, how
+ * wide along the street and how deep, and which way it faces.
+ */
+const BLOCKS: Tower[] = (
+  [
+    // The hotels on Beach Drive, looking out to sea.
+    ...(
+      [
+        [57, 16, 14, '#f2a7a0'],
+        [78, 16, 18, '#9fd8cf'],
+        [140, 20, 22, '#f5d58c'],
+        [194, 16, 13, '#b9c7f0'],
+        [216, 16, 17, '#f0b7d3'],
+        [263, 16, 15, '#a9dcae'],
+        [286, 16, 20, '#f4c39a'],
+      ] as const
+    ).map(([z, w, h, color]) => [WEST_JOIN + 4, z, w, 16, h, color, -Math.PI / 2] as const),
+    // Main Street's west end, both sides.
+    ...(
+      [
+        [-284, 18, 16, '#e8d3b0'],
+        [-262, 18, 12, '#d98f7a'],
+        [-240, 17, 19, '#8fb5c9'],
+        [-153, 16, 14, '#c9a08a'],
+        [-131, 18, 20, '#7f8fb0'],
+        [-110, 15, 12, '#d6b36a'],
+      ] as const
+    ).map(([x, w, h, color]) => [x, STREET.minZ - 1, w, 16, h, color, 0] as const),
+    ...(
+      [
+        [-250, 18, 13, '#a3c79a'],
+        [-228, 18, 17, '#c98a9a'],
+        [-206, 18, 12, '#d8b48a'],
+      ] as const
+    ).map(([x, w, h, color]) => [x, STREET.maxZ + 1, w, 16, h, color, Math.PI] as const),
+    // Ash Street, looking over the speedway.
+    ...(
+      [
+        [62, 18, 12, '#b56a5a'],
+        [86, 18, 16, '#7a93a8'],
+        [110, 18, 13, '#d9b37a'],
+        [134, 18, 18, '#8a6fa3'],
+        [158, 18, 14, '#5f7d6e'],
+        [182, 18, 17, '#c77b58'],
+        [205, 16, 12, '#6a7f9f'],
+        [246, 16, 15, '#c9a08a'],
+        [268, 16, 13, '#7f8f6a'],
+      ] as const
+    ).map(
+      ([x, w, h, color]) => [x, ASH_STREET_Z + LANE_HALF + 1, w, 15, h, color, Math.PI] as const,
+    ),
+    // And the rest of Sunset Boulevard, down to Freight Road.
+    ...(
+      [
+        [246, 0, 26, '#5b7fa6'],
+        [269, 0, 19, '#b0705a'],
+        [212, Math.PI, 28, '#6a6f8f'],
+        [236, Math.PI, 21, '#c98a5a'],
+        [261, Math.PI, 17, '#4f8a8b'],
+      ] as const
+    ).map(
+      ([x, turn, h, color]) =>
+        [x, SUNSET_STREET.at + (turn ? 1 : -1) * (LANE_HALF + 1), 17, 16, h, color, turn] as const,
+    ),
+  ] as const
+).map(([x, z, w, d, height, color, rotY]) => {
+  // From the front, back the way it doesn't face.
+  const [fx, fz] = [Math.round(Math.sin(rotY)), Math.round(Math.cos(rotY))];
+  const [cx, cz] = [x - (fx * d) / 2, z - (fz * d) / 2];
+  const [hx, hz] = fx ? [d / 2, w / 2] : [w / 2, d / 2];
+  return { minX: cx - hx, maxX: cx + hx, minZ: cz - hz, maxZ: cz + hz, height, color, rotY };
+});
+export const TOWERS: Tower[] = [...DOWNTOWN_TOWERS, ...BLOCKS];
+/** Downtown itself: all round the towers. */
+export const DOWNTOWN: Rect = {
+  minX: Math.min(...DOWNTOWN_TOWERS.map((t) => t.minX)) - 2,
+  maxX: Math.max(...DOWNTOWN_TOWERS.map((t) => t.maxX)) + 2,
+  minZ: Math.min(...DOWNTOWN_TOWERS.map((t) => t.minZ)),
+  maxZ: Math.max(...DOWNTOWN_TOWERS.map((t) => t.maxZ)),
+};
 export const SIDE_STREETS: SideStreet[] = [
   MAPLE_STREET,
   OAK_STREET,
@@ -862,39 +1074,88 @@ export const SIDE_STREETS: SideStreet[] = [
   JUNIPER_STREET,
   SPRUCE_STREET,
   AIRPORT_STREET,
+  BEACH_DRIVE,
+  FREIGHT_ROAD,
+  PALM_AVENUE,
+  KING_STREET,
 ];
 
+/** The streets that run into this one: where its curb is cut for them, and on which side. */
+export function junctionsOn(street: SideStreet): Array<{ at: number; side: 1 | -1 }> {
+  return SIDE_STREETS.filter((t) => t.along !== street.along).flatMap((t) => {
+    const ends = [...(t.joins.from ? [t.from] : []), ...(t.joins.to ? [t.to] : [])];
+    return ends
+      .filter((end) => Math.abs(Math.abs(end - street.at) - LANE_ROAD / 2) < 0.01)
+      .filter(() => t.at >= street.from && t.at <= street.to)
+      .map((end) => ({ at: t.at, side: (end > street.at ? 1 : -1) as 1 | -1 }));
+  });
+}
+/** Where side streets come out onto Main Street. */
+export const MAIN_JUNCTIONS: number[] = SIDE_STREETS.filter(
+  (s) => s.along === 'z' && s.from === ROAD.maxZ,
+).map((s) => s.at);
+
 /**
- * The paintball course: a fenced lot off the west end of Oak Street (see paintball.ts). In
- * from Oak Street's sidewalk through the gate onto the deck, where you sign up at the desk;
+ * The street signs: on the corner where a street starts, and for one right across town, on the
+ * first corner in the middle of it too.
+ */
+export const STREET_SIGNS: Array<{ name: string; x: number; z: number; rotY: number }> =
+  SIDE_STREETS.flatMap((street) => {
+    const spots: Array<{ x: number; z: number }> = [];
+    if (street.joins.from)
+      spots.push(
+        streetPoint(
+          street,
+          street.from === ROAD.maxZ ? STREET.maxZ + 0.5 : street.from + LANE_SIDEWALK + 0.5,
+          LANE_HALF - 0.5,
+        ),
+      );
+    const j = junctionsOn(street)[0];
+    if (j && street.along === 'x')
+      spots.push(streetPoint(street, j.at + LANE_ROAD / 2 + 0.5, j.side * (LANE_HALF - 0.5)));
+    return spots.map((p) => ({
+      name: street.name,
+      ...p,
+      rotY: street.along === 'z' ? Math.PI / 2 : 0,
+    }));
+  });
+
+/**
+ * The paintball course: a fenced lot off the west end of Main Street (see paintball.ts). In
+ * from Main Street's sidewalk through the gate onto the deck, where you sign up at the desk;
  * a netted gap from the deck onto the field, its bunkers to hide behind.
  */
-export const PAINTBALL_LOT: Rect = { minX: WEST_END + 8, maxX: -170, minZ: 10, maxZ: 96 };
+export const PAINTBALL_LOT: Rect = { minX: -228, maxX: -170, minZ: -74, maxZ: 12 };
 /** The field, inside the netting. */
 export const PAINT_FIELD: Rect = {
   minX: PAINTBALL_LOT.minX + 2,
   maxX: PAINTBALL_LOT.maxX - 2,
   minZ: PAINTBALL_LOT.minZ + 2,
-  maxZ: 82,
+  maxZ: PAINTBALL_LOT.maxZ - 14,
 };
 /** The deck along the front, between the gate and the field. */
 export const PAINT_DECK: Rect = {
   minX: PAINTBALL_LOT.minX + 2,
   maxX: PAINTBALL_LOT.maxX - 2,
-  minZ: 84,
+  minZ: PAINTBALL_LOT.maxZ - 12,
   maxZ: PAINTBALL_LOT.maxZ - 1,
 };
 /** The gap in the netting from the deck onto the field. */
-export const PAINT_ENTRY: Rect = { minX: -201, maxX: -197, minZ: 81, maxZ: 85 };
-/** In from Oak Street's sidewalk. */
+export const PAINT_ENTRY: Rect = {
+  minX: -201,
+  maxX: -197,
+  minZ: PAINT_FIELD.maxZ - 1,
+  maxZ: PAINT_DECK.minZ + 1,
+};
+/** In from Main Street's sidewalk. */
 export const PAINT_GATE: Rect = {
   minX: -203,
   maxX: -195,
   minZ: PAINT_DECK.maxZ - 1,
-  maxZ: OAK_STREET.at - LANE_HALF + 1,
+  maxZ: STREET.minZ + 1,
 };
 /** The sign-up desk on the deck. */
-export const PAINT_DESK = { x: -186, z: 90.5 };
+export const PAINT_DESK = { x: -186, z: PAINTBALL_LOT.maxZ - 5.5 };
 
 /** Cover on the field: big cans, wedges, barrels, and low walls (along x or z). */
 export type PaintBunker =
@@ -979,7 +1240,7 @@ export const PAINT_SPAWNS = [
 ].map(([x, z]) => ({ x: FIELD_X + x!, z: FIELD_Z + z! }));
 
 /**
- * Chip Range, beside it off Oak Street (see range.ts): a firing line of lanes facing south,
+ * Chip Range, off Oak Street (see range.ts): a firing line of lanes facing south,
  * targets popping up downrange, and the berm behind them.
  */
 export const RANGE_LOT: Rect = { minX: -164, maxX: -100, minZ: 48, maxZ: 96 };
@@ -1139,7 +1400,18 @@ const NORTH_PLOTS: typeof HOUSE_PLOTS = [
   [SPRUCE_STREET, -1, [275]],
   [SPRUCE_STREET, 1, [275]],
 ];
-export const HOUSES: House[] = [...HOUSE_PLOTS, ...TOWNSFOLK_PLOTS, ...NORTH_PLOTS]
+/** And the ones out toward the beach, after those. */
+const WEST_PLOTS: typeof HOUSE_PLOTS = [
+  [OAK_STREET, -1, [-254, -240, -226, -212, -198]],
+  [OAK_STREET, 1, [-254, -240]],
+  [ELM_STREET, -1, [-254, -240]],
+  [ELM_STREET, 1, [-254, -240]],
+  [ASH_STREET, -1, [-254, -240]],
+  [ASH_STREET, 1, [-254, -240]],
+  [SUNSET_STREET, -1, [-254, -240]],
+  [SUNSET_STREET, 1, [-268, -254, -240]],
+];
+export const HOUSES: House[] = [...HOUSE_PLOTS, ...TOWNSFOLK_PLOTS, ...NORTH_PLOTS, ...WEST_PLOTS]
   .flatMap((row) => {
     const [street, side, spots] = row;
     return spots.map((along) => {
@@ -1233,7 +1505,10 @@ export interface StreetLamp extends Circle {
 }
 /** Lamp posts along both sidewalks of Main Street, and along the side streets. */
 export const STREET_LAMPS: StreetLamp[] = [
-  ...[-98, -84, -70, -42, -28, -14, 14, 28, 42, 56, 70, 84, 98].flatMap((x) => [
+  ...[
+    -286, -268, -250, -232, -214, -192, -160, -144, -128, -113, -98, -84, -70, -42, -28, -14, 14,
+    28, 42, 56, 70, 84, 98, 114, 132, 146, 166, 184, 204, 230, 248, 266,
+  ].flatMap((x) => [
     // None on the near side either end of the valet drive: cars sweep in there.
     ...(Math.abs(x) === 14 ? [] : [{ x, z: ROAD.minZ - 0.8, r: 0.35, ax: 0, az: 1 }]),
     { x, z: ROAD.maxZ + 0.8, r: 0.35, ax: 0, az: -1 },
@@ -1241,13 +1516,27 @@ export const STREET_LAMPS: StreetLamp[] = [
   ...(
     [
       [MAPLE_STREET, [40, 54, 68, 82, 96]],
-      [OAK_STREET, [-228, -205, -177, -120, -90, -76, -48, -32, -16, 0, 26, 38]],
+      [OAK_STREET, [-276, -247, -219, -205, -177, -120, -90, -76, -48, -32, -16, 0, 26, 38]],
       [BIRCH_STREET, [124, 140, 156, 200, 216]],
-      [ELM_STREET, [-228, -205, -177, -120, -90, -76, -46, -28, -12]],
+      [ELM_STREET, [-276, -247, -219, -205, -177, -120, -90, -76, -46, -28, -12]],
       [CEDAR_STREET, [128, 152]],
       [WILLOW_STREET, [128, 152]],
       [PINE_STREET, [190, 220]],
-      [ASH_STREET, [-228, -205, -177, -120, -94, -59, -25, 24]],
+      [
+        ASH_STREET,
+        [
+          -276, -247, -219, -205, -177, -120, -94, -59, -25, 24, 50, 74, 98, 122, 146, 170, 194,
+          257,
+        ],
+      ],
+      [
+        SUNSET_STREET,
+        [-276, -247, -205, -177, -123, -95, -39, 23, 73, 96, 119, 143, 167, 191, 248, 270],
+      ],
+      [BEACH_DRIVE, [54, 70, 88, 128, 152, 188, 205, 222, 258, 274, 290]],
+      [FREIGHT_ROAD, [54, 82, 118, 154, 190, 222, 262, 288]],
+      [PALM_AVENUE, [52, 70, 88]],
+      [KING_STREET, [262, 286]],
     ] as const
   ).flatMap(([street, spots]) =>
     spots.flatMap((along) =>
@@ -1726,19 +2015,8 @@ export const POST_ROOM = 0.64;
  */
 export const SIGN_POSTS: Circle[] = (
   [
-    [-52.5, 100.5],
-    [17.5, 120.5],
-    [18.5, 194.5],
-    [-52.5, 160.5],
-    [-50.5, 120.5],
-    [-140.5, 120.5],
-    [15.5, 230.5],
-    [-140.5, 180.5],
-    [17.5, 250.5],
-    [-140.5, 250.5],
-    [-50.5, 320.5],
-    [15.5, 300.5],
-    [-50.5, 42.2],
+    ...STREET_SIGNS.map(({ x, z }) => [x, z] as const),
+    // The valet's.
     [-17.55, 36.75],
     [53.5, 126],
     [68.5, 126],
@@ -1777,6 +2055,9 @@ export const SIGNAL_CROSSINGS: SignalCrossing[] = (
     [PINE_STREET.at, ELM_STREET.at, ['east', 'west', 'up', 'down']],
     [BIRCH_STREET.at, ASH_STREET.at, ['east', 'west', 'up', 'down']],
     [PINE_STREET.at, ASH_STREET.at, ['east', 'west', 'up', 'down']],
+    [BEACH_DRIVE.at, OAK_STREET.at, ['west', 'up', 'down']],
+    [FREIGHT_ROAD.at, ASH_STREET.at, ['east', 'up', 'down']],
+    [KING_STREET.at, SUNSET_STREET.at, ['east', 'west', 'up']],
   ] as const
 ).map(([x, z, ways]) => ({
   x,
@@ -1838,6 +2119,12 @@ const MAIN_CURBS: CurbThing[] = [
   ...[-26.2, 12.4, 40.4, 82].map((x) => onMain('bin', 'far', x)),
   ...[-40.4, 18.3, 43.8].map((x) => onMain('news', 'far', x)),
   onMain('mailbox', 'far', -10.6),
+  // Palms out to the beach, and what there is along the warehouses.
+  ...[-278, -259, -241, -223, -205, -152, -136, -120].map((x) => onMain('palm', 'far', x)),
+  ...[-277, -259, -241, -223, -182, -152, -136, -120].map((x) => onMain('palm', 'near', x)),
+  ...[-245, -140, 140, 194].map((x) => onMain('hydrant', 'far', x)),
+  ...[-264, -218, 176].map((x) => onMain('bin', 'far', x)),
+  ...[122, 158, 174, 212, 238].map((x) => onMain('pole', 'near', x)),
   ...[-26, 30.2].map((x) => onMain('bin', 'near', x)),
   onMain('hydrant', 'near', 24),
   onMain('news', 'near', 32),
@@ -1924,6 +2211,10 @@ const FIXTURES: Circle[] = [
   ...BOARD_POSTS.map((p) => ({ ...p, r: POST_ROOM })),
   ...BANK_BOULDERS.map((b) => ({ ...b, r: 0.85 })),
   ...SIGN_POSTS,
+  // On the beach, and the big wheel's legs on the pier.
+  ...[...BEACH_PALMS, ...SUNSHADES].map((p) => ({ ...p, r: POST_ROOM })),
+  ...LIFEGUARDS.map((p) => ({ ...p, r: p.r + 0.45 })),
+  ...[-2.9, 0, 2.9].map((dz) => ({ x: BIG_WHEEL.x, z: BIG_WHEEL.z + dz, r: 2.4 })),
 ];
 
 export const CASINO_FLOOR: AreaLayout = {
@@ -2178,6 +2469,11 @@ export const CASINO_FLOOR: AreaLayout = {
         PARK_GATE,
         AIRFIELD,
         AIRFIELD_WAY,
+        BEACH,
+        PIER,
+        PIER_HEAD,
+        ...FREIGHT_AISLES,
+        ...FREIGHT_GATES,
         CHIP_DOWNS,
         DOWNS_PATH,
         ...SHOP_INTERIORS.flatMap((s) => [s.room, s.door]),

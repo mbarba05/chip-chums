@@ -6,6 +6,7 @@
 import {
   AIRFIELD,
   AIRFIELD_WAY,
+  BEACH,
   CONTROL_TOWER,
   HANGAR,
   LAKE,
@@ -407,12 +408,12 @@ function addWoods(g: THREE.Group): void {
   const random = seeded(31);
   // Clear of the town, the lots south of it, the airfield, downtown and the lake.
   const built: Rect[] = [
-    { minX: -252, maxX: 280, minZ: -90, maxZ: 345 },
+    { minX: -360, maxX: 335, minZ: -90, maxZ: 345 },
     { minX: -215, maxX: 100, minZ: 330, maxZ: 452 },
   ];
   const spots: Array<{ x: number; z: number; s: number }> = [];
   while (spots.length < 900) {
-    const x = SKY.minX - 60 + random() * (SKY.maxX - SKY.minX + 120);
+    const x = BEACH.maxX + 4 + random() * (SKY.maxX + 60 - BEACH.maxX);
     const z = SKY.minZ - 60 + random() * (SKY.maxZ - SKY.minZ + 120);
     if (built.some((r) => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ)) continue;
     if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r + 9) continue;

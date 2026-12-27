@@ -5,7 +5,7 @@
  * Their windows are all one picture (windowSheet), a different corner of it for each, so every
  * window downtown is drawn in one go.
  */
-import { SUNSET_STREET, TOWERS, TOWER_HUT, TOWER_ROOFS, type Tower } from '@chip-chums/shared';
+import { TOWERS, TOWER_HUT, TOWER_ROOFS, type Tower } from '@chip-chums/shared';
 import * as THREE from 'three';
 import { finish, plant } from '../style/finish';
 import { seeded } from '../style/kit';
@@ -235,6 +235,40 @@ const NAMES = [
   'AMBER COURT',
   'FERN & CO',
   'ROSE HOTEL',
+  // Beach Drive.
+  'SEA BREEZE',
+  'THE CORAL',
+  'PIER HOTEL',
+  'SAND DOLLAR',
+  'FLAMINGO',
+  'LAGOON COURT',
+  'THE SURFSIDE',
+  // Main Street.
+  'OCEAN VIEW',
+  'SANDY PAWS',
+  'THE DRIFTWOOD',
+  'HAZEL HOUSE',
+  'WILLOW POINT',
+  'PINE COURT',
+  'PALM VILLAS',
+  'THE PELICAN',
+  'HOTEL CLOVER',
+  // Ash Street.
+  'PIT LANE LOFTS',
+  'CHECKERS',
+  'THE GRANDSTAND',
+  'TURN ONE',
+  'FASTEST LAP',
+  'ASH HOUSE',
+  'KING CORNER',
+  'THE FOUNDRY',
+  'DEPOT FLATS',
+  // Sunset Boulevard.
+  'EAST GATE',
+  'NIGHT OWL',
+  'BLUE JAY PLAZA',
+  'THE MARLOWE',
+  'LAST STOP INN',
 ];
 type Style = 'brick' | 'stone' | 'glass';
 const STYLES: Style[] = [
@@ -540,7 +574,6 @@ export function addTowers(g: THREE.Group): void {
     const d = t.maxZ - t.minZ;
     const x = (t.minX + t.maxX) / 2;
     const z = (t.minZ + t.maxZ) / 2;
-    const south = z < SUNSET_STREET.at;
     const paint: Paints = {
       wall:
         style === 'brick'
@@ -567,12 +600,13 @@ export function addTowers(g: THREE.Group): void {
       z,
     });
     const random = seeded(60 + i * 7);
-    for (const [turn, width, out, front] of [
-      [0, w, d / 2, south],
-      [Math.PI, w, d / 2, !south],
-      [Math.PI / 2, d, w / 2, false],
-      [-Math.PI / 2, d, w / 2, false],
+    for (const [turn, width, out] of [
+      [0, w, d / 2],
+      [Math.PI, w, d / 2],
+      [Math.PI / 2, d, w / 2],
+      [-Math.PI / 2, d, w / 2],
     ] as const) {
+      const front = turn === t.rotY;
       const face = new THREE.Group();
       face.position.set(x + Math.sin(turn) * out, 0, z + Math.cos(turn) * out);
       face.rotation.y = turn;

@@ -10,7 +10,7 @@ const TICK_MS = 1000 / 15;
 beforeEach(() => {
   // The tables shuffle with the system's secure randomness: seed that too, so that every run
   // of these tests plays out the same.
-  const { next } = createRng('crowding-shuffles');
+  const { next } = createRng('crowding-shuffles-2');
   vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => {
     const bytes = new Uint8Array(array!.buffer, array!.byteOffset, array!.byteLength);
     for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(next() * 256);

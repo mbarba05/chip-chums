@@ -29,6 +29,8 @@ import {
   POST_OFFICE_YARD,
   ROAD,
   SIDE_STREETS,
+  STREET_SIGNS,
+  junctionsOn,
   STREET,
   streetPoint,
   type AreaLayout,
@@ -79,6 +81,7 @@ export function buildTown(layout: AreaLayout): Town {
   const g = new THREE.Group();
   g.name = 'town';
   for (const street of SIDE_STREETS) addSideStreet(g, street);
+  for (const s of STREET_SIGNS) addStreetSign(g, s.name, s.x, s.z, s.rotY);
   for (const house of HOUSES) addHouse(g, house);
   addPark(g, layout);
   addModShop(g);
@@ -751,17 +754,6 @@ function strip(
   return m;
 }
 
-/** The streets that run into this one: where its curb is cut for them, and on which side. */
-function junctionsOn(street: SideStreet): Array<{ at: number; side: 1 | -1 }> {
-  return SIDE_STREETS.filter((t) => t.along !== street.along).flatMap((t) => {
-    const ends = [...(t.joins.from ? [t.from] : []), ...(t.joins.to ? [t.to] : [])];
-    return ends
-      .filter((end) => Math.abs(Math.abs(end - street.at) - LANE_ROAD / 2) < 0.01)
-      .filter(() => t.at >= street.from && t.at <= street.to)
-      .map((end) => ({ at: t.at, side: (end > street.at ? 1 : -1) as 1 | -1 }));
-  });
-}
-
 function addSideStreet(g: THREE.Group, street: SideStreet): void {
   const length = street.to - street.from;
   const asphalt = canvasTexture(
@@ -848,22 +840,6 @@ function addSideStreet(g: THREE.Group, street: SideStreet): void {
     );
   if (street.joins.to) addCrosswalk(g, street, street.to - LANE_SIDEWALK / 2);
 
-  // The street sign, on the corner where it starts.
-  if (street.joins.from) {
-    const corner = streetPoint(
-      street,
-      fromMain ? STREET.maxZ + 0.5 : street.from + LANE_SIDEWALK + 0.5,
-      LANE_HALF - 0.5,
-    );
-    addStreetSign(g, street.name, corner.x, corner.z, street.along === 'z' ? Math.PI / 2 : 0);
-  } else {
-    // A street with no way in from its start (Oak Street) gets its sign where one joins it.
-    const j = cuts[0];
-    if (j) {
-      const corner = streetPoint(street, j.at + LANE_ROAD / 2 + 0.5, j.side * (LANE_HALF - 0.5));
-      addStreetSign(g, street.name, corner.x, corner.z, street.along === 'z' ? Math.PI / 2 : 0);
-    }
-  }
   // A fence across each end that doesn't run into another street.
   if (!street.joins.from) addStreetEnd(g, street, street.from, -1);
   if (!street.joins.to && !street.openEnd) addStreetEnd(g, street, street.to, 1);

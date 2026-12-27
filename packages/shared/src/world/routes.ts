@@ -3,7 +3,7 @@
  * police to drive): onto the
  * nearest street, along whichever streets are shortest, and off at the nearest point to it.
  */
-import { LANE_ROAD, ROAD, SIDE_STREETS, TOWN_EDGE } from './layout';
+import { LANE_ROAD, MAIN_EAST, MAIN_WEST, ROAD, SIDE_STREETS } from './layout';
 
 interface Point {
   x: number;
@@ -18,7 +18,7 @@ export interface StreetLine {
   to: number;
 }
 export const STREET_LINES: StreetLine[] = [
-  { along: 'x', at: (ROAD.minZ + ROAD.maxZ) / 2, from: -TOWN_EDGE, to: TOWN_EDGE },
+  { along: 'x', at: (ROAD.minZ + ROAD.maxZ) / 2, from: MAIN_WEST, to: MAIN_EAST },
   ...SIDE_STREETS.map(({ along, at, from, to }) => ({ along, at, from, to })),
 ];
 export const onLine = (l: StreetLine, t: number): Point =>

@@ -34,7 +34,21 @@ import {
   STOREFRONT_WIDTH,
   STOREFRONT_Z,
   STREET,
-  TOWN_EDGE,
+  MAIN_EAST,
+  MAIN_WEST,
+  BEACH,
+  BEACH_PALMS,
+  BIG_WHEEL,
+  CONTAINER,
+  CONTAINERS,
+  FREIGHT_AISLES,
+  FREIGHT_GATES,
+  FREIGHT_YARD,
+  PIER,
+  PIER_HEAD,
+  SHORE_X,
+  SUNSHADES,
+  WAREHOUSES,
   AIRFIELD,
   AIRFIELD_WAY,
   CONTROL_TOWER,
@@ -288,7 +302,7 @@ export function drawTownPicture(): HTMLCanvasElement {
   canvas.width = PICTURE.w;
   canvas.height = PICTURE.h;
   const c = canvas.getContext('2d')!;
-  const main: Rect = { ...STREET, minX: -TOWN_EDGE, maxX: TOWN_EDGE };
+  const main: Rect = { ...STREET, minX: MAIN_WEST, maxX: MAIN_EAST };
   const homes = HOUSES.map((home) => {
     // Wide along its street, deep away from it.
     const along = Math.abs(Math.sin(home.rotY)) > 0.5 ? 'z' : 'x';
@@ -338,8 +352,38 @@ export function drawTownPicture(): HTMLCanvasElement {
     POST_OFFICE_YARD,
     { ...AIRFIELD, minZ: HANGAR.minZ },
     ...TOWERS,
+    ...WAREHOUSES,
+    FREIGHT_YARD,
+    ...FREIGHT_GATES,
+    { ...MAP_BOUNDS, maxX: BEACH.maxX },
     grown({ minX: LAKE.x, maxX: LAKE.x, minZ: LAKE.z, maxZ: LAKE.z }, LAKE.r + 4),
   ]);
+
+  // The sea and the beach, with the pier out over the water.
+  rect(c, { ...MAP_BOUNDS, maxX: SHORE_X + 3 }, MAP_COLORS.water);
+  rect(c, { ...MAP_BOUNDS, minX: SHORE_X, maxX: SHORE_X + 5 }, '#a9d8e6');
+  rect(c, { ...MAP_BOUNDS, minX: SHORE_X + 3, maxX: BEACH.maxX }, '#e2cf9c');
+  for (const r of [PIER, PIER_HEAD]) rect(c, r, '#b08a5e');
+  circle(c, BIG_WHEEL, 9, '#e8414b');
+  circle(c, BIG_WHEEL, 7, '#fff2c4');
+  circle(c, BIG_WHEEL, 2, '#e8414b');
+  SUNSHADES.forEach((s, i) => circle(c, s, 1.6, ['#e8414b', '#4b8bff', '#ffc83d'][i % 3]!));
+
+  // Chip Freight: the aisles, and the containers between them.
+  rect(c, FREIGHT_YARD, MAP_COLORS.asphalt);
+  for (const r of [...FREIGHT_AISLES, ...FREIGHT_GATES]) rect(c, r, MAP_COLORS.road);
+  CONTAINERS.forEach(({ x, z }, i) =>
+    rect(
+      c,
+      {
+        minX: x - CONTAINER.long / 2,
+        maxX: x + CONTAINER.long / 2,
+        minZ: z - CONTAINER.wide / 2,
+        maxZ: z + CONTAINER.wide / 2,
+      },
+      ['#c0503f', '#3f78b0', '#d9a03a', '#4f8f62'][(i * 5) % 4]!,
+    ),
+  );
 
   // Chip Field: mown grass, the apron and its way in, and the runway. And the lake.
   rect(c, AIRFIELD, MAP_COLORS.lawn, 3);
@@ -426,14 +470,14 @@ export function drawTownPicture(): HTMLCanvasElement {
   rect(c, main, MAP_COLORS.sidewalk);
   for (const street of SIDE_STREETS) rect(c, streetArea(street), MAP_COLORS.sidewalk);
   const roads = [
-    { minX: -TOWN_EDGE, maxX: TOWN_EDGE, minZ: ROAD.minZ, maxZ: ROAD.maxZ },
+    { minX: MAIN_WEST, maxX: MAIN_EAST, minZ: ROAD.minZ, maxZ: ROAD.maxZ },
     ...SIDE_STREETS.map(laneRoad),
   ];
   for (const r of roads) rect(c, grown(r, 0.45), MAP_COLORS.curb);
   for (const r of roads) rect(c, r, MAP_COLORS.road);
   // Center lines down every road.
   const mainZ = (ROAD.minZ + ROAD.maxZ) / 2;
-  centerLine(c, { x: -TOWN_EDGE, z: mainZ }, { x: TOWN_EDGE, z: mainZ });
+  centerLine(c, { x: MAIN_WEST, z: mainZ }, { x: MAIN_EAST, z: mainZ });
   for (const st of SIDE_STREETS)
     centerLine(
       c,
@@ -472,11 +516,13 @@ export function drawTownPicture(): HTMLCanvasElement {
   building(c, POST_OFFICE, '#c25a41', 6);
   for (const h of homes) house(c, h.at, h.roof);
   for (const t of TOWERS) building(c, t, t.color, t.height * 0.6);
+  for (const w of WAREHOUSES) building(c, w, w.color, w.height);
   building(c, HANGAR, '#c0395b', 8);
   circle(c, CONTROL_TOWER, CONTROL_TOWER.r + 0.6, '#f1ecf7');
   circle(c, CONTROL_TOWER, CONTROL_TOWER.r - 0.8, '#e8414b');
   circle(c, LIGHTHOUSE, LIGHTHOUSE.r + 0.6, '#f3f0ff');
   circle(c, LIGHTHOUSE, LIGHTHOUSE.r - 0.8, '#e8414b');
+  for (const p of BEACH_PALMS) tree(c, p, 2, '#4a9652');
   for (const t of PARK_TREES) tree(c, t, 2.3, '#4a9652');
   return canvas;
 }
