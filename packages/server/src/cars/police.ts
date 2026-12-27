@@ -7,6 +7,8 @@
  * if they get hold of you, you're busted.
  */
 import {
+  BLOCK_CARS,
+  BLOCK_STARS,
   BUST_SPEED,
   CALL_MS,
   CAR_MODELS,
@@ -40,7 +42,11 @@ import {
   SLAP_REACH,
   SPIN_SECONDS,
   SHOP_INTERIORS,
+  JUNCTIONS,
+  LANE_ROAD,
+  STREET_LINES,
   hitsObstacle,
+  onLine,
   SUSPECT_MS,
   SUSPECT_REACH,
   carHull,
@@ -83,6 +89,10 @@ interface Wanted {
   going: Point;
   /** When they were last rammed. */
   rammedAt: number;
+  /** When someone last rang in with which way they'd gone. */
+  toldAt: number;
+  /** When there can next be a roadblock for them. */
+  blockAt: number;
   /** When being chased next counts against them. */
   worseAt: number;
   /** What the client was last told. */
@@ -136,6 +146,8 @@ interface Patrol {
   backUntil: number;
   backTurn: number;
   goneAt: number;
+  /** Parked across the road: where its officer stands, facing where, and until when. */
+  block: (Point & { rotY: number; until: number }) | null;
   /** Out of the car, if they are. */
   officer: Officer | null;
   /** Going round, after being caught by the corner: since when, facing where, which way. */
@@ -174,6 +186,22 @@ const ARRIVE = { from: 45, to: 85 };
 const SHORT_DRIVE = 120;
 /** Two never turn up nearer each other than this (m). */
 const APART = 24;
+/** Someone going at least this fast (m/s) is headed off: this share of cars turn up in front. */
+const HEAD_OFF_SPEED = 8;
+const HEAD_OFF = 70;
+/**
+ * Out of sight but tearing through town, people ring in with which way they went, this often
+ * (ms). It only tells the police where to look: the time to lose them still runs.
+ */
+const RING_IN_MS = 4000;
+/**
+ * A roadblock goes up this far ahead (m), beyond where cars are drawn; clear of junctions by
+ * this much. It stays this long (ms), or till they're past it, and the next is this long after.
+ */
+const BLOCK_AHEAD = { from: 118, to: 150 };
+const BLOCK_CLEAR = 20;
+const BLOCK_MS = 25_000;
+const BLOCK_AGAIN_MS = 25_000;
 /** Getting nowhere this long (s), whatever it tries: it's jammed in, so another takes over. */
 const JAMMED = 7;
 /** Further behind than this (m), a police car gives up its place to another. */
@@ -301,6 +329,8 @@ export class Police {
         speed: 0,
         going: { x: 0, z: 0 },
         rammedAt: -Infinity,
+        toldAt: now,
+        blockAt: now + 8000,
         worseAt: now + CHASE_MS,
         told: '',
       };
@@ -429,6 +459,7 @@ export class Police {
     for (const w of [...this.wanted.values()]) this.watch(w, now, dt);
     for (const s of [...this.scenes]) this.investigate(s, now, dt);
     this.muster();
+    for (const w of this.wanted.values()) this.blockRoad(w, now);
     for (const p of [...this.patrols]) this.drive(p, now, dt);
     this.showOfficers();
   }
@@ -528,6 +559,10 @@ export class Police {
     } else {
       w.worseAt = Math.max(w.worseAt, now + CHASE_MS / 2);
       if (now - w.seenAt > loseAfter(stars)) return this.clear(session.id, 'You lost the police');
+      if (out && session.carId && w.speed > HEAD_OFF_SPEED && now - w.toldAt > RING_IN_MS) {
+        w.toldAt = now;
+        w.lastSeen = at;
+      }
     }
     this.tell(w);
   }
@@ -544,6 +579,7 @@ export class Police {
   private standDown(p: Patrol, now: number): void {
     p.after = null;
     p.scene = null;
+    p.block = null;
     p.goneAt = now + LEAVE_MS;
     p.planAt = 0;
     p.car.siren = false;
@@ -554,20 +590,104 @@ export class Police {
   private muster(): void {
     for (const w of this.wanted.values()) {
       const need = POLICE_CARS[starsFor(w.heat)]!;
-      let have = this.patrols.filter((p) => p.after === w.session.id).length;
+      let have = this.patrols.filter((p) => p.after === w.session.id && !p.block).length;
       for (; have < need; have++) {
         const idle = this.patrols.find((p) => p.after === null && !p.scene);
         if (idle) {
           idle.after = w.session.id;
           idle.car.siren = true;
           this.host.changed(idle.car);
-        } else if (!this.arrive(w.lastSeen, { after: w.session.id })) break;
+        } else if (!this.arrive(w.lastSeen, { after: w.session.id }, w.going)) break;
       }
     }
   }
 
+  /**
+   * Across the road in front of someone getting away: only on the street they're on, and only
+   * so far ahead that nobody sees it put there.
+   */
+  private blockRoad(w: Wanted, now: number): void {
+    const stars = starsFor(w.heat);
+    if (stars < BLOCK_STARS || now < w.blockAt || !w.seen || !w.session.carId) return;
+    if (w.speed < HEAD_OFF_SPEED || this.patrols.some((p) => p.block)) return;
+    const cars = BLOCK_CARS[stars]!;
+    if (this.patrols.length + cars > MOST_CARS) return;
+    w.blockAt = now + 1000; // (nowhere to put it: look again in a moment)
+    const line = STREET_LINES.findIndex((l) => {
+      const [t, across, along] =
+        l.along === 'x' ? [w.was.x, w.was.z, w.going.x] : [w.was.z, w.was.x, w.going.z];
+      return (
+        Math.abs(across - l.at) < LANE_ROAD / 2 + 2 &&
+        t > l.from &&
+        t < l.to &&
+        Math.abs(along) > w.speed * 0.8
+      );
+    });
+    const l = STREET_LINES[line];
+    if (!l) return;
+    const alongX = l.along === 'x';
+    const dir = Math.sign(alongX ? w.going.x : w.going.z);
+    const here = alongX ? w.was.x : w.was.z;
+    const meets = JUNCTIONS.filter((j) => j.lines.includes(line)).map((j) =>
+      alongX ? j.at.x : j.at.z,
+    );
+    const people = [...this.lobby.members.values()].filter((m) => !m.isNpc);
+    for (let far: number = BLOCK_AHEAD.from; far <= BLOCK_AHEAD.to; far += 4) {
+      const t = here + dir * far;
+      if (t < l.from + BLOCK_CLEAR || t > l.to - BLOCK_CLEAR) return;
+      if (meets.some((m) => Math.abs(m - t) < BLOCK_CLEAR)) continue;
+      const at = onLine(l, t);
+      if (people.some((p) => Math.hypot(p.x - at.x, p.z - at.z) < BLOCK_AHEAD.from - 5)) continue;
+      // Side by side across it: two leave a gap at one side or the other, if nothing's in it.
+      const luck = randomInt(2) ? 1 : -1;
+      const side = [luck, -luck].find((s) => {
+        const gap = alongX ? { x: at.x, z: at.z + 5 * s } : { x: at.x + 5 * s, z: at.z };
+        return ![...this.host.cars()].some((c) => Math.hypot(c.x - gap.x, c.z - gap.z) < 6);
+      });
+      if (cars === 2 && !side) continue;
+      const spots = cars === 3 ? [-4.7, 0, 4.7] : [-4.4 * side!, 0.4 * side!];
+      const across = alongX ? 0 : Math.PI / 2;
+      const spawned = spots.map((off) =>
+        this.host.spawn({
+          x: at.x + (alongX ? 0 : off),
+          z: at.z + (alongX ? off : 0),
+          rotY: across + (randomInt(100) / 100 - 0.5) * 0.3,
+        }),
+      );
+      // Something parked in the way: somewhere else, then.
+      if (spawned.some((c) => !c)) {
+        for (const c of spawned) if (c) this.host.remove(c);
+        continue;
+      }
+      for (const car of spawned) {
+        const p = this.patrolOf(car!, { after: w.session.id });
+        // The officer's behind the car, looking over it at whoever's coming.
+        const post = { x: car!.x + (alongX ? dir * 2.4 : 0), z: car!.z + (alongX ? 0 : dir * 2.4) };
+        const rotY = alongX ? (-dir * Math.PI) / 2 : dir > 0 ? Math.PI : 0;
+        this.getOut(p, now, 'look');
+        Object.assign(p.officer!, { ...post, rotY });
+        p.block = { ...post, rotY, until: now + BLOCK_MS };
+      }
+      w.blockAt = now + BLOCK_AGAIN_MS;
+      this.tell(w, 'They’ve blocked the road ahead!');
+      return;
+    }
+  }
+
+  /** Has a roadblock done all it can? Then they pack up: chasing if they're needed, or home. */
+  private packUp(p: Patrol, w: Wanted, now: number): void {
+    const b = p.block!;
+    const off = { x: w.was.x - b.x, z: w.was.z - b.z };
+    // (They face whoever's coming: behind them is past.)
+    const past = off.x * Math.sin(b.rotY) + off.z * Math.cos(b.rotY) < -12;
+    if (now < b.until && !past) return;
+    p.block = null;
+    const chasing = this.patrols.filter((o) => o.after === p.after && !o.block && o !== p).length;
+    if (chasing >= POLICE_CARS[starsFor(w.heat)]!) this.standDown(p, now);
+  }
+
   /** Where a police car could turn up: on a street, not too near, out of everybody's sight if it can. */
-  private arrival(near: Point): (Point & { rotY: number }) | null {
+  private arrival(near: Point, going?: Point): (Point & { rotY: number }) | null {
     const people = [...this.lobby.members.values()].filter((m) => !m.isNpc);
     const spots = streetSpots()
       .map((s) => ({ s, d: Math.hypot(s.x - near.x, s.z - near.z) }))
@@ -580,9 +700,17 @@ export class Police {
     const hidden = spots.filter(
       ({ s }) => !people.some((p) => Math.hypot(p.x - s.x, p.z - s.z) < 90 && clearView(p, s)),
     );
-    // (From any of them, so they come at you from all sides.)
+    // Someone going fast is mostly met from in front: from behind they'd never be caught.
+    const speed = going ? Math.hypot(going.x, going.z) : 0;
+    const ahead =
+      going && speed > HEAD_OFF_SPEED && randomInt(100) < HEAD_OFF
+        ? hidden.filter(
+            ({ s, d }) => (s.x - near.x) * going.x + (s.z - near.z) * going.z > 0.5 * d * speed,
+          )
+        : [];
+    // (Otherwise from any of them, so they come at you from all sides.)
     let best: { s: Point; way: Point[]; long: number } | null = null;
-    for (const from of [hidden, spots]) {
+    for (const from of [ahead, hidden, spots]) {
       const left = [...from];
       while (left.length && (best?.long ?? Infinity) > SHORT_DRIVE) {
         const { s } = left.splice(randomInt(left.length), 1)[0]!;
@@ -600,12 +728,17 @@ export class Police {
     return { x: best.s.x, z: best.s.z, rotY: Math.atan2(to.x - best.s.x, to.z - best.s.z) };
   }
 
-  private arrive(near: Point, job: { after?: string; scene?: Scene }): boolean {
+  private arrive(near: Point, job: { after?: string; scene?: Scene }, going?: Point): boolean {
     if (this.patrols.length >= MOST_CARS) return false;
-    const pose = this.arrival(near);
+    const pose = this.arrival(near, going);
     const car = pose && this.host.spawn(pose);
     if (!car) return false;
-    this.patrols.push({
+    this.patrolOf(car, job);
+    return true;
+  }
+
+  private patrolOf(car: Car, job: { after?: string; scene?: Scene }): Patrol {
+    const p: Patrol = {
       car,
       speed: 0,
       after: job.after ?? null,
@@ -618,10 +751,12 @@ export class Police {
       backUntil: 0,
       backTurn: 1,
       goneAt: 0,
+      block: null,
       officer: null,
       spin: null,
-    });
-    return true;
+    };
+    this.patrols.push(p);
+    return p;
   }
 
   /** Tell everyone where the officers on foot are (and once more when there are none). */
@@ -682,6 +817,17 @@ export class Police {
       const angle = Math.atan2(o.x - at.x, o.z - at.z) + 0.5;
       to = { x: at.x + Math.sin(angle) * 3.4, z: at.z + Math.cos(angle) * 3.4 };
       speed = 2.6;
+      doing = 'look';
+    }
+    if (p.block && doing === 'back') {
+      // At a roadblock: over the car at them as they come, and otherwise wait.
+      if (w && this.shootAt(o, car.id, w, now)) return;
+      const { x, z, rotY } = p.block;
+      if (Math.hypot(x - o.x, z - o.z) < 0.6) {
+        Object.assign(o, { doing: 'look', rotY, held: 0 });
+        return;
+      }
+      to = p.block;
       doing = 'look';
     }
     if (doing === 'chase' && w && this.shootAt(o, car.id, w, now)) return;
@@ -781,6 +927,7 @@ export class Police {
     if (p.officer) this.walk(p, p.officer, p.after ? this.wanted.get(p.after) : undefined, now, dt);
     // (Looked up again: they may just have been busted.)
     const w = p.after ? this.wanted.get(p.after) : undefined;
+    if (p.block && w) this.packUp(p, w, now);
     /** Where it's wanted, if anywhere. */
     const goal = w?.lastSeen ?? p.scene?.at;
     if (!goal) {
@@ -804,6 +951,7 @@ export class Police {
     } else p.still += dt;
     if (
       goal &&
+      !p.block &&
       ((w && behind > LEFT_BEHIND) || p.still > JAMMED) &&
       ![...this.lobby.members.values()].some(
         (m) => !m.isNpc && Math.hypot(m.x - car.x, m.z - car.z) < 25,

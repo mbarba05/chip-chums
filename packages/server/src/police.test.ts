@@ -7,6 +7,7 @@ import {
   MOD_SHOP_SPOT,
   STREET_CARS,
   THEFT_MIN_MS,
+  carHull,
   hitsObstacle,
   loseAfter,
   onRoad,
@@ -234,9 +235,15 @@ describe('the police', () => {
   it('spin out if you catch one by the corner, and take it badly', () => {
     const c = joined();
     const car = stealSeen(c);
-    const go = tour(c, car, 14);
-    run(20, () => patrols().some((p) => Math.hypot(p.x - car.x, p.z - car.z) < 8), go);
-    const cop = patrols().find((p) => Math.hypot(p.x - car.x, p.z - car.z) < 8)!;
+    run(20, () => patrols().length > 0, tour(c, car, 14));
+    const cop = patrols()[0]!;
+    // Right up behind it.
+    const behind = {
+      x: cop.x - Math.sin(cop.rotY) * 5,
+      z: cop.z - Math.cos(cop.rotY) * 5,
+    };
+    Object.assign(car, behind);
+    Object.assign(c.session, behind);
     c.send({ type: 'carBump', target: { carId: cop.id }, turn: 1 });
     expect(c.received('spunOut').at(-1)).toMatchObject({ carId: cop.id });
     const at = { x: cop.x, z: cop.z };
@@ -245,6 +252,96 @@ describe('the police', () => {
     time += 5000;
     c.send({ type: 'carBump', target: { carId: cop.id }, turn: 1 });
     expect(stars(c)).toBeGreaterThanOrEqual(2);
+  });
+
+  describe('roadblocks', () => {
+    /** Off along Main Street from its west end, wanted, until there's a roadblock. */
+    function blockedAt(shots: number) {
+      const c = joined();
+      const car = stealSeen(c);
+      for (let i = 0; i < shots; i++) lot().police.crime(c.session, 'shooting');
+      let x = -260;
+      let steady = true;
+      const go = () => {
+        if (steady) x += (15 * STEP) / 1000;
+        Object.assign(car, { x, z: 29.5, rotY: Math.PI / 2 });
+        Object.assign(c.session, { x, z: 29.5, level: 0 });
+        // (Whoever's behind keeps them in sight.)
+        lot().police.know(c.session);
+        const w = (
+          lot().police as unknown as { wanted: Map<string, { seen: boolean; blockAt: number }> }
+        ).wanted.get(c.session.id);
+        if (w) w.seen = true;
+      };
+      const before = () => c.received('wanted').some((m) => /blocked the road/.test(m.why ?? ''));
+      run(26, before, go);
+      const block = patrols().filter((p) => p.x > x + 100 && Math.abs(p.z - 29.5) < 6);
+      steady = false;
+      return { c, car, block, x, told: before() };
+    }
+    /** Where across the road a car fits past them, from sidewalk to sidewalk. */
+    const waysPast = (block: Car[], from: number, to: number) => {
+      const { length } = CAR_MODELS.sedan;
+      const ways: number[] = [];
+      for (let z = from; z <= to; z += 0.25)
+        if (
+          block.every((b) =>
+            [-3, -1.5, 0, 1.5, 3].every((dx) =>
+              carHull({ x: b.x + dx, z, rotY: Math.PI / 2 }, length).every((h) =>
+                carHull(b, CAR_MODELS.policecar.length).every(
+                  (o) => Math.hypot(o.x - h.x, o.z - h.z) > o.r + h.r,
+                ),
+              ),
+            ),
+          )
+        )
+          ways.push(z);
+      return ways;
+    };
+
+    it('go up well ahead of you from three stars, with a gap to one side', () => {
+      const { block, told } = blockedAt(2);
+      expect(told).toBe(true);
+      expect(block).toHaveLength(2);
+      expect(waysPast(block, 24, 35).length).toBeGreaterThan(2); // on the road itself
+    });
+
+    it('leave only the sidewalks from four', () => {
+      const { block } = blockedAt(3);
+      expect(block).toHaveLength(3);
+      expect(waysPast(block, 25, 34)).toEqual([]);
+      expect(waysPast(block, 17, 41).length).toBeGreaterThan(2);
+    });
+
+    it('leave the gap where no parked cars are in it', () => {
+      const d = joined('Bob');
+      Object.assign(d.session, { x: CASINO_FLOOR.spawn.x, z: CASINO_FLOOR.spawn.z });
+      const like = [...lot().cars.values()][0]!;
+      for (let x = -170; x < 200; x += 8) {
+        const pose = { x, z: 34.5, rotY: Math.PI / 2 };
+        lot().cars.set(`parked${x}`, { ...like, ...pose, id: `parked${x}`, home: pose });
+      }
+      const { block } = blockedAt(2);
+      expect(block).toHaveLength(2);
+      const near = [...lot().cars.values()].filter((o) => Math.abs(o.x - block[0]!.x) < 9);
+      expect(waysPast(near, 24, 35).length).toBeGreaterThan(2);
+    });
+
+    it('never go up for one or two stars', () => {
+      expect(blockedAt(1).told).toBe(false);
+    });
+
+    it('pack up once you’re past, or gone', () => {
+      const { c, block } = blockedAt(2);
+      const d = joined('Bob');
+      Object.assign(d.session, { x: CASINO_FLOOR.spawn.x, z: CASINO_FLOOR.spawn.z });
+      const stood = block.map((b) => ({ x: b.x, z: b.z }));
+      run(3);
+      block.forEach((b, i) => expect(b).toMatchObject(stood[i]!)); // still waiting
+      c.send({ type: 'leaveLobby' });
+      run(45);
+      expect(patrols()).toHaveLength(0);
+    });
   });
 
   it('come first: no racing till you’ve lost them, and nobody steals their cars', () => {

@@ -97,6 +97,12 @@ export const OFFICER_SHOT_MS = 950;
 export const OFFICER_DAMAGE = 9;
 export const officerAim = (d: number, speed: number): number =>
   Math.max(0.15, 0.85 - d * 0.025 - speed * 0.045);
+/**
+ * From this many stars they block the road ahead of anyone getting away by car: police cars
+ * parked across it, by stars. Two leave a gap to one side; three leave only the sidewalks.
+ */
+export const BLOCK_STARS = 3;
+export const BLOCK_CARS = [0, 0, 0, 2, 3, 3] as const;
 /** What it costs you, for each star (or all you've got, if that's less). */
 export const FINE_PER_STAR = 100;
 
