@@ -51,6 +51,8 @@ import {
   SUSPECT_REACH,
   carHull,
   clearView,
+  inSea,
+  wading,
   isIndoors,
   loseAfter,
   routeTo,
@@ -195,6 +197,8 @@ const APART = 24;
 /** Someone going at least this fast (m/s) is headed off: this share (%) turn up in front, by stars. */
 const HEAD_OFF_SPEED = 8;
 const HEAD_OFF = [40, 40, 40, 45, 65, 80] as const;
+/** Nothing else this near the middle of the gap they leave (m): room to line up and get through. */
+const GAP_CLEAR = 9;
 /**
  * Out of sight but tearing through town, people ring in with which way they went, this often
  * (ms), from this many stars. It only tells the police where to look: the time to lose them still runs.
@@ -235,6 +239,8 @@ const TOO_LATE_MS = 60_000;
 const GET_OUT = 14;
 /** They give up running after someone this far off (m), or this long out of sight (ms). */
 const RUN_FOR = 26;
+/** Level enough along the beach with someone swimming (m). */
+const ABREAST = 12;
 const OUT_OF_SIGHT_MS = 3500;
 /** Back at the car: near enough to get in (m), or this long trying (ms). */
 const GET_IN = 2.3;
@@ -656,7 +662,7 @@ export class Police {
       const luck = randomInt(2) ? 1 : -1;
       const side = [luck, -luck].find((s) => {
         const gap = alongX ? { x: at.x, z: at.z + 5 * s } : { x: at.x + 5 * s, z: at.z };
-        return ![...this.host.cars()].some((c) => Math.hypot(c.x - gap.x, c.z - gap.z) < 6);
+        return ![...this.host.cars()].some((c) => Math.hypot(c.x - gap.x, c.z - gap.z) < GAP_CLEAR);
       });
       if (cars === 2 && !side) continue;
       const spots = cars === 3 ? [-4.7, 0, 4.7] : [-4.4 * side!, 0.4 * side!];
@@ -881,7 +887,8 @@ export class Police {
               ((at.z - c.z) / far) * push,
             );
         }
-    if (at.level !== 0) return; // (not up the stairs)
+    // Not up the stairs, nor into the sea: they wait for you at the water's edge.
+    if (at.level !== 0 || wading(at.x, at.z)) return;
     const nearer = d - Math.hypot(to.x - at.x, to.z - at.z);
     o.stuck = nearer < go * 0.25 && now >= o.aside.until && o.held === 0 ? o.stuck + dt : 0;
     if (d < 2) o.tries = 0;
@@ -996,9 +1003,14 @@ export class Police {
     const near = w?.seen ? Math.hypot(w.was.x - car.x, w.was.z - car.z) : Infinity;
     /** On foot, or as good as stopped. */
     const catchable = !!w && (w.session.carId === null || w.speed < BUST_SPEED);
+    // Whoever it's after is out at sea, straight off from here: this is as far as a car goes.
+    const ashore =
+      !!w && p.still > 1 && inSea(w.was.x, w.was.z) && Math.abs(w.was.z - car.z) < ABREAST;
+    if (ashore) p.speed = 0;
     // (Or the car can't get any nearer: they'll run the rest.)
     const reach = p.still > 2 ? RUN_FOR - 2 : GET_OUT;
     if (catchable && near < reach && p.speed < 2.5) return this.getOut(p, now, 'chase');
+    if (ashore) return;
     if (now >= p.planAt) this.plan(p, w, now);
     while (p.way.length > 1 && Math.hypot(p.way[0]!.x - car.x, p.way[0]!.z - car.z) < 5)
       p.way.shift();

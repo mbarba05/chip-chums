@@ -31,6 +31,7 @@ import {
   FREIGHT_YARD,
   PIER,
   PIER_HEAD,
+  SEA,
   PAINTBALL_LOT,
   RANGE_LOT,
   CASINO_FLOOR,
@@ -126,6 +127,7 @@ export function placeName(p: Point): string | null {
     [BEACH, 'Chip Beach'],
     [PIER, 'The pier'],
     [PIER_HEAD, 'The pier'],
+    [SEA, 'The sea'],
     [{ ...STREET, minX: MAIN_WEST, maxX: MAIN_EAST }, 'Main Street'],
   ];
   const place = places.find(([r]) => within(r, p));

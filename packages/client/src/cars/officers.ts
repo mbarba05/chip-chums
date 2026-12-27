@@ -2,7 +2,7 @@
  * Police officers out of their cars: running after you, having a look round an alarm, or on
  * the way back to the car. The server moves them; this draws them.
  */
-import type { OfficerSnapshot } from '@chip-chums/shared';
+import { seabed, type OfficerSnapshot } from '@chip-chums/shared';
 import type * as THREE from 'three';
 import { showBubble } from '../characters/bubble';
 import { buildCharacter, type CharacterRig } from '../characters/character';
@@ -70,7 +70,7 @@ export class Officers {
       // (Down: the knockout animation has them.)
       const pose = doing === 'down' ? undefined : buffer.sample(now);
       if (!pose) continue;
-      rig.root.position.set(pose.x, 0, pose.z);
+      rig.root.position.set(pose.x, seabed(pose.x, pose.z), pose.z);
       rig.root.rotation.y = pose.rotY;
       rig.animate(time, pose.speed);
     }

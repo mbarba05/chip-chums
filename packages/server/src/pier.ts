@@ -14,6 +14,7 @@ import {
   WHEEL_GATE,
   atRingStall,
   boardingSeat,
+  ladderFrom,
   ringPoints,
   ringed,
   type ErrorCode,
@@ -66,6 +67,20 @@ export class Pier {
     session.account.cash -= price;
     session.account.markDirty();
     this.host.log(session, -price);
+  }
+
+  // ---------------------------------------------------------------- the ladders
+
+  /** Off the pier into the sea, or back up. */
+  ladder(session: Session): void {
+    const now = this.host.now();
+    if (session.homeOf || session.level !== 0 || session.tableId || session.perchId) return;
+    if (session.asleep(now) || now < session.knockedUntil) return;
+    const way = ladderFrom(session.x, session.z, SERVER_CONFIG.moveTolerance);
+    if (!way) return this.host.fail(session, 'too_far', 'Go up to a ladder');
+    Object.assign(session, { ...way.to, rotY: way.rotY, lastMoveAt: now });
+    this.lobby.moved.add(session.id);
+    session.send({ type: 'correction', seq: 0, ...way.to, level: 0 });
   }
 
   // ---------------------------------------------------------------- the big wheel

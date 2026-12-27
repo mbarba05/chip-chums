@@ -5,6 +5,7 @@
 import {
   floorHeight,
   feetAt,
+  swimming,
   type AreaLayout,
   type Avatar,
   type JobId,
@@ -91,6 +92,11 @@ export class RemotePlayers {
   /** The avatar object for a player, e.g. to attach a chat bubble. */
   rig(id: string): CharacterRig | undefined {
     return this.players.get(id)?.rig;
+  }
+
+  /** Everyone's avatar. */
+  rigs(): THREE.Object3D[] {
+    return [...this.players.values()].filter((r) => !r.seat).map((r) => r.rig.root);
   }
 
   /** Hide name tags for these players (e.g. those at your table, already listed on screen). */
@@ -272,6 +278,7 @@ export class RemotePlayers {
       const hop = jumpOffset(time - r.jumpedAt);
       const y = r.feet + hop;
       r.rig.setAir(hop);
+      r.rig.setSwim(r.level === 0 && Boolean(this.area.outdoors) && swimming(pose.x, pose.z));
       r.rig.root.position.set(pose.x, y, pose.z);
       r.rig.root.rotation.y = pose.rotY;
       r.rig.animate(time, pose.speed);

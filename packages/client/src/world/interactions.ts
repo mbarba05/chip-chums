@@ -42,6 +42,7 @@ export interface InteractionPoint {
     | 'car'
     | 'aircraft'
     | 'edge'
+    | 'ladder'
     | 'seat'
     | 'tv'
     | 'heart'

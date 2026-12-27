@@ -71,6 +71,8 @@ export interface CharacterRig {
   setFists(closed: boolean): void;
   /** Off the ground: how high (m), so that they jump rather than stroll through the air. */
   setAir(height: number): void;
+  /** Out of your depth: treading water, or a front crawl if moving. */
+  setSwim(swimming: boolean): void;
   /** Knocked flat (something else has hold of the body): just the face. */
   wince(time: number): void;
   /** A dealer's arm motion: flick out cards, spin the wheel, or sweep in chips. */
@@ -428,6 +430,8 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
   let twitchAt = phase;
   let asleep = false;
   let gesture: { kind: Gesture; start: number } | null = null;
+  /** Swimming: how far into it (0–1), how flat in the water (0–1), and where the stroke is. */
+  const swim = { on: false, k: 0, flat: 0, stroke: 0, at: 0 };
   const stance = { want: 0, crouch: 0, aim: false, at: 0 };
 
   /** What they're up to shows on their face, whatever their mood was. */
@@ -517,6 +521,45 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
     arms[i]!.quaternion.setFromUnitVectors(DOWN, way.normalize()).multiply(
       tip.setFromAxisAngle(ACROSS, bend),
     );
+  };
+
+  /** In the water, feet hanging FLOAT below the surface (see sea.ts), over the walk or idle. */
+  const swimPose = (time: number, speed: number) => {
+    const dt = Math.min(0.1, Math.max(0, time - swim.at));
+    swim.at = time;
+    swim.k += ((swim.on ? 1 : 0) - swim.k) * Math.min(1, dt * 7);
+    swim.flat += ((swim.on && speed > 0.6 ? 1 : 0) - swim.flat) * Math.min(1, dt * 4);
+    pose.position.z = 0;
+    const { k, flat } = swim;
+    if (k < 0.01) return;
+    swim.stroke += dt * (1.2 + speed * 1.5);
+    const s = swim.stroke;
+    const bob = Math.sin(time * 1.8 + phase) * 0.05;
+    body.position.set(0, 0, 0);
+    body.rotation.set(0, Math.sin(s) * 0.28 * flat * k, 0);
+    // Forward onto your front, brought up to the surface and back over your middle.
+    pose.rotation.x = 1.38 * flat * k;
+    pose.position.y = (bob + 1.32 * flat) * k;
+    pose.position.z = -0.85 * flat * k;
+    head.rotation.set(lerp(head.rotation.x, -0.95, flat * k), Math.sin(s) * 0.25 * flat * k, 0);
+    for (const i of [0, 1] as const) {
+      const side = i ? 1 : -1;
+      // Down and back through the water, then over and forward: half a turn apart.
+      const turn = s + i * Math.PI;
+      const round = Math.atan2(Math.sin(turn), Math.cos(turn));
+      const scull = Math.sin(time * 3.2 + phase);
+      const crawl = flat > 0.5;
+      arms[i]!.rotation.set(
+        lerp(arms[i]!.rotation.x, crawl ? round : -0.55, k),
+        0,
+        lerp(arms[i]!.rotation.z, side * (crawl ? 0.22 : 1 + scull * 0.25), k),
+      );
+      elbows[i]!.rotation.x = lerp(elbows[i]!.rotation.x, crawl ? -0.25 : -0.5, k);
+      const kick = Math.sin((crawl ? s * 3 : time * 3.4) + i * Math.PI);
+      legs[i]!.rotation.x = lerp(legs[i]!.rotation.x, kick * (crawl ? 0.3 : 0.45) - 0.1, k);
+      knees[i]!.rotation.x = lerp(knees[i]!.rotation.x, crawl ? 0.2 : 0.5 - kick * 0.35, k);
+      ankles[i]!.rotation.x = lerp(ankles[i]!.rotation.x, 0.6, k);
+    }
   };
 
   /** Holding a drink and sipping it, drunk wobble, and napping, on top of any pose. */
@@ -646,6 +689,9 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
     setAir(height) {
       air = height;
     },
+    setSwim(value) {
+      swim.on = value;
+    },
     wince(time) {
       face.update(time, 'hurt', 0, false);
     },
@@ -660,6 +706,7 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
       if (!e) emote = null;
       showFace(time, speed, e?.kind);
       if (sitting) {
+        pose.position.z = 0;
         sit();
         head.rotation.z = Math.sin(time * 1.5 + phase) * 0.05;
         head.rotation.x = 0;
@@ -720,6 +767,7 @@ export function buildCharacter(look: CharacterLook): CharacterRig {
           elbows[i]!.rotation.x = lerp(elbows[i]!.rotation.x, -0.7, k);
         }
       }
+      swimPose(time, speed);
       const g = gesture && time - gesture.start < GESTURE_SECONDS[gesture.kind] ? gesture : null;
       if (g) {
         const t = (time - g.start) / GESTURE_SECONDS[g.kind];

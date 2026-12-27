@@ -43,6 +43,12 @@ import {
   RINGS,
   RING_FEE,
   RING_SPOT,
+  LADDER_REACH,
+  shownLevel,
+  PIER_LADDERS,
+  SEA_Y,
+  inSea,
+  onPier,
   CABIN_BENCH,
   WHEEL_FARE,
   WHEEL_GATE,
@@ -96,6 +102,7 @@ import { MissionClient } from './missions/missionClient';
 import { RangeClient } from './world/rangeClient';
 import { IceCreamSeller } from './world/iceCreamStall';
 import { RingToss } from './world/ringToss';
+import { Ripples } from './world/ripples';
 import { PaintballClient } from './world/paintballClient';
 import { GymClient } from './world/gymClient';
 import { HomeClient } from './world/homeClient';
@@ -305,6 +312,10 @@ export class Game {
   private bodyHud!: BodyHud;
   private rings!: RingToss;
   private iceCream!: IceCreamSeller;
+  private readonly ripples = new Ripples();
+  /** In the water: when you last heard an arm go through it. */
+  private strokeAt = 0;
+  private wasSwimming = false;
   /** Where whoever's on the big wheel is sat, moved along each frame (by player). */
   private readonly wheelSeats = new Map<string, WheelSeat>();
   /** Each lane at Chip Range: step up and press E. */
@@ -498,6 +509,8 @@ export class Game {
     );
     this.scene.add(this.range.group);
     this.iceCream = new IceCreamSeller(this.scene);
+    this.scene.add(this.ripples.group);
+    this.player.onSplash = () => sound.play('splash');
     this.rings = new RingToss(this.scene, this.renderer.domElement, uiEl, (m) =>
       this.conn?.send(m),
     );
@@ -1026,7 +1039,12 @@ export class Game {
       for (const p of m.players)
         if (p.id !== this.me) this.remotes.push(p.id, now, p.x, p.z, p.rotY, p.level);
     });
-    conn.on('correction', (m) => this.player.teleport(m.x, m.z, this.player.rotY, m.level ?? 0));
+    conn.on('correction', (m) => {
+      const { player } = this;
+      const from = player.level === 0 && onPier(player.x, player.z) ? player.focus.y : null;
+      player.teleport(m.x, m.z, player.rotY, m.level ?? 0);
+      if (from !== null && player.inDeep) player.dive(from);
+    });
     conn.on('jumped', (m) => this.remotes.jump(m.playerId, this.timer.getElapsed()));
     conn.on('tableUpdate', (m) => {
       this.tables.set(m.table.id, m.table);
@@ -1176,7 +1194,12 @@ export class Game {
       this.player.teleport(m.x, m.z, m.rotY, m.level);
       this.orbit.state.yaw = m.rotY + Math.PI; // behind you
     });
-    conn.on('body', (m) => this.bodyHud.set(m.body));
+    conn.on('body', (m) => {
+      // (At the gym, the end of the set says so.)
+      if (this.player.inDeep && m.body.endurance > this.bodyHud.body.endurance)
+        toast(this.ui, `🏊 Endurance up to level ${shownLevel(m.body.endurance)}!`);
+      this.bodyHud.set(m.body);
+    });
     conn.on('gymUse', (m) => this.gym.onUse(m.playerId, m.spot, this.me));
     conn.on('gymResult', (m) =>
       this.gym.result(
@@ -1189,7 +1212,7 @@ export class Game {
       const rig = this.rigOf(m.playerId);
       if (!rig) return;
       const at = { x: m.x, z: m.z };
-      this.knockouts.start(m.playerId, at, at, time, rig.root.position.y, FAINT_MS / 1000);
+      this.knockouts.start(m.playerId, at, at, time, lieAt(rig.root.position.y), FAINT_MS / 1000);
       showBubble(rig.root, { text: '😵' });
       if (m.playerId === this.me)
         toast(
@@ -1213,7 +1236,7 @@ export class Game {
       if (!rig) return;
       const mine = m.target === this.me;
       const down = (m.downMs ?? SLAP_DOWN_MS) / 1000;
-      this.knockouts.start(m.target, m.from, m.to, time, rig.root.position.y, down);
+      this.knockouts.start(m.target, m.from, m.to, time, lieAt(rig.root.position.y), down);
       showBubble(rig.root, { text: '💥' });
       const p = rig.root.position;
       const at = mine ? undefined : { x: p.x, z: p.z, level: this.remotes.levelOf(m.target) };
@@ -1849,7 +1872,11 @@ export class Game {
     const running =
       this.input.sprinting && (walking.x !== 0 || walking.y !== 0) && !this.player.frozen;
     // Arms full (a mover carrying something): no running.
-    this.player.canSprint = this.bodyHud.frame(running, dt) && !this.moving.isCarrying(this.me);
+    this.swimFrame(time, walking.x !== 0 || walking.y !== 0);
+    const stroking = this.player.inDeep && (walking.x !== 0 || walking.y !== 0);
+    this.player.canSprint =
+      this.bodyHud.frame(running, dt, stroking && !this.player.frozen) &&
+      !this.moving.isCarrying(this.me);
     this.player.update(this.input, this.orbit.state.yaw, time, dt);
     if (knocked) {
       // Flying: the camera follows you through the air.
@@ -2275,6 +2302,7 @@ export class Game {
           ...this.rangeLanes,
           GUN_POINT,
           WHEEL_POINT,
+          ...ladderPoints(this.player),
           RINGS_POINT,
           HEART_POINT,
           ...(this.paint.playing ? [] : [this.paint.desk]),
@@ -2440,6 +2468,9 @@ export class Game {
           conn.send({ type: 'rangeStart', lane: Number(near.id.replace('lane-', '')) });
         } else if (near.kind === 'ride') {
           conn.send({ type: 'rideWheel' });
+        } else if (near.kind === 'ladder') {
+          this.sendPosition();
+          conn.send({ type: 'pierLadder' });
         } else if (near.kind === 'rings') {
           conn.send({ type: 'ringStart' });
         } else if (near.kind === 'move') {
@@ -2469,6 +2500,26 @@ export class Game {
     this.orbit.setShot(null);
   }
 
+  /** What you see and hear of the water: everyone's ripples, your splashes and strokes. */
+  private swimFrame(time: number, moving: boolean): void {
+    const { player } = this;
+    const deep = player.inDeep;
+    if (deep !== this.wasSwimming) {
+      this.wasSwimming = deep;
+      this.strokeAt = time;
+      if (deep) toast(this.ui, '🏊 Swimming uses stamina: hold Shift to go faster');
+    }
+    if (deep && moving && time - this.strokeAt > 0.75) {
+      this.strokeAt = time;
+      sound.play('stroke');
+    }
+    const feet = [player.rig.root, ...this.remotes.rigs()].filter((r) => r.visible);
+    this.ripples.update(
+      time,
+      feet.map((r) => r.position),
+    );
+  }
+
   /** Guns: only out in the open, on your feet, with nothing else in your paws. */
   private gunFrame(free: boolean, dt: number): void {
     const { player, guns } = this;
@@ -2476,6 +2527,7 @@ export class Game {
       free &&
       !player.seated &&
       player.level === 0 &&
+      !player.inDeep &&
       underTheSky(player.focus) &&
       !this.homes.inside &&
       !this.paint.playing &&
@@ -2529,6 +2581,23 @@ const WHEEL_POINT: InteractionPoint = {
   kind: 'ride',
   level: 0,
 };
+/** Knocked flat with your feet at this height: where you lie (in the water, you float on it). */
+const lieAt = (y: number) => (y < SEA_Y ? SEA_Y - 0.12 : y);
+
+/** The pier's ladders: down, if you're up on it, or up, if you're in the water. */
+const ladderPoints = (you: { x: number; z: number }): InteractionPoint[] =>
+  PIER_LADDERS.map((l, i) => {
+    const wet = inSea(you.x, you.z);
+    return {
+      id: `ladder-${i}`,
+      ...(wet ? l.foot : l.top),
+      radius: LADDER_REACH,
+      label: wet ? 'climb up onto the pier' : 'dive in',
+      detail: wet ? 'Up the ladder' : 'Mind the seagulls',
+      kind: 'ladder',
+      level: 0,
+    };
+  });
 const RINGS_POINT: InteractionPoint = {
   id: 'ring-toss',
   x: RING_SPOT.x,

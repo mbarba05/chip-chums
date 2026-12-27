@@ -71,6 +71,8 @@ export type SoundName =
   | 'love'
   | 'slap'
   | 'thud'
+  | 'splash'
+  | 'stroke'
   | 'whoosh'
   | 'shot'
   | 'pop'
@@ -350,6 +352,14 @@ class SoundEngine {
       case 'thud': // landing flat on your back
         this.tone(out, t, 0.25, 'sine', 120, 45, 0.6);
         this.hiss(out, t, 0.15, 'lowpass', 600, 0.7, 0.5);
+        break;
+      case 'splash': // into the sea: a slap, then the water coming down
+        this.hiss(out, t, 0.12, 'lowpass', 1100, 0.7, 0.55);
+        this.hiss(out, t + 0.06, 0.55, 'bandpass', 1900, 0.6, 0.35);
+        this.tone(out, t, 0.18, 'sine', 190, 60, 0.3);
+        break;
+      case 'stroke': // an arm through the water
+        this.hiss(out, t, 0.28, 'bandpass', 1000, 0.8, 0.1);
         break;
       case 'alarm':
         this.carAlarm(out, t, (options.duration ?? 12_000) / 1000);

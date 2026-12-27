@@ -12,6 +12,10 @@ import {
   LIFEGUARDS,
   PIER,
   PIER_HEAD,
+  PIER_LADDERS,
+  SEA as SWIM_AREA,
+  SEA_Y,
+  SHELF,
   SHORE_X,
   SUNSHADES,
   VERGE_TREES,
@@ -33,7 +37,7 @@ import { addPalm } from './streetThings';
 /** Where the land stops being grass and is sand instead: the ground's cut off here. */
 export const GRASS_ENDS = BEACH.minX + 12;
 /** How far down the sea is, below the pier. */
-const SEA = -0.75;
+const SEA = SEA_Y;
 /** The coast runs on this far past the town, further than you can see from the air. */
 const COAST = { minZ: -1000, maxZ: 1400 };
 
@@ -49,6 +53,7 @@ export function buildOutskirts(): Outskirts {
   root.name = 'outskirts';
   const west = new THREE.Group();
   addSea(west);
+  addBuoys(west);
   addBeachThings(west);
   addPier(west);
   const east = new THREE.Group();
@@ -81,8 +86,7 @@ function addSea(g: THREE.Group): void {
   const sand = finish(toon('#e0cc98'), 'sand');
   patch(g, { ...COAST, minX: SHORE_X + 7, maxX: BEACH.maxX - 3.6 }, sand, 0.001);
   // Down into the water.
-  const [top, foot] = [SHORE_X + 7, SHORE_X - 9];
-  const drop = 1.5;
+  const { top, foot, drop } = SHELF;
   const slope = addMesh(
     g,
     new THREE.PlaneGeometry(Math.hypot(top - foot, drop), COAST.maxZ - COAST.minZ),
@@ -110,6 +114,34 @@ function addSea(g: THREE.Group): void {
     line.position.x += Math.sin(z * 0.11) * 0.5;
     line.rotation.z = Math.cos(z * 0.11) * 0.06;
   }
+}
+
+/** Red and white buoys on a rope, round as far as you can swim. */
+function addBuoys(g: THREE.Group): void {
+  const { minX, minZ, maxZ } = SWIM_AREA;
+  const from = SHORE_X - 14;
+  const rope = noOutline(toon('#f3e9c8'));
+  const paint = [toon('#e8414b'), toon('#fff7e8')];
+  const ball = new THREE.SphereGeometry(0.34, 12, 8);
+  const float = new THREE.SphereGeometry(0.13, 8, 6);
+  const line = (ax: number, az: number, bx: number, bz: number) => {
+    const long = Math.hypot(bx - ax, bz - az);
+    addMesh(
+      g,
+      ax === bx ? new THREE.BoxGeometry(0.05, 0.05, long) : new THREE.BoxGeometry(long, 0.05, 0.05),
+      rope,
+      { x: (ax + bx) / 2, y: SEA + 0.03, z: (az + bz) / 2 },
+    ).castShadow = false;
+    const n = Math.round(long / 3);
+    for (let i = 0; i <= n; i++)
+      addMesh(g, i % 4 ? float : ball, paint[i % 2 ? 1 : (i / 4) % 2 ? 1 : 0]!, {
+        x: ax + ((bx - ax) * i) / n,
+        y: SEA + (i % 4 ? 0.04 : 0.12),
+        z: az + ((bz - az) * i) / n,
+      });
+  };
+  line(minX - 0.6, minZ - 0.6, minX - 0.6, maxZ + 0.6);
+  for (const z of [minZ - 0.6, maxZ + 0.6]) line(minX - 0.6, z, from, z);
 }
 
 const SHADES = ['#e8414b', '#4b8bff', '#ffc83d', '#3cc6c0', '#ff7aa8'];
@@ -200,7 +232,14 @@ function addPier(g: THREE.Group): void {
         addMesh(g, new THREE.CylinderGeometry(0.28, 0.32, 3, 8), pile, { x, y: -1.7, z });
   }
   /** A white railing from a to b, along x or z. */
-  const railing = (ax: number, az: number, bx: number, bz: number) => {
+  const railing = (ax: number, az: number, bx: number, bz: number): void => {
+    // (With a gap at a ladder.)
+    const [lo, hi] = [Math.min(ax, bx), Math.max(ax, bx)];
+    const gate = PIER_LADDERS.find((l) => az === bz && l.z === az && l.x > lo + 1 && l.x < hi - 1);
+    if (gate) {
+      railing(lo, az, gate.x - 0.6, az);
+      return railing(gate.x + 0.6, az, hi, az);
+    }
     const long = Math.hypot(bx - ax, bz - az);
     const alongX = Math.abs(bx - ax) > Math.abs(bz - az);
     for (const y of [0.5, 1.05])
@@ -225,6 +264,29 @@ function addPier(g: THREE.Group): void {
   railing(minX, minZ, minX, maxZ);
   railing(maxX, minZ, maxX, PIER.minZ);
   railing(maxX, PIER.maxZ, maxX, maxZ);
+  // Ladders down into the water, their rails curling over at the top, by a gap in the railing.
+  const steel = toon('#c9ccd8');
+  for (const { x, z, out } of PIER_LADDERS) {
+    const at = z + out * 0.12;
+    for (const s of [-1, 1]) {
+      addMesh(g, new THREE.CylinderGeometry(0.045, 0.045, 3.4, 8), steel, {
+        x: x + s * 0.36,
+        y: -0.3,
+        z: at,
+      });
+      addMesh(g, new THREE.TorusGeometry(0.2, 0.045, 6, 12, Math.PI), steel, {
+        x: x + s * 0.36,
+        y: 1.4,
+        z: at - out * 0.2,
+      }).rotation.y = Math.PI / 2;
+    }
+    for (let y = -1.6; y < 0; y += 0.36)
+      addMesh(g, new THREE.CylinderGeometry(0.035, 0.035, 0.72, 6), steel, {
+        x,
+        y,
+        z: at,
+      }).rotation.z = Math.PI / 2;
+  }
   // Strings of bulbs over the way out, from post to post.
   const bulb = noOutline(new THREE.MeshBasicMaterial({ color: '#ffe9b0' }));
   const post = toon('#2a1838');

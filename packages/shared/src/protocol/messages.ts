@@ -313,6 +313,8 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('perch'), seatId: z.string().max(32) }),
   /** Get on the big wheel ('stand' gets off), and play the ring toss beside it. */
   z.object({ type: z.literal('rideWheel') }),
+  /** Dive off the pier, or climb back up, at the ladder you're by. */
+  z.object({ type: z.literal('pierLadder') }),
   z.object({ type: z.literal('ringStart') }),
   z.object({
     type: z.literal('ringThrow'),

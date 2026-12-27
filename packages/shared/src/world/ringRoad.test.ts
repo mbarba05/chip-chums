@@ -112,7 +112,7 @@ describe('the beach', () => {
       expect(isWalkable(CASINO_FLOOR, x, 141), `${x}`).toBe(true);
     expect(isWalkable(CASINO_FLOOR, PIER_HEAD.minX + 2, 130)).toBe(true);
     expect(isWalkable(CASINO_FLOOR, BIG_WHEEL.x, BIG_WHEEL.z)).toBe(false);
-    expect(isWalkable(CASINO_FLOOR, -370, 170)).toBe(false); // the sea
+    expect(isWalkable(CASINO_FLOOR, -460, 170)).toBe(false); // past the buoys
   });
 });
 

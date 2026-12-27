@@ -93,6 +93,10 @@ export function bodyView(b: BodyStats): BodyView {
 export const staminaMax = (endurance: number) => 130 + 15 * endurance;
 /** Used up each second of sprinting. */
 export const STAMINA_DRAIN = 22;
+/** Used up each second of swimming at your own pace. */
+export const SWIM_DRAIN = 4;
+/** Swimming builds endurance too: a point for this many metres. (A set at the gym's quicker.) */
+export const SWIM_XP_M = 40;
 /** Back each second not sprinting (after a breath), by endurance level. */
 export const staminaRegen = (endurance: number) => 20 + 3 * endurance;
 /** Seconds after you stop sprinting before it starts coming back. */
@@ -100,16 +104,17 @@ export const STAMINA_PAUSE = 0.7;
 /** Run dry: walking only until you've this share back. */
 export const STAMINA_RECOVER = 0.3;
 
-/** One frame of stamina: drain while sprinting, refill a moment after stopping. */
+/** One frame of stamina: drain while sprinting (or, slower, swimming), refill a moment after stopping. */
 export function stepStamina(
   s: { value: number; rest: number; winded: boolean },
   sprinting: boolean,
   endurance: number,
   dt: number,
+  swimming = false,
 ): { value: number; rest: number; winded: boolean } {
   const max = staminaMax(endurance);
-  if (sprinting && !s.winded) {
-    const value = Math.max(0, s.value - STAMINA_DRAIN * dt);
+  if ((sprinting || swimming) && !s.winded) {
+    const value = Math.max(0, s.value - (sprinting ? STAMINA_DRAIN : SWIM_DRAIN) * dt);
     return { value, rest: 0, winded: value <= 0 };
   }
   const rest = s.rest + dt;
