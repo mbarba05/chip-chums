@@ -153,6 +153,7 @@ export class ProfilePanel {
         row('Biggest win', `🪙 ${fmt(stats.biggestWin)}`),
         row('Net winnings', `🪙 ${signed(stats.netWinnings)}`),
         row('Chip Cups won', `🏁 ${fmt(stats.cupsWon ?? 0)}`),
+        row('Plushes won', `🧸 ${fmt(stats.plushWon ?? 0)}`),
         row('Time trial medals', medals(stats.trials ?? {})),
       ),
       h('h3', {}, 'Richest players (chips + cash)'),

@@ -21,7 +21,7 @@ interface Remote {
   rig: CharacterRig;
   buffer: SnapshotBuffer;
   /** Set while seated: the avatar is placed in a chair instead of interpolated. */
-  seat: { x: number; z: number; rotY: number; lift?: number } | null;
+  seat: { x: number; y?: number; z: number; rotY: number; lift?: number } | null;
   npc: boolean;
   name: string;
   /** Floor they're on, from the latest update. */
@@ -259,7 +259,8 @@ export class RemotePlayers {
   update(now: number, time: number): void {
     for (const r of this.players.values()) {
       if (r.seat) {
-        r.rig.root.position.set(r.seat.x, floorHeight(this.area, r.level), r.seat.z);
+        const y = r.seat.y ?? floorHeight(this.area, r.level);
+        r.rig.root.position.set(r.seat.x, y, r.seat.z);
         r.rig.root.rotation.y = r.seat.rotY;
         r.rig.animate(time, 0);
         continue;

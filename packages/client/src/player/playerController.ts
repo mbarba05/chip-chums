@@ -45,7 +45,7 @@ export class PlayerController {
   /** Bends the walking direction, in radians (drunk wandering). */
   wander = 0;
   /** Where the avatar is drawn while seated; x/z keep the spot the player stood up from. */
-  private seat: { x: number; z: number; rotY: number; lift?: number } | null = null;
+  private seat: { x: number; y?: number; z: number; rotY: number; lift?: number } | null = null;
   /** In-progress glide into or out of a chair (t: 0 → 1). */
   private glide: { x: number; z: number; rotY: number; t: number } | null = null;
   /** When the current jump started (seconds), or -Infinity. */
@@ -59,7 +59,7 @@ export class PlayerController {
   /** Where the camera should look: the chair while seated, otherwise the player (not the hop). */
   get focus(): { x: number; y: number; z: number } {
     const at = this.seat ?? this;
-    return { x: at.x, y: this.groundY(), z: at.z };
+    return { x: at.x, y: this.seat?.y ?? this.groundY(), z: at.z };
   }
 
   /** Up in the air (flying, or under a parachute): how high. */
@@ -126,7 +126,7 @@ export class PlayerController {
   }
 
   /** Sit in a chair (or stand back up with null). The avatar glides there. */
-  seatAt(seat: { x: number; z: number; rotY: number; lift?: number } | null): void {
+  seatAt(seat: { x: number; y?: number; z: number; rotY: number; lift?: number } | null): void {
     const p = this.rig.root.position;
     this.glide = { x: p.x, z: p.z, rotY: this.rig.root.rotation.y, t: 0 };
     this.seat = seat;
@@ -200,7 +200,7 @@ export class PlayerController {
 
   private sync(): void {
     const at = this.seat ?? this;
-    const y = this.groundY() + jumpOffset(this.now - this.jumpedAt);
+    const y = this.seat?.y ?? this.groundY() + jumpOffset(this.now - this.jumpedAt);
     const g = this.glide;
     if (g && g.t < 1) {
       const k = g.t * g.t * (3 - 2 * g.t);

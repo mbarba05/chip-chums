@@ -47,6 +47,7 @@ export type LedgerKind =
   | 'mission'
   | 'sports'
   | 'range'
+  | 'pier'
   | 'paintball'
   | 'gym'
   | 'home'

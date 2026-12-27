@@ -58,6 +58,7 @@ import type { AccountStore } from './accounts/types';
 import { SERVER_CONFIG } from './config';
 import { Airfield } from './cars/airfield';
 import { CarLot } from './cars/carLot';
+import { Pier } from './pier';
 import { RangeKeeper } from './range';
 import { PaintballArena } from './paintball';
 import { Combat } from './combat';
@@ -115,6 +116,8 @@ const IN_CAR_BLOCKED = new Set<ClientMessage['type']>([
   'sit',
   'nudge',
   'perch',
+  'rideWheel',
+  'ringStart',
   'buyDrink',
   'restyle',
   'buyLook',
@@ -297,6 +300,7 @@ export class GameServer {
       this.carsFor(lobby).tick(now);
       this.airfields.get(lobby.id)?.tick(now);
       this.paintballs.get(lobby.id)?.tick(now);
+      this.piers.get(lobby.id)?.tick(now);
       if (this.tickCount % SERVER_CONFIG.tickRate === 0) {
         this.body.tick(lobby.members.values());
         this.homes.get(lobby.id)?.tick();
@@ -320,6 +324,33 @@ export class GameServer {
       if (id) this.accounts.store.log(id, 'range', 0, cashDelta, this.now());
     },
   });
+
+  /** The big wheel and the ring toss, per lobby. */
+  private readonly piers = new Map<string, Pier>();
+  private pierFor(lobby: Lobby): Pier {
+    let pier = this.piers.get(lobby.id);
+    if (!pier) {
+      pier = new Pier(lobby, {
+        now: () => this.now(),
+        fail: (session, code, message) => this.fail(session, code, message),
+        log: (session, cashDelta) => {
+          const id = session.account.id;
+          if (id) this.accounts.store.log(id, 'pier', 0, cashDelta, this.now());
+        },
+        busy: (session) => {
+          if (session.carId) return 'Get out of the car first';
+          if (session.tableId || session.perchId) return 'Stand up first';
+          if (session.asleep(this.now()) || this.now() < session.knockedUntil)
+            return 'Get up first';
+          const cars = this.carsFor(lobby);
+          if (cars.jobs.carrying(session)) return 'Put down what you’re carrying first';
+          return cars.police.stars(session.id) ? 'Not with the police after you!' : null;
+        },
+      });
+      this.piers.set(lobby.id, pier);
+    }
+    return pier;
+  }
 
   // ---------------------------------------------------------------- cars
 
@@ -725,6 +756,18 @@ export class GameServer {
       }
       case 'jump':
         return this.onJump(session);
+      case 'rideWheel':
+      case 'ringStart':
+      case 'ringThrow':
+      case 'ringDone': {
+        const lobby = this.lobbyOf(session);
+        if (!lobby) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
+        const pier = this.pierFor(lobby);
+        if (message.type === 'rideWheel') return pier.ride(session);
+        if (message.type === 'ringStart') return pier.start(session);
+        if (message.type === 'ringDone') return pier.finish(session);
+        return pier.throwRing(session, message.aim, message.power);
+      }
       case 'rangeStart':
         if (!this.lobbyOf(session)) return this.fail(session, 'not_in_lobby', 'Join a lobby first');
         return this.range.start(session, message.lane);
@@ -1369,6 +1412,7 @@ export class GameServer {
     this.carsFor(lobby).join(session);
     this.airfieldFor(lobby).join(session);
     this.homesFor(lobby).join(session);
+    this.pierFor(lobby).join(session);
     this.mods.tell(session);
     this.paintballs.get(lobby.id)?.hello(session);
     this.body.send(session, true);
@@ -1386,6 +1430,7 @@ export class GameServer {
     session.lobbyId = null;
     this.range.leave(session);
     if (!lobby) return;
+    this.pierFor(lobby).finish(session);
     this.airfieldFor(lobby).leave(session);
     this.carsFor(lobby).leave(session);
     this.paintballs.get(lobby.id)?.leave(session);
@@ -1402,6 +1447,7 @@ export class GameServer {
       this.airfields.delete(lobby.id);
       this.homes.delete(lobby.id);
       this.paintballs.delete(lobby.id);
+      this.piers.delete(lobby.id);
     }
     this.lobbies.removeIfEmpty(lobby);
   }

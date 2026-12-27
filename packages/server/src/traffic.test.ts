@@ -185,7 +185,7 @@ describe('traffic', { timeout: 30_000 }, () => {
     mine.hotwiredBy = c.session.id;
     stand(mine.x, mine.z - 2.4);
     c.send({ type: 'enterCar', carId: mine.id });
-    Object.assign(mine, inFront(car, -5));
+    Object.assign(mine, inFront(car, -5), { rotY: car.rotY });
     c.send({ type: 'carBump', target: { carId: car.id }, turn: 1 });
     expect(c.received('spunOut').at(-1)?.carId).toBe(car.id);
     // Both of them show it.

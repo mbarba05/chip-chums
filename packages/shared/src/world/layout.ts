@@ -837,6 +837,8 @@ export const SHORE_X = -345;
 export const PIER: Rect = { minX: -396, maxX: -338, minZ: 136, maxZ: 146 };
 export const PIER_HEAD: Rect = { minX: -424, maxX: -394, minZ: 126, maxZ: 156 };
 export const BIG_WHEEL = { x: -411, z: 141, r: 12 };
+/** Who runs the ring toss, beside their stall. */
+export const RING_KEEPER = { x: PIER_HEAD.maxX - 8.3, z: PIER_HEAD.maxZ - 3.6 };
 /** What's on the sand: palms along the back, sunshades nearer the water, lifeguards' huts. */
 export const BEACH_PALMS: Circle[] = [
   56, 73, 90, 107, 124, 158, 175, 192, 209, 226, 243, 260, 277, 294,
@@ -2215,6 +2217,17 @@ const FIXTURES: Circle[] = [
   ...[...BEACH_PALMS, ...SUNSHADES].map((p) => ({ ...p, r: POST_ROOM })),
   ...LIFEGUARDS.map((p) => ({ ...p, r: p.r + 0.45 })),
   ...[-2.9, 0, 2.9].map((dz) => ({ x: BIG_WHEEL.x, z: BIG_WHEEL.z + dz, r: 2.4 })),
+  // The stalls beside it, and whoever runs the ring toss.
+  ...[-1.3, 0, 1.3].flatMap((dx) =>
+    [
+      { z: PIER_HEAD.minZ + 2, r: 2 },
+      { z: PIER_HEAD.maxZ - 2, r: 2 },
+      // (Right back to the railing, so there's no pocket behind them.)
+      { z: PIER_HEAD.minZ + 0.6, r: 1.3 },
+      { z: PIER_HEAD.maxZ - 0.6, r: 1.3 },
+    ].map((c) => ({ x: PIER_HEAD.maxX - 5 + dx, ...c })),
+  ),
+  { ...RING_KEEPER, r: 0.45 },
 ];
 
 export const CASINO_FLOOR: AreaLayout = {
