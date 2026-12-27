@@ -23,8 +23,6 @@ export interface FoodCourtModel {
   /** The stalls' back and side walls: the camera stays in front of them. */
   blockers: THREE.Object3D[];
   update(time: number): void;
-  greet(stall: string, time: number): void;
-  thank(stall: string, time: number): void;
 }
 
 const COOK_HATS = {
@@ -104,8 +102,6 @@ export function buildFoodCourt(parent: THREE.Object3D, layout: AreaLayout): Food
     update(time) {
       for (const c of cooks.values()) c.animate(time, 0);
     },
-    greet: (stall, time) => cooks.get(stall)?.playEmote('wave', time),
-    thank: (stall, time) => cooks.get(stall)?.playEmote('cheer', time),
   };
 }
 

@@ -28,7 +28,7 @@ import {
   TRACKS,
 } from './speedway';
 import { seatSpots } from './seats';
-import { FOOD_STALLS } from '../core/food';
+import { FOOD_STALLS, PIER_STALL } from '../core/food';
 
 /** Which floor something is on: 0 is the ground floor. Leaving it out means 0. */
 export interface OnLevel {
@@ -839,6 +839,14 @@ export const PIER_HEAD: Rect = { minX: -424, maxX: -394, minZ: 126, maxZ: 156 };
 export const BIG_WHEEL = { x: -411, z: 141, r: 12 };
 /** Who runs the ring toss, beside their stall. */
 export const RING_KEEPER = { x: PIER_HEAD.maxX - 8.3, z: PIER_HEAD.maxZ - 3.6 };
+/** The ice cream stall, across from the ring toss: its counter's `front` faces +z. */
+export const ICE_CREAM = {
+  ...PIER_STALL,
+  x: PIER_HEAD.maxX - 5,
+  front: PIER_HEAD.minZ + 3.4,
+  wide: 4.4,
+  deep: 2.4,
+};
 /** What's on the sand: palms along the back, sunshades nearer the water, lifeguards' huts. */
 export const BEACH_PALMS: Circle[] = [
   56, 73, 90, 107, 124, 158, 175, 192, 209, 226, 243, 260, 277, 294,
@@ -2271,6 +2279,16 @@ export const CASINO_FLOOR: AreaLayout = {
       rotY: s.rotY,
       interactRadius: 2.2,
     })),
+    // And the ice cream stall on the pier.
+    {
+      id: `food-${ICE_CREAM.id}`,
+      kind: 'food',
+      name: 'Pier Scoops',
+      x: ICE_CREAM.x,
+      z: ICE_CREAM.front + 1.2,
+      rotY: 0,
+      interactRadius: 2.4,
+    },
     // Inside each open shop, at the counter.
     ...SHOP_INTERIORS.map((shop): StationLayout => ({
       id: shop.kind,

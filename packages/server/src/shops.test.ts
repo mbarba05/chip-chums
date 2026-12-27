@@ -1,6 +1,8 @@
 import {
   CASINO_FLOOR,
   ECONOMY,
+  ICE_CREAM,
+  isWalkable,
   SALON_DYES,
   SCRATCH_TICKETS,
   BITE_COOLDOWN_MS,
@@ -215,6 +217,20 @@ describe('the food court', () => {
     a.send({ type: 'putDown' });
     expect(a.session.food).toBeNull();
     expect(a.last('finished')).toBeUndefined();
+  });
+
+  it('sells ice cream on the pier, from the open side of the stall', () => {
+    const server = newServer();
+    const a = joined(server);
+    const s = stallAt('pier');
+    expect(isWalkable(CASINO_FLOOR, s.x, s.z)).toBe(true);
+    expect(isWalkable(CASINO_FLOOR, ICE_CREAM.x, ICE_CREAM.front - 1.3)).toBe(false);
+    a.send({ type: 'buyFood', stall: 'pier', item: 'mint' });
+    expect(a.last('error')?.code).toBe('too_far');
+    Object.assign(a.session, { x: s.x, z: s.z });
+    a.send({ type: 'buyFood', stall: 'pier', item: 'mint' });
+    expect(a.session.account.cash).toBe(ECONOMY.startingCash - 7);
+    expect(a.session.food).toMatchObject({ stall: 'pier', item: 'mint' });
   });
 
   it('only sells what a stall has, where it is, to those who can pay', () => {

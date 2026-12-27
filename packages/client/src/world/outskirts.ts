@@ -25,6 +25,7 @@ import { seeded } from '../style/kit';
 import { mergeStatic } from '../style/merge';
 import { PALETTE, addMesh, noOutline, toon } from '../style/toon';
 import { BigWheel } from './bigWheel';
+import { addIceCreamStall } from './iceCreamStall';
 import { addRingStall } from './ringStall';
 import { board } from './signBoard';
 import { addPalm } from './streetThings';
@@ -253,23 +254,7 @@ function addPier(g: THREE.Group): void {
       noOutline(new THREE.MeshBasicMaterial({ map: sign })),
       { x: at + s * 0.17, y: 6, z: mid },
     ).rotation.y = (s * Math.PI) / 2;
-  // Ice cream, across from the ring toss (see ringToss.ts).
-  const x = PIER_HEAD.maxX - 5;
-  const z = PIER_HEAD.minZ + 2.4;
-  addMesh(g, new THREE.BoxGeometry(4.4, 2.6, 2), toon('#fff1d6'), { x, y: 1.3, z });
-  addMesh(g, new THREE.BoxGeometry(3.4, 1.1, 0.1), toon('#3a2850'), { x, y: 1.75, z: z + 1.01 });
-  const top = addMesh(g, new THREE.BoxGeometry(4.8, 0.12, 1.5), toon('#e8414b'), {
-    x,
-    y: 2.75,
-    z: z + 1.4,
-  });
-  top.rotation.x = 0.3;
-  addMesh(
-    g,
-    new THREE.PlaneGeometry(4, 0.8),
-    noOutline(new THREE.MeshBasicMaterial({ map: board('ICE CREAM', '#e8414b', 512, 102) })),
-    { x, y: 3.35, z: z + 0.95 },
-  );
+  addIceCreamStall(g);
   addRingStall(g);
 }
 

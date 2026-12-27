@@ -2,7 +2,7 @@
  * A food stall's menu: pick something, pay in cash, eat it on the spot. The
  * server checks you're at the counter and can pay.
  */
-import { FOOD_STALLS, MART_STALL, type FoodStall } from '@chip-chums/shared';
+import { FOOD_STALLS, MART_STALL, PIER_STALL, type FoodStall } from '@chip-chums/shared';
 import { h } from './dom';
 
 export class FoodPanel {
@@ -52,7 +52,7 @@ export class FoodPanel {
   }
 
   show(stallId: string, cash: number): void {
-    const stall = [...FOOD_STALLS, MART_STALL].find((s) => s.id === stallId);
+    const stall = [...FOOD_STALLS, PIER_STALL, MART_STALL].find((s) => s.id === stallId);
     if (!stall) return;
     this.stall = stall;
     this.el.hidden = false;

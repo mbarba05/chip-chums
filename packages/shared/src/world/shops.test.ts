@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FOOD_STALLS } from '../core/food';
+import { FOOD_STALLS, PIER_STALL } from '../core/food';
 import {
   CAFE_TABLES,
   CASINO_FLOOR,
@@ -90,7 +90,9 @@ describe('the shops you can go into', () => {
 });
 
 describe('the food court', () => {
-  const stations = CASINO_FLOOR.stations.filter((s) => s.kind === 'food');
+  const stations = CASINO_FLOOR.stations.filter(
+    (s) => s.kind === 'food' && s.id !== `food-${PIER_STALL.id}`,
+  );
 
   it('has a stall for every menu, each inside the wing', () => {
     expect(stations.map((s) => s.id).sort()).toEqual(FOOD_STALLS.map((f) => `food-${f.id}`).sort());

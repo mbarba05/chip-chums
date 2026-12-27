@@ -10,6 +10,7 @@ import {
   levelOf,
   type AreaLayout,
   type StationLayout,
+  PIER_STALL,
   SHAKE_HEALTH,
   SHAKE_PRICE,
 } from '@chip-chums/shared';
@@ -152,7 +153,10 @@ export function stationInteractions(area: AreaLayout): InteractionPoint[] {
     z: s.z,
     radius: s.interactRadius - 0.3,
     label: STATION_TEXT[s.kind].label(s.name),
-    detail: STATION_TEXT[s.kind].detail,
+    detail:
+      s.id === `food-${PIER_STALL.id}`
+        ? 'Cones and pops · paid in cash'
+        : STATION_TEXT[s.kind].detail,
     kind: s.kind,
     level: levelOf(s),
   }));
