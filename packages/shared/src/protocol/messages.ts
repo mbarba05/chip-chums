@@ -870,6 +870,8 @@ export type ServerMessage =
       gun: GunId;
       ends: Array<[number, number, number]>;
       hit: string[];
+      /** An officer's: who at, and where they were. They've moved on by the time you see it. */
+      aimedAt?: { id: string; x: number; z: number };
     }
   | { type: 'restyled'; playerId: string; avatar: Avatar }
   /** Someone clocked on (job) or off (null): dress them in the uniform, or back in their own look. */

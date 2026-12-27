@@ -1,4 +1,6 @@
 import {
+  HEALTH_PER_LEVEL,
+  maxHealth,
   CRASH_DAMAGE,
   FAINT_WAKE_HEALTH,
   GYM,
@@ -6,7 +8,7 @@ import {
   GYM_SET_FEE,
   GYM_SET_MS,
   LIFT_MIN_MS,
-  MAX_HEALTH,
+  START_HEALTH,
   MAX_LEVEL,
   SHAKE_HEALTH,
   SHAKE_PRICE,
@@ -50,33 +52,33 @@ function slap(a: FakeClient, b: FakeClient): void {
 describe('health', () => {
   it('starts full, and tells you on joining', () => {
     const c = joined('Ann');
-    expect(c.last('body')!.body).toMatchObject({ health: MAX_HEALTH, endurance: 0, strength: 0 });
+    expect(c.last('body')!.body).toMatchObject({ health: START_HEALTH, endurance: 0, strength: 0 });
   });
 
   it('takes a knock from a slap (harder from someone strong), and comes back by itself', () => {
     const a = joined('Ann');
     const b = joined('Ben');
     slap(a, b);
-    expect(health(b)).toBe(MAX_HEALTH - slapDamage(0));
-    expect(b.last('body')!.body.health).toBe(MAX_HEALTH - slapDamage(0));
+    expect(health(b)).toBe(START_HEALTH - slapDamage(0));
+    expect(b.last('body')!.body.health).toBe(START_HEALTH - slapDamage(0));
     // A strong slapper throws further and hurts more.
     const weakLanding = b.received('slapped').at(-1)!.to.x;
     a.session.account.stats.body!.strengthXp = 400;
     slap(a, b);
-    expect(health(b)).toBe(MAX_HEALTH - slapDamage(0) - slapDamage(MAX_LEVEL));
+    expect(health(b)).toBe(START_HEALTH - slapDamage(0) - slapDamage(MAX_LEVEL));
     expect(b.received('slapped').at(-1)!.to.x).toBeGreaterThan(weakLanding + 1);
     // Back up slowly by itself.
     const before = health(b);
     run(20_000);
     expect(health(b)).toBeGreaterThan(before + 3);
-    expect(health(b)).toBeLessThan(before + 8);
+    expect(health(b)).toBeLessThan(before + 13);
   });
 
   it('faints at nothing, then comes round with a bit', () => {
     const a = joined('Ann');
     const b = joined('Ben');
     a.session.account.stats.body!.strengthXp = 400;
-    for (let i = 0; i < 4 && !a.last('fainted'); i++) slap(a, b);
+    for (let i = 0; i < 6 && !a.last('fainted'); i++) slap(a, b);
     expect(a.last('fainted')).toMatchObject({ playerId: b.session.id });
     expect(health(b)).toBe(FAINT_WAKE_HEALTH);
   });
@@ -85,10 +87,10 @@ describe('health', () => {
     const c = joined('Ann');
     c.session.carId = 'street-1';
     c.send({ type: 'carCrash' });
-    expect(health(c)).toBe(MAX_HEALTH - CRASH_DAMAGE);
+    expect(health(c)).toBe(START_HEALTH - CRASH_DAMAGE);
     // Not again straight away (one crash, many bumps).
     c.send({ type: 'carCrash' });
-    expect(health(c)).toBe(MAX_HEALTH - CRASH_DAMAGE);
+    expect(health(c)).toBe(START_HEALTH - CRASH_DAMAGE);
   });
 
   it('sells a protein shake at the gym counter that puts health back', () => {
@@ -129,6 +131,22 @@ describe('the gym', () => {
     });
     expect(a.last('body')!.body.endurance).toBe(1);
     expect(a.session.account.stats.body!.enduranceXp).toBe(10);
+  });
+
+  it('makes room for more health with every level, of either kind', () => {
+    const a = joined('Ann', treadmill.spot);
+    a.send({ type: 'gymStart', spot: treadmill.id });
+    time += GYM_SET_MS;
+    a.send({ type: 'gymDone', reps: 90 });
+    const { body } = a.last('body')!;
+    expect(body.maxHealth).toBe(START_HEALTH + HEALTH_PER_LEVEL);
+    expect(body.health).toBe(body.maxHealth);
+    expect(maxHealth(MAX_LEVEL, MAX_LEVEL)).toBeGreaterThan(START_HEALTH * 1.5);
+    // Healing fills all of it, and no more.
+    a.session.account.stats.body!.strengthXp = 400;
+    a.session.account.stats.body!.health = 5;
+    run(10 * 60_000);
+    expect(health(a)).toBe(maxHealth(1, MAX_LEVEL));
   });
 
   it('gives nothing for a set stopped early, and no more than a set could have', () => {

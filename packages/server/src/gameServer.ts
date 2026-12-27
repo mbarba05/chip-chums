@@ -14,7 +14,6 @@ import {
   MART_STALL,
   MAX_UNSCRATCHED,
   SCRATCH_TICKETS,
-  MAX_HEALTH,
   MOD_SPEED,
   landing,
   offField,
@@ -180,7 +179,7 @@ export class GameServer {
         return lobby ? landing(lobby.layout, at) : null;
       },
       moveTo: (session, at) => this.modMove(session, at),
-      heal: (session) => this.body.heal(session, MAX_HEALTH),
+      heal: (session) => this.body.heal(session, Infinity),
       status: (session) => this.broadcastDrink(session),
       rested: (session) => {
         const lobby = this.lobbyOf(session);
@@ -402,7 +401,7 @@ export class GameServer {
         cars: this.carsFor(lobby),
         status: (session) => this.broadcastDrink(session),
         serve: (session, from, item) => this.serve(lobby, session, from, item),
-        rested: (session) => this.body.heal(session, MAX_HEALTH),
+        rested: (session) => this.body.heal(session, Infinity),
       });
       this.homes.set(lobby.id, homes);
     }

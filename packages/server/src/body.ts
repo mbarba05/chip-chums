@@ -13,7 +13,6 @@ import {
   GYM_SET_MS,
   HEALTH_REGEN,
   LIFT_MIN_MS,
-  MAX_HEALTH,
   SEATED_REGEN,
   SHAKE_HEALTH,
   SHAKE_PRICE,
@@ -21,6 +20,7 @@ import {
   fitnessLevel,
   freshBody,
   maxReps,
+  mostHealth,
   setXp,
   type BodyStats,
   type GymStation,
@@ -114,7 +114,7 @@ export class BodyKeeper {
   heal(session: Session, amount: number): void {
     if (session.isNpc) return;
     const body = this.of(session);
-    body.health = Math.min(MAX_HEALTH, body.health + amount);
+    body.health = Math.min(mostHealth(body), body.health + amount);
     session.account.dirty = true;
     this.send(session);
   }
@@ -132,9 +132,10 @@ export class BodyKeeper {
     for (const s of sessions) {
       if (s.isNpc) continue;
       const body = this.of(s);
-      if (body.health >= MAX_HEALTH) continue;
+      const most = mostHealth(body);
+      if (body.health >= most) continue;
       const seated = !!(s.tableId || s.perchId);
-      body.health = Math.min(MAX_HEALTH, body.health + HEALTH_REGEN * (seated ? SEATED_REGEN : 1));
+      body.health = Math.min(most, body.health + HEALTH_REGEN * (seated ? SEATED_REGEN : 1));
       this.send(s);
     }
   }
@@ -196,11 +197,15 @@ export class BodyKeeper {
     const body = this.of(session);
     const field = w.station === 'treadmill' ? 'enduranceXp' : 'strengthXp';
     const before = fitnessLevel(body[field]);
+    const could = mostHealth(body);
     body[field] += xp;
+    // (Room for more health comes with the health to fill it.)
+    body.health += mostHealth(body) - could;
     session.account.dirty = true;
     const leveled = fitnessLevel(body[field]) > before;
-    session.send({ type: 'gymResult', station: w.station, reps: counted, xp, leveled });
+    // (First, so the news of a new level comes with the right number.)
     this.send(session, true);
+    session.send({ type: 'gymResult', station: w.station, reps: counted, xp, leveled });
   }
 
   /** Walked off the machine: the set's off. */

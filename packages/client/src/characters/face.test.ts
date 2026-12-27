@@ -22,6 +22,15 @@ describe('faces', () => {
     expect(count('jaw')).toBe(1);
   });
 
+  it('keeps its pupils from far off, as long as the whites of its eyes', () => {
+    const irises = buildCharacter(look).head.children.filter((o) => o.name === 'iris');
+    expect(irises).toHaveLength(2);
+    for (const iris of irises) {
+      expect(iris.userData.small).toBeUndefined();
+      expect(iris.userData.sizeAs).toBeGreaterThan(0.2);
+    }
+  });
+
   it('has its face on before it’s ever animated', () => {
     const { head } = buildCharacter(look);
     const lips = head.children.filter((o) => o.name === 'lip');

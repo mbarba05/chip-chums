@@ -1,8 +1,9 @@
 import {
+  officerAim,
   CASINO_FLOOR,
   GUNS,
   GUN_STAND,
-  MAX_HEALTH,
+  START_HEALTH,
   OFFICER_DOWN_MS,
   PUNCH_GAP_MS,
   UP_AGAIN_SAFE_MS,
@@ -38,7 +39,7 @@ beforeEach(() => {
 });
 const lot = (): CarLot =>
   [...(server as unknown as { carLots: Map<string, CarLot> }).carLots.values()][0]!;
-const health = (c: FakeClient) => c.session.account.stats.body?.health ?? MAX_HEALTH;
+const health = (c: FakeClient) => c.session.account.stats.body?.health ?? START_HEALTH;
 const stars = (c: FakeClient) => c.received('wanted').at(-1)?.stars ?? 0;
 function arm(c: FakeClient, gun: GunId): void {
   c.session.account.stats.guns = [gun];
@@ -58,12 +59,12 @@ function run(seconds: number, stop: () => boolean = () => false): boolean {
 describe('punches', () => {
   it('hurt a bit and shove them back, but not too fast or from afar', () => {
     a.send({ type: 'punch', targetId: b.session.id });
-    expect(health(b)).toBe(MAX_HEALTH);
+    expect(health(b)).toBe(START_HEALTH);
     b.session.x = -9;
     a.send({ type: 'punch', targetId: b.session.id });
     a.send({ type: 'punch', targetId: b.session.id });
     expect(b.received('punched')).toHaveLength(1);
-    expect(health(b)).toBeLessThan(MAX_HEALTH);
+    expect(health(b)).toBeLessThan(START_HEALTH);
     expect(b.session.x).toBeGreaterThan(-8.8);
     time += PUNCH_GAP_MS;
     a.send({ type: 'punch', targetId: b.session.id });
@@ -97,11 +98,11 @@ describe('guns', () => {
   it('hurt who they hit, no faster than they can fire', () => {
     arm(a, 'pistol');
     for (let i = 0; i < 5; i++) fire(a, b.session.id);
-    expect(health(b)).toBe(MAX_HEALTH - GUNS.pistol.damage);
+    expect(health(b)).toBe(START_HEALTH - GUNS.pistol.damage);
     time += GUNS.pistol.gapMs;
     // One bullet's one bullet, whatever they say.
     fire(a, b.session.id, 7);
-    expect(health(b)).toBe(MAX_HEALTH - 2 * GUNS.pistol.damage);
+    expect(health(b)).toBe(START_HEALTH - 2 * GUNS.pistol.damage);
     expect(b.received('shots')).toHaveLength(2);
   });
 
@@ -110,7 +111,7 @@ describe('guns', () => {
     const miss = () => {
       time += 1000;
       fire(a, b.session.id);
-      expect(health(b)).toBe(MAX_HEALTH);
+      expect(health(b)).toBe(START_HEALTH);
     };
     b.session.x = -16;
     miss();
@@ -133,7 +134,7 @@ describe('guns', () => {
 
   it('knock you out at nothing, and then leave you be for a bit', () => {
     arm(a, 'shotgun');
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 3; i++) {
       fire(a, b.session.id, 7);
       time += GUNS.shotgun.gapMs;
     }
@@ -178,6 +179,17 @@ describe('armed police', () => {
     const shot = () => a.received('shots').some((m) => m.by.startsWith('police-'));
     expect(run(60, shot)).toBe(true);
     expect(run(60, () => a.received('busted').length > 0)).toBe(true);
+  });
+
+  it('hit you on the move too, if not as often', () => {
+    expect(officerAim(8, 0)).toBeGreaterThan(officerAim(8, 9.5));
+    expect(officerAim(8, 9.5)).toBeGreaterThan(0.45);
+    expect(officerAim(12, 20)).toBeGreaterThanOrEqual(0.3);
+    wanted(3);
+    const theirs = () => a.received('shots').filter((m) => m.by.startsWith('police-'));
+    run(60, () => theirs().length > 0);
+    // (Says who at, so everyone sees it go to where they are by then.)
+    expect(theirs()[0]!.aimedAt).toMatchObject({ id: a.session.id });
   });
 
   it('don’t at one star', () => {

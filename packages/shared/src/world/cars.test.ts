@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { LOBBY_CAPACITY } from '../protocol/messages';
 import {
   BOOST,
   CAR_MODELS,
@@ -128,6 +129,18 @@ describe('driving', () => {
         isWalkable(CASINO_FLOOR, p.x, p.z),
       ),
     ).toBe(true);
+  });
+
+  it('has a spot for the car of everyone a lobby holds, clear of each other and all else', () => {
+    expect(PARKING_SPOTS.length).toBeGreaterThanOrEqual(LOBBY_CAPACITY);
+    const long = Math.max(...CAR_MODEL_IDS.map((id) => CAR_MODELS[id].length));
+    PARKING_SPOTS.forEach((p, i) => {
+      expect(hitsObstacle(p, long), `${p.x}`).toBe(false);
+      for (const other of [...PARKING_SPOTS.slice(i + 1), ...STREET_CARS])
+        for (const a of carHull(p, 5))
+          for (const b of carHull(other, 5))
+            expect(Math.hypot(a.x - b.x, a.z - b.z), `${p.x}`).toBeGreaterThan(a.r + b.r);
+    });
   });
 
   it('lets the driver out onto the sidewalk from a parked car', () => {

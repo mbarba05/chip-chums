@@ -1,7 +1,7 @@
 /**
  * Your critter's body: health, stamina, and how fit you are (see the gym, Paw Power).
  *
- * Health (0–100) is the server's to keep. Slaps and car crashes knock some off; it comes back
+ * Health is the server's to keep, and the fitter you are (at either), the more you can have. Slaps and car crashes knock some off; it comes back
  * slowly by itself (faster sitting down), and quickly with food or a protein shake. Run it
  * down to nothing and you faint on the spot for a few seconds, then come round with a bit.
  * Low on health, you can't run.
@@ -17,9 +17,13 @@
  *   hurt more.
  */
 
-export const MAX_HEALTH = 100;
+/** The most health you can have: to start with, and for each level of endurance or strength. */
+export const START_HEALTH = 130;
+export const HEALTH_PER_LEVEL = 6;
+export const maxHealth = (endurance: number, strength: number): number =>
+  START_HEALTH + HEALTH_PER_LEVEL * (endurance + strength);
 /** Health back each second by itself, and how much faster sitting down. */
-export const HEALTH_REGEN = 0.25;
+export const HEALTH_REGEN = 0.5;
 export const SEATED_REGEN = 3;
 /** Fainting: down this long, and back up with this much health. */
 export const FAINT_MS = 5000;
@@ -36,11 +40,15 @@ export interface BodyStats {
   strengthXp: number;
 }
 
-export const freshBody = (): BodyStats => ({ health: MAX_HEALTH, enduranceXp: 0, strengthXp: 0 });
+export const freshBody = (): BodyStats => ({ health: START_HEALTH, enduranceXp: 0, strengthXp: 0 });
+export const mostHealth = (b: BodyStats): number =>
+  maxHealth(fitnessLevel(b.enduranceXp), fitnessLevel(b.strengthXp));
 
 /** What your screen needs to know about your body. */
 export interface BodyView {
   health: number;
+  /** The most you can have. */
+  maxHealth: number;
   endurance: number;
   strength: number;
   /** Progress to the next level of each (0–1; 1 at the top level). */
@@ -71,6 +79,7 @@ export function levelProgress(xp: number): number {
 export function bodyView(b: BodyStats): BodyView {
   return {
     health: Math.round(b.health),
+    maxHealth: mostHealth(b),
     endurance: fitnessLevel(b.enduranceXp),
     strength: fitnessLevel(b.strengthXp),
     enduranceNext: levelProgress(b.enduranceXp),
@@ -81,11 +90,11 @@ export function bodyView(b: BodyStats): BodyView {
 // ------------------------------------------------------------------ stamina
 
 /** How much stamina you have, by endurance level. */
-export const staminaMax = (endurance: number) => 100 + 12 * endurance;
+export const staminaMax = (endurance: number) => 130 + 15 * endurance;
 /** Used up each second of sprinting. */
 export const STAMINA_DRAIN = 22;
 /** Back each second not sprinting (after a breath), by endurance level. */
-export const staminaRegen = (endurance: number) => 16 + 2.5 * endurance;
+export const staminaRegen = (endurance: number) => 20 + 3 * endurance;
 /** Seconds after you stop sprinting before it starts coming back. */
 export const STAMINA_PAUSE = 0.7;
 /** Run dry: walking only until you've this share back. */

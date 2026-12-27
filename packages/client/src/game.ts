@@ -497,7 +497,7 @@ export class Game {
     this.rings = new RingToss(this.scene, this.renderer.domElement, uiEl, (m) =>
       this.conn?.send(m),
     );
-    this.scene.add(this.loveTree.group);
+    this.scene.add(this.loveTree.group, this.loveTree.blossom.mesh);
     this.paint = new PaintballClient(this.camera, this.renderer.domElement, uiEl, {
       me: () => this.me,
       rigOf: (id) => this.rigOf(id),
@@ -1858,7 +1858,7 @@ export class Game {
     // Walked off (or sat down, been bowled over, or left) while looking at the heart in the tree.
     if (!inLobby || knocked || this.player.seated || this.loveTree.gone(this.player))
       this.leaveHeart();
-    this.loveTree.update(dt);
+    this.loveTree.update(dt, time, this.player, this.sky.light.night);
     const focus = this.player.focus;
     const head = new THREE.Vector3(focus.x, focus.y + (inLobby ? 2.2 : 1.6), focus.z);
     this.orbit.reach =

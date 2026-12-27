@@ -1462,7 +1462,7 @@ export const FOUNTAIN: Circle = { x: 76, z: 52, r: 2.8 };
 export const POND: Circle = { x: 63, z: 68, r: 4.5 };
 export const PARK_TREES: Circle[] = [
   [60, 46.5],
-  [76, 63], // (behind the fountain: the one with a heart cut in it)
+  [76, 63], // (behind the fountain: the grand old one, with a heart cut in it)
   [89, 46.5],
   [92, 50],
   [86, 60],
@@ -1470,7 +1470,7 @@ export const PARK_TREES: Circle[] = [
   [72, 72],
   [82, 74],
   [60, 56],
-].map(([x, z]) => ({ x: x!, z: z!, r: 0.7 }));
+].map(([x, z], i) => ({ x: x!, z: z!, r: i === 1 ? 1.45 : 0.7 }));
 
 /** A two-seat park bench: like a couch, but outdoors. (`solid`: what walkers go round.) */
 function bench(n: number, origin: { x: number; z: number; rotY: number }) {
@@ -1553,7 +1553,13 @@ export const STREET_LAMPS: StreetLamp[] = [
       }),
     ),
   ),
-];
+].filter(
+  // (None where another street joins: that's the middle of the road.)
+  (l) =>
+    !SIDE_STREET_AREAS.some(
+      (r) => l.x > r.minX - 0.5 && l.x < r.maxX + 0.5 && l.z > r.minZ - 0.5 && l.z < r.maxZ + 0.5,
+    ),
+);
 
 /**
  * Benches on the side streets' sidewalks, backs to the yards, facing the
@@ -2393,7 +2399,7 @@ export const CASINO_FLOOR: AreaLayout = {
     ...CAFE_TABLES.map((t) => ({ ...t, r: 0.85 })),
     FOUNTAIN,
     POND,
-    ...PARK_TREES.map((t) => ({ ...t, r: 0.85 })),
+    ...PARK_TREES.map((t) => ({ ...t, r: t.r + 0.15 })),
     // The tote board's posts at Chip Downs.
     ...DOWNS_OBSTACLES.map((o) => ({ ...o, r: 0.7 })),
     // Its infield pond, the poles round the inside rail, and the finish gantry's post.

@@ -191,9 +191,10 @@ const HEAD_OFF_SPEED = 8;
 const HEAD_OFF = 70;
 /**
  * Out of sight but tearing through town, people ring in with which way they went, this often
- * (ms). It only tells the police where to look: the time to lose them still runs.
+ * (ms), from this many stars. It only tells the police where to look: the time to lose them still runs.
  */
-const RING_IN_MS = 4000;
+const RING_IN_MS = 12_000;
+const RING_IN_STARS = 3;
 /**
  * A roadblock goes up this far ahead (m), beyond where cars are drawn; clear of junctions by
  * this much. It stays this long (ms), or till they're past it, and the next is this long after.
@@ -439,6 +440,7 @@ export class Police {
         [round(was.x + (dz / d) * wide), good ? GUN_HEIGHT : 1.9, round(was.z - (dx / d) * wide)],
       ],
       hit: good ? [session.id] : [],
+      aimedAt: { id: session.id, x: round(was.x), z: round(was.z) },
     });
     if (good && this.host.hurt(session, OFFICER_DAMAGE)) this.bust(w, stars);
     return true;
@@ -559,7 +561,8 @@ export class Police {
     } else {
       w.worseAt = Math.max(w.worseAt, now + CHASE_MS / 2);
       if (now - w.seenAt > loseAfter(stars)) return this.clear(session.id, 'You lost the police');
-      if (out && session.carId && w.speed > HEAD_OFF_SPEED && now - w.toldAt > RING_IN_MS) {
+      const talkedOf = stars >= RING_IN_STARS && now - w.toldAt > RING_IN_MS;
+      if (out && session.carId && w.speed > HEAD_OFF_SPEED && talkedOf) {
         w.toldAt = now;
         w.lastSeen = at;
       }
