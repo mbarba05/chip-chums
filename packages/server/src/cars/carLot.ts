@@ -112,6 +112,8 @@ export interface CarLotHost {
   bests(track: TrackId, limit: number): Array<{ name: string; ms: number }>;
   /** Take health off someone. True if that was the last of it. */
   hurt(session: Session, amount: number): boolean;
+  /** Busted: out of any boat they're in, and onto the sand. */
+  ashore(session: Session): void;
 }
 
 type CarMessage = Extract<
@@ -514,6 +516,7 @@ export class CarLot {
       this.remove(car);
       this.sendHome(car);
     } else if (car) this.unseat(session, car);
+    this.host.ashore(session);
     // Anything else they'd hot-wired is locked again.
     for (const c of this.cars.values()) if (c.hotwiredBy === session.id) c.hotwiredBy = null;
     const { account } = session;

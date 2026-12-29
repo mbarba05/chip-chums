@@ -19,6 +19,7 @@ import {
   LANDMARKS,
   MAP_BOUNDS,
   MAP_SCALE,
+  OPEN_SEA,
   PICTURE,
   distanceText,
   mapTurn,
@@ -58,6 +59,9 @@ export interface MapPin extends Point {
   /** Who set it: you (cleared when you arrive) or a job (cleared by the job). */
   by: 'you' | 'job';
 }
+
+/** Further than any map shows (picture pixels). */
+const FAR = 4000;
 
 export class TownMap {
   private readonly mini = h('canvas', { className: 'minimap-canvas' });
@@ -160,10 +164,13 @@ export class TownMap {
   police: Point[] = [];
   /** Other players up in the air. */
   pilots: Point[] = [];
+  /** Other players out in boats. */
+  skippers: Point[] = [];
   private get riders(): Array<[icon: string, Point[]]> {
     return [
       ['🚘', this.drivers],
       ['✈️', this.pilots],
+      ['🚤', this.skippers],
       [performance.now() % 700 < 350 ? '🚓' : '🚨', this.police],
     ];
   }
@@ -175,7 +182,7 @@ export class TownMap {
     ];
   }
 
-  /** Up in the air: the way there is straight. */
+  /** Up in the air, or out at sea: the way there is straight. */
   flying = false;
   private way: { points: Point[]; from: Point; flying: boolean } | null = null;
 
@@ -264,6 +271,8 @@ export class TownMap {
     c.rotate(mapTurn(yaw));
     c.scale(zoom / MAP_SCALE, zoom / MAP_SCALE);
     c.translate(-at.px, -at.py);
+    c.fillStyle = MAP_COLORS.water;
+    c.fillRect(OPEN_SEA, -FAR, FAR, FAR * 3);
     c.imageSmoothingQuality = 'high';
     c.drawImage(this.townPicture(), 0, 0);
     // The way to the waypoint, along the streets.
@@ -378,6 +387,8 @@ export class TownMap {
     this.bigFit = { x: ox, y: oy, k };
     c.fillStyle = MAP_COLORS.grass;
     c.fillRect(0, 0, w, hgt);
+    c.fillStyle = MAP_COLORS.water;
+    c.fillRect(ox + OPEN_SEA * k, 0, w, hgt);
     c.imageSmoothingQuality = 'high';
     c.drawImage(this.townPicture(), ox, oy, PICTURE.w * k, PICTURE.h * k);
     const spot = (p: Point) => {

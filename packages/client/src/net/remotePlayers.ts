@@ -262,8 +262,11 @@ export class RemotePlayers {
     r.rig.setSitting(seat !== null, seat?.lift);
   }
 
+  /** Whether someone's in a boat or an aircraft: over the sea, but not in it. */
+  aboard: (id: string) => boolean = () => false;
+
   update(now: number, time: number): void {
-    for (const r of this.players.values()) {
+    for (const [id, r] of this.players) {
       if (r.seat) {
         const y = r.seat.y ?? floorHeight(this.area, r.level);
         r.rig.root.position.set(r.seat.x, y, r.seat.z);
@@ -278,7 +281,8 @@ export class RemotePlayers {
       const hop = jumpOffset(time - r.jumpedAt);
       const y = r.feet + hop;
       r.rig.setAir(hop);
-      r.rig.setSwim(r.level === 0 && Boolean(this.area.outdoors) && swimming(pose.x, pose.z));
+      const wet = r.level === 0 && Boolean(this.area.outdoors) && swimming(pose.x, pose.z);
+      r.rig.setSwim(wet && !this.aboard(id));
       r.rig.root.position.set(pose.x, y, pose.z);
       r.rig.root.rotation.y = pose.rotY;
       r.rig.animate(time, pose.speed);

@@ -233,6 +233,11 @@ export class AircraftClient {
     return this.flying !== null || this.falling !== null;
   }
 
+  /** Whether this player's up in one (or under a parachute). */
+  holds(id: string): boolean {
+    return this.held.has(id);
+  }
+
   /** How high up we are, for the haze and what's drawn (0 on the ground). */
   get height(): number {
     return this.flying?.pose.y ?? this.falling?.at.y ?? 0;

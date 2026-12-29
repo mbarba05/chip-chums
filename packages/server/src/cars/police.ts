@@ -51,7 +51,8 @@ import {
   SUSPECT_REACH,
   carHull,
   clearView,
-  inSea,
+  isBoatId,
+  offshore,
   wading,
   isIndoors,
   loseAfter,
@@ -239,7 +240,7 @@ const TOO_LATE_MS = 60_000;
 const GET_OUT = 14;
 /** They give up running after someone this far off (m), or this long out of sight (ms). */
 const RUN_FOR = 26;
-/** Level enough along the beach with someone swimming (m). */
+/** Level enough along the beach with someone out at sea (m). */
 const ABREAST = 12;
 const OUT_OF_SIGHT_MS = 3500;
 /** Back at the car: near enough to get in (m), or this long trying (ms). */
@@ -479,10 +480,12 @@ export class Police {
     this.showOfficers();
   }
 
-  /** Can they be seen (or caught) at all? Not indoors, at home, upstairs or in the air. */
+  /** Can they be seen (or caught) at all? Not indoors, at home, upstairs or in the air. (In a boat, yes.) */
   outside(session: Session): boolean {
     const flying =
-      session.carId !== null && ![...this.host.cars()].some((c) => c.id === session.carId);
+      session.carId !== null &&
+      !isBoatId(session.carId) &&
+      ![...this.host.cars()].some((c) => c.id === session.carId);
     return (
       !flying &&
       !session.homeOf &&
@@ -1005,7 +1008,7 @@ export class Police {
     const catchable = !!w && (w.session.carId === null || w.speed < BUST_SPEED);
     // Whoever it's after is out at sea, straight off from here: this is as far as a car goes.
     const ashore =
-      !!w && p.still > 1 && inSea(w.was.x, w.was.z) && Math.abs(w.was.z - car.z) < ABREAST;
+      !!w && p.still > 1 && offshore(w.was.x, w.was.z) && Math.abs(w.was.z - car.z) < ABREAST;
     if (ashore) p.speed = 0;
     // (Or the car can't get any nearer: they'll run the rest.)
     const reach = p.still > 2 ? RUN_FOR - 2 : GET_OUT;

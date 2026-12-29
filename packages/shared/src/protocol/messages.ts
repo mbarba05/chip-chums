@@ -46,6 +46,7 @@ import { COOKED } from '../core/homeFood';
 import { GLOW_IDS, RIM_IDS, type CarMods } from '../world/carMods';
 import { CAR_MODEL_IDS, type CarModelId, type Garage, type TheftStage } from '../world/cars';
 import { AIRCRAFT_IDS, type AircraftId, type ChutePose } from '../world/aircraft';
+import { BOAT_IDS, type BoatId } from '../world/boats';
 import {
   JOB_IDS,
   type JobId,
@@ -429,6 +430,18 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   /** Where your parachute's got to, and that you're down. */
   z.object({ type: z.literal('chute'), x: finite, y: finite, z: finite }),
   z.object({ type: z.literal('chuteDown') }),
+  // Boats at the pier (see boats.ts): climb in, sail (checked like driving), and out again.
+  z.object({ type: z.literal('boardBoat'), id: z.string().max(16) }),
+  z.object({ type: z.literal('buyBoat'), model: z.enum(BOAT_IDS) }),
+  z.object({
+    type: z.literal('sail'),
+    seq: z.number().int().nonnegative(),
+    x: finite,
+    z: finite,
+    rotY: finite,
+    speed: finite,
+  }),
+  z.object({ type: z.literal('leaveBoat') }),
   /** Jump off the edge of a roof, with a parachute. */
   z.object({ type: z.literal('jumpOff') }),
   // Your house (see homes.ts): buy one at its door, go in and out, furnish it, and use it.
@@ -578,6 +591,22 @@ export interface AircraftView extends AirMove {
   model: AircraftId;
   /** Who's flying it, and who's hired it (theirs till it's back on its stand). */
   pilot: string | null;
+  hirer: string | null;
+}
+
+/** Where a boat is. */
+export interface BoatMove {
+  id: string;
+  x: number;
+  z: number;
+  rotY: number;
+  speed: number;
+}
+
+export interface BoatView extends BoatMove {
+  model: BoatId;
+  /** Who's at the wheel, and who's hired it (theirs till it's back at its mooring). */
+  skipper: string | null;
   hirer: string | null;
 }
 
@@ -898,6 +927,13 @@ export type ServerMessage =
   /** Someone's under a parachute, from here (and whether they were thrown clear of a crash). */
   | { type: 'chuteOpen'; playerId: string; at: ChutePose; crash: ChutePose | null }
   | { type: 'chuteGone'; playerId: string }
+  /** The boats, on arrival; then one that's changed hands or gone back to its mooring. */
+  | { type: 'boats'; boats: BoatView[] }
+  | { type: 'boatUpdate'; boat: BoatView }
+  /** Whatever's under way, several times a second. */
+  | { type: 'boatMoves'; boats: BoatMove[] }
+  /** Yours isn't where you said: it's here. */
+  | { type: 'boatCorrection'; at: BoatMove }
   | { type: 'carGone'; carId: string }
   /** A player threw one of the townsfolk out of their car: they're here, and running. */
   | { type: 'carjacked'; carId: string; by: string; x: number; z: number }

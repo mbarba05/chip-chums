@@ -36,6 +36,8 @@ const byPier = (x: number, z: number, gap = 0) =>
 /** Out in the sea, clear of the pier. */
 export const inSea = (x: number, z: number): boolean =>
   within(SEA, x, z) && !byPier(x, z, PIER_GAP);
+/** Anywhere out over the water, in or past the swimmers' part of it. */
+export const offshore = (x: number, z: number): boolean => x < SEA.maxX && !byPier(x, z);
 /** In the water right by the pier, too far off its edge to be somebody on it. */
 export const besidePier = (x: number, z: number): boolean =>
   within(SEA, x, z) && byPier(x, z, PIER_GAP) && !byPier(x, z, PIER_GAP / 2);

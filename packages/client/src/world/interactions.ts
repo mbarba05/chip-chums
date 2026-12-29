@@ -41,6 +41,7 @@ export interface InteractionPoint {
     | 'sportsbook'
     | 'car'
     | 'aircraft'
+    | 'boat'
     | 'edge'
     | 'ladder'
     | 'seat'
