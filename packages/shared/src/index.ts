@@ -51,6 +51,7 @@ export * from './world/aircraft';
 export * from './world/roofs';
 export * from './world/grass';
 export * from './world/sea';
+export * from './world/boats';
 export * from './world/jobs';
 export * from './world/mail';
 export * from './world/slap';

@@ -10,6 +10,8 @@
  */
 import {
   AIRFIELD,
+  BAY,
+  MOORINGS,
   DEALERSHIP,
   HANGAR,
   MOD_SHOP,
@@ -31,12 +33,12 @@ import {
   FREIGHT_YARD,
   PIER,
   PIER_HEAD,
-  SEA,
   PAINTBALL_LOT,
   RANGE_LOT,
   CASINO_FLOOR,
   CHIP_DOWNS,
   PARK,
+  SHORE_X,
   SIDE_STREETS,
   STREET,
   roomOf,
@@ -44,8 +46,8 @@ import {
   type Rect,
 } from '@chip-chums/shared';
 
-/** The world area the map covers (x and z, in meters): the whole town, with a margin. */
-export const MAP_BOUNDS = { minX: PIER_HEAD.minX - 16, maxX: 340, minZ: -78, maxZ: 470 };
+/** The world area the map covers (x and z, in meters): the whole town, and the bay. */
+export const MAP_BOUNDS = { minX: BAY.minX, maxX: 340, minZ: -78, maxZ: 470 };
 /** Picture pixels per meter. */
 export const MAP_SCALE = 5;
 
@@ -61,6 +63,9 @@ export function toPicture(p: Point): { px: number; py: number } {
     py: (MAP_BOUNDS.maxZ - p.z) * MAP_SCALE,
   };
 }
+
+/** Past the picture's edges it's open sea from here on (its left side, in picture pixels). */
+export const OPEN_SEA = (MAP_BOUNDS.maxX - SHORE_X) * MAP_SCALE;
 
 /** The picture's size in pixels. */
 export const PICTURE = {
@@ -127,7 +132,7 @@ export function placeName(p: Point): string | null {
     [BEACH, 'Chip Beach'],
     [PIER, 'The pier'],
     [PIER_HEAD, 'The pier'],
-    [SEA, 'The sea'],
+    [BAY, 'The sea'],
     [{ ...STREET, minX: MAIN_WEST, maxX: MAIN_EAST }, 'Main Street'],
   ];
   const place = places.find(([r]) => within(r, p));
@@ -184,6 +189,7 @@ export const LANDMARKS: Landmark[] = [
   },
   { icon: '🏖️', name: 'Chip Beach', x: (BEACH.minX + BEACH.maxX) / 2, z: 215 },
   { icon: '🎡', name: 'The Pier', x: BIG_WHEEL.x, z: BIG_WHEEL.z },
+  { icon: '🚤', name: 'Boats', x: MOORINGS[1]!.x, z: MOORINGS[1]!.z, minor: true },
   {
     icon: '📦',
     name: 'Chip Freight',

@@ -147,6 +147,19 @@ const BADGES: Record<string, { color: string; draw: Picture }> = {
       }
     },
   },
+  // Boats at the pier, and anyone out in one.
+  '🚤': {
+    color: '#1f7f9c',
+    draw(c) {
+      line(c, -10, 0, 10.5, -2, 6, 5, -8, 5);
+      c.fill();
+      line(c, -3, -1.6, 0.5, -6.5, 2.4, -6.5, 3.6, -2.2);
+      c.fill();
+      c.lineWidth = 1.6;
+      line(c, -10, 8.4, -5, 7.2, 0, 8.4, 5, 7.2, 10, 8.4);
+      c.stroke();
+    },
+  },
   // Chip Freight: containers, stacked.
   '📦': {
     color: '#8a6a48',

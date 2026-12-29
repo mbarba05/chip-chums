@@ -72,6 +72,7 @@ import * as THREE from 'three';
 import { CarController } from './cars/carController';
 import { Visibility, type Sight } from './engine/visibility';
 import { AircraftClient } from './cars/aircraftClient';
+import { BoatClient } from './cars/boatClient';
 import { CITY_RADIUS } from './world/outside';
 import { clearAir, haze, horizonDip } from './cars/airLogic';
 import { showBubble } from './characters/bubble';
@@ -252,6 +253,7 @@ export class Game {
   private readonly fitting: FittingRoom;
   private readonly cars: CarController;
   private readonly air: AircraftClient;
+  private readonly boats: BoatClient;
   private readonly races: RaceClient;
   private readonly drinks: Drinks;
   private readonly drinkHud: DrinkHud;
@@ -501,7 +503,27 @@ export class Game {
       puff: (x, y, z, strength) => this.cars.puff(x, y, z, strength),
       cars: () => this.cars.fleet.hulls(this.player.focus.y),
     });
-    this.cars.aircraft = () => this.air.hulls();
+    this.boats = new BoatClient(this.scene, uiEl, {
+      get me() {
+        return game.me;
+      },
+      get cash() {
+        return game.cash;
+      },
+      get garage() {
+        return game.cars.garage;
+      },
+      get player() {
+        return game.player;
+      },
+      input: this.input,
+      orbit: this.orbit,
+      remotes: this.remotes,
+      send: (message) => this.conn?.send(message),
+      toast: (text) => toast(uiEl, text),
+    });
+    this.cars.aircraft = () => [...this.air.hulls(), ...this.boats.hulls()];
+    this.remotes.aboard = (id) => this.air.holds(id) || this.boats.holds(id);
     // Fans in the grandstands (out of doors only: the speedway's in the town).
     if (this.casino.outside?.speedway) this.scene.add(this.fans.group);
     this.range = new RangeClient(this.camera, this.renderer.domElement, uiEl, (t, hit) =>
@@ -899,6 +921,7 @@ export class Game {
     this.scratchCard.reset();
     this.cars.reset();
     this.air.reset();
+    this.boats.reset();
     this.races.reset();
     this.homes.reset();
     this.leaveDecorView();
@@ -922,6 +945,7 @@ export class Game {
     this.homes.listen(conn);
     this.cars.listen(conn);
     this.air.listen(conn);
+    this.boats.listen(conn);
     this.missions.listen(conn);
     this.rings.listen(conn, () => this.me);
     conn.on('garage', () => this.air.fillShelf());
@@ -1064,6 +1088,7 @@ export class Game {
       this.cars.dealer.update(m.cash);
       this.cars.customs.update(m.cash);
       this.air.fillShelf();
+      this.boats.fillShelf();
       this.homes.setCash(m.cash);
       const view = this.myTable && this.tableViews.get(this.myTable.id);
       if (view) this.renderScreen(view); // re-enable chips the player can now afford
@@ -1827,7 +1852,8 @@ export class Game {
     // Behind the wheel the car moves you; during a break-in you stay put.
     // Holding the mouse down to look round: the car camera stays where you point it.
     const flying = inLobby && this.air.frame(dt, this.input.looking);
-    const driving = flying || (inLobby && this.cars.driveFrame(dt, this.input.looking));
+    const sailing = inLobby && !flying && this.boats.frame(dt, this.input.looking);
+    const driving = flying || sailing || (inLobby && this.cars.driveFrame(dt, this.input.looking));
     if (inLobby) {
       this.races.frame(this.input);
       this.fans.update(
@@ -1891,7 +1917,7 @@ export class Game {
       const turn = key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft');
       this.fitting.update(this.player.rig.root, look.dx, turn, dt);
     }
-    if (inLobby && !flying) this.cars.keepOut();
+    if (inLobby && !flying && !sailing) this.cars.keepOut();
     // Walked off (or sat down, been bowled over, or left) while looking at the heart in the tree.
     if (!inLobby || knocked || this.player.seated || this.loveTree.gone(this.player))
       this.leaveHeart();
@@ -1899,7 +1925,7 @@ export class Game {
     const focus = this.player.focus;
     const head = new THREE.Vector3(focus.x, focus.y + (inLobby ? 2.2 : 1.6), focus.z);
     this.orbit.reach =
-      inLobby && !this.onRoof && !this.air.busy
+      inLobby && !this.onRoof && !this.air.busy && !sailing
         ? (this.homes.reach(focus) ?? shopReach(focus))
         : null;
     this.orbit.update(head, dt);
@@ -1933,7 +1959,8 @@ export class Game {
       this.townMap.police = sirens;
       sound.setSiren(sirens);
       this.townMap.pilots = this.air.pilots();
-      this.townMap.flying = this.air.busy;
+      this.townMap.skippers = this.boats.skippers();
+      this.townMap.flying = this.air.busy || this.boats.busy;
       this.townMap.update(
         this.homes.address ?? focus,
         this.orbit.state.yaw,
@@ -1965,6 +1992,7 @@ export class Game {
     this.clearTheAir();
     this.cars.update(performance.now(), time, dt);
     this.air.update(performance.now(), time, dt);
+    this.boats.update(performance.now(), time, dt);
     this.townsfolk.rain = this.sky.weather.rain;
     this.townsfolk.update(
       // The server's clock, so everyone (and the server, for slaps) sees each one in one spot.
@@ -1977,7 +2005,7 @@ export class Game {
         return pose ? [{ id, x: pose.x, z: pose.z }] : [];
       }),
     );
-    if (inLobby && !this.cars.isDriving && !this.air.busy && this.player.level === 0)
+    if (inLobby && !driving && this.player.level === 0)
       this.townsfolk.meet(this.player, this.cars.stars, this.sky.light.night > 0.5, time);
     for (const id of this.townsfolk.downIds()) {
       const rig = this.townsfolk.find(id)?.rig;
@@ -2190,7 +2218,7 @@ export class Game {
     if (!conn) return;
     if (this.input.wasPressed('Backquote')) this.modPanel.toggle();
     this.drinkControls(conn);
-    if (this.air.busy) return this.prompt.show(undefined);
+    if (this.air.busy || this.boats.busy) return this.prompt.show(undefined);
     if (this.missions.vaultPanel.open) return this.prompt.show(undefined);
     if (this.cars.isDriving || this.cars.heist.open) {
       const pose = this.cars.inWorkCar ? this.cars.drivingPose() : null;
@@ -2313,10 +2341,12 @@ export class Game {
         this.player.level,
       ) ??
       this.cars.nearbyCar() ??
-      this.air.nearby();
+      this.air.nearby() ??
+      this.boats.nearby();
     if (this.input.wasPressed('Space') && this.player.jump()) conn.send({ type: 'jump' });
     // F by an aircraft is for buying one, unless there's someone there to slap.
     if (near?.kind === 'aircraft' && this.input.wasPressed('KeyF')) this.air.toggleShop();
+    if (near?.kind === 'boat' && this.input.wasPressed('KeyF')) this.boats.toggleShop();
     if (this.input.wasPressed('KeyF')) this.trySlap(conn);
     // Playing paintball: Esc quits the match (walking off the field does too).
     if (this.paint.playing && this.input.wasPressed('Escape')) this.paint.escape();
@@ -2356,6 +2386,9 @@ export class Game {
     } else if (this.air.shopOpen) {
       this.prompt.show(undefined);
       if (this.input.wasPressed('Escape')) this.air.closeShop();
+    } else if (this.boats.shopOpen) {
+      this.prompt.show(undefined);
+      if (this.input.wasPressed('Escape')) this.boats.closeShop();
     } else if (this.jobsPanel.open) {
       this.prompt.show(undefined);
       if (near?.kind !== 'jobs' || this.input.wasPressed('Escape')) this.jobsPanel.close();
@@ -2435,6 +2468,8 @@ export class Game {
         } else if (near.kind === 'aircraft' || near.kind === 'edge') {
           if (near.kind === 'edge') this.sendPosition();
           this.air.interact(near);
+        } else if (near.kind === 'boat') {
+          this.boats.interact(near);
         } else if (near.kind === 'tv') {
           this.casino.tvs.flip(near.id); // just on your screen
           sound.play('tv');

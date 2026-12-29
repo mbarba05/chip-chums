@@ -54,6 +54,7 @@ import {
 import { GRASS_PACE, onGrass } from './grass';
 
 import type { AircraftId } from './aircraft';
+import type { BoatId } from './boats';
 import type { CarMods } from './carMods';
 
 /** The cars the dealership sells. */
@@ -559,6 +560,8 @@ export interface Garage {
   active: string | null;
   /** The kinds of aircraft you own, for the airfield: yours to fly for nothing. */
   aircraft?: AircraftId[];
+  /** The kinds of boat you own, for the pier: yours to take out for nothing. */
+  boats?: BoatId[];
 }
 
 export const emptyGarage = (): Garage => ({ cars: [], active: null });

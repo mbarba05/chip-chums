@@ -1,10 +1,7 @@
-/** The sums behind drawing aircraft: where one was a moment ago, and how the haze thins up high. */
+/** The sums behind drawing aircraft (and boats): where one was a moment ago, and how the haze thins up high. */
 
 /** Where something was at `t`, between the two places it was seen either side. (Drops the past.) */
-export function lerpMove<T extends { t: number; x: number; y: number; z: number }>(
-  trail: T[],
-  t: number,
-): T {
+export function lerpMove<T extends { t: number }>(trail: T[], t: number): T {
   while (trail.length > 2 && trail[1]!.t <= t) trail.shift();
   const [a, b] = trail as [T, T | undefined];
   if (!b || t <= a.t) return a;

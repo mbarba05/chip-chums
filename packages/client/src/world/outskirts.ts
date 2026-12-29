@@ -10,6 +10,7 @@ import {
   FREIGHT_GATES,
   FREIGHT_YARD,
   LIFEGUARDS,
+  MOORINGS,
   PIER,
   PIER_HEAD,
   PIER_LADDERS,
@@ -116,27 +117,19 @@ function addSea(g: THREE.Group): void {
   }
 }
 
-/** Red and white buoys on a rope, round as far as you can swim. */
+/** Red and white buoys round as far as you can swim, with room for a boat between them. */
 function addBuoys(g: THREE.Group): void {
   const { minX, minZ, maxZ } = SWIM_AREA;
   const from = SHORE_X - 14;
-  const rope = noOutline(toon('#f3e9c8'));
   const paint = [toon('#e8414b'), toon('#fff7e8')];
-  const ball = new THREE.SphereGeometry(0.34, 12, 8);
-  const float = new THREE.SphereGeometry(0.13, 8, 6);
+  const ball = new THREE.SphereGeometry(0.42, 12, 8);
   const line = (ax: number, az: number, bx: number, bz: number) => {
     const long = Math.hypot(bx - ax, bz - az);
-    addMesh(
-      g,
-      ax === bx ? new THREE.BoxGeometry(0.05, 0.05, long) : new THREE.BoxGeometry(long, 0.05, 0.05),
-      rope,
-      { x: (ax + bx) / 2, y: SEA + 0.03, z: (az + bz) / 2 },
-    ).castShadow = false;
-    const n = Math.round(long / 3);
+    const n = Math.round(long / 8);
     for (let i = 0; i <= n; i++)
-      addMesh(g, i % 4 ? float : ball, paint[i % 2 ? 1 : (i / 4) % 2 ? 1 : 0]!, {
+      addMesh(g, ball, paint[i % 2]!, {
         x: ax + ((bx - ax) * i) / n,
-        y: SEA + (i % 4 ? 0.04 : 0.12),
+        y: SEA + 0.14,
         z: az + ((bz - az) * i) / n,
       });
   };
@@ -233,9 +226,10 @@ function addPier(g: THREE.Group): void {
   }
   /** A white railing from a to b, along x or z. */
   const railing = (ax: number, az: number, bx: number, bz: number): void => {
-    // (With a gap at a ladder.)
+    // (With a gap at a ladder, or a boat.)
     const [lo, hi] = [Math.min(ax, bx), Math.max(ax, bx)];
-    const gate = PIER_LADDERS.find((l) => az === bz && l.z === az && l.x > lo + 1 && l.x < hi - 1);
+    const gates = [...PIER_LADDERS, ...MOORINGS.map(({ x, edge }) => ({ x, z: edge }))];
+    const gate = gates.find((l) => az === bz && l.z === az && l.x > lo + 1 && l.x < hi - 1);
     if (gate) {
       railing(lo, az, gate.x - 0.6, az);
       return railing(gate.x + 0.6, az, hi, az);
@@ -287,9 +281,34 @@ function addPier(g: THREE.Group): void {
         z: at,
       }).rotation.z = Math.PI / 2;
   }
+  const post = toon('#2a1838');
+  // Each boat's bollard, its rope, and what's for hire, painted on a board on the railing.
+  const line = toon('#f3e9c8');
+  for (const { x, edge, z } of MOORINGS) {
+    const out = Math.sign(z - edge);
+    addMesh(g, new THREE.CylinderGeometry(0.14, 0.18, 0.5, 10), post, {
+      x: x + 0.85,
+      y: 0.25,
+      z: edge - out * 0.25,
+    });
+    const rope = addMesh(g, new THREE.CylinderGeometry(0.03, 0.03, 1.5, 5), line, {
+      x: x + 0.6,
+      y: 0,
+      z: edge + out * 0.35,
+    });
+    rope.rotation.set(out * 1.05, 0, 0.35);
+  }
+  const hire = noOutline(
+    new THREE.MeshBasicMaterial({ map: board('⚓ BOATS', '#1f4f7a', 512, 150) }),
+  );
+  for (const s of [-1, 1])
+    addMesh(g, new THREE.PlaneGeometry(2.6, 0.76), hire, {
+      x: -374,
+      y: 1.62,
+      z: (s > 0 ? PIER.maxZ : PIER.minZ) - s * 0.08,
+    }).rotation.y = s > 0 ? Math.PI : 0;
   // Strings of bulbs over the way out, from post to post.
   const bulb = noOutline(new THREE.MeshBasicMaterial({ color: '#ffe9b0' }));
-  const post = toon('#2a1838');
   const ball = new THREE.SphereGeometry(0.09, 6, 4);
   for (const z of [PIER.minZ + 0.25, PIER.maxZ - 0.25])
     for (let x = maxX + 2; x < SHORE_X; x += 12) {

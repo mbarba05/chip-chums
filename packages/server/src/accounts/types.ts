@@ -38,6 +38,7 @@ export type LedgerKind =
   | 'sellCar'
   | 'carWork'
   | 'aircraft'
+  | 'boat'
   | 'food'
   | 'lottery'
   | 'race'

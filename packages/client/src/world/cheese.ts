@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { buildCharacter, type CharacterRig } from '../characters/character';
 import { finish } from '../style/finish';
 import { PALETTE, addMesh, noOutline, toon } from '../style/toon';
+import { hullSlab } from './boatModels';
 
 export const CRATE = { long: 1.3, wide: 1.1, high: 0.8 };
 
@@ -114,28 +115,8 @@ export class CheeseBoat {
     const white = finish(toon('#f4f1fa'), 'gloss');
     const stripe = toon(PALETTE.red);
     const deck = toon('#c79a63');
-    // The hull: seen from above, a square stern and a pointed bow (+z).
-    const outline = (w: number) => {
-      const s = new THREE.Shape();
-      s.moveTo(-w, -3);
-      s.lineTo(w, -3);
-      s.lineTo(w, 0.9);
-      s.quadraticCurveTo(w * 0.85, 2.8, 0, 3.9);
-      s.quadraticCurveTo(-w * 0.85, 2.8, -w, 0.9);
-      s.closePath();
-      return s;
-    };
     const slab = (w: number, y: number, h: number, m: THREE.Material) => {
-      const geometry = new THREE.ExtrudeGeometry(outline(w), { depth: h, bevelEnabled: false });
-      // (Drawn flat, looking down: its y is the boat's z.)
-      geometry.applyMatrix4(
-        new THREE.Matrix4().makeBasis(
-          new THREE.Vector3(-1, 0, 0),
-          new THREE.Vector3(0, 0, 1),
-          new THREE.Vector3(0, 1, 0),
-        ),
-      );
-      addMesh(g, geometry, m, { y });
+      hullSlab(g, w * 2, 6.9, y, h, m).position.z = 0.45;
     };
     slab(1.2, -0.35, 0.6, white);
     slab(1.32, 0.25, 0.16, stripe);
